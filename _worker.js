@@ -10,7 +10,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.89.1';
+const VERSION = '3.90.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -812,7 +812,7 @@ function securityHeaders(res, url) {
     h.set('Cache-Control', 'public, max-age=31536000, immutable');
   } else if (isDoc || pathname === '/sw.js' || /\.(css|js|webmanifest)$/.test(pathname)) {
     h.set('Cache-Control', 'public, max-age=0, must-revalidate');
-  } else if (res.ok && /\.(woff2?|png|svg|ico)$/.test(pathname)) {
+  } else if (res.ok && /\.(woff2?|png|svg|ico|webp)$/.test(pathname)) {   // webp: the terrain squares in /geo/relief/ (v3.90.0)
     h.set('Cache-Control', 'public, max-age=604800');
   }
   if (pathname === '/sw.js') h.set('Service-Worker-Allowed', '/');
