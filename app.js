@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.92.0';
+var APP_VERSION = '3.92.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10609,6 +10609,70 @@ function radarLatest(base, getter) {
   };
   return ask();
 }
+/* ════ v3.92.1: one look for the highways ════
+   The regional maps (REGMAP, v3.90.0) draw an interstate as a pale hairline on a dark casing and mark each route once with a blue
+   shield under a red band. The radar and satellite maps (HRMAP) and the SPC, WPC and CPC outlook maps (OLMAP) drew the same roads
+   orange, with "I-94" tags. All three now take the look from here, so they cannot drift apart again.
+   - lines(d): the interstates of a regional frame, exactly as REGMAP has drawn them since v3.90.0.
+   - far(d): the same colour as a single thin line, for the national frame, where a casing on every interstate would crowd the map.
+   - minor(d): US routes, the same colour and fainter, without a casing (HRMAP's and OLMAP's closer frames; REGMAP draws none).
+   - shield(x, y, n): an interstate's marker, centred on x, y. usShield: a US route's, the same size, white with dark numerals.
+   - marks(c, n): whether route n of class c ('i' or 'u') gets a marker; business loops and spurs named with words do not.
+   - main(c, n): a one- or two-digit interstate (35E and 35W count); these are marked before the three-digit branches.
+   - markers(cand, o): HRMAP's and OLMAP's route markers, one a highway (REGMAP places its own, round its station numbers).
+     cand: { key: { c, n, pts: [[distance from the middle of the frame, x, y], ...] } }, gathered as the lines are drawn.
+     o.max: how many routes are considered. o.hit(box): is this [x0, y0, x1, y1] taken by a label? o.take(box): claims it.
+     o.place: [x, y] of the loaded place, or null. o.pad: how far a marker keeps from it (56 by default). */
+var ROADLOOK = (function () {
+  var CASE = 'rgba(7,11,20,0.55)', PALE = '255,221,150', FONT = 'font:700 9px Inter, system-ui, sans-serif';
+  function lines(d) {
+    return '<path d="' + d + '" style="fill:none;stroke:' + CASE + ';stroke-width:3.2;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>' +
+           '<path d="' + d + '" style="fill:none;stroke:rgba(' + PALE + ',0.82);stroke-width:1.25;stroke-linejoin:round;pointer-events:none"></path>';
+  }
+  function far(d) { return '<path d="' + d + '" style="fill:none;stroke:rgba(' + PALE + ',0.5);stroke-width:0.8;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>'; }
+  function minor(d) { return '<path d="' + d + '" style="fill:none;stroke:rgba(' + PALE + ',0.5);stroke-width:0.9;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>'; }
+  function shieldW(n) { n = String(n); return n.length > 2 ? 26 : n.length > 1 ? 21 : 17; }
+  function shield(x, y, n) {
+    var w = shieldW(n), x0 = x - w / 2, y0 = y - 8;
+    return '<g style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#1C4FA1;stroke:#fff;stroke-width:1"></rect><rect x="' + (x0 + 1.2).toFixed(1) + '" y="' + (y0 + 1.2).toFixed(1) + '" width="' + (w - 2.4) + '" height="4" rx="2.4" style="fill:#C8242F"></rect>' +
+           '<text x="' + x.toFixed(1) + '" y="' + (y0 + 13.2).toFixed(1) + '" style="' + FONT + ';fill:#fff;text-anchor:middle">' + n + '</text></g>';
+  }
+  function usShield(x, y, n) {
+    var w = shieldW(n), x0 = x - w / 2, y0 = y - 8;
+    return '<g style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#F8FAFC;stroke:#0B0E14;stroke-width:1"></rect>' +
+           '<text x="' + x.toFixed(1) + '" y="' + (y0 + 11.4).toFixed(1) + '" style="' + FONT + ';fill:#0B0E14;text-anchor:middle">' + n + '</text></g>';
+  }
+  function marks(c, n) { return c === 'i' ? /^\d{1,3}[EW]?$/.test(n) : /^\d{1,3}[A-Z]?$/.test(n); }
+  function main(c, n) { return c === 'i' && /^\d{1,2}[EW]?$/.test(n); }
+  /* One route marker per highway, at the clear spot nearest the middle of the frame: main interstates first, then their
+     three-digit branches, then US routes. The shields are small enough to sit on the place itself, where the weather that
+     matters most is, and to stack where two routes run side by side. So a spot is looked for off the place and off the other
+     shields first, then off the other shields only. An interstate with neither is marked by the old rule (the clear spot
+     nearest the middle, of the 14 nearest), so none loses its marker to the tidying; a US route with neither goes unmarked,
+     as one whose tag had no room always has. */
+  function markers(cand, o) {
+    var out = '', marked = [], pad = o.pad == null ? 56 : o.pad, rank = function (r) { return main(r.c, r.n) ? 0 : r.c === 'i' ? 1 : 2; };
+    Object.keys(cand).filter(function (key) { return marks(cand[key].c, cand[key].n); }).sort(function (a, b) { return rank(cand[a]) - rank(cand[b]) || cand[b].pts.length - cand[a].pts.length; }).slice(0, o.max).forEach(function (key) {
+      var r = cand[key], pts = r.pts.sort(function (a, b) { return a[0] - b[0]; }), sw = shieldW(r.n);
+      var put = function (offPlace, apart, most) {
+        for (var i = 0, tried = 0; i < pts.length && tried < most; i++) {
+          var sx = pts[i][1], sy = pts[i][2];
+          if (offPlace && o.place && Math.hypot(sx - o.place[0], sy - o.place[1]) < pad) continue;
+          tried++;
+          var sb = [sx - sw / 2 - 4, sy - 10, sx + sw / 2 + 4, sy + 10]; if (o.hit(sb)) continue;
+          if (apart && marked.some(function (m) { return Math.hypot(m[0] - sx, m[1] - sy) < 40; })) continue;
+          o.take(sb); marked.push([sx, sy]);
+          out += r.c === 'i' ? shield(sx, sy, r.n) : usShield(sx, sy, r.n);
+          return true;
+        }
+        return false;
+      };
+      if (!put(true, true, 120) && !put(false, true, 120) && r.c === 'i') put(false, false, 14);
+    });
+    return out;
+  }
+  return { lines: lines, far: far, minor: minor, shield: shield, usShield: usShield, shieldW: shieldW, marks: marks, main: main, markers: markers };
+})();
 var REGMAP = (function () {
   var RANGES = [[60, '60 mi'], [120, '120 mi'], [200, '200 mi']];
   /* v3.26.0: every map is either Current (observed) or Forecast. The two sides have their own sidebar entry, their own
@@ -10759,8 +10823,7 @@ var REGMAP = (function () {
     if (!ROADS) { usOverlay().then(function (j) { if (j && j.roads && !ROADS) { ROADS = j.roads; mapSoon(); } }); return ''; }
     roadLines(proj, W, H);
     if (!ROADC.d) return '';
-    var o = '<path d="' + ROADC.d + '" style="fill:none;stroke:rgba(7,11,20,0.55);stroke-width:3.2;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>' +
-            '<path d="' + ROADC.d + '" style="fill:none;stroke:rgba(255,221,150,0.82);stroke-width:1.25;stroke-linejoin:round;pointer-events:none"></path>', placed = [];
+    var o = ROADLOOK.lines(ROADC.d), placed = [];   // v3.92.1: the look itself lives in ROADLOOK, shared with the radar and satellite maps
     Object.keys(ROADC.by).filter(function (k) { return /^\d{1,2}$/.test(k); }).sort(function (a, b) { return a.length - b.length || +a - +b; }).forEach(function (num) {
       var best = null;
       ROADC.by[num].forEach(function (pts) { for (var k = 1; k < pts.length; k++) for (var f = 0.25; f < 1; f += 0.25) {
@@ -10775,9 +10838,7 @@ var REGMAP = (function () {
       } });
       if (!best) return;
       placed.push(best);
-      var w = num.length > 1 ? 21 : 17, x0 = best[0] - w / 2, y0 = best[1] - 8;
-      o += '<g style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#1C4FA1;stroke:#fff;stroke-width:1"></rect><rect x="' + (x0 + 1.2).toFixed(1) + '" y="' + (y0 + 1.2).toFixed(1) + '" width="' + (w - 2.4) + '" height="4" rx="2.4" style="fill:#C8242F"></rect>' +
-           '<text x="' + best[0].toFixed(1) + '" y="' + (y0 + 13.2).toFixed(1) + '" style="font:700 9px Inter, system-ui, sans-serif;fill:#fff;text-anchor:middle">' + num + '</text></g>';
+      o += ROADLOOK.shield(best[0], best[1], num);
     });
     return o;
   }
@@ -14244,9 +14305,9 @@ var OLMAP = (function () {
         }
         if (r[0] === 'i') dI += d; else dU += d;
       });
-      if (dU) o.push('<path d="' + dU + '" style="fill:none;stroke:#F0915A;stroke-opacity:0.45;stroke-width:0.9;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>');
-      if (dI && region) o.push('<path d="' + dI + '" style="fill:none;stroke:rgba(7,11,20,0.55);stroke-width:3;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>');
-      if (dI) o.push('<path d="' + dI + '" style="fill:none;stroke:#F0915A;stroke-opacity:' + (region ? 0.9 : 0.5) + ';stroke-width:' + (region ? 1.4 : 0.8) + ';stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>');
+      // v3.92.1: the highways look as they do on the regional maps (ROADLOOK) in place of the orange lines
+      if (dU) o.push(ROADLOOK.minor(dU));
+      if (dI) o.push(region ? ROADLOOK.lines(dI) : ROADLOOK.far(dI));
     }
     var cityList = ov && ov.cities ? ov.cities : CITIES.map(function (c) { return [c[0], c[1], c[2], MAJOR[c[0]] ? 1000 : (region ? 100 : 0)]; });
     var narrow = stage.clientWidth > 0 && stage.clientWidth < 520;   // on a phone the map is small, so fewer, larger places
@@ -14262,16 +14323,7 @@ var OLMAP = (function () {
       o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1;pointer-events:none"></circle><text x="' + (x + side * 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
              ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';text-anchor:' + (side > 0 ? 'start' : 'end') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(c[0]) + '</text>');
     }
-    Object.keys(cand).sort(function (a, b) { return (cand[a].c === 'i' ? 0 : 1) - (cand[b].c === 'i' ? 0 : 1) || cand[b].pts.length - cand[a].pts.length; }).slice(0, 16).forEach(function (key) {
-      var r = cand[key], pts = r.pts.sort(function (a, b) { return a[0] - b[0]; }), inter = r.c === 'i', tag = (inter ? 'I-' : 'US ') + r.n, sw = tag.length * 5.9 + 9;
-      for (var i = 0; i < pts.length && i < 14; i++) {
-        var sx = pts[i][1], sy = pts[i][2], sb = [sx - sw / 2 - 4, sy - 10, sx + sw / 2 + 4, sy + 10]; if (hitB(sb)) continue;
-        cityBoxes.push(sb);
-        o.push('<g style="pointer-events:none"><rect x="' + (sx - sw / 2).toFixed(1) + '" y="' + (sy - 6.5).toFixed(1) + '" width="' + sw.toFixed(1) + '" height="13" rx="3" style="fill:' + (inter ? '#1D4ED8' : '#F8FAFC') + ';stroke:' + (inter ? '#fff' : '#0B0E14') + ';stroke-width:0.8"></rect>' +
-               '<text x="' + sx.toFixed(1) + '" y="' + (sy + 3.3).toFixed(1) + '" style="font:700 9px ' + M + ';fill:' + (inter ? '#fff' : '#0B0E14') + ';text-anchor:middle">' + esc(tag) + '</text></g>');
-        break;
-      }
-    });
+    o.push(ROADLOOK.markers(cand, { max: 16, hit: hitB, take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));   // v3.92.1: shields in place of the "I-94" and "US 151" tags
     if (bm) o[lblAt] = BASEMAP.labels(bm, W, H, cityBoxes, F);
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
     if (hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
@@ -14608,7 +14660,8 @@ var UAMAP = (function () {
      (NOAA nowCOAST, /p/nowcoast), redrawn as bolts over any of the imagery.
    - Site radar: one NWS radar's own super-resolution scan (NWS geoserver, /p/opengeo),
      about a sixth of a mile per gate near the radar, with the service's dBZ key.
-   - Highways (Natural Earth) and city names (GeoNames) come from /geo/us-overlay.json.
+   - Highways (Natural Earth) and city names (GeoNames) come from /geo/us-overlay.json. The highways are drawn in the regional
+     maps' look (ROADLOOK, v3.92.1): pale hairlines on a dark casing, a shield a route.
    Projection: Albers equal-area conic on the GRS80 ellipsoid (EPSG:5070),
    computed here so the boundary lines register with the imagery.
    ══════════════════════════════════════════════════════════════════ */
@@ -15189,12 +15242,15 @@ var HRMAP = (function () {
         }
         if (r[0] === 'i') dI += d; else dU += d;
       });
-      if (dU) o.push('<path d="' + dU + '" style="fill:none;stroke:#F0915A;stroke-opacity:0.5;stroke-width:0.9;stroke-linejoin:round;stroke-linecap:round"></path>');
-      if (dI && !us) o.push('<path d="' + dI + '" style="fill:none;stroke:rgba(7,11,20,0.6);stroke-width:3;stroke-linejoin:round;stroke-linecap:round"></path>');
-      if (dI) o.push('<path d="' + dI + '" style="fill:none;stroke:#F0915A;stroke-opacity:' + (us ? 0.55 : 0.95) + ';stroke-width:' + (us ? 0.8 : 1.5) + ';stroke-linejoin:round;stroke-linecap:round"></path>');
+      /* v3.92.1: the highways look as they do on the regional maps (ROADLOOK): a pale hairline on a dark casing in place of the
+         orange lines. The national frame keeps its single thin line, and US routes their fainter one, in the same colour. */
+      if (dU) o.push(ROADLOOK.minor(dU));
+      if (dI) o.push(us ? ROADLOOK.far(dI) : ROADLOOK.lines(dI));
     }
+    /* v3.92.1: on satellite the state lines are white on their dark casing, as on the regional maps. They were yellow (#FFE28A),
+       which is the highways' new colour to within a shade: drawn together, roads and borders read as one web of lines. */
     if (sat) o.push('<path d="' + landD + '" style="fill:none;stroke:rgba(0,0,0,0.5);stroke-width:' + (V.v === 'us' ? 2.4 : 3) + ';stroke-linejoin:round"></path>');
-    o.push('<path d="' + landD + '" style="fill:none;stroke:' + (sat ? '#FFE28A' : 'rgba(255,255,255,0.72)') + ';stroke-width:' + (V.v === 'us' ? 1 : 1.4) + ';stroke-linejoin:round"></path>');
+    o.push('<path d="' + landD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.72)') + ';stroke-width:' + (V.v === 'us' ? 1 : 1.4) + ';stroke-linejoin:round"></path>');
     var hx = null, hy = null;
     if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; boxes.push([hx - 10, hy - 10, hx + 120, hy + 10]); }
     var hit = function (bx) { for (var i = 0; i < boxes.length; i++) { var q = boxes[i]; if (bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1]) return true; } return false; };
@@ -15212,17 +15268,10 @@ var HRMAP = (function () {
       o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1"></circle><text x="' + (x + 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
              ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(c[0]) + '</text>');
     }
-    // one route marker per highway, at the clear spot nearest the middle of the frame
-    Object.keys(cand).sort(function (a, b) { return (cand[a].c === 'i' ? 0 : 1) - (cand[b].c === 'i' ? 0 : 1) || cand[b].pts.length - cand[a].pts.length; }).slice(0, 18).forEach(function (key) {
-      var r = cand[key], pts = r.pts.sort(function (a, b) { return a[0] - b[0]; }), inter = r.c === 'i', tag = (inter ? 'I-' : 'US ') + r.n, sw = tag.length * 5.9 + 9;
-      for (var i = 0; i < pts.length && i < 14; i++) {
-        var sx = pts[i][1], sy = pts[i][2], sb = [sx - sw / 2 - 4, sy - 10, sx + sw / 2 + 4, sy + 10]; if (hit(sb)) continue;
-        boxes.push(sb);
-        o.push('<rect x="' + (sx - sw / 2).toFixed(1) + '" y="' + (sy - 6.5).toFixed(1) + '" width="' + sw.toFixed(1) + '" height="13" rx="3" style="fill:' + (inter ? '#1D4ED8' : '#F8FAFC') + ';stroke:' + (inter ? '#fff' : '#0B0E14') + ';stroke-width:0.8"></rect>' +
-               '<text x="' + sx.toFixed(1) + '" y="' + (sy + 3.3).toFixed(1) + '" style="font:700 9px ' + M + ';fill:' + (inter ? '#fff' : '#0B0E14') + ';text-anchor:middle">' + esc(tag) + '</text>');
-        break;
-      }
-    });
+    /* v3.92.1: the regional maps' shields (ROADLOOK) in place of the "I-94" and "US 151" tags: an interstate's is blue under a
+       red band, a US route's white, and each carries the number alone. They keep off the radar's own cross and name, drawn below. */
+    if (one) { var rq0 = proj(one.lon, one.lat); boxes.push([rq0[0] - 8, rq0[1] - 18, rq0[0] + 44, rq0[1] + 8]); }
+    o.push(ROADLOOK.markers(cand, { max: 18, hit: hit, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
     if (hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
       o.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="1.6" style="fill:#A5D4F4"></circle>' +
