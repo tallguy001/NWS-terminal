@@ -7367,7 +7367,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.91.0';
+var APP_VERSION = '3.91.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10728,8 +10728,8 @@ var REGMAP = (function () {
   }
   /* Interstates as hairlines with a dark casing, and one shield a route, put where it is clear of every label.
      avoid: [{ x, y, w, h }], centres and half sizes in map units. */
-  function roadsSvg(proj, W, H, avoid) {
-    if (!ROADS) { usOverlay().then(function (j) { if (j && j.roads && !ROADS) { ROADS = j.roads; mapSoon(); } }); return ''; }
+  function roadLines(proj, W, H) {   // the interstates as drawn in this frame, by route: { '94': [[[x, y], ...], ...] }, or null until they have loaded (v3.91.1)
+    if (!ROADS) return null;
     var key = frameKey(proj, W, H);
     if (ROADC.key !== key) {
       var d = '', by = {};
@@ -10743,6 +10743,11 @@ var REGMAP = (function () {
       });
       ROADC = { key: key, d: d, by: by };
     }
+    return ROADC.by;
+  }
+  function roadsSvg(proj, W, H, avoid) {
+    if (!ROADS) { usOverlay().then(function (j) { if (j && j.roads && !ROADS) { ROADS = j.roads; mapSoon(); } }); return ''; }
+    roadLines(proj, W, H);
     if (!ROADC.d) return '';
     var o = '<path d="' + ROADC.d + '" style="fill:none;stroke:rgba(7,11,20,0.55);stroke-width:3.2;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>' +
             '<path d="' + ROADC.d + '" style="fill:none;stroke:rgba(255,221,150,0.82);stroke-width:1.25;stroke-linejoin:round;pointer-events:none"></path>', placed = [];
@@ -13198,46 +13203,71 @@ var REGMAP = (function () {
     /* v3.90.0: no number under the title card, the range buttons or the (now wider) temperature scale. On a forecast map the place
        carries its own number beside its marker (it is asked for by its own point), so the nearest station is not forced on and
        stations that would sit under that label are left out. Maps of names only (alerts, future radar, the image layers) do the same: the
-       place is named, so the nearest town's name is not needed beside it. Observed maps with numbers are as before: the place has no
-       thermometer of its own, and the nearest station's reading stays next to it. */
+       place is named, so the nearest town's name is not needed beside it.
+       v3.91.1: bigger cities come first, everywhere. The station nearest the place used to be drawn before any other on an observed
+       map, and at the 200-mile range it took the room of the cities either side of it (Oconomowoc: Watertown shown, Milwaukee and
+       Madison left off). It is now the first of its own rank, which it is anyway as the closest, and no more. On a forecast or
+       names-only map the room kept clear round the place (78 map units) is kept clear of small stations and of a station with the
+       place's own name, not of a regional or international airport: those stay, and the label finds a spot beside them or is left
+       off. Only a station whose number would be printed on the marker itself (within 44 units) is still left out whatever its rank:
+       there the place's own number stands for it (New York at 200 miles: its own forecast, not Newark's, on the marker). */
     var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = tScale ? (small ? 300 : 372) : cfg && cfg.levels ? 284 : 260;
     var cardR = 12 + Math.min(W - 24, Math.max(view.title.length * 11.5 + 36 + 96, (view.subText ? view.subText.length : 48) * 7.4 + 30));
     var own = !view.noHome && !view.model && !!hs && !!homeP && homeP.main != null && modeOf(st.layer) === 'fc' && /^[\d.+\u2212-]+$/.test(String(homeP.main));
     var lone = own || (!view.noHome && !view.model && !!hs && !!(pts[0] && pts[0].nameOnly));
     var dist = function (p) { return Math.hypot(p.x - cx, p.y - cy); };
+    var placeNm = hs ? String(hs.city || '').toLowerCase() : '';
     var cands = pts.filter(function (p) { return p.x > 58 && p.x < W - 62 && p.y > 96 && p.y < H - 44 && !(p.x < legW && p.y > H - legH - 6) &&
-      !(p.x < cardR + 40 && p.y < 116) && !(p.x > W - 250 && p.y < 104) && !(lone && dist(p) < 78); });
-    cands.sort(function (a, b) { return dist(a) - dist(b); });
-    var home = view.noHome || lone ? null : cands.shift();
+      !(p.x < cardR + 40 && p.y < 116) && !(p.x > W - 250 && p.y < 104) && !(lone && (dist(p) < 44 || (dist(p) < 78 && (!(p.o.tier >= 2) || String(p.o.city || '').toLowerCase() === placeNm)))); });
     cands.sort(function (a, b) { return b.o.tier - a.o.tier || dist(a) - dist(b); });
-    if (home) cands.unshift(home);
     cands.forEach(function (p) { for (var i = 0; i < picks.length; i++) if (Math.abs(picks[i].x - p.x) < bw && Math.abs(picks[i].y - p.y) < bh) return; picks.push(p); });
     /* v3.90.0: the place's own label. Its spot is settled before any number is drawn, so none ends up under it: beside the marker,
-       wherever it is clearest of the numbers around it (right, left, below, above, then the corners). Where nothing is clear, a forecast
-       or names-only map gives way (a number under the label is left off, though never a settlement station), and an observed map
-       drops the label and keeps the marker: there the nearest station's reading already sits beside it. */
+       wherever it is clearest of the numbers around it (right, left, below, above, then the corners).
+       v3.91.1: the label is plain lettering, the size of a station's name, with no box behind it, and it is sized to its own words.
+       It never takes a station's place: where no spot beside the marker is clear of the numbers, the label is left off and the
+       marker stays (a tap on it still gives the place's report). With no box behind it the lettering has to sit on open map, so
+       each neighbour is measured as it is drawn (its number, arrow and second value on one line, its name on the next), a little
+       clear air is asked for all round, and of the clear spots one that no highway runs through is preferred. */
     var tagAt = null;
     if (labelPlace) {
       var pnm = String(hs.city || ''), UNIT = { '°': '°', ' in': '\u2033', ' mph': ' mph', '%': '%' }, showV = own && !sea, pun = showV ? (UNIT[cfg && cfg.unit] || '') : '', pval = showV ? String(homeP.main) : '';
-      var wordU = pun.length > 1, pw = pnm.length * 8.1 + (pval ? pval.length * 10.2 + (wordU ? pun.length * 6.4 : pun ? 7 : 0) + 16 : 0) + 24, ph = 24, gap = 15, dup = {};
+      var wordU = pun.length > 1, FAM = 'Inter, system-ui, sans-serif';
+      var wOf = function (font, t, est) { var w = 0; try { ctx.save(); ctx.font = font + FAM; w = ctx.measureText(t).width; ctx.restore(); } catch (e) { w = 0; } return w > 0 ? w : est; };
+      var nmW = wOf('600 12px ', pnm, pnm.length * 6.9) + pnm.length * 0.2, valW = !pval ? 0 : wOf('700 14.5px ', pval + (wordU ? '' : pun), pval.length * 8.7 + (pun && !wordU ? 6 : 0)) + (wordU ? wOf('600 11px ', pun, pun.length * 6) : 0);
+      var pw = Math.ceil(nmW + (pval ? valW + 7 : 0) + 8), ph = 18, gap = 10, dup = {};
       picks.forEach(function (p) { dup[p.o.city] = (dup[p.o.city] || 0) + 1; });
-      var boxOf = function (p) {   // a neighbour's box: number and second value with its name beneath; a name alone is centred on its dot; a settlement station has a frame and a chip
-        var nm2 = dup[p.o.city] > 1 ? p.o.alt : p.o.city, hw = String(nm2 || '').length * 3.7 + 4; if (p.o.k) hw = Math.max(hw + 8, String(p.tag || 'Kalshi').length * 3.45 + 6);
-        return p.nameOnly ? [p.x - hw, p.y - 8, p.x + hw, p.y + 28] : [Math.min(p.x - 42, p.x + 4 - hw), p.y - 30, Math.max(p.x + (p.badge ? 46 : 36), p.x + 4 + hw), p.y + (p.o.k ? 50 : 28)]; };
+      var boxesOf = function (p) {   // a neighbour's boxes: its number line (arrow, number, second value), and its name beneath; a name alone is centred on its dot; a settlement station has a frame and a chip
+        var nm2 = dup[p.o.city] > 1 ? p.o.alt : p.o.city, hw = String(nm2 || '').length * 3.7 + 4;
+        if (p.nameOnly) return [[p.x - hw, p.y - 8, p.x + hw, p.y + 28]];
+        if (p.o.k) hw = Math.max(hw + 8, String(p.tag || 'Kalshi').length * 3.45 + 6);
+        var mn = String(p.main == null ? '' : p.main), fs2 = !/^[\d.+\u2212-]+$/.test(mn) ? 22 : p.wide ? 26 : 32, nw = mn.length * fs2 * 0.6;
+        var mx2 = p.badge ? p.x + 4 : p.x + nw / 2, left = mx2 - nw - 3, right = p.badge ? p.x + 8 + String(p.badge).length * 9.5 + 12 + 3 : mx2 + 3;
+        if (p.arrow != null) left = Math.min(left, p.x - 34 - (mn.length > 1 ? 14 : 0) - 8);
+        return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + (p.o.k ? 50 : 28)]]; };
       var gapTo = function (q0, b) {   // the clear distance between the label at q0 and a box, or minus the depth of their overlap
         var gx = Math.max(b[0] - (q0[0] + pw), q0[0] - b[2]), gy = Math.max(b[1] - (q0[1] + ph), q0[1] - b[3]);
         return gx > 0 || gy > 0 ? Math.hypot(Math.max(gx, 0), Math.max(gy, 0)) : Math.max(gx, gy); };
+      var near = picks.map(boxesOf), lines = null;
+      try { lines = !view.lines ? roadLines(proj, W, H) : null; } catch (e) { lines = null; }
+      var onRoad = function (q0) {   // does a highway run through the lettering at q0?
+        if (!lines) return false;
+        var x0 = q0[0] + 2, x1 = q0[0] + pw - 2, y0 = q0[1] + 3, y1 = q0[1] + ph - 2, hit = false;
+        Object.keys(lines).forEach(function (k) { lines[k].forEach(function (ln) {
+          for (var i = 1; i < ln.length && !hit; i++) { var a = ln[i - 1], b = ln[i];
+            if (Math.max(a[0], b[0]) < x0 || Math.min(a[0], b[0]) > x1 || Math.max(a[1], b[1]) < y0 || Math.min(a[1], b[1]) > y1) continue;
+            for (var m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3)), j = 0; j <= m && !hit; j++) { var x = a[0] + (b[0] - a[0]) * j / m, y = a[1] + (b[1] - a[1]) * j / m; if (x > x0 && x < x1 && y > y0 && y < y1) hit = true; } } }); });
+        return hit; };
       var spots = [[cx + gap, cy - ph / 2], [cx - gap - pw, cy - ph / 2], [cx - pw / 2, cy + gap], [cx - pw / 2, cy - gap - ph], [cx + gap - 2, cy + 6], [cx + gap - 2, cy - 6 - ph], [cx - gap + 2 - pw, cy + 6], [cx - gap + 2 - pw, cy - 6 - ph]], spot = null, bestC = -1e9;
+      var bestS = -1e9;
       spots.forEach(function (q0, si) {
         if (q0[0] < 8 || q0[0] + pw > W - 8) return;
-        var clr = 60; picks.forEach(function (p) { clr = Math.min(clr, gapTo(q0, boxOf(p))); });
+        var clr = 14; near.forEach(function (bs) { bs.forEach(function (b) { clr = Math.min(clr, gapTo(q0, b)); }); });   // 14 is air enough: beyond it the spots count as equally clear
         clr -= si * 0.6;   // in a tie, the earlier place
-        if (clr > bestC) { bestC = clr; spot = q0; }
+        var sc = clr - (clr >= 3 && onRoad(q0) ? 8 : 0);
+        if (sc > bestS) { bestS = sc; bestC = clr; spot = q0; }
       });
-      spot = spot || spots[0];
-      if (bestC < -3 && !lone) spot = null;
-      else if (bestC < -3) picks = picks.filter(function (p) { return p.o.k || gapTo(spot, boxOf(p)) > -3; });
-      if (spot) tagAt = { x: R(spot[0]), y: R(spot[1]), w: R(pw), h: ph, name: pnm, val: pval, unit: pun, word: wordU };
+      if (bestC < 3) spot = null;   // v3.91.1: no spot with clear air round it, no label (squeezed between two stations it reads as one of their names); the stations all stay
+      if (spot) tagAt = { x: R(spot[0]), y: R(spot[1]), w: pw, h: ph, name: pnm, val: pval, unit: pun, word: wordU };
     }
     var seen = {}; picks.forEach(function (p) { seen[p.o.city] = (seen[p.o.city] || 0) + 1; });
     picks.forEach(function (p) { if (p.o.k) loadKalshi(p.o); });
@@ -13320,14 +13350,16 @@ var REGMAP = (function () {
     var pillBox = null;
     var RING = '<circle cx="' + cx + '" cy="' + cy + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + cx + '" cy="' + cy + '" r="1.6" style="fill:#A5D4F4"></circle>';   // the plain marker, as to v3.89
     if (labelPlace) {   // v3.90.0 (the surface map keeps the plain ring: its station plots leave no room; so does a map too crowded for the label)
-      s.push(!tagAt ? RING : (sea ? '' : '<circle cx="' + cx + '" cy="' + cy + '" r="12" style="fill:rgba(120,190,255,0.20);pointer-events:none"></circle>') + '<circle cx="' + cx + '" cy="' + cy + '" r="6.4" style="fill:#fff;stroke:#0A1220;stroke-width:1.6;pointer-events:none"></circle><circle cx="' + cx + '" cy="' + cy + '" r="2.9" style="fill:#2D7FF0;pointer-events:none"></circle>');
+      s.push(!tagAt ? RING : '<circle cx="' + cx + '" cy="' + cy + '" r="5.6" style="fill:#fff;stroke:#0A1220;stroke-width:1.5;pointer-events:none"></circle><circle cx="' + cx + '" cy="' + cy + '" r="2.5" style="fill:#2D7FF0;pointer-events:none"></circle>');
       if (tagAt) {
         pillBox = [tagAt.x, tagAt.y, tagAt.w, tagAt.h];
-        /* "regmap-homepill": the video capture reads this class to know the map names the place itself. It is deliberately not a
-           "regmap-stn" group, so the capture's list of station numbers stays what it was. */
-        s.push('<g class="regmap-homepill" filter="url(#mapSh)" style="pointer-events:none"><rect x="' + tagAt.x + '" y="' + tagAt.y + '" width="' + tagAt.w + '" height="' + tagAt.h + '" rx="12" style="fill:rgba(8,13,24,0.9);stroke:rgba(140,198,255,0.75);stroke-width:1.2"></rect>' +
-               '<text x="' + (tagAt.x + 11) + '" y="' + (tagAt.y + 16.5) + '" style="font:650 12.5px ' + F + ';fill:#fff;letter-spacing:0.2px">' + esc(tagAt.name) + '</text>' +
-               (tagAt.val ? '<text x="' + (tagAt.x + tagAt.w - 10) + '" y="' + (tagAt.y + 17.5) + '" style="font:750 16px ' + F + ';fill:#8CC8FF;text-anchor:end;font-variant-numeric:tabular-nums">' + esc(tagAt.val) + (tagAt.word ? '<tspan style="font:650 11.5px ' + F + '">' + esc(tagAt.unit) + '</tspan>' : esc(tagAt.unit)) + '</text>' : '') + '</g>');
+        /* "regmap-homepill": the video capture reads this class to know the map names the place itself, the box of its <rect> for
+           where the label is, and its second <text> for the place's own number. It is deliberately not a "regmap-stn" group, so the
+           capture's list of station numbers stays what it was. v3.91.1: the box is still there and is not drawn. */
+        var HALO = ';paint-order:stroke;stroke:rgba(6,10,18,0.62);stroke-width:2.4px;stroke-linejoin:round';
+        s.push('<g class="regmap-homepill" filter="url(#mapSh)" style="pointer-events:none"><rect x="' + tagAt.x + '" y="' + tagAt.y + '" width="' + tagAt.w + '" height="' + tagAt.h + '" style="fill:none;stroke:none"></rect>' +
+               '<text x="' + (tagAt.x + 4) + '" y="' + (tagAt.y + 13.4) + '" style="font:600 12px ' + F + ';fill:#B4D9FF;letter-spacing:0.2px' + HALO + '">' + esc(tagAt.name) + '</text>' +
+               (tagAt.val ? '<text x="' + (tagAt.x + tagAt.w - 4) + '" y="' + (tagAt.y + 14.2) + '" style="font:700 14.5px ' + F + ';fill:#fff;text-anchor:end;font-variant-numeric:tabular-nums' + HALO + '">' + esc(tagAt.val) + (tagAt.word ? '<tspan style="font:600 11px ' + F + '">' + esc(tagAt.unit) + '</tspan>' : esc(tagAt.unit)) + '</text>' : '') + '</g>');
       }
       baseNames(pillBox ? [pillBox[0] - 6, pillBox[1] - 5, pillBox[0] + pillBox[2] + 6, pillBox[1] + pillBox[3] + 5] : null);
     } else if (!view.noHome) s.push(RING);
