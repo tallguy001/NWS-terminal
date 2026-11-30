@@ -7367,7 +7367,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.90.0';
+var APP_VERSION = '3.91.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14766,7 +14766,7 @@ var HRMAP = (function () {
   function zmax(s) { return isSite(s) ? 380 : 700; }
   function clampHalf(s, h) { return Math.max(zmin(s), Math.min(zmax(s), h)); }
   var inst = {}, meta = {};
-  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '' }); }
+  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '' }); }
   function isSite(s) { var b = baseOf(s.base); return !!b[6]; }
   function isL3(s) { return !!baseOf(s.base)[5]; }
   function sitesNear() { var la = +currentLat, lo = +currentLon, c = Math.cos(la * Math.PI / 180); return SITES.map(function (x) { var dy = (x[1] - la) * 69.05, dx = (x[2] - lo) * 69.05 * c; return { id: x[0], lat: x[1], lon: x[2], name: x[3], mi: Math.sqrt(dx * dx + dy * dy) }; }).sort(function (a, b) { return a.mi - b.mi; }).slice(0, 3); }
@@ -14890,11 +14890,41 @@ var HRMAP = (function () {
       var v = x.slice(x.indexOf('>', d) + 1, e).split(',').map(function (t) { return Date.parse(t.trim()); }).filter(isFinite); if (!v.length) throw new Error('no scans listed for ' + id.toUpperCase());
       meta[key] = { at: Date.now(), v: v }; return v; });
   }
+  /* v3.91.0: the radar loop runs two hours, or as far back as its source keeps (just under two hours for both sources).
+     One radar's scans: those of the last two hours. The national mosaic: its own frames. Its service lists every picture it holds
+     with the time it is valid from (about eighteen for the lower 48, six to eight minutes apart). The one-hour loop steps back by the
+     clock, 5 or 10 minutes at a time; stepped back two hours that way, the oldest times asked for are ones the service has already
+     dropped, and they come back blank. "Every frame" shows every scan or frame; without it, every other one. Either is thinned further,
+     evenly, past 25 (13 without "Every frame") so a tablet can hold the loop; the newest is always kept. The "2 hours" button turns
+     all this off and the loop is the hour it was. Satellite loops are unchanged. */
+  var LONG_MS = 120 * 60000;
+  function scansFor(s, v, at) {   // v: scans or frames, oldest first; at(x): the time of one
+    s.thin = false;
+    if (!s.long) return v.slice(s.fast ? -12 : -7);
+    var last = v.length ? at(v[v.length - 1]) : 0, w = v.filter(function (x) { return last - at(x) <= LONG_MS; }), cap = s.fast ? 25 : 13, stride = s.fast ? 1 : 2, out = [];
+    while (Math.ceil(w.length / stride) > cap) stride++;
+    for (var i = w.length - 1; i >= 0; i -= stride) out.unshift(w[i]);
+    s.thin = stride > 1; return out;
+  }
+  function mosaicTimes(s) {   // the mosaic that covers the middle of the frame: the lower 48 unless the frame is over Alaska, Hawaii, the Caribbean or Guam
+    var la = s.V ? s.V.latC : NaN, lo = s.V ? s.V.lonC : NaN, sub = la > 50 && lo < -129 ? 'ALASKA' : la < 24 && lo < -150 ? 'HAWAII' : la < 21 && lo > -70 && lo < -60 ? 'CARIB' : lo > 100 ? 'GUAM' : 'CONUS', key = 'mos_' + sub, m = meta[key];
+    if (m && Date.now() - m.at < TTL) return Promise.resolve(m.v);
+    return getJson(RADAR + '/query?where=' + encodeURIComponent("idp_subset='" + sub + "'") + '&outFields=idp_validtime&returnGeometry=false&orderByFields=idp_validtime&f=json').then(function (j) {
+      var seen = {}, v = ((j && j.features) || []).map(function (f) { return +(f.attributes || {}).idp_validtime; }).filter(function (t) { if (!isFinite(t) || !t || seen[t]) return false; seen[t] = 1; return true; }).sort(function (a, b) { return a - b; });
+      if (v.length < 4) throw new Error('no mosaic frames listed');
+      meta[key] = { at: Date.now(), v: v }; return v; });
+  }
   function frameTimes(s) {
-    var b = baseOf(s.base);
-    if (isL3(s)) return l3Times(siteOf(s).id, b[5]).then(function (v) { return v.slice(s.fast ? -12 : -7).map(function (x) { return { sat: null, rad: null, site: x.t, key: x.key, at: x.t }; }); });
-    if (isSite(s)) return siteTimes(siteOf(s).id, b[4]).then(function (v) { return v.slice(s.fast ? -12 : -7).map(function (t) { return { sat: null, rad: null, site: t, at: t }; }); });
-    if (s.base === 'radar') return radarTimes().then(function (e) { var out = []; for (var k = s.fast ? 12 : 6; k >= 0; k--) { var t = e[1] - k * (s.fast ? 300000 : 600000); if (t >= e[0]) out.push({ sat: null, rad: t, at: t }); } return out; });
+    var b = baseOf(s.base), rad = function (t) { return { sat: null, rad: t, at: t }; };
+    s.own = false;
+    if (isL3(s)) return l3Times(siteOf(s).id, b[5]).then(function (v) { return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, key: x.key, at: x.t }; }); });
+    if (isSite(s)) return siteTimes(siteOf(s).id, b[4]).then(function (v) { return scansFor(s, v, function (t) { return t; }).map(function (t) { return { sat: null, rad: null, site: t, at: t }; }); });
+    if (s.base === 'radar') {
+      // by the clock: the hour it always was, and what a two-hour loop falls back to (90 minutes, short of the dropped times) if the frame list does not answer
+      var stepped = function (span) { return radarTimes().then(function (e) { var out = [], step = s.fast ? 300000 : 600000; for (var k = Math.round(span / step); k >= 0; k--) { var t = e[1] - k * step; if (t >= e[0]) out.push(rad(t)); } return out; }); };
+      if (!s.long) return stepped(3600000);
+      return mosaicTimes(s).then(function (v) { var out = scansFor(s, v, function (t) { return t; }).map(rad); s.own = true; return out; }, function () { s.thin = false; return stepped(90 * 60000); });
+    }
     return Promise.all([satTimes(), s.overlay ? radarTimes().catch(function () { return null; }) : null]).then(function (res) {
       var last = res[0][b[3]], e = res[1], out = []; if (!last) throw new Error('no satellite times');
       for (var k = s.fast ? 12 : 6; k >= 0; k--) { var t = last - k * (s.fast ? 300000 : 900000); out.push({ sat: t, rad: e ? Math.max(e[0], Math.min(e[1], t)) : null, at: t }); }
@@ -14997,6 +15027,7 @@ var HRMAP = (function () {
       else if (b.hasAttribute('data-s')) { s.site = +b.getAttribute('data-s'); show(k); }
       else if (b.hasAttribute('data-w')) { s.weak = !s.weak; show(k); }
       else if (b.hasAttribute('data-f')) { s.fast = !s.fast; lsSet('hr_fast', s.fast ? '1' : '0'); show(k); }
+      else if (b.hasAttribute('data-g')) { s.long = !s.long; lsSet('hr_long', s.long ? '1' : '0'); show(k); }
       else if (b.hasAttribute('data-v')) { var nv = b.getAttribute('data-v'); if (nv === 'us') s.view = 'us'; else { s.view = 'loc'; s.half = HALF[nv]; } s.off = [0, 0]; show(k, true); }
       else if (b.hasAttribute('data-z')) { var z = b.getAttribute('data-z'); if (z === 'home') { s.off = [0, 0]; show(k, true); } else zoomStep(k, z === 'in' ? 1 : -1); }
       else if (b.hasAttribute('data-play')) { if (s.timer || s.loading) stop(k, true); else play(k); }
@@ -15015,7 +15046,8 @@ var HRMAP = (function () {
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
       (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
-    el.querySelector('.hr-views').innerHTML = VIEWS.map(function (v) { return chip(v[1] + (v[2] ? ', ' + v[2] * 2 + ' mi' : ''), v[2] ? s.V.v !== 'us' && Math.abs(s.V.half - v[2]) < v[2] * 0.04 && !s.off[0] && !s.off[1] : s.V.v === 'us', 'data-v="' + v[0] + '"' + ((v[2] && !has) || (!v[2] && isSite(s)) ? ' disabled' : '')); }).join('') + chip('Every frame', s.fast, 'data-f="1" title="Loop every frame the source publishes, over about an hour"');
+    el.querySelector('.hr-views').innerHTML = VIEWS.map(function (v) { return chip(v[1] + (v[2] ? ', ' + v[2] * 2 + ' mi' : ''), v[2] ? s.V.v !== 'us' && Math.abs(s.V.half - v[2]) < v[2] * 0.04 && !s.off[0] && !s.off[1] : s.V.v === 'us', 'data-v="' + v[0] + '"' + ((v[2] && !has) || (!v[2] && isSite(s)) ? ' disabled' : '')); }).join('') + chip('Every frame', s.fast, 'data-f="1" title="Loop every frame the source publishes' + (baseOf(s.base)[3] || !s.long ? ', over about an hour' : ' in the loop; without it, every other one') + '"') +
+      (baseOf(s.base)[3] ? '' : chip('2 hours', s.long, 'data-g="1" title="Loop the last two hours, or as far back as the source keeps. Off: the last hour."'));
     el.querySelector('[data-play]').textContent = s.timer ? 'Pause' : s.loading ? (s.prog || 'Loading…') : 'Play loop';
   }
 
@@ -15401,7 +15433,7 @@ var HRMAP = (function () {
     var det = el.querySelector('.regmap-detail'), dark = false;
     try { dark = s.base === 'vis' && currentLat && ASTRO.sunPosition(f.at, +currentLat, +currentLon).trueElev < -2; } catch (e) { dark = false; }
     det.textContent = dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
-      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? ', one per radar scan.' + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.')) +
+      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
       (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '');
@@ -15421,13 +15453,14 @@ var HRMAP = (function () {
     });
     label(k);
   }
-  function play(k) {   // the loop is fetched at a lighter size so seven frames fit in a tablet's memory
+  function loopSize(n) { return n > 16 ? [960, 614] : n > 8 ? [1120, 717] : [1400, 896]; }   // 25 frames at 960 hold about what 13 did at 1120 (v3.91.0)
+  function play(k) {   // the loop is fetched at a lighter size so its frames fit in a tablet's memory
     futClear(k);
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el.querySelector('.hr-layers'), my = s.seq;
     if (!s.frames.length) return;
     s.loading = true; s.tok = (s.tok || 0) + 1; bar(k);
     // longer loops are fetched a little smaller so they still fit in a tablet's memory, and four at a time so the source is not flooded
-    var size = s.frames.length > 8 ? [1120, 717] : [1400, 896], sets0 = new Array(s.frames.length), next = 0, done = 0;
+    var size = loopSize(s.frames.length), sets0 = new Array(s.frames.length), next = 0, done = 0;
     var worker = function () { if (my !== s.seq || !s.loading || next >= s.frames.length) return Promise.resolve(); var i = next++; return load(k, s.frames[i], size).then(function (r) { sets0[i] = r; done++; s.prog = 'Loading ' + done + ' of ' + s.frames.length; if (s.loading && my === s.seq) el.querySelector('[data-play]').textContent = s.prog; return worker(); }); };
     s.prog = 'Loading 0 of ' + s.frames.length;
     Promise.all([worker(), worker(), worker(), worker()]).then(function () { return sets0; }).then(function (sets) {
@@ -15442,14 +15475,14 @@ var HRMAP = (function () {
     sets.forEach(function (r) { var g = document.createElement('div'); g.className = 'hr-frame'; g.style.visibility = 'hidden'; r.els.forEach(function (im) { g.appendChild(im); }); box.appendChild(g); });
     var tick = function () { var kids = box.children; for (var i = 0; i < kids.length; i++) kids[i].style.visibility = i === s.idx ? 'visible' : 'hidden'; s.cur = sets[s.idx].els; s.curLtg = sets[s.idx].ltg; label(k); };
     s.idx = Math.max(0, Math.min(i0 || 0, sets.length - 1)); tick(); var hold = 0;
-    s.timer = setInterval(function () { if (s.idx === s.frames.length - 1 && hold++ < 3) return; hold = 0; s.idx = (s.idx + 1) % s.frames.length; tick(); }, s.frames.length > 8 ? 280 : 450);
+    s.timer = setInterval(function () { if (s.idx === s.frames.length - 1 && hold++ < 3) return; hold = 0; s.idx = (s.idx + 1) % s.frames.length; tick(); }, s.frames.length > 16 ? 200 : s.frames.length > 8 ? 280 : 450);
   }
   /* v3.64.0: a zoom or a move while a loop plays. The loop keeps running on the frames in hand, magnified, while the same
      frames are fetched for the new view; when every one is in, they take over at the frame being shown. If any is
      missing, the magnified loop simply stays. Another zoom, Pause or a change of imagery drops this fetch. */
   function reloop(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-layers'), my = s.seq, frames = s.frames, n = frames.length; if (!box || !n) return;
-    var size = n > 8 ? [1120, 717] : [1400, 896], sets0 = new Array(n), next = 0;
+    var size = loopSize(n), sets0 = new Array(n), next = 0;
     var live = function () { return my === s.seq && !!s.timer && s.frames === frames; };
     var worker = function () { if (!live() || next >= n) return Promise.resolve(); var i = next++; return load(k, frames[i], size).then(function (r) { sets0[i] = r; return worker(); }); };
     Promise.all([worker(), worker(), worker(), worker()]).then(function () {

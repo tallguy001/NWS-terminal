@@ -10,7 +10,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.90.0';
+const VERSION = '3.91.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -69,7 +69,7 @@ function cacheFor(pathname) {
   if (pathname.startsWith('/trade-api/')) return 30;      // market prices
   if (pathname === '/api/airport-status-information') return 60;   // FAA delays change by the minute
   if (pathname.endsWith('/legend')) return 86400;
-  if (pathname.endsWith('/ImageServer') || pathname.startsWith('/geoserver/')) return 120;   // newest-frame times must stay fresh
+  if (pathname.endsWith('/ImageServer') || pathname.endsWith('/ImageServer/query') || pathname.startsWith('/geoserver/')) return 120;   // newest-frame times must stay fresh
   return 300;
 }
 
@@ -96,7 +96,7 @@ async function proxy(kind, rest, request) {
       !/^experimental\/rest\/services\/NWS_HeatRisk\/ImageServer\/(exportImage|legend)$/.test(rest) &&
       !/^raster\/rest\/services\/snow\/NOHRSC_Snow_Analysis\/MapServer\/(export|legend)$/.test(rest) &&
       !/^vector\/rest\/services\/obs\/usnic_greatlakes_ice_chart\/MapServer\/(export|legend)$/.test(rest) &&
-      !/^eventdriven\/rest\/services\/radar\/radar_base_reflectivity_time\/ImageServer(\/exportImage)?$/.test(rest) &&
+      !/^eventdriven\/rest\/services\/radar\/radar_base_reflectivity_time\/ImageServer(\/exportImage|\/query)?$/.test(rest) &&   // query: the mosaic's own frame times (v3.91.0)
       !/^tropical\/rest\/services\/tropical\/NHC_tropical_weather\/MapServer(\/\d+\/query)?$/.test(rest)) return new Response('Unsupported path', { status: 404 });   // v3.79.0: the Tropical screen
   if (kind === 'nowcoast' && rest !== 'geoserver/satellite/wms' && rest !== 'geoserver/observations/lightning_detection/ows') return new Response('Unsupported path', { status: 404 });
   if (kind === 'opengeo' && !/^geoserver\/[a-z]{4}\/ows$/.test(rest)) return new Response('Unsupported path', { status: 404 });
