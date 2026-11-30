@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.92.1';
+var APP_VERSION = '3.92.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10673,6 +10673,23 @@ var ROADLOOK = (function () {
   }
   return { lines: lines, far: far, minor: minor, shield: shield, usShield: usShield, shieldW: shieldW, marks: marks, main: main, markers: markers };
 })();
+/* ════ v3.92.2: names and shields keep off a map's colour key ════
+   The outlook maps (OLMAP) and the radar and satellite maps (HRMAP) placed their names and shields first and drew the colour key
+   last, bottom left, over whatever was there: a name or a shield in that corner could sit half under it (the two-row key of the
+   6 to 10 and 8 to 14 day temperature outlooks covered the most). Both now ask here before placing one.
+   The test is on the ink, not on the padded boxes the labels are spaced with: boxes that overlap are often ink that does not, and
+   a test on boxes took Baltimore off Boston's map and Chicago off Minneapolis's for standing on the key's edge.
+   - under(key, x0, x1, foot): would the key cover ink that runs from x0 to x1 and down to foot? key: [x0, top, x1] (it runs to
+     the foot of the map), or null for a map with no key. A unit of grace each way: ink that only meets the key's edge stays.
+   - name(key, name, x, y, tw, side, fs): a place name of size fs set beside its dot at x, y, to the right (side 1) or the left
+     (-1), tw wide. Its baseline is 4 below the dot's centre and a descender (g j p q y) hangs about a quarter of the size below
+     that. The dot itself is not tested: a name that is clear of the key is worth more with its dot hidden than not at all.
+   - shield(key, box): a route shield, from the box ROADLOOK.markers spaces it with (about 4 of air each side, 2 above and below). */
+var MAPKEY = {
+  under: function (key, x0, x1, foot) { return !!key && x1 > key[0] + 1 && x0 < key[2] - 1 && foot > key[1] + 1; },
+  name: function (key, name, x, y, tw, side, fs) { return MAPKEY.under(key, side > 0 ? x + 6 : x - 6 - tw, side > 0 ? x + 6 + tw : x - 6, y + 4 + (/[gjpqy]/.test(name) ? 0.24 * fs : 0)); },
+  shield: function (key, bx) { return MAPKEY.under(key, bx[0] + 3.5, bx[2] - 3.5, bx[3] - 1.5); }
+};
 var REGMAP = (function () {
   var RANGES = [[60, '60 mi'], [120, '120 mi'], [200, '200 mi']];
   /* v3.26.0: every map is either Current (observed) or Forecast. The two sides have their own sidebar entry, their own
@@ -14281,6 +14298,15 @@ var OLMAP = (function () {
       if (!seen[it.s.label]) { seen[it.s.label] = 1; legend.push([it.s.hatch ? '#555B66' : it.s.fill, it.s.label]); }
     });
     o.push('</g>');
+    /* v3.92.2: the colour key (or the "no areas" note) is laid out here, before the names and shields are placed, so that they
+       can keep off it (MAPKEY). It was laid out last and drawn over whatever was there. */
+    var keyRows = null, keyW, keyH, note = '';
+    if (legend.length) {
+      keyRows = [[]]; var rw = 0, maxW = W - 44;
+      legend.forEach(function (e) { var w = e[1].length * 6.7 + 28; if (rw + w > maxW && keyRows[keyRows.length - 1].length) { keyRows.push([]); rw = 0; } keyRows[keyRows.length - 1].push([e, w]); rw += w; });
+      keyW = Math.max.apply(null, keyRows.map(function (r) { return r.reduce(function (a, x) { return a + x[1]; }, 0); })) + 10; keyH = keyRows.length * 18 + 10;
+    } else { note = String(meta.LABEL || meta.OUTLOOK || 'No areas outlined'); keyW = Math.round(note.length * 8.2 + 30); keyH = 34; }
+    var keyY = H - 12 - keyH, keyBox = [12, keyY, 12 + keyW];
     if (bm) o.push(BASEMAP.top(bm));
     if (region) o.push('<path d="' + shapesPath(geo, geo.counties, proj, nearby) + '" style="fill:none;stroke:rgba(255,255,255,0.16);stroke-width:0.6;stroke-linejoin:round;pointer-events:none"></path>');
     o.push('<path d="' + landD + '" style="fill:none;stroke:rgba(255,255,255,0.72);stroke-width:' + (region ? 1.5 : 1) + ';stroke-linejoin:round;pointer-events:none"></path>');
@@ -14318,12 +14344,13 @@ var OLMAP = (function () {
       if (x < 14 || x > W - 14 || y < 86 || y > H - 44) continue;
       if (hx != null && Math.abs(x - hx) < 8 && Math.abs(y - hy) < 8) continue;   // the loaded place gets its own marker
       var right = [x - 5, y - 10, x + w + 4, y + 10], leftB = [x - w - 4, y - 10, x + 5, y + 10], side = 0;   // label to the right of the dot, or to the left when that is taken
-      if (x + w <= W - 6 && !hitB(right)) side = 1; else if (x - w >= 8 && !hitB(leftB)) side = -1; else continue;
+      if (x + w <= W - 6 && !hitB(right) && !MAPKEY.name(keyBox, c[0], x, y, w - 10, 1, fs)) side = 1; else if (x - w >= 8 && !hitB(leftB) && !MAPKEY.name(keyBox, c[0], x, y, w - 10, -1, fs)) side = -1; else continue;
       cityBoxes.push(side > 0 ? right : leftB); shownC++;
       o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1;pointer-events:none"></circle><text x="' + (x + side * 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
              ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';text-anchor:' + (side > 0 ? 'start' : 'end') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(c[0]) + '</text>');
     }
-    o.push(ROADLOOK.markers(cand, { max: 16, hit: hitB, take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));   // v3.92.1: shields in place of the "I-94" and "US 151" tags
+    o.push(ROADLOOK.markers(cand, { max: 16, hit: function (b) { return hitB(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));   // v3.92.1: shields in place of the "I-94" and "US 151" tags
+    cityBoxes.push([keyBox[0], keyBox[1] + 2, keyBox[2], H]);   // lake and sea names keep off the key too (their boxes carry about 2 of air below the ink)
     if (bm) o[lblAt] = BASEMAP.labels(bm, W, H, cityBoxes, F);
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
     if (hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
@@ -14334,17 +14361,13 @@ var OLMAP = (function () {
     var sub = NAMES[k] + (when(meta) ? ' · ' + when(meta) : ''), tw = Math.min(W - 24, Math.max(prod.title.length * 11.5 + 36, sub.length * 7.3 + 30));
     o.push('<rect x="12" y="12" width="' + R(tw) + '" height="60" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
     o.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(prod.title) + '</text><text x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(sub) + '</text>');
-    // legend, wrapped into rows
-    if (legend.length) {
-      var rows = [[]], rw = 0, maxW = W - 44;
-      legend.forEach(function (e) { var w = e[1].length * 6.7 + 28; if (rw + w > maxW && rows[rows.length - 1].length) { rows.push([]); rw = 0; } rows[rows.length - 1].push([e, w]); rw += w; });
-      var boxW = Math.max.apply(null, rows.map(function (r) { return r.reduce(function (a, x) { return a + x[1]; }, 0); })) + 10, boxH = rows.length * 18 + 10, by = H - 12 - boxH;
-      o.push('<rect x="12" y="' + by + '" width="' + R(boxW) + '" height="' + boxH + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
-      rows.forEach(function (r, ri) { var xx = 20, yy = by + 9 + ri * 18;
+    // the key, wrapped into rows, or the note: laid out above, drawn here so it stays on top
+    if (keyRows) {
+      o.push('<rect x="12" y="' + keyY + '" width="' + R(keyW) + '" height="' + keyH + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
+      keyRows.forEach(function (r, ri) { var xx = 20, yy = keyY + 9 + ri * 18;
         r.forEach(function (x) { o.push('<rect x="' + R(xx) + '" y="' + yy + '" width="12" height="10" rx="1.5" style="fill:' + x[0][0] + ';stroke:rgba(255,255,255,0.3);stroke-width:0.5"></rect><text x="' + R(xx + 17) + '" y="' + (yy + 9) + '" style="font:500 11px ' + M + ';fill:#E6EAF2">' + esc(x[0][1]) + '</text>'); xx += x[1]; }); });
     } else {
-      var note = String(meta.LABEL || meta.OUTLOOK || 'No areas outlined'), nw = Math.round(note.length * 8.2 + 30);
-      o.push('<rect x="12" y="' + (H - 46) + '" width="' + nw + '" height="34" rx="4" style="fill:rgba(9,14,26,0.92);stroke:rgba(255,255,255,0.22);stroke-width:1"></rect><text x="27" y="' + (H - 24) + '" style="font:600 14px ' + F + ';fill:#E6EAF2">' + esc(note) + '</text>');
+      o.push('<rect x="12" y="' + keyY + '" width="' + keyW + '" height="34" rx="4" style="fill:rgba(9,14,26,0.92);stroke:rgba(255,255,255,0.22);stroke-width:1"></rect><text x="27" y="' + (H - 24) + '" style="font:600 14px ' + F + ';fill:#E6EAF2">' + esc(note) + '</text>');
     }
     o.push('</svg>');
     s.taps = taps;
@@ -15228,6 +15251,7 @@ var HRMAP = (function () {
     // on imagery the lines get a dark casing so they hold up over bright cloud
     if (ctyD) o.push('<path d="' + ctyD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.26)' : 'rgba(255,255,255,0.14)') + ';stroke-width:0.6;stroke-linejoin:round"></path>');
     var us = V.v === 'us', boxes = [], cand = {}, inView = function (x, y, m) { return x > -m && x < W + m && y > -m && y < H + m; };
+    var keyBox = !one && (!sat || s.overlay) ? [12, H - 46, 264] : null;   // v3.92.2: the colour key drawn below, which names and shields keep off (MAPKEY); a single radar's key is an image of its own
     if (ov) {   // highways: interstates everywhere, US routes on the closer frames
       var dI = '', dU = '';
       ov.roads.forEach(function (r) {
@@ -15263,7 +15287,7 @@ var HRMAP = (function () {
       if (!us && (Math.abs(c[2] - lonC) > dx || Math.abs(c[1] - latC) > dy)) continue;
       var cq = proj(c[2], c[1]), x = cq[0], y = cq[1], fs = c[3] >= 500 ? 12.5 : c[3] >= 100 ? 11.5 : 10.5, w = c[0].length * fs * 0.56 + 10;
       if (x < 14 || x + w > W - 6 || y < 86 || y > H - 44) continue;
-      var bx = [x - 9, y - 11, x + w + 5, y + 11]; if (hit(bx)) continue;
+      var bx = [x - 9, y - 11, x + w + 5, y + 11]; if (hit(bx) || MAPKEY.name(keyBox, c[0], x, y, w - 10, 1, fs)) continue;
       boxes.push(bx); shown++;
       o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1"></circle><text x="' + (x + 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
              ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(c[0]) + '</text>');
@@ -15271,7 +15295,7 @@ var HRMAP = (function () {
     /* v3.92.1: the regional maps' shields (ROADLOOK) in place of the "I-94" and "US 151" tags: an interstate's is blue under a
        red band, a US route's white, and each carries the number alone. They keep off the radar's own cross and name, drawn below. */
     if (one) { var rq0 = proj(one.lon, one.lat); boxes.push([rq0[0] - 8, rq0[1] - 18, rq0[0] + 44, rq0[1] + 8]); }
-    o.push(ROADLOOK.markers(cand, { max: 18, hit: hit, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
+    o.push(ROADLOOK.markers(cand, { max: 18, hit: function (b) { return hit(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
     if (hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
       o.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="1.6" style="fill:#A5D4F4"></circle>' +
