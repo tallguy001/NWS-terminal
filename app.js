@@ -455,7 +455,7 @@ var locTimezone = null; // IANA timezone e.g. 'America/New_York'
 
 function show(id) { document.getElementById(id).classList.remove('hidden'); }
 function hide(id) { document.getElementById(id).classList.add('hidden'); }
-function setStep(t) { document.getElementById('loadingSub').textContent = t; }
+function setStep(t) { document.getElementById('loadingSub').textContent = t; if (typeof LAND !== 'undefined') LAND.step(t); }
 
 // Format a Date in the location's timezone
 function fmtLocTime(d, opts) {
@@ -494,6 +494,7 @@ function switchSection(name) {
   if (name === 'satellite') name = 'radar';   // v3.44.0: one screen, Radar and satellite; old links still land
   if (name === 'forecast' && typeof RADAROV !== 'undefined') { var _rv = RADAROV._state(); if (_rv.data && Date.now() - _rv.at > 5 * 60000) RADAROV.refresh(false); }
   if (name === 'forecast' && typeof NEXTPX !== 'undefined') NEXTPX.refresh(false);   // v3.77.0: kept ten minutes
+  if (typeof LAND !== 'undefined' && LAND.on() && !LAND.leaveFor(name)) return;   // v3.92.0: the start page is up: show the loaded place, or ask for one
   if (typeof STORMZ !== 'undefined' && STORMZ.on() && !STORMZ.leaveFor(name)) return;   // v3.84.0: the Storm Zone is up: same rule as the US map
   if (typeof HOME !== 'undefined' && HOME.on() && !HOME.leaveFor(name)) return;   // the US map is up: show the loaded place, or stay if there is none
   SECTIONS.forEach(function(s) {
@@ -6157,6 +6158,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // Primary actions
   on('navHome', 'click', function () { HOME.open(); });
+  on('navStart', 'click', function () { LAND.open(); });   // v3.92.0
+  on('brandBtn', 'click', function () { LAND.open(); });
   on('fetchBtn', 'click', doFetch);
   on('refreshAllBtn', 'click', function () {
     if (_lastLoc) $('locationInput').value = _lastLoc;
@@ -6229,7 +6232,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (document.readyState === 'complete') setTimeout(warm, 1200);
   else window.addEventListener('load', function () { setTimeout(warm, 1200); });
 
-  // Boot: a deep link opens its place; otherwise the US map (v3.42.0). The last place is marked on the map, one tap away.
+  // Boot: a deep link opens its place; otherwise the start page (v3.92.0; the US map from v3.42.0 until then, now at #us).
   _serverCfgP = loadServerConfig();
   renderEmptyRecents();
   var boot = readHash();
@@ -6239,7 +6242,8 @@ document.addEventListener('DOMContentLoaded', function () {
   else if (startLoc) {
     $('locationInput').value = startLoc;
     doFetch({ section: boot && boot.s ? boot.s : undefined });
-  } else HOME.open();
+  } else if (/^#us$/.test(location.hash)) HOME.open();
+  else LAND.open();
   window.addEventListener('hashchange', function () {
     var h = readHash();
     if (!h || !h.loc) return;
@@ -6997,9 +7001,11 @@ function renderEmptyRecents() {
 }
 
 function useMyLocation(btn) {
-  if (!navigator.geolocation) { alert('Location is not available in this browser.'); return; }
+  var onLand = typeof LAND !== 'undefined' && LAND.on();   // v3.92.0
+  if (!navigator.geolocation) { if (onLand) LAND.fail('Location is not available in this browser. Type a town or a ZIP code instead.'); else alert('Location is not available in this browser.'); return; }
   var b = btn && btn.currentTarget ? btn.currentTarget : btn;
   if (b) b.classList.add('busy');
+  if (onLand) LAND.asking();
   navigator.geolocation.getCurrentPosition(function (pos) {
     if (b) b.classList.remove('busy');
     document.getElementById('locationInput').value =
@@ -7008,6 +7014,7 @@ function useMyLocation(btn) {
   }, function (err) {
     if (b) b.classList.remove('busy');
     var msg = err.code === 1 ? 'Location permission was denied. Enable it for this site in Settings, or type a city.' : 'Could not determine your location. Try typing a city or ZIP.';
+    if (typeof LAND !== 'undefined' && LAND.on()) { LAND.fail(msg); return; }
     document.getElementById('errorEl').textContent = msg;
     show('errorEl');
   }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
@@ -7049,10 +7056,11 @@ async function doFetch(opts) {
   var soft = !!opts.soft && sameLoc && !document.getElementById('resultsEl').classList.contains('hidden');
   var targetSection = opts.section || (sameLoc ? _currentSection : 'forecast');
 
+  var fromLand = typeof LAND !== 'undefined' && LAND.on();   // v3.92.0: asked from the start page, which stays up and says what is happening until the place is ready
   if (typeof HOME !== 'undefined') HOME.off();
   if (typeof STORMZ !== 'undefined') STORMZ.off();   // v3.84.0
   hide('emptyEl'); hide('errorEl');
-  if (!soft) { hide('resultsEl'); show('loadingEl'); }
+  if (!soft) { hide('resultsEl'); if (fromLand) LAND.wait(loc); else show('loadingEl'); }
   else { var _fc = document.getElementById('freshChip'); if (_fc) _fc.classList.add('refreshing'); }
   _lazyDone = {}; _hourlyPending = false;
   if (!soft) { _secStamp = {}; _nowObs = null; paintSectionAges(); }
@@ -7338,6 +7346,7 @@ async function doFetch(opts) {
     hide('loadingEl');
     if (typeof HOME !== 'undefined') HOME.off();
     if (typeof STORMZ !== 'undefined') STORMZ.off();
+    if (typeof LAND !== 'undefined') LAND.off();
     show('resultsEl');
     switchSection(targetSection);
     _lastLoc = loc;
@@ -7347,6 +7356,7 @@ async function doFetch(opts) {
   } catch(err) {
     if (_stale()) return;   // a newer search owns the screen now
     hide('loadingEl');
+    if (fromLand && typeof LAND !== 'undefined' && LAND.on()) { LAND.fail(err.message, loc); return; }   // v3.92.0: said beside the box it was typed in
     document.getElementById('errorEl').innerHTML = '<b>That location could not be loaded.</b> ' + esc(err.message) +
       ' <button type="button" class="btn-link" onclick="openStatus()">Check data sources</button> · <button type="button" class="btn-link" onclick="HOME.open()">Back to the US map</button>';
     show('errorEl');
@@ -7367,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.91.1';
+var APP_VERSION = '3.92.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -18276,6 +18286,14 @@ var USNOW = (function () {
     if (on.warn) need('warn', 5 * MIN, loadWarn, force);
     need('places', 10 * MIN, loadPlaces, force || !S.d.places || S.d.places.sig !== placeSig());
   }
+  /* v3.92.0: the start page's small map. The outlines, the newest radar picture and the fronts, through this map's own loaders and
+     caches, so opening the US map afterwards asks for nothing twice. Resolves with whatever loaded; only the outlines are needed. */
+  function mini() {
+    return base().then(function (B) {
+      return Promise.all([need('sfc', 30 * MIN, loadSfc), need('radar', 5 * MIN, loadRadar)]).then(function () {
+        return { W: W, H: H, V: B.V, landD: B.landD, sfc: S.d.sfc || null, radar: S.d.radar || null }; });
+    });
+  }
   function show(force) {
     var root = document.getElementById('homeEl'); if (!root) return; S.on = true;
     var stage = root.querySelector('.usn-stage'); if (!S.base) stage.classList.add('is-loading');
@@ -18304,10 +18322,11 @@ var USNOW = (function () {
     var rt = null; window.addEventListener('resize', function () { if (!S.on || !S.base) return; clearTimeout(rt); rt = setTimeout(draw, 180); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  return { show: show, leave: leave, remember: remember, touch: touch, _state: S, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
+  return { show: show, leave: leave, remember: remember, touch: touch, mini: mini, _state: S, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
 })();
 
-/* The opening page (v3.42.0). The app opens on the US map; a deep link (#loc=...) still goes straight to its place.
+/* The US map (v3.42.0). It was the opening page until v3.92.0; the start page (LAND, below) is now, and the map has an
+   address of its own, #us, which opens it directly and stays in the address bar while it is up.
    Home sits beside the results, not inside them: leaving it for a section shows the place that was last loaded, and
    with no place loaded yet a section has nothing to show, so the map stays and says so. */
 var HOME = (function () {
@@ -18316,11 +18335,12 @@ var HOME = (function () {
     if (v) Array.prototype.forEach.call(document.querySelectorAll('.nav-item[data-section]'), function (x) { x.classList.remove('active'); x.removeAttribute('aria-current'); }); }
   function open() {
     if (typeof STORMZ !== 'undefined') STORMZ.off();   // v3.84.0
+    if (typeof LAND !== 'undefined') LAND.off();   // v3.92.0
     isOn = true; _fetchSeq++;   // a place still loading no longer owns the screen
     var fb = document.getElementById('fetchBtn'); if (fb && fb.disabled) { fb.disabled = false; if (fb.dataset.label) { fb.innerHTML = fb.dataset.label; delete fb.dataset.label; } }
     ['resultsEl', 'loadingEl', 'errorEl', 'emptyEl', 'homePick'].forEach(hide); show('homeEl'); navMark(true);
     var sb = document.getElementById('sidebar'); if (sb) sb.classList.remove('open');
-    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ }
+    try { history.replaceState(null, '', location.pathname + location.search + '#us'); } catch (e) { /* the address keeps its place */ }
     USNOW.show(); window.scrollTo(0, 0);
   }
   function off() { if (!isOn) return; isOn = false; hide('homeEl'); hide('homePick'); navMark(false); USNOW.leave(); }
@@ -18337,6 +18357,233 @@ var HOME = (function () {
     return false;
   }
   return { open: open, off: off, on: function () { return isOn; }, leaveFor: leaveFor };
+})();
+
+/* ════ The start page (v3.92.0) ════
+   What a visitor sees when the address names no place: one sentence to finish ("Weather for ..."), the country's radar and fronts
+   right now, and the six ways in, named as the tabs are. Its markup is in index.html (#landEl) and it is on screen when <html>
+   has the class "landing", which also hides the app shell; a line in <head> sets that class before first paint.
+   - The box takes what the place switcher takes (city and state, ZIP, airport code) and hands it to doFetch(). While the place
+     loads the page stays up and says what is happening; a failure is said beside the box, not on an empty screen.
+   - As a town is typed, matching US places are listed (Open-Meteo's place search, the app's second geocoder; the first, Nominatim,
+     does not allow search-as-you-type). Picking one fills the box and goes. The list is a help, never a gate: Enter sends what was typed.
+   - A returning visitor finds the last place already in the box, and saved and recent places under it.
+   - The lines under "What's inside" open that section: for the place loaded, else the last place, else they turn the sentence into
+     "Radar for ..." and wait for a place. Storms and the US map need no place.
+   - The small map is USNOW's own data (USNOW.mini), so the US map opens from it without asking for anything twice. */
+var LAND = (function () {
+  var isOn = false, busy = false, intent = '', seedQ = '', seedV = '', mapAt = 0, mapTry = 0, nStorms = 0, warm = false;
+  var sug = { seq: 0, timer: null, items: [], at: -1, open: false };
+  var WORD = { forecast: 'Weather', radar: 'Radar', regional: 'Maps', hourly: 'Forecast' };
+  var GO = { forecast: 'Show the weather', radar: 'Show the radar', regional: 'Show the maps', hourly: 'Show the forecast' };
+  var TRY = ['Chicago, IL', 'Denver, CO', 'Miami, FL', 'Boston, MA', 'Seattle, WA'];
+  var ABBR = (function () { var o = {}; ('Alabama:AL,Alaska:AK,Arizona:AZ,Arkansas:AR,California:CA,Colorado:CO,Connecticut:CT,Delaware:DE,District of Columbia:DC,Florida:FL,Georgia:GA,Hawaii:HI,Idaho:ID,Illinois:IL,Indiana:IN,Iowa:IA,Kansas:KS,' +
+    'Kentucky:KY,Louisiana:LA,Maine:ME,Maryland:MD,Massachusetts:MA,Michigan:MI,Minnesota:MN,Mississippi:MS,Missouri:MO,Montana:MT,Nebraska:NE,Nevada:NV,New Hampshire:NH,New Jersey:NJ,New Mexico:NM,New York:NY,North Carolina:NC,' +
+    'North Dakota:ND,Ohio:OH,Oklahoma:OK,Oregon:OR,Pennsylvania:PA,Rhode Island:RI,South Carolina:SC,South Dakota:SD,Tennessee:TN,Texas:TX,Utah:UT,Vermont:VT,Virginia:VA,Washington:WA,West Virginia:WV,Wisconsin:WI,Wyoming:WY')
+    .split(',').forEach(function (p) { var kv = p.split(':'); o[kv[0]] = kv[1]; }); return o; })();
+  function el(id) { return document.getElementById(id); }
+  function html() { return document.documentElement; }
+  function isLatLon(q) { return /^-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$/.test(String(q || '').trim()); }
+
+  /* ---------- what the page says ---------- */
+  function say(text, bad) {
+    var m = el('ldMsg'); if (!m) return;
+    m.textContent = text || ''; m.classList.toggle('hidden', !text); m.classList.toggle('is-bad', !!bad); m.setAttribute('role', bad ? 'alert' : 'status');
+  }
+  function setBusy(v) { busy = !!v; ['ldGo', 'ldGeo'].forEach(function (id) { var b = el(id); if (b) b.disabled = busy; }); if (!busy) { var g = el('ldGeo'); if (g) g.classList.remove('busy'); } }
+  function word() {   // the sentence and its button follow the section asked for
+    var w = el('ldWord'), go = el('ldGo'), want = WORD[intent] || WORD.forecast; if (go) go.textContent = GO[intent] || GO.forecast;
+    if (!w || w.textContent === want) return;
+    w.classList.add('is-swap'); setTimeout(function () { w.textContent = want; w.classList.remove('is-swap'); }, 150);
+  }
+  function fit() {   // a long name is set smaller, so the whole of it stays in view
+    var inp = el('ldInput'); if (!inp) return; inp.style.removeProperty('font-size');
+    var max = parseFloat(getComputedStyle(inp).fontSize) || 48, w = inp.clientWidth, sw = inp.scrollWidth;
+    if (w > 0 && sw > w + 1) inp.style.setProperty('font-size', Math.max(Math.round(max * 0.46), Math.floor(max * w / sw)) + 'px', 'important');   // important, because the stylesheet's own size is
+  }
+  function places() {   // saved and recent places for a returning visitor; a few well-known towns for a first one
+    var box = el('ldPlaces'); if (!box) return; box.textContent = '';
+    var seen = {}, items = [];
+    (typeof getFavorites === 'function' ? getFavorites() : []).forEach(function (f) { var k = String(f).toLowerCase(); if (!seen[k]) { seen[k] = 1; items.push({ q: f, name: f, fav: true }); } });
+    (typeof getRecents === 'function' ? getRecents() : []).forEach(function (r) { var k = String(r.q).toLowerCase(); if (!seen[k]) { seen[k] = 1; items.push({ q: r.q, name: r.name || r.q, fav: false }); } });
+    var mine = items.length > 0, lab = document.createElement('span'); lab.textContent = mine ? 'Your places' : 'Or try'; box.appendChild(lab);
+    (mine ? items.slice(0, 6) : TRY.map(function (t) { return { q: t, name: t.split(',')[0], fav: false }; })).forEach(function (it) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'ld-place';
+      if (it.fav) { var st = document.createElement('i'); st.setAttribute('aria-hidden', 'true'); st.textContent = '★'; b.appendChild(st); }
+      b.appendChild(document.createTextNode(it.name)); b.setAttribute('data-q', it.q); if (it.fav) b.setAttribute('data-fav', '1');
+      box.appendChild(b);
+    });
+  }
+  function seed() {   // the last place, ready in the box
+    var inp = el('ldInput'); if (!inp) return; seedQ = seedV = '';
+    var last = lsGet('nws_last', ''); if (!last) { inp.value = ''; return; }
+    var nm = last; if (isLatLon(last)) { (typeof getRecents === 'function' ? getRecents() : []).forEach(function (r) { if (r.q === last && r.name) nm = r.name; }); }
+    if (isLatLon(nm)) { inp.value = ''; return; }   // a bare pair of numbers is not a name worth showing
+    seedQ = last; seedV = nm; inp.value = nm;
+  }
+  function typed() { var inp = el('ldInput'), v = inp ? inp.value.trim() : ''; return seedQ && v === seedV ? seedQ : v; }
+
+  /* ---------- going ---------- */
+  function go(q, fav) {
+    q = String(q || '').trim(); closeList();
+    if (!q) { say('Type a town or a ZIP code first.', true); var i0 = el('ldInput'); if (i0) i0.focus(); return; }
+    if (fav && typeof favTouch === 'function') { try { favTouch(q); } catch (e) { /* the order of the favorites is a nicety */ } }
+    el('locationInput').value = q;
+    wait(q);   // said at once: doFetch waits for the server's settings before it does anything
+    doFetch(intent ? { section: intent } : {});
+  }
+  function wait(loc) { closeList(); setBusy(true); say(isLatLon(loc) ? 'Finding where you are…' : 'Finding ' + loc + '…'); }
+  function step(t) { if (isOn && busy && !/geocod/i.test(String(t))) say('Found it. Getting the forecast…'); }
+  function asking() { say('Asking your browser where you are…'); }
+  function fail(msg, loc) {
+    setBusy(false); msg = String(msg || '');
+    var text = /not found/i.test(msg) ? 'No place called “' + (loc || typed()) + '” turned up. Check the spelling, add the state, or use a ZIP code.'
+             : /weather\.gov returned 404|Unable to provide data/i.test(msg) ? 'The Weather Service has no forecast for that spot. NWS Terminal covers the United States.'
+             : loc ? 'That place did not load (' + msg.replace(/\.$/, '') + '). Try again in a moment.' : msg;
+    say(text, true);
+    var inp = el('ldInput'); if (inp && loc && !isLatLon(loc)) { try { inp.focus({ preventScroll: true }); inp.select(); } catch (e) { /* older browsers */ } }
+    return true;
+  }
+  function ask(name) {   // a section was asked for and there is no place yet: the sentence turns into the question
+    intent = WORD[name] ? name : ''; word();
+    say((WORD[intent] || 'Weather') + ' for where? Type a town or a ZIP code above.');
+    var inp = el('ldInput'); if (inp) { try { inp.focus({ preventScroll: true }); inp.select(); } catch (e) { /* older browsers */ } }
+    window.scrollTo(0, 0);
+  }
+  function leaveFor(name) {
+    if (_lastLoc) { off(); show('resultsEl'); return true; }
+    var loc = lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
+    if (loc) { intent = WORD[name] ? name : ''; word(); el('locationInput').value = loc; wait(loc); doFetch({ section: name }); return false; }
+    ask(name); return false;
+  }
+  function door(k) {
+    if (k === 'storms') { if (typeof STORMZ !== 'undefined') STORMZ.open(); return; }
+    if (k === 'us') { if (typeof HOME !== 'undefined') HOME.open(); return; }
+    if (_lastLoc) { off(); show('resultsEl'); switchSection(k); return; }   // a place is loaded behind the page: straight to it
+    leaveFor(k);
+  }
+
+  /* ---------- places that match what is being typed ---------- */
+  function closeList() {
+    clearTimeout(sug.timer); sug.seq++; sug.items = []; sug.at = -1; sug.open = false;
+    var ul = el('ldList'), inp = el('ldInput'); if (ul) { ul.classList.add('hidden'); ul.textContent = ''; }
+    if (inp) { inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); }
+  }
+  function mark(i) {
+    var ul = el('ldList'), inp = el('ldInput'); sug.at = i;
+    Array.prototype.forEach.call(ul.children, function (li, k) { li.setAttribute('aria-selected', k === i ? 'true' : 'false'); if (k === i && li.scrollIntoView) { try { li.scrollIntoView({ block: 'nearest' }); } catch (e) { /* older browsers */ } } });
+    if (i >= 0) inp.setAttribute('aria-activedescendant', 'ldOpt' + i); else inp.removeAttribute('aria-activedescendant');
+  }
+  function list(items) {
+    var ul = el('ldList'), inp = el('ldInput'); if (!ul || !inp) return; sug.items = items; sug.at = -1; ul.textContent = '';
+    if (!items.length) { closeList(); return; }
+    items.forEach(function (it, i) {
+      var li = document.createElement('li'); li.className = 'ld-opt'; li.id = 'ldOpt' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false'); li.setAttribute('data-i', i);
+      li.appendChild(document.createTextNode(it.label)); if (it.note) { var sm = document.createElement('small'); sm.textContent = it.note; li.appendChild(sm); }
+      ul.appendChild(li);
+    });
+    ul.classList.remove('hidden'); sug.open = true; inp.setAttribute('aria-expanded', 'true');
+  }
+  function lookup(q) {
+    var mine = ++sug.seq, ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, kill = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;
+    fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=10&countryCode=US&language=en&format=json', ctl ? { signal: ctl.signal } : {})
+      .then(function (r) { return r.ok ? r.json() : { results: [] }; })
+      .then(function (j) {
+        if (kill) clearTimeout(kill); if (mine !== sug.seq || !isOn) return;
+        var rows = (j.results || []).filter(function (x) { return x && x.name && x.country_code === 'US' && ABBR[x.admin1]; }), towns = rows.filter(function (x) { return /^PPL/.test(x.feature_code || ''); });
+        if (towns.length) rows = towns;
+        var seen = {}, out = [];
+        rows.forEach(function (x) { var label = x.name + ', ' + ABBR[x.admin1], k = label.toLowerCase(); if (seen[k]) { seen[k].twin = true; return; } var it = { label: label, q: label, county: x.admin2 || '' }; seen[k] = it; out.push(it); });
+        out = out.slice(0, 6); out.forEach(function (it) { if (it.twin && it.county) it.note = it.county; });
+        list(out);
+      }, function () { if (kill) clearTimeout(kill); /* no list this time; Enter still sends what was typed */ });
+  }
+  function onType() {
+    var inp = el('ldInput'), v = inp.value.trim(); fit();
+    if (!el('ldMsg').classList.contains('hidden') && !busy) say('');
+    clearTimeout(sug.timer);
+    if (v.length < 3 || /^\d/.test(v) || isLatLon(v) || (seedQ && v === seedV)) { closeList(); return; }   // a ZIP or a pair of numbers needs no list
+    sug.timer = setTimeout(function () { lookup(v); }, 220);
+  }
+  function onKey(e) {
+    var k = e.key;
+    if (k === 'Enter') { e.preventDefault(); if (busy) return;
+      /* The match that is marked; with none marked, the first one when it begins with what was typed ("ocono" then Enter is Oconomowoc, WI:
+         sent as typed, half a name can land anywhere). With no list, or a list that is not about this text, what was typed goes as it is. */
+      var it = sug.open && sug.at >= 0 ? sug.items[sug.at] : null, tv = typed().toLowerCase();
+      if (!it && sug.open && sug.items[0] && tv && sug.items[0].label.toLowerCase().indexOf(tv) === 0) it = sug.items[0];
+      if (it) { el('ldInput').value = it.label; fit(); go(it.q); } else go(typed()); return; }
+    if (k === 'Escape') { if (sug.open) { e.preventDefault(); closeList(); } return; }
+    if ((k === 'ArrowDown' || k === 'ArrowUp') && sug.open && sug.items.length) { e.preventDefault(); var nI = sug.at + (k === 'ArrowDown' ? 1 : -1); if (nI >= sug.items.length) nI = 0; if (nI < -1) nI = sug.items.length - 1; mark(nI); }
+  }
+
+  /* ---------- the country right now ---------- */
+  function map() {
+    var host = el('ldMap'); if (!host || typeof USNOW === 'undefined' || !USNOW.mini) return;
+    if (mapAt && Date.now() - mapAt < 5 * 60000) return;
+    var mine = (mapAt = Date.now());
+    USNOW.mini().then(function (m) {
+      if (mine !== mapAt) return;
+      var T = USNOW._t, proj = m.V.proj, head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + m.W + ' ' + m.H + '" aria-hidden="true">';
+      host.querySelector('.ld-land').innerHTML = head + '<path d="' + m.landD + '"></path></svg>';
+      if (m.radar && m.radar.im && m.radar.im.src) {
+        var im = new Image(), rh = host.querySelector('.ld-radar'); im.alt = ''; im.decoding = 'async';
+        im.onload = function () { rh.textContent = ''; rh.appendChild(im); host.classList.add('has-radar'); }; im.src = m.radar.im.src;
+      }
+      if (m.sfc) {
+        var o = [], near = function (q) { return q[0] > -60 && q[0] < m.W + 60 && q[1] > -60 && q[1] < m.H + 60; };
+        m.sfc.fronts.forEach(function (f) { if (f.k === 'TROF') return;   // the fronts only: troughs make a small map busy
+          var pts = f.pts.map(function (q) { return proj(q[1], q[0]); }); if (pts.some(near)) o.push(T.frontSvg(f.k, T.spline(pts, 8), 1.25)); });
+        [['H', m.sfc.highs, '#60A5FA'], ['L', m.sfc.lows, '#F87171']].forEach(function (g) { (g[1] || []).forEach(function (c) { var q = proj(c.lo, c.la); if (q[0] < 26 || q[0] > m.W - 26 || q[1] < 30 || q[1] > m.H - 14) return;
+          o.push('<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 8).toFixed(1) + '" style="font:800 23px Public Sans, system-ui, sans-serif;fill:' + g[2] + ';text-anchor:middle;paint-order:stroke;stroke:var(--ld-halo);stroke-width:4px;stroke-linejoin:round">' + g[0] + '</text>'); }); });
+        host.querySelector('.ld-fronts').innerHTML = head + o.join('') + '</svg>'; host.classList.add('has-fronts');
+      }
+      var cap = [], at = function (ms, mins) { var f = { hour: 'numeric', timeZoneName: 'short' }; if (mins) f.minute = '2-digit'; return new Date(ms).toLocaleTimeString('en-US', f); };
+      if (m.radar && m.radar.t) cap.push('Radar at ' + at(+m.radar.t, true) + '.');
+      if (m.sfc && isFinite(m.sfc.valid)) cap.push('Fronts from the Weather Prediction Center’s ' + at(m.sfc.valid, false) + ' analysis.');
+      var c = el('ldCap'); if (c && cap.length) c.textContent = cap.join(' ');
+      if (!m.radar && mapTry < 2) { mapTry++; setTimeout(function () { if (isOn) { mapAt = 0; map(); } else mapAt = 0; }, 20000); }   // NOAA's radar picture comes back empty now and then: asked for again, twice at most
+      else if (m.radar) mapTry = 0;
+    }, function () { mapAt = 0; /* the page works without its map */ });
+  }
+  function storms(n) { nStorms = n || 0; var s = el('ldStorms'); if (s) s.textContent = nStorms ? nStorms + (nStorms === 1 ? ' storm' : ' storms') + ' right now' : ''; }
+
+  /* ---------- on and off ---------- */
+  function open() {
+    if (typeof STORMZ !== 'undefined') STORMZ.off();
+    if (typeof HOME !== 'undefined') HOME.off();
+    _fetchSeq++;   // a place still loading no longer owns the screen
+    var fb = el('fetchBtn'); if (fb && fb.disabled) { fb.disabled = false; if (fb.dataset.label) { fb.innerHTML = fb.dataset.label; delete fb.dataset.label; } }
+    ['resultsEl', 'loadingEl', 'errorEl', 'emptyEl', 'homePick'].forEach(hide);
+    var sb = el('sidebar'); if (sb) sb.classList.remove('open');
+    isOn = true; intent = ''; html().classList.add('landing');
+    if (!warm) { warm = true; try { var pc = document.createElement('link'); pc.rel = 'preconnect'; pc.href = 'https://geocoding-api.open-meteo.com'; pc.crossOrigin = 'anonymous'; document.head.appendChild(pc); } catch (e) { /* the first list is a little slower */ } }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ }
+    setBusy(false); say(''); seed(); places(); word(); storms(nStorms); fit(); map();
+    var v = el('ldVer'); if (v && typeof APP_VERSION !== 'undefined') v.textContent = 'Version ' + APP_VERSION;
+    window.scrollTo(0, 0);
+    if (window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches) { var inp = el('ldInput'); try { inp.focus({ preventScroll: true }); inp.select(); } catch (e) { /* older browsers */ } }   // a keyboard is at hand: type at once. On a touch screen the keyboard would cover the page.
+  }
+  function off() { if (!isOn && !html().classList.contains('landing')) return; isOn = false; html().classList.remove('landing'); closeList(); setBusy(false); say(''); }
+
+  function init() {
+    var inp = el('ldInput'); if (!inp) return;
+    inp.addEventListener('input', onType); inp.addEventListener('keydown', onKey);
+    inp.addEventListener('focus', function () { if (seedQ && inp.value === seedV) { try { inp.select(); } catch (e) { /* older browsers */ } } });
+    inp.addEventListener('blur', function () { setTimeout(closeList, 160); });
+    var ul = el('ldList');
+    ul.addEventListener('mousedown', function (e) { e.preventDefault(); });   // the box keeps the focus while a match is chosen
+    ul.addEventListener('click', function (e) { var li = e.target.closest ? e.target.closest('.ld-opt') : null; if (!li) return; var it = sug.items[+li.getAttribute('data-i')]; if (!it) return; inp.value = it.label; fit(); go(it.q); });
+    el('ldGo').addEventListener('click', function () { if (!busy) go(typed()); });
+    el('ldGeo').addEventListener('click', function (e) { if (!busy) useMyLocation(e); });
+    el('ldPlaces').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('.ld-place') : null; if (!b || busy) return; inp.value = b.textContent.replace(/^★/, ''); seedQ = seedV = ''; fit(); go(b.getAttribute('data-q'), b.getAttribute('data-fav') === '1'); });
+    el('ldRows').addEventListener('click', function (e) { var r = e.target.closest ? e.target.closest('.ld-row') : null; if (r && !busy) door(r.getAttribute('data-door')); });
+    el('ldMapBtn').addEventListener('click', function () { if (typeof HOME !== 'undefined') HOME.open(); });
+    el('ldSettings').addEventListener('click', function () { if (typeof openDrawer === 'function') openDrawer(); });
+    var rt = null; window.addEventListener('resize', function () { if (!isOn) return; clearTimeout(rt); rt = setTimeout(fit, 150); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  return { open: open, off: off, on: function () { return isOn; }, leaveFor: leaveFor, ask: ask, wait: wait, step: step, asking: asking, fail: fail, storms: storms };
 })();
 
 /* PICK (v3.43.0): one menu for a long list of choices.
@@ -18422,7 +18669,7 @@ var PLACESW = (function () {
     b.addEventListener('click', function () { if (isOpen()) close(true); else open(); });
     el('placeClose').addEventListener('click', function () { close(true); });
     s.addEventListener('click', function (e) { if (e.target === s) close(true); });
-    ['navHome', 'placesBtn'].forEach(function (id) { var x = el(id); if (x) x.addEventListener('click', function () { close(false); }); });
+    ['navHome', 'placesBtn', 'navStart'].forEach(function (id) { var x = el(id); if (x) x.addEventListener('click', function () { close(false); }); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isOpen()) { e.preventDefault(); close(true); } });
     var la = document.querySelector('.loc-actions'), acts = document.querySelector('.topbar-actions');   // freshness and refresh go up beside the place
     if (la && acts) acts.insertBefore(la, acts.firstChild);
@@ -20152,6 +20399,7 @@ var STORMZ = (function () {
   }
   function open(key) {
     if (typeof HOME !== 'undefined' && HOME.on()) HOME.off();
+    if (typeof LAND !== 'undefined') LAND.off();   // v3.92.0
     S.on = true; if (typeof key === 'string') { S.key = key; S.prevCounties = null; }
     _fetchSeq++;   // a place still loading no longer owns the screen
     var fb = el('fetchBtn'); if (fb && fb.disabled) { fb.disabled = false; if (fb.dataset.label) { fb.innerHTML = fb.dataset.label; delete fb.dataset.label; } }
@@ -20185,7 +20433,8 @@ var STORMZ = (function () {
     off();
     var loc = lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
     if (loc) { el('locationInput').value = loc; doFetch({ section: name }); return false; }
-    if (typeof HOME !== 'undefined') HOME.open();
+    if (typeof LAND !== 'undefined') { LAND.open(); LAND.ask(name); }   // v3.92.0: no place yet: the start page asks for one, for that section
+    else if (typeof HOME !== 'undefined') HOME.open();
     return false;
   }
   function select(key) { loopStop(); S.key = key || ''; S.prevCounties = null; S.openDet = {}; setHash(); render(true); window.scrollTo(0, 0); refresh(false); }
@@ -20689,6 +20938,7 @@ var STORMZ = (function () {
   /* ---------- the badge on the Storms button: how many storms, fetched quietly every 10 minutes ---------- */
   function badge() {
     var bd = el('stormBadge'); if (!bd) return; var n = S.storms.length;
+    if (typeof LAND !== 'undefined') LAND.storms(n);   // v3.92.0: the start page says how many beside its Storms line
     bd.textContent = n ? String(n) : ''; bd.classList.toggle('hidden', !n);
     bd.classList.toggle('sev-hot', S.storms.some(function (s) { return Object.keys(s.ev).some(function (ev) { return HZ[ev][0] >= 5; }); }));
     var b = el('navStorms'); if (b) b.setAttribute('aria-label', 'Storm Zone' + (n ? ', ' + plural(n, 'storm') + ' with warnings' : ''));

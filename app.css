@@ -3243,3 +3243,138 @@ body.snd-open #chatPanel { z-index: 9600; }
 .map-pop .cm-shot { max-width: 280px; }
 .map-pop .cm-shot { max-width: 230px; }
 .map-pop .map-pop-body:has(.cm-pop) { max-height: none; overflow: visible; }
+
+/* ============================================================
+   v3.92.0  THE START PAGE
+   What a visitor with no place in the address sees first. One sentence to finish ("Weather for ..."), the country's
+   radar and fronts right now beside it, and the six ways in, named as the tabs are. The class "landing" on <html>
+   shows it and hides the app shell (LAND in app.js sets it; a line in <head> sets it before first paint).
+   Everything here is in the app's own colours and its one typeface, so both themes carry over. The only saturated
+   colour on the page is the weather itself.
+   ============================================================ */
+.land { display: none; }
+html.landing .land { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+html.landing .sidebar, html.landing .topbar, html.landing #emptyEl, html.landing #chatFab { display: none !important; }
+html.landing .content { padding: 0; max-width: none; }
+button.brand { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--border-subtle); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.brand:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+.ps-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* four now: My location, US map, Places by state, Start page */
+
+.land {
+  --ld-pad: clamp(20px, 5vw, 76px);
+  --ld-on-ac: #04211E; --ld-halo: rgba(7,11,20,0.82);
+  color: var(--text-2); font-size: 17px; line-height: 1.55;
+}
+:root[data-theme="light"] .land { --ld-on-ac: #FFFFFF; --ld-halo: rgba(255,255,255,0.92); }
+.land :focus-visible { outline: 2px solid var(--ac); outline-offset: 3px; }
+
+/* top line: the name, and the two things that are not weather */
+.ld-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box; padding: calc(18px + env(safe-area-inset-top)) var(--ld-pad) 0; }
+.ld-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ld-brand h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: 0; color: var(--text-1); white-space: nowrap; }
+.ld-tools { display: flex; align-items: center; gap: 4px; }
+.ld-tool { min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-3); font: inherit; font-size: 15px; cursor: pointer; display: inline-grid; place-items: center; }
+.ld-tool svg { width: 20px; height: 20px; }
+@media (hover: hover) { .ld-tool:hover { color: var(--text-1); background: var(--bg-surface); } }
+
+/* the sentence, and the country beside it */
+.ld-hero { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 13fr); align-items: center; width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box;
+  padding: clamp(28px, 7vh, 92px) var(--ld-pad) clamp(28px, 6vh, 76px); }
+.ld-form { position: relative; z-index: 2; min-width: 0; }
+.ld-ask { display: block; font-size: clamp(40px, 5.4vw, 80px); font-weight: 300; line-height: 1.06; letter-spacing: -0.025em; color: var(--text-1); }
+.ld-ask span { transition: opacity .16s ease; }
+.ld-ask span.is-swap { opacity: 0; }
+.ld-field { position: relative; }
+.ld-input { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 0 0 .1em; border: 0; border-bottom: 3px solid var(--ac); border-radius: 0; background: none; outline: none;
+  font-family: inherit; font-weight: 300; line-height: 1.16; letter-spacing: -0.025em; color: var(--text-1); caret-color: var(--ac); -webkit-appearance: none; appearance: none; }
+.land .ld-input { font-size: clamp(40px, 5.4vw, 80px) !important; }   /* !important: touch screens set every input to 16px (so iOS does not zoom); this one is far above that already */
+.ld-input::placeholder { color: var(--text-4); opacity: .78; }
+.ld-input::selection { background: var(--ac-bg); color: var(--text-1); }
+.land .ld-input:focus-visible { outline: none; border-bottom-color: var(--ac-hi); box-shadow: 0 3px 0 0 var(--ac-hi); }
+
+.ld-list { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 8px); margin: 0; padding: 6px; list-style: none; max-height: min(52vh, 380px); overflow: auto;
+  background: var(--bg-overlay); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--sh3); }
+.ld-opt { display: flex; align-items: baseline; gap: 10px; min-height: 48px; box-sizing: border-box; padding: 11px 12px; border-radius: 8px; font-size: 18px; color: var(--text-1); cursor: pointer; }
+.ld-opt small { font-size: 14px; color: var(--text-3); }
+.ld-opt[aria-selected="true"] { background: var(--ac-bg); box-shadow: inset 0 0 0 1px var(--ac-border); }
+@media (hover: hover) { .ld-opt:hover { background: var(--bg-raised); } }
+
+.ld-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: clamp(20px, 3.4vh, 34px); }
+.ld-go, .ld-geo { min-height: 54px; padding: 0 24px; border-radius: 10px; font: inherit; font-size: 17px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; white-space: nowrap; }
+.ld-go { border: 1px solid var(--ac); background: var(--ac); color: var(--ld-on-ac); }
+.ld-geo { border: 1px solid var(--border-strong); background: transparent; color: var(--text-1); font-weight: 550; }
+.ld-geo svg { width: 20px; height: 20px; color: var(--ac); flex: none; }
+@media (hover: hover) { .ld-go:hover { background: var(--ac-hi); border-color: var(--ac-hi); } .ld-geo:hover { background: var(--bg-surface); } }
+.ld-go[disabled], .ld-geo[disabled] { opacity: .55; cursor: progress; }
+.ld-geo.busy svg { animation: ldSpin 1.1s linear infinite; }
+@keyframes ldSpin { to { transform: rotate(360deg); } }
+
+.ld-msg { margin: 16px 0 0; max-width: 46ch; font-size: 17px; color: var(--text-1); }
+.ld-msg.is-bad { padding-left: 12px; border-left: 3px solid var(--warn-c); }
+.ld-help { margin: 16px 0 0; max-width: 44ch; font-size: 15px; color: var(--text-3); }
+.ld-places { margin-top: clamp(18px, 3vh, 30px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 16px; color: var(--text-3); }
+.ld-places > span { margin-right: 6px; }
+.ld-place { min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ac); font: inherit; font-weight: 550; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ac-border); text-underline-offset: 4px; }
+.ld-place i { display: inline-block; font-style: normal; color: var(--warn-c); margin-right: 5px; text-decoration: none; }
+@media (hover: hover) { .ld-place:hover { color: var(--ac-hi); background: var(--bg-surface); text-decoration-color: currentColor; } }
+
+/* the country right now: outlines, the newest radar picture, the fronts. No frame; it runs off the right edge of the page. */
+.ld-map { position: relative; z-index: 1; min-width: 0; margin: 0 calc(-1 * var(--ld-pad)) 0 -2%; }
+.ld-mapbtn { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.land .ld-mapbtn:focus-visible { outline-offset: -4px; }
+.ld-stage { display: block; position: relative; width: 100%; aspect-ratio: 1000 / 640; -webkit-mask-image: linear-gradient(90deg, transparent 3%, #000 21%); mask-image: linear-gradient(90deg, transparent 3%, #000 21%); }
+.ld-stage > span { position: absolute; inset: 0; display: block; }
+.ld-stage svg, .ld-stage img { display: block; width: 100%; height: 100%; }
+.ld-land path { fill: var(--bg-surface); stroke: var(--border-strong); stroke-width: 0.9; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ld-radar, .ld-fronts { opacity: 0; transition: opacity .8s ease; }
+.ld-map.has-radar .ld-radar { opacity: .95; }
+.ld-map.has-fronts .ld-fronts { opacity: 1; transition-delay: .25s; }
+.ld-cap { margin: 2px 0 0; padding: 0 var(--ld-pad) 0 21%; font-size: 13px; line-height: 1.45; color: var(--text-3); text-align: right; }
+
+/* the six ways in: an index, not a row of cards */
+.ld-index { width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box; padding: 0 var(--ld-pad) clamp(28px, 6vh, 72px); }
+.ld-index h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text-3); }
+.ld-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border-default); }
+.ld-row { width: 100%; display: grid; grid-template-columns: 26px minmax(120px, 210px) minmax(0, 1fr) auto; align-items: baseline; column-gap: 18px; padding: 17px 10px; border: 0; border-bottom: 1px solid var(--border-subtle);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ld-ico { align-self: start; margin-top: 4px; display: block; width: 24px; height: 24px; color: var(--ac); }
+.ld-ico svg { width: 24px; height: 24px; display: block; }
+.ld-name { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.012em; color: var(--text-1); }
+.ld-desc { font-size: 17px; color: var(--text-2); max-width: 64ch; }
+.ld-live { font-size: 15px; font-weight: 600; color: var(--warn-c); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ld-live:empty { display: none; }
+@media (hover: hover) { .ld-row:hover { background: var(--bg-surface); } .ld-row:hover .ld-name { color: var(--ac-hi); } }
+.land .ld-row:focus-visible { outline-offset: -2px; }
+.ld-more { margin: 16px 10px 0; max-width: 84ch; font-size: 15px; color: var(--text-3); }
+
+.ld-foot { margin-top: auto; border-top: 1px solid var(--border-subtle); font-size: 14px; color: var(--text-3); }
+.ld-foot > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 32px; width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box; padding: 20px var(--ld-pad) calc(26px + env(safe-area-inset-bottom)); }
+.ld-foot p { margin: 0; max-width: 86ch; }
+.ld-ver { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* iPad upright and phones: the sentence first, the country under it */
+@media (max-width: 1099px) {
+  .ld-hero { grid-template-columns: minmax(0, 1fr); padding-top: clamp(24px, 5vh, 56px); }
+  .ld-ask { font-size: clamp(38px, 9.2vw, 80px); }
+  .land .ld-input { font-size: clamp(38px, 9.2vw, 80px) !important; }
+  .ld-map { margin: clamp(26px, 5vh, 44px) calc(-1 * var(--ld-pad)) 0; }
+  .ld-stage { -webkit-mask-image: none; mask-image: none; }
+  .ld-cap { padding-left: var(--ld-pad); text-align: left; }
+}
+@media (max-width: 640px) {
+  .land { font-size: 16px; }
+  .ld-actions { flex-direction: column; }
+  .ld-go, .ld-geo { width: 100%; }
+  .ld-row { grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 14px; padding: 15px 4px; }
+  .ld-name { font-size: 22px; }
+  .ld-ico { margin-top: 2px; }
+  .ld-desc { grid-row: 2; grid-column: 2 / -1; font-size: 16px; margin-top: 2px; }
+  .ld-live { grid-row: 1; grid-column: 3; align-self: center; }
+  .ld-more { margin-left: 4px; margin-right: 4px; }
+  .ld-tool:not(.ld-theme) { padding: 0 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ld-radar, .ld-fronts, .ld-ask span { transition: none; }
+  .ld-geo.busy svg { animation: none; }
+}
+@media print { html.landing .ld-tools, html.landing .ld-map { display: none; } }
