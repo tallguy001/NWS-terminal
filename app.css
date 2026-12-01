@@ -3378,3 +3378,22 @@ button.brand:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px;
   .ld-geo.busy svg { animation: none; }
 }
 @media print { html.landing .ld-tools, html.landing .ld-map { display: none; } }
+
+/* v3.94.0: the map finder. The button sits beside a screen's tabs or its first row of controls; the list opens over the page. */
+.mf-open { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: 10px; background: transparent; color: var(--text-2); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap; vertical-align: top; }
+.mf-open svg { width: 17px; height: 17px; flex: none; }
+.mf-open:hover { background: var(--bg-raised); color: var(--text-1); }
+.mf-open:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+/* the tabs flow as a line of text, so the button sits on their last line, not a line of its own */
+.sec-tabs.has-find { display: inline; margin: 0; }
+.sec-tabs.has-find > .cpc-nav-btn { display: inline-flex; align-items: center; vertical-align: top; margin: 0 4px 6px 0; }
+.sec-tabs.has-find + .mf-open { margin: 0 0 var(--s4) 2px; }
+.regmap-layers > .mf-open { margin-left: auto; }
+.section-label > .mf-open { margin-left: 8px; min-height: 36px; font-size: 14px; }
+.mf-overlay { position: fixed; inset: 0; z-index: 9500; display: flex; align-items: flex-start; justify-content: center; padding: calc(12px + env(safe-area-inset-top)) 12px 12px; background: rgba(4, 7, 13, 0.62); }
+.mf-overlay.hidden { display: none; }
+.mf-overlay .mf-panel { position: relative; top: auto; left: auto; width: min(1000px, 100%); max-height: calc(100vh - 24px - env(safe-area-inset-top)); max-height: calc(100dvh - 24px - env(safe-area-inset-top)); }
+html.mf-on, html.mf-on body { overflow: hidden; }
+.pick-cell .pick-opt.pick-deep { background: transparent; box-shadow: inset 0 0 0 1px var(--border-default); }
+@media (max-width: 560px) { .mf-open span { display: none; } .mf-open { padding: 0 12px; } .sec-tabs.has-find + .mf-open { margin-left: 0; } }
+@media print { .mf-open, .mf-overlay { display: none !important; } }

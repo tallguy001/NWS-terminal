@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.93.1';
+var APP_VERSION = '3.94.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9664,7 +9664,8 @@ var MAPS = (function () {
   function describe() {
     return layer(st.ov)[1] + (isObs() ? '' : ', ' + modelLabel(effModel()) + (st.hrs && !ACCU[st.ov] ? ', valid +' + st.hrs + 'h' : ', valid now'));
   }
-  return { init: init, show: show, hide: hide, describe: describe, _url: embedURL, _state: function () { return st; } };
+  function pick(ov) { if (layer(ov)) { st.ov = ov; save(); } }   // v3.94.0: from the map finder
+  return { init: init, show: show, hide: hide, describe: describe, pick: pick, layers: function () { return LAYERS; }, _url: embedURL, _state: function () { return st; } };
 })();
 
 /* ---- WEBCAMS ---- */
@@ -10692,6 +10693,156 @@ var MAPKEY = {
   name: function (key, name, x, y, tw, side, fs) { return MAPKEY.under(key, side > 0 ? x + 6 : x - 6 - tw, side > 0 ? x + 6 + tw : x - 6, y + 4 + (/[gjpqy]/.test(name) ? 0.24 * fs : 0)); },
   shield: function (key, bx) { return MAPKEY.under(key, bx[0] + 3.5, bx[2] - 3.5, bx[3] - 1.5); }
 };
+/* ════ v3.94.0: MAPFIND, every map in the app from one list ════
+   The maps live on seven screens: Radar, the regional Weather maps, Upper air, the Windy map, the US map, the Storm Zone
+   and the outlook screens (SPC, WPC, CPC, Tropical). The Weather maps' own list (subjects by Observed and Forecast, with a
+   find box) becomes the list of all of them: each other screen's maps sit under the same subjects, tagged with where
+   they are, and a choice opens that screen with that map showing. The same list opens over any screen from its
+   "Find a map" button, and from a keyboard with "/".
+   The maps few people browse for (each day of each outlook, each radar product, each Windy layer) are listed only when
+   the find box asks for them, so the list to browse grows by one entry or two a subject. */
+var MAPFIND = (function () {
+  var TOP = ['Radar and satellite', 'Overview'], END = ['Long range', 'Tropical'], LAST = ['Confidence'];
+  var WINDY_SUBJ = { temp: 'Temperature', dewpoint: 'Temperature', rh: 'Temperature', gust: 'Wind', pressure: 'Wind', clouds: 'Sky and visibility', lclouds: 'Sky and visibility',
+    cbase: 'Sky and visibility', fog: 'Sky and visibility', visibility: 'Sky and visibility', rain: 'Rain', rainAccu: 'Rain', ptype: 'Rain', snowAccu: 'Snow and ice', snowcover: 'Snow and ice', cape: 'Storms' };
+  var MODEL_NAME = { ecmwf: 'ECMWF', gfs: 'GFS', icon: 'ICON', hrrrConus: 'HRRR' };
+  /* The other screens' maps: { s: subject, side: 'now' (observed) or 'fc' (forecast), n: name, t: tag, k: more words to find it by,
+     go: where it opens, deep: listed only when asked for }. Built from each screen's own list where it has one, so a map added
+     there is found here without a change. */
+  function extras() {
+    var E = [], add = function (s, side, n, t, k, go, deep) { E.push({ s: s, side: side, n: n, t: t, k: k || '', go: go, deep: !!deep }); };
+    var RS = 'Radar and satellite';
+    add(RS, 'now', 'Radar', 'Mosaic', 'nexrad mrms reflectivity echoes national loop', 'hr:radar');
+    add(RS, 'now', 'Site radar', 'One radar', 'nexrad super-resolution reflectivity dbz loop', 'hr:site');
+    add(RS, 'now', 'Velocity', 'One radar', 'doppler wind rotation inbound outbound', 'hr:vel');
+    add(RS, 'now', 'Satellite', 'GOES infrared', 'clouds ir goes night', 'hr:ir');
+    add(RS, 'now', 'Visible satellite', 'GOES', 'vis clouds daytime', 'hr:vis', 1);
+    add(RS, 'now', 'Water vapor satellite', 'GOES', 'wv moisture jet stream', 'hr:wv', 1);
+    add(RS, 'now', 'Storm-relative velocity', 'One radar', 'srv rotation couplet tornado doppler', 'hr:srv', 1);
+    add(RS, 'now', 'Correlation coefficient', 'One radar', 'cc dual-pol debris hail melting snow line', 'hr:cc', 1);
+    add(RS, 'now', 'Differential reflectivity', 'One radar', 'zdr dual-pol drop shape hail', 'hr:zdr', 1);
+    add(RS, 'now', 'Precip type from radar', 'One radar', 'hydrometeor classification hc rain snow hail graupel dual-pol', 'hr:hc', 1);
+    add(RS, 'now', 'Lightning on the radar', 'One radar', 'strikes flashes thunder bolts', 'hr:site:ltg', 1);
+    add(RS, 'fc', 'Future radar', 'Radar screen · HRRR', 'forecast simulated reflectivity next 3 hours', 'hr:future');
+    add('Overview', 'now', 'US map', 'Fronts · radar · stations', 'national united states surface isobars fronts highs lows warnings 500 mb', 'home');
+    add('Overview', 'now', 'Storm Zone', 'Warnings now', 'storms warnings watches advisories national low track road cameras', 'storms');
+    if (typeof OLMAP !== 'undefined') {
+      var P = OLMAP._products, each = function (k, gi, s, tag, words) { P[k][gi][1].forEach(function (p) { add(s, 'fc', p.title, tag, words + ' ' + P[k][gi][0] + ' ' + p.label, 'ol:' + k + ':' + p.id, 1); }); };
+      add('Storms', 'fc', 'Severe storm outlook', 'SPC · days 1 to 8', 'convective categorical marginal slight enhanced moderate high risk', 'ol:spc:' + P.spc[0][1][0].id);
+      [0, 1, 2, 3].forEach(function (gi) { each('spc', gi, 'Storms', 'SPC outlook', 'severe convective spc'); });
+      add('Hazards, air and water', 'fc', 'Fire weather outlook', 'SPC · days 1 and 2', 'fire red flag dry thunder wind humidity spc', 'ol:spc:' + P.spc[4][1][0].id);
+      each('spc', 4, 'Hazards, air and water', 'SPC outlook', 'fire spc');
+      add('Rain', 'fc', 'Flood risk', 'WPC · days 1 to 5', 'excessive rainfall ero flash flooding wpc', 'ol:wpc:' + P.wpc[0][1][0].id);
+      each('wpc', 0, 'Rain', 'WPC outlook', 'excessive rainfall ero flood wpc');
+      add('Rain', 'fc', 'Rainfall outlook', 'WPC · days 1 to 7', 'qpf precipitation totals wpc', 'ol:wpc:' + P.wpc[1][1][0].id);
+      each('wpc', 1, 'Rain', 'WPC outlook', 'qpf precipitation wpc');
+      each('wpc', 2, 'Snow and ice', 'WPC outlook', 'winter snowfall ice odds probability wpc');
+      P.cpc.forEach(function (g, gi) { add('Long range', 'fc', g[0] + ' outlook', 'CPC', 'temperature precipitation climate cpc week weeks', 'ol:cpc:' + g[1][0].id); each('cpc', gi, 'Long range', 'CPC outlook', 'cpc climate'); });
+    }
+    if (typeof UAMAP !== 'undefined' && UAMAP.levels) {
+      add('Upper air', 'fc', 'Upper-air maps', 'GFS · ECMWF', '250 500 700 850 mb heights vorticity jet stream pressure levels', 'ua:500');
+      UAMAP.levels().forEach(function (l) { add('Upper air', 'fc', l[1], 'Upper air · GFS · ECMWF', l[0] + ' mb millibars', 'ua:' + l[0], 1); });
+    }
+    add('Tropical', 'fc', 'Tropical storms', 'NHC', 'hurricane tropical storm depression cone track atlantic pacific nhc', 'trop');
+    if (typeof MAPS !== 'undefined' && MAPS.layers) {
+      add('Wind', 'fc', 'Animated wind', 'Windy', 'windy ecmwf gfs icon hrrr animation particles flow', 'wy:wind');
+      MAPS.layers().forEach(function (l) { if (!WINDY_SUBJ[l[0]]) return; add(WINDY_SUBJ[l[0]], 'fc', l[1], 'Windy', 'windy animated ' + l[2].map(function (m) { return MODEL_NAME[m] || m; }).join(' '), 'wy:' + l[0], 1); });
+    }
+    return E;
+  }
+  function optHtml(e) {
+    return '<button type="button" class="pick-opt' + (e.deep ? ' pick-deep' : '') + '" data-go="' + esc(e.go) + '" data-k="' + esc(e.k.toLowerCase()) + '"' + (e.deep ? ' hidden' : '') + '><span class="pick-l">' + esc(e.n) + '</span>' + (e.t ? '<span class="pick-s">' + esc(e.t) + '</span>' : '') + '</button>';
+  }
+  /* The list: the Weather maps' own rows (rows: { subj: [names], byS: { name: { now: [html], fc: [html] } } }) with every other
+     screen's maps added under the same subjects. */
+  function panel(rows, title) {
+    var byS = {}, order = [], put = function (s) { if (order.indexOf(s) < 0) order.push(s); return byS[s] || (byS[s] = { now: [], fc: [] }); };
+    var take = function (s) { var r = put(s), o = rows.byS[s] || {}; r.now = r.now.concat(o.now || []); r.fc = r.fc.concat(o.fc || []); };
+    TOP.forEach(put); rows.subj.forEach(function (s) { if (LAST.indexOf(s) < 0) take(s); }); END.forEach(put); rows.subj.forEach(function (s) { if (LAST.indexOf(s) >= 0) take(s); });
+    extras().forEach(function (e) { put(e.s)[e.side].push(optHtml(e)); });
+    var cell = function (list, none) { return '<div class="pick-cell" role="cell">' + (list.length ? list.join('') : '<span class="pick-none">' + none + '</span>') + '</div>'; };
+    return '<div class="pick-head"><span class="pick-title">' + esc(title) + '</span><label class="pick-find"><span class="sr-only">Find a map</span><input type="search" class="pick-q" placeholder="Find a map: tornado, 500 mb, snow" autocomplete="off" spellcheck="false"></label><button type="button" class="pick-x" aria-label="Close the list">×</button></div>' +
+      '<div class="pick-grid" role="table" aria-label="Maps by subject"><div class="pick-gr pick-ghead" role="row"><span role="columnheader">Subject</span><span role="columnheader"><b>Observed</b> now and over the last day</span><span role="columnheader"><b>Forecast</b> hours to months ahead</span></div>' +
+      order.map(function (n) { var r = byS[n]; return '<div class="pick-gr" role="row" data-subj="' + esc(n.toLowerCase()) + '"><span class="pick-subj" role="rowheader">' + esc(n) + '</span>' + cell(r.now, 'Forecast only') + cell(r.fc, 'Observed only') + '</div>'; }).join('') +
+      '<p class="pick-empty hidden">No map matches that. Try a subject, such as rain or wind, a source, such as SPC or HRRR, or a level, such as 500.</p></div>';
+  }
+  /* Finding: every word typed must be in the entry's subject, name, tag or extra words. Entries listed only on request show
+     when they match; with the box empty the list is the one to browse. */
+  function filter(menu, v) {
+    var words = String(v || '').toLowerCase().split(/\s+/).filter(Boolean), any = false;
+    Array.prototype.forEach.call(menu.querySelectorAll('.pick-gr[data-subj]'), function (r) {
+      var subj = r.getAttribute('data-subj'), rowAny = false;
+      Array.prototype.forEach.call(r.querySelectorAll('.pick-opt'), function (b) {
+        var hay = subj + ' ' + b.textContent.toLowerCase() + ' ' + (b.getAttribute('data-k') || '');
+        b.hidden = words.length ? !words.every(function (w) { return hay.indexOf(w) >= 0; }) : b.classList.contains('pick-deep');
+        rowAny = rowAny || !b.hidden;
+      });
+      r.hidden = !rowAny; any = any || rowAny;
+    });
+    var em = menu.querySelector('.pick-empty'); if (em) em.classList.toggle('hidden', any);
+  }
+  document.addEventListener('input', function (e) { var q = e.target; if (!q.classList || !q.classList.contains('pick-q')) return; var menu = q.closest('.pick-panel'); if (menu) filter(menu, q.value); });
+
+  /* ---- the list over any screen ---- */
+  var opener = null;
+  function overlay() {
+    var o = document.getElementById('mfOverlay'); if (o) return o;
+    o = document.createElement('div'); o.id = 'mfOverlay'; o.className = 'mf-overlay hidden';
+    o.innerHTML = '<div class="pick-panel mf-panel" id="mfPanel" role="dialog" aria-modal="true" aria-label="Find a map"></div>';
+    document.body.appendChild(o); return o;
+  }
+  function isOpen() { var o = document.getElementById('mfOverlay'); return !!o && !o.classList.contains('hidden'); }
+  function open() {
+    if (typeof REGMAP === 'undefined' || !REGMAP.menuRows) return;
+    if (typeof PICK !== 'undefined') PICK.close(false);
+    var o = overlay(), p = o.querySelector('#mfPanel'); p.innerHTML = panel(REGMAP.menuRows(false), 'Find a map'); p.scrollTop = 0;
+    opener = document.activeElement; o.classList.remove('hidden'); document.documentElement.classList.add('mf-on');
+    var q = p.querySelector('.pick-q'), touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;   // a touch screen gets no keyboard until the box is tapped
+    try { if (q && !touch) q.focus(); else p.querySelector('.pick-x').focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ }
+  }
+  function close(focus) {
+    var o = document.getElementById('mfOverlay'); if (!o || o.classList.contains('hidden')) return;
+    o.classList.add('hidden'); document.documentElement.classList.remove('mf-on');
+    if (focus && opener && opener.focus) { try { opener.focus(); } catch (e) { /* focus is a nicety */ } }
+  }
+  /* Opening a map: the screen is told which map to show, then switched to; a screen already showing redraws with it. */
+  function go(t) {
+    var a = String(t).split(':'); close(false);
+    if (a[0] === 'hr') { HRMAP.pick('radar', a[1] === 'future' ? { future: true } : { base: a[1], ltg: a[2] === 'ltg' }); switchSection('radar'); }
+    else if (a[0] === 'ol') { OLMAP.pick(a[1], a[2]); switchSection(a[1]); }
+    else if (a[0] === 'ua') { UAMAP.pick(a[1]); switchSection('upper'); }
+    else if (a[0] === 'wy') { MAPS.pick(a[1]); switchSection('maps'); }
+    else if (t === 'home') HOME.open();
+    else if (t === 'storms') STORMZ.open();
+    else if (t === 'trop') switchSection('tropical');
+    try { window.scrollTo(0, 0); } catch (e) { /* a nicety */ }
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target; if (!t.closest) return;
+    if (t.closest('[data-find]')) { e.preventDefault(); open(); return; }
+    var g = t.closest('.pick-opt[data-go]'); if (g) { go(g.getAttribute('data-go')); return; }
+    if (!isOpen()) return;
+    var r = t.closest('#mfPanel .pick-opt[data-layer]');   // one of the Weather maps' own maps, chosen over another screen
+    if (r) { close(false); REGMAP.pick(r.getAttribute('data-layer'), r.getAttribute('data-fam'), r.getAttribute('data-fmi')); switchSection('regional'); try { window.scrollTo(0, 0); } catch (x) { /* a nicety */ } return; }
+    if (t.closest('#mfPanel .pick-x') || t.id === 'mfOverlay') close(true);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (isOpen()) {
+      if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {   // arrows walk the maps on show, in reading order
+        var opts = Array.prototype.filter.call(document.querySelectorAll('#mfPanel .pick-opt'), function (b) { return !b.hidden && b.offsetParent; }), i = opts.indexOf(document.activeElement); if (!opts.length) return;
+        e.preventDefault(); opts[(i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length].focus();
+      }
+      return;
+    }
+    var tg = e.target, typing = tg && (/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable);
+    if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); open(); }
+  });
+  var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>';
+  function button() { return '<button type="button" class="mf-open" data-find="1" aria-haspopup="dialog" aria-label="Find a map" title="Find a map (/)">' + ICON + '<span>Find a map</span></button>'; }
+  return { panel: panel, filter: filter, open: open, close: close, isOpen: isOpen, go: go, button: button, _extras: extras };
+})();
+
 var REGMAP = (function () {
   var RANGES = [[60, '60 mi'], [120, '120 mi'], [200, '200 mi']];
   /* v3.26.0: every map is either Current (observed) or Forecast. The two sides have their own sidebar entry, their own
@@ -13062,6 +13213,24 @@ var REGMAP = (function () {
     Array.prototype.forEach.call(bs, function (b) { var w = b.offsetWidth + 4; if (usedW + w <= room) { usedW += w; any = true; } else b.style.display = 'none'; });
     box.classList.toggle('none', !any);
   }
+  /* v3.94.0: this screen's maps as rows of the map list, for its own menu and for the app's map finder (MAPFIND). mark: tick
+     the map on show. A family's one entry carries its members' names, so finding "tornado" finds SPC's storm chances. */
+  function menuRows(mark) {
+    var subj = [], byS = {};
+    MODES.forEach(function (M) { M.groups.forEach(function (g) { if (subj.indexOf(g[0]) < 0) subj.push(g[0]);
+      var seen = {}, list = []; g[1].forEach(function (p) { var f = FAMOF[p[0]]; if (!f) { list.push(p); return; } if (seen[f]) return; seen[f] = 1; var F = FAMS[f], i = FAMOF[st.layer] === f ? Math.max(0, famMember(f)) : famPick(f); list.push([F.members[i][0], F.label, F.src, f, i]); });   // v3.82.0: one entry per family
+      (byS[g[0]] || (byS[g[0]] = {}))[M.id] = list.map(function (p) {
+        var on = mark && (p[3] ? FAMOF[st.layer] === p[3] : p[0] === st.layer), k = p[3] ? FAMS[p[3]].members.map(function (m) { return m[1]; }).join(' ') : '';
+        return '<button type="button" class="pick-opt' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-layer="' + p[0] + '"' + (p[3] ? ' data-fam="' + p[3] + '" data-fmi="' + p[4] + '"' : '') + (k ? ' data-k="' + esc(k.toLowerCase()) + '"' : '') + '><span class="pick-l">' + esc(p[1]) + '</span>' + (p[2] ? '<span class="pick-s">' + esc(p[2]) + '</span>' : '') + '</button>';
+      }); }); });
+    return { subj: subj, byS: byS };
+  }
+  /* v3.94.0: a map chosen from the finder over another screen: set it as a choice in the menu would; the screen draws it when shown. */
+  function pick(layer, fam, fmi) {
+    spTap = Date.now(); frStop();
+    if (fam) famGo(fam, +fmi); else if (L[layer]) { used(st.layer); st.layer = layer; used(st.layer); st.back = 0; save(); }
+    clearDetail();
+  }
   function renderBar() {
     var ln = document.getElementById('regMapLayerNav'), rn = document.getElementById('regMapRangeNav'), sn = document.getElementById('regMapSub');
     if (!ln) return;
@@ -13082,20 +13251,9 @@ var REGMAP = (function () {
       (rec.length ? '<div class="pick-recent" role="group" aria-label="Maps used recently"><span class="pick-clock" title="Used recently"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>' + rec.map(function (id) { return chip(names[id] + (srcs[id] ? ' · ' + srcs[id] : ''), false, 'data-layer="' + id + '"'); }).join('') + '</div>' : '');
     if (menu) {
       /* v3.69.0: one grid for both sides. Subjects are rows, in the order the two sides share; what was observed and what is
-         forecast sit side by side, so there is no Current / Forecast switch to flip first. A box filters the grid as you type. */
-      var subj = [], byS = {};
-      MODES.forEach(function (M) { M.groups.forEach(function (g) { if (subj.indexOf(g[0]) < 0) subj.push(g[0]);
-        var seen = {}, list = []; g[1].forEach(function (p) { var f = FAMOF[p[0]]; if (!f) { list.push(p); return; } if (seen[f]) return; seen[f] = 1; var F = FAMS[f], i = FAMOF[st.layer] === f ? Math.max(0, famMember(f)) : famPick(f); list.push([F.members[i][0], F.label, F.src, f, i]); });   // v3.82.0: one entry per family
-        (byS[g[0]] || (byS[g[0]] = {}))[M.id] = list; }); });
-      var opt = function (p) { var on = p[3] ? FAMOF[st.layer] === p[3] : p[0] === st.layer; return '<button type="button" class="pick-opt' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-layer="' + p[0] + '"' + (p[3] ? ' data-fam="' + p[3] + '" data-fmi="' + p[4] + '"' : '') + '><span class="pick-l">' + esc(p[1]) + '</span>' + (p[2] ? '<span class="pick-s">' + esc(p[2]) + '</span>' : '') + '</button>'; };
-      var mh = '<div class="pick-head"><span class="pick-title">Choose a map</span><label class="pick-find"><span class="sr-only">Find a map</span><input type="search" class="pick-q" placeholder="Find a map: snow, gusts, SPC, HRRR" autocomplete="off" spellcheck="false"></label><button type="button" class="pick-x" aria-label="Close the list">\u00D7</button></div>' +
-        '<div class="pick-grid" role="table" aria-label="Maps by subject"><div class="pick-gr pick-ghead" role="row"><span role="columnheader">Subject</span><span role="columnheader"><b>Observed</b> now and over the last day</span><span role="columnheader"><b>Forecast</b> hours to two weeks ahead</span></div>' +
-        subj.map(function (n) {
-          var a = byS[n].now || [], b = byS[n].fc || [];
-          return '<div class="pick-gr" role="row" data-subj="' + esc(n.toLowerCase()) + '"><span class="pick-subj" role="rowheader">' + esc(n) + '</span>' +
-            '<div class="pick-cell" role="cell">' + (a.length ? a.map(opt).join('') : '<span class="pick-none">Forecast only</span>') + '</div>' +
-            '<div class="pick-cell" role="cell">' + (b.length ? b.map(opt).join('') : '<span class="pick-none">Observed only</span>') + '</div></div>';
-        }).join('') + '<p class="pick-empty hidden">No map matches that. Try a subject, such as rain or wind, or a source, such as SPC.</p></div>';
+         forecast sit side by side, so there is no Current / Forecast switch to flip first. A box filters the grid as you type.
+         v3.94.0: the grid is the app's map finder (MAPFIND), which adds every other screen's maps under the same subjects. */
+      var mh = MAPFIND.panel(menuRows(true), 'Choose a map');
       if (menu.getAttribute('data-h') !== mh) { menu.innerHTML = mh; menu.setAttribute('data-h', mh); }   // left alone when nothing changed, so an open list keeps its place
     }
     navSync();
@@ -13133,16 +13291,6 @@ var REGMAP = (function () {
     fitRecent();   // last, once everything else on the row has its width
   }
 
-  document.addEventListener('input', function (e) {   // v3.69.0: the map list's find box
-    var q = e.target; if (!q.classList || !q.classList.contains('pick-q')) return;
-    var menu = q.closest('.pick-panel'), v = q.value.trim().toLowerCase(), any = false; if (!menu) return;
-    Array.prototype.forEach.call(menu.querySelectorAll('.pick-gr[data-subj]'), function (r) {
-      var subjHit = !v || r.getAttribute('data-subj').indexOf(v) >= 0, rowAny = false;
-      Array.prototype.forEach.call(r.querySelectorAll('.pick-opt'), function (b) { var hit = subjHit || b.textContent.toLowerCase().indexOf(v) >= 0; b.hidden = !hit; rowAny = rowAny || hit; });
-      r.hidden = !rowAny; any = any || rowAny;
-    });
-    var em = menu.querySelector('.pick-empty'); if (em) em.classList.toggle('hidden', any);
-  });
   function navSync() {   // of the two sidebar entries for this tab, light the one for the side that is showing
     var on = typeof _currentSection !== 'undefined' && _currentSection === 'regional', mode = modeOf(st.layer);
     Array.prototype.forEach.call(document.querySelectorAll('.nav-item[data-rmode]'), function (b) {
@@ -14086,7 +14234,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 
@@ -14426,7 +14574,10 @@ var OLMAP = (function () {
     im.onerror = function () { if (det) det.textContent = 'The image could not be saved on this browser.'; };
     im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
   }
-  return { show: show, path: shapesPath, cities: CITIES, major: MAJOR, _state: state, _products: PRODUCTS };
+  function pick(k, id) {   // v3.94.0: the map finder's choice of product, shown when the screen next draws
+    var s = state(k); (PRODUCTS[k] || []).forEach(function (g, gi) { g[1].forEach(function (p, pi) { if (p.id === id) { s.g = gi; s.p = pi; } }); });
+  }
+  return { show: show, pick: pick, path: shapesPath, cities: CITIES, major: MAJOR, _state: state, _products: PRODUCTS };
 })();
 
 
@@ -14699,7 +14850,8 @@ var UAMAP = (function () {
     setTimeout(next, 300);
   }
   function stopPlay() { if (!S.play) return; S.play = null; bar(); }
-  return { show: show, stop: stopPlay, _S: S, _load: load, _proj: projector };
+  function pick(lev) { if (LV[lev]) { S.lev = lev; save(); stopPlay(); } }   // v3.94.0: from the map finder
+  return { show: show, stop: stopPlay, pick: pick, levels: function () { return Object.keys(LV).map(function (k) { return [k, LV[k].title]; }); }, _S: S, _load: load, _proj: projector };
 })();
 
 /* ══════════════════════════════════════════════════════════════════
@@ -15181,7 +15333,7 @@ var HRMAP = (function () {
   }
   function build(k) {
     var el = document.getElementById('hrMap-' + k); if (!el || el.querySelector('.hr-stage')) return el;
-    el.innerHTML = '<div class="regmap-layers"><div class="cpc-nav hr-bases" role="group" aria-label="Imagery"></div><div class="cpc-nav hr-views" role="group" aria-label="Frame"></div></div>' +
+    el.innerHTML = '<div class="regmap-layers"><div class="cpc-nav hr-bases" role="group" aria-label="Imagery"></div><div class="cpc-nav hr-views" role="group" aria-label="Frame"></div>' + MAPFIND.button() + '</div>' +
       '<div class="regmap-bar hr-bar"><button type="button" class="gs-refresh-btn" data-play="1">Play loop</button><input type="range" class="hr-slider" min="0" max="0" value="0" step="1" aria-label="Frame time">' +
       (k === 'radar' ? '<span class="hr-tl hr-tl-f"><span class="hr-tl-k">HRRR forecast, next 3 hours</span><input type="range" class="hr-fut" min="0" max="12" value="0" step="1" aria-label="Forecast time, HRRR simulated radar"></span>' +
         '<button type="button" class="gs-refresh-btn" data-fplay="1" aria-pressed="false">Play forecast</button>' : '') +
@@ -15266,6 +15418,7 @@ var HRMAP = (function () {
         else { s.base = 'radar'; s.view = 'us'; }
       }
     }
+    if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.ltg) s.ltg = true; if (w.future) s.wantFut = true; }   // v3.94.0: chosen from the map finder (MAPFIND)
     if (isSite(s) && !(currentLat && currentLon)) s.base = 'radar';
     if (isSite(s) && s.view === 'us') { s.view = 'loc'; s.half = 120; s.off = [0, 0]; }
     if (isSite(s) && Math.sqrt(s.off[0] * s.off[0] + s.off[1] * s.off[1]) > 240000) s.off = [0, 0];   // one radar reaches about 140 miles: a frame moved further than that goes back to the location
@@ -15283,6 +15436,7 @@ var HRMAP = (function () {
       frame(k, res[1], res[2], keep);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
+      if (s.wantFut) { s.wantFut = false; futPlay(k); }   // v3.94.0: Future radar, from the map finder
     }).catch(function (e) {
       if (my !== s.seq) return;
       stage.classList.remove('is-loading');
@@ -15897,7 +16051,8 @@ var HRMAP = (function () {
     });
   }
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
-  return { show: show, leave: leave, futPlay: futPlay, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  function pick(k, o) { state(k).want = o; }   // v3.94.0: the map finder's choice, applied when the screen is next shown
+  return { show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -18747,7 +18902,7 @@ var PICK = (function () {
        has the most room it can and scrolls inside itself only when that is still not enough. */
     var row = b.closest('.pick-row') || b.parentNode, rr = row.getBoundingClientRect(), tb = document.querySelector('.topbar'), floor = (tb ? tb.getBoundingClientRect().bottom : 0) + 8, short = p.scrollHeight - (window.innerHeight - rr.bottom - 24);
     if (short > 0 && rr.top > floor) { try { window.scrollBy({ top: Math.min(short, rr.top - floor), behavior: 'instant' }); } catch (e) { window.scrollBy(0, Math.min(short, rr.top - floor)); } place(id); }
-    var a = p.querySelector('.pick-opt.active') || p.querySelector('.pick-opt'); if (a) { try { a.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ } }
+    var a = p.querySelector('.pick-opt.active:not([hidden])') || p.querySelector('.pick-opt:not([hidden])'); if (a) { try { a.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ } }
   }
   document.addEventListener('click', function (e) {
     var t = e.target, b = t.closest ? t.closest('.pick-btn[aria-controls]') : null;
@@ -18761,7 +18916,7 @@ var PICK = (function () {
     if (!openId) return;
     if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;   // arrows walk the choices in reading order
-    var p = document.getElementById(openId), opts = p ? Array.prototype.slice.call(p.querySelectorAll('.pick-opt')) : [], i = opts.indexOf(document.activeElement); if (!opts.length) return;
+    var p = document.getElementById(openId), opts = p ? Array.prototype.filter.call(p.querySelectorAll('.pick-opt'), function (b) { return !b.hidden && b.offsetParent; }) : [], i = opts.indexOf(document.activeElement); if (!opts.length) return;
     e.preventDefault(); opts[(i + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length].focus();
   });
   window.addEventListener('resize', function () { if (openId) { if (btnOf(openId)) place(openId); else close(false); } });
@@ -18842,6 +18997,7 @@ var SECTABS = (function () {
       bar.innerHTML = g.map(function (x) { return '<button type="button" class="cpc-nav-btn' + (x[0] === t[0] ? ' active' : '') + '" role="tab" aria-selected="' + (x[0] === t[0] ? 'true' : 'false') + '" data-go="' + x[0] + '">' + x[1] + '</button>'; }).join('');
       bar.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-go]') : null; if (!b) return; if (b.getAttribute('data-go') === 'home') { if (typeof HOME !== 'undefined') HOME.open(); return; } switchSection(b.getAttribute('data-go')); });
       panel.insertBefore(bar, panel.firstChild);
+      if (g !== GROUPS[1] && typeof MAPFIND !== 'undefined') { var fb = document.createElement('span'); fb.innerHTML = MAPFIND.button(); bar.classList.add('has-find'); bar.parentNode.insertBefore(fb.firstChild, bar.nextSibling); }   // v3.94.0: the map finder beside the tabs of Forecast and Maps, on the tabs' last line
     }); });
     var nm = document.getElementById('locName'), head = document.querySelector('.loc-head');   // the office, grid and coordinates sit behind a tap on the place name
     if (nm && head) { nm.setAttribute('role', 'button'); nm.setAttribute('tabindex', '0'); nm.setAttribute('aria-expanded', 'false'); nm.title = 'Show the forecast office, grid and coordinates';
@@ -20689,7 +20845,7 @@ var STORMZ = (function () {
       return;
     }
     var h = ['<div class="section" data-zone="">'];
-    h.push('<h2 class="section-label">Storm Zone<span class="sec-age">' + esc(ageText()) + '</span><button type="button" class="gs-refresh-btn" data-refresh="1">Refresh</button></h2>');
+    h.push('<h2 class="section-label">Storm Zone<span class="sec-age">' + esc(ageText()) + '</span><button type="button" class="gs-refresh-btn" data-refresh="1">Refresh</button>' + MAPFIND.button() + '</h2>');
     h.push(errs());
     h.push('<p class="sz-lede">' + (n ? '<b>' + plural(n, 'storm') + '</b> with warnings in force. Tap one to follow it.' : 'No storm has warnings across several counties right now.') + '</p>');
     h.push('<div class="card regmap-card"><div class="sz-bar">' + layerBar(false) + '</div><div class="regmap-stage sz-stage is-loading" style="aspect-ratio:1000 / 640"></div><div class="regmap-detail" aria-live="polite">Tap a storm’s area on the map, or a card below. With Road cameras on, a white dot is a camera under a storm’s alerts: tap it for its picture.</div></div>');

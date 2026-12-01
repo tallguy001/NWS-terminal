@@ -5,8 +5,8 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
-   on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; and nothing throws
-   a script error anywhere.
+   on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
+   every map of every screen, each choice opens its map, and its box finds them; and nothing throws a script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -155,6 +155,70 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (size === '1240x1200') ok('Save image on an outlook map on a phone', size); else fail('Save image on an outlook map on a phone', size);
     }
   } catch (e) { fail('Outlook map on a phone', 'nothing after two minutes'); }
+
+  // 10. the map finder (v3.94.0): every map on every screen is in it, each choice opens its screen with that map, and the box finds them
+  await page.goto(link('radar'), { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+  try {
+    await page.waitForFunction(() => typeof MAPFIND !== 'undefined' && document.querySelector('#section-radar [data-find]'), null, { timeout: 60000 });
+    const F = await page.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), out = { noButton: [], missing: [], wrong: [], n: 0, search: {} };
+      ['radar', 'regional', 'upper', 'maps', 'hourly', 'afd', 'models', 'spc', 'wpc', 'cpc', 'tropical'].forEach(sec => { if (!document.querySelector('#section-' + sec + ' [data-find]')) out.noButton.push(sec); });
+      if (!document.querySelector('#homeEl [data-find]')) out.noButton.push('US map');
+      MAPFIND.open(); const P = () => document.getElementById('mfPanel');
+      const goes = new Set(Array.prototype.map.call(P().querySelectorAll('.pick-opt[data-go]'), b => b.getAttribute('data-go')));
+      const layers = new Set(Array.prototype.map.call(P().querySelectorAll('.pick-opt[data-layer]'), b => b.getAttribute('data-layer')));
+      // every map of every screen has an entry: the Weather maps' (a family by one of its members), each outlook, radar product, upper-air level, Windy layer
+      const FAMS = REGMAP._fams(), famOf = {}; Object.keys(FAMS).forEach(f => FAMS[f].members.forEach(m => { famOf[m[0]] = f; }));
+      REGMAP._layers().forEach(id => { const f = famOf[id]; if (f ? !P().querySelector('.pick-opt[data-fam="' + f + '"]') : !P().querySelector('.pick-opt[data-layer="' + id + '"]:not([data-fam])')) out.missing.push('Weather maps: ' + id); });
+      const regEntries = P().querySelectorAll('.pick-opt[data-layer]').length;
+      ['spc', 'wpc', 'cpc'].forEach(k => OLMAP._products[k].forEach(g => g[1].forEach(p => { if (!goes.has('ol:' + k + ':' + p.id)) out.missing.push(k.toUpperCase() + ': ' + p.title); })));
+      HRMAP._bases().forEach(b => { if (!goes.has('hr:' + b)) out.missing.push('Radar: ' + b); });
+      UAMAP.levels().forEach(l => { if (!goes.has('ua:' + l[0])) out.missing.push('Upper air: ' + l[0]); });
+      MAPS.layers().forEach(l => { if (!/^(radar|satellite)$/.test(l[0]) && !goes.has('wy:' + l[0])) out.missing.push('Windy: ' + l[0]); });
+      ['home', 'storms', 'trop', 'hr:future'].forEach(g => { if (!goes.has(g)) out.missing.push(g); });
+      MAPFIND.close();
+      // each choice, from the list over another screen
+      const entries = [];
+      MAPFIND.open(); Array.prototype.forEach.call(P().querySelectorAll('.pick-opt'), b => entries.push({ go: b.getAttribute('data-go'), layer: b.getAttribute('data-layer'), fam: b.getAttribute('data-fam'), name: b.querySelector('.pick-l').textContent })); MAPFIND.close();
+      for (const e of entries) {
+        MAPFIND.open(); const sel = e.go ? '.pick-opt[data-go="' + e.go + '"]' : '.pick-opt[data-layer="' + e.layer + '"]' + (e.fam ? '[data-fam="' + e.fam + '"]' : ':not([data-fam])');
+        const btn = P().querySelector(sel); if (!btn) { out.wrong.push(e.name + ': not in the list when opened again'); MAPFIND.close(); continue; }
+        btn.hidden = false; btn.click(); await wait(80); out.n++;
+        const a = (e.go || '').split(':'); let ok = false, got = '';
+        if (e.layer) { ok = _currentSection === 'regional' && REGMAP._st.layer === e.layer; got = _currentSection + '/' + REGMAP._st.layer; }
+        else if (a[0] === 'hr' && a[1] === 'future') { const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && !!(s.wantFut || s.ftimer); got = _currentSection; }
+        else if (a[0] === 'hr') { const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && s.base === a[1] && (a[2] !== 'ltg' || s.ltg); got = _currentSection + '/' + s.base; }
+        else if (a[0] === 'ol') { const s = OLMAP._state(a[1]); ok = _currentSection === a[1] && OLMAP._products[a[1]][s.g][1][s.p].id === a[2]; got = _currentSection + '/' + OLMAP._products[a[1]][s.g][1][s.p].id; }
+        else if (a[0] === 'ua') { ok = _currentSection === 'upper' && UAMAP._S.lev === a[1]; got = _currentSection + '/' + UAMAP._S.lev; }
+        else if (a[0] === 'wy') { ok = _currentSection === 'maps' && MAPS._state().ov === a[1]; got = _currentSection + '/' + MAPS._state().ov; }
+        else if (e.go === 'home') { ok = HOME.on(); got = 'US map ' + HOME.on(); HOME.off(); }
+        else if (e.go === 'storms') { ok = STORMZ.on(); got = 'Storm Zone ' + STORMZ.on(); STORMZ.off(); }
+        else if (e.go === 'trop') { ok = _currentSection === 'tropical'; got = _currentSection; }
+        if (!ok) out.wrong.push(e.name + ' (' + (e.go || e.layer) + '): opened ' + got);
+        if (typeof switchSection === 'function' && (HOME.on() || STORMZ.on())) { HOME.off(); STORMZ.off(); }
+      }
+      // the find box
+      MAPFIND.open(); const q = P().querySelector('.pick-q'), shown = () => Array.prototype.filter.call(P().querySelectorAll('.pick-opt'), b => !b.hidden).map(b => b.querySelector('.pick-l').textContent);
+      const ask = v => { q.value = v; q.dispatchEvent(new Event('input', { bubbles: true })); return shown(); };
+      out.search.browse = ask('').length; out.search.deepWhenEmpty = P().querySelectorAll('.pick-deep:not([hidden])').length;
+      out.search.tornado = ask('tornado'); out.search.day1tornado = ask('day 1 tornado')[0]; out.search.five = ask('500'); out.search.jet = ask('jet'); out.search.cape = ask('cape');
+      out.search.none = ask('zzzz').length; out.search.emptyNote = !P().querySelector('.pick-empty').classList.contains('hidden');
+      MAPFIND.close(); out.regEntries = regEntries;
+      return out;
+    });
+    if (F.noButton.length) fail('Find a map is on every map screen', 'no button on: ' + F.noButton.join(', ')); else ok('Find a map is on every map screen');
+    if (F.missing.length) fail('Every map is in the finder', 'missing: ' + F.missing.slice(0, 8).join('; ')); else ok('Every map is in the finder', F.n + ' entries');
+    if (F.wrong.length) fail('Each finder choice opens its map', F.wrong.length + ' wrong: ' + F.wrong.slice(0, 4).join('; ')); else ok('Each finder choice opens its map', F.n + ' choices tried');
+    const S = F.search, bad = [];
+    if (S.deepWhenEmpty) bad.push(S.deepWhenEmpty + ' search-only entries shown with the box empty');
+    if (S.tornado.indexOf('Day 1 tornado probability') < 0 || S.tornado.indexOf('Storm chances') < 0) bad.push('"tornado" found ' + S.tornado.join(', '));
+    if (S.day1tornado !== 'Day 1 tornado probability') bad.push('"day 1 tornado" put ' + S.day1tornado + ' first');
+    if (S.five.indexOf('500 mb heights and vorticity') < 0) bad.push('"500" found ' + S.five.join(', '));
+    if (S.jet.indexOf('250 mb jet stream') < 0) bad.push('"jet" found ' + S.jet.join(', '));
+    if (S.cape.indexOf('CAPE') < 0) bad.push('"cape" found ' + S.cape.join(', '));
+    if (S.none || !S.emptyNote) bad.push('"zzzz" found ' + S.none + ' and ' + (S.emptyNote ? 'said so' : 'did not say so'));
+    if (bad.length) fail('The finder\'s box finds maps', bad.join('; ')); else ok('The finder\'s box finds maps', S.browse + ' to browse, more on request');
+  } catch (e) { fail('Find a map', 'the finder did not load: ' + String(e.message || e).slice(0, 100)); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();

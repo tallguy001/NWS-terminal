@@ -27,12 +27,13 @@ All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame
 | Satellite state lines are not the colour of the highways | found while building v3.92.1 |
 | The interstates are current: I-41 and the others opened since 2015 are in the road data, and I-41 has its shield on the home radar | the road data dated from 2010 until v3.92.3 |
 | On a phone, radar, satellite and the outlook maps use the narrow frame (620 by 600 units), and no name sits under the colour key or the zoom buttons | a phone got the wide frame at a third of its size, and a single radar's key covered the bottom row of names: radar until v3.93.0, the outlook maps until v3.93.1 |
+| The map finder lists every map of every screen (each outlook product, radar product, upper-air level and Windy layer), each choice opens its screen with that map showing, and its box finds maps by subject, name, source or level | added with the finder in v3.94.0, so a map added to any screen later is caught if it is left out of the finder |
 | No text runs off the frame or out of its title card | added with the outlook maps' narrow frame, where the source line under the title wraps |
 | The national outlook map still names the Gulf of Mexico; a regional frame names the loaded place | a first attempt at the v3.92.2 fix dropped the Gulf label from 26 maps |
 | The frame drew, with its title and key, and no script error was thrown | |
 
 **The app end to end** (a place loaded by its link, each screen opened in turn).
-Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; the Windy map screen offers no retired model (the NAM button went in v3.92.3); on a phone the radar and an outlook map open in their narrow frame, radar zooms, and both save a picture of that shape; no script error anywhere.
+Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; the Windy map screen offers no retired model (the NAM button went in v3.92.3); on a phone the radar and an outlook map open in their narrow frame, radar zooms, and both save a picture of that shape; the map finder opens every map it lists; no script error anywhere.
 
 Quick mode uses 5 places at desktop and phone widths: 329 frames at each. Full mode uses 14 places at desktop, tablet and phone widths, 4,422 frames, and runs the end-to-end check for two places.
 
