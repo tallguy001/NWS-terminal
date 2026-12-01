@@ -157,7 +157,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (m.cols >= 5 && m.rows >= 5 && m.charts === 2) ok('Models: Compare draws', m.cols + ' models, ' + m.rows + ' days'); else fail('Models: Compare draws', JSON.stringify(m));
     }
   } catch (e) { fail('Models: Compare draws', 'nothing after a minute'); }
-  try {
+  if (!(await page.evaluate(() => !!document.querySelector('#modelsSubNav [data-mtab="ecens"]')))) skip('Models: the ECMWF ensemble draws', 'the tab is not offered in this build');
+  else try {
     await page.evaluate(() => switchModelsTab('ecens'));
     const en = await page.waitForFunction(() => { var l = document.getElementById('gsEcensLoading'), ct = document.getElementById('gsEcensContent');
       if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#gsEcensTable tbody tr').length) return 'ok';
