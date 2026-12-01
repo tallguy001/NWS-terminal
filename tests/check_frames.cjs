@@ -10,6 +10,7 @@
        shield in the way of a tap on the map under it (v3.92.1)
      - satellite state lines are not the highways' colour (v3.92.1)
      - the national outlook frame still names the Gulf of Mexico, and a regional frame names the loaded place
+     - the interstates are current: I-41 has its shield on the 240-mile radar frame at Oconomowoc (v3.92.3)
      - the frame drew at all, with its title and its key, and no script error was thrown on the way
 
    A product or frame whose source did not answer is counted as skipped, not failed: that is NOAA's server, not the app.
@@ -36,6 +37,7 @@ function judge(f, r) {   // the problems with one drawn frame
   if (!r.roadLines) bad.push('no highways drawn');
   if (f.wide && !r.interstates.length) bad.push('no interstate shield on a 760-mile frame');
   if (f.local && r.names.indexOf(short(f.place)) < 0) bad.push('the loaded place is not named');
+  if (f.needs && r.interstates.indexOf(f.needs) < 0) bad.push('no I-' + f.needs + ' shield');
   if (f.kind === 'outlook') {
     if (r.title !== f.title) bad.push('titled "' + r.title + '"');
     if (!r.key) bad.push('no colour key or note');

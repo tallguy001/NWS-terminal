@@ -145,7 +145,8 @@ function frameList(products, places, mode, only) {
   });
   if (only !== 'ol') {
     const radar = (f, base, view, half, place) => list.push(Object.assign({ kind: 'radar', base, place, fn: 'radar', args: [base, view, half, place], label: base + ' ' + (view === 'us' ? 'national' : half * 2 + ' mi') + ' | ' + place[0] }, f));
-    for (const place of places) for (const [b, half] of [['radar', 380], ['radar', 120], ['radar', 50], ['site', 120], ['site', 50]]) radar({ local: true, wide: half === 380 }, b, 'loc', half, place);
+    // needs: a route whose shield that frame must carry. I-41 passes 20 miles east of Oconomowoc and was missing until v3.92.3.
+    for (const place of places) for (const [b, half] of [['radar', 380], ['radar', 120], ['radar', 50], ['site', 120], ['site', 50]]) radar({ local: true, wide: half === 380, needs: place[0] === 'Oconomowoc, WI' && half === 120 ? '41' : '' }, b, 'loc', half, place);
     radar({}, 'radar', 'us', 0, places[0]);
     radar({ sat: true }, 'ir', 'us', 0, places[0]);
     radar({ sat: true, local: true }, 'vis', 'loc', 120, places[0]);

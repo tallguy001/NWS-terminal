@@ -4,7 +4,8 @@
 
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
-   reaches the map under it, and Save image works there; every section opens; and nothing throws a script error anywhere.
+   reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
+   and nothing throws a script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -106,6 +107,14 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   }
   if (errors.length === before && !faults.length) ok('Every section opens', sections.length + ' sections');
   else fail('Every section opens', faults.length ? 'a fault in the app\'s own code: ' + faults.slice(0, 3).join(' | ') : (errors.length - before) + ' script errors while opening them');
+
+  // 7. the Windy map screen offers only models that still run (the NAM was retired; its button went in v3.92.3)
+  await page.goto(link('maps'), { waitUntil: 'domcontentloaded' });
+  try {
+    await page.waitForFunction(() => { var n = document.getElementById('mapsModelNav'); return n && n.querySelectorAll('button').length > 0; }, null, { timeout: 30000 });
+    const models = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#mapsModelNav button'), b => b.textContent.trim()));
+    if (models.indexOf('NAM') >= 0) fail('The map screen offers no retired model', 'NAM is still a choice'); else ok('The map screen offers no retired model', models.join(', '));
+  } catch (e) { fail('The map screen offers no retired model', 'its model choices did not appear'); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();

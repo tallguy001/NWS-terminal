@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.92.2';
+var APP_VERSION = '3.92.3';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9524,7 +9524,9 @@ function initWindyCamsKeyUI() {
 
 /* ---- MAPS ---- */
 var MAPS = (function () {
-  var ALL = ['ecmwf', 'gfs', 'icon', 'hrrrConus', 'namConus'];
+  /* v3.92.3: the NAM is no longer offered here. NOAA retired it in favour of the RRFS, as the model map already notes
+     (GribStream answers nothing for it). A saved choice of NAM falls back to ECMWF in load(). */
+  var ALL = ['ecmwf', 'gfs', 'icon', 'hrrrConus'];
   // [embed overlay id, label, models that carry it]
   var LAYERS = [
     ['radar',      'Radar',          ['radar']],
@@ -9547,7 +9549,7 @@ var MAPS = (function () {
     ['cape',       'CAPE',           ALL],
     ['pressure',   'Pressure',       ALL]
   ];
-  var MODELS = [['ecmwf', 'ECMWF'], ['gfs', 'GFS'], ['icon', 'ICON'], ['hrrrConus', 'HRRR'], ['namConus', 'NAM']];
+  var MODELS = [['ecmwf', 'ECMWF'], ['gfs', 'GFS'], ['icon', 'ICON'], ['hrrrConus', 'HRRR']];
   var HOURS = [0, 6, 12, 24, 48, 72];
   var ACCU = { rainAccu: 1, snowAccu: 1 };   // totals over a window: a valid time does not apply
   var st = load(), shownKey = '';
@@ -9606,7 +9608,7 @@ var MAPS = (function () {
     if (note) {
       var bits = [];
       if (!obs && ok.length < ALL.length) bits.push(layer(st.ov)[1] + ' is carried by ' + ok.map(modelLabel).join(' and ') + ' only.');
-      if (!obs && (eff === 'hrrrConus' || eff === 'namConus')) bits.push(modelLabel(eff) + ' covers the contiguous US.');
+      if (!obs && eff === 'hrrrConus') bits.push(modelLabel(eff) + ' covers the contiguous US.');
       if (ACCU[st.ov]) bits.push('Totals run forward from now; set the window with the control on the map.');
       note.textContent = bits.join(' ');
     }
@@ -14683,7 +14685,8 @@ var UAMAP = (function () {
      (NOAA nowCOAST, /p/nowcoast), redrawn as bolts over any of the imagery.
    - Site radar: one NWS radar's own super-resolution scan (NWS geoserver, /p/opengeo),
      about a sixth of a mile per gate near the radar, with the service's dBZ key.
-   - Highways (Natural Earth) and city names (GeoNames) come from /geo/us-overlay.json. The highways are drawn in the regional
+   - Highways and city names (GeoNames) come from /geo/us-overlay.json. Since v3.92.3 the interstates in it are built from
+     the Census Bureau's TIGER/Line primary roads by tools/roads.py; the US routes are still Natural Earth's. The highways are drawn in the regional
      maps' look (ROADLOOK, v3.92.1): pale hairlines on a dark casing, a shield a route.
    Projection: Albers equal-area conic on the GRS80 ellipsoid (EPSG:5070),
    computed here so the boundary lines register with the imagery.

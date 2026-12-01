@@ -39,6 +39,17 @@ check('the map data files are whole', () => {
   return ov.roads.length + ' roads, ' + ov.cities.length + ' cities';
 });
 
+/* Until v3.92.3 the highways came from a 2010 map and lacked every interstate opened since, I-41 through Wisconsin among
+   them. tools/roads.py builds them from the Census Bureau's current file; this is the check that it was run and kept. */
+check('the interstates are current', () => {
+  const roads = JSON.parse(read('geo/us-overlay.json')).roads, have = new Set(roads.filter(r => r[0] === 'i').map(r => r[1]));
+  const missing = ['41', '2', '11', '14', '22', '73', '269', '840', '894', '69E'].filter(n => !have.has(n));
+  must(!missing.length, 'not in the road data: I-' + missing.join(', I-'));
+  must(have.size >= 220, 'only ' + have.size + ' interstate routes in the road data');
+  must(roads.every(r => r[2].length >= 4 && r[2].length % 2 === 0 && r[2].every(Number.isInteger)), 'a road in the data is not a list of whole-number points');
+  return have.size + ' interstate routes';
+});
+
 /* Keys belong in Cloudflare as secrets, never in the repository (the whole of it is served as the site). */
 check('no key or token is written into a tracked file', () => {
   let files;

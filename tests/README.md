@@ -25,11 +25,12 @@ All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame
 | Highways look as they do on the regional maps: cream lines and shields, no orange lines, no "I-94" tags | fixed in v3.92.1 |
 | A shield does not get in the way of a tap on the map under it | a requirement of v3.92.1, checked by hand until now |
 | Satellite state lines are not the colour of the highways | found while building v3.92.1 |
+| The interstates are current: I-41 and the others opened since 2015 are in the road data, and I-41 has its shield on the home radar | the road data dated from 2010 until v3.92.3 |
 | The national outlook map still names the Gulf of Mexico; a regional frame names the loaded place | a first attempt at the v3.92.2 fix dropped the Gulf label from 26 maps |
 | The frame drew, with its title and key, and no script error was thrown | |
 
 **The app end to end** (a place loaded by its link, each screen opened in turn).
-Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; no script error anywhere.
+Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; the Windy map screen offers no retired model (the NAM button went in v3.92.3); no script error anywhere.
 
 Quick mode uses 5 places at desktop width: 329 frames. Full mode uses 14 places at desktop and tablet widths and the outlook maps at phone width, 4,348 frames, and runs the end-to-end check for two places.
 
