@@ -16,4 +16,4 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 ## Keys
 
-No API key belongs in this repository, which is public. The app's keys are Cloudflare secrets on the Pages project, read only by `_worker.js`: `GS_TOKEN`, `ANTHROPIC_API_KEY`, `WETHR_API_KEY`, `WINDY_WEBCAMS_KEY`, `LIGHTNING_KEY`, `RADAR_TILES_KEY`, `WI511_KEY`, and the optional `APP_PASSCODE`. "Settings & keys" in the app shows which are set.
+No API key belongs in this repository, which is public. The app's keys are Cloudflare secrets on the Pages project, read only by `_worker.js`: `GS_TOKEN`, `ANTHROPIC_API_KEY`, `WETHR_API_KEY`, `WINDY_WEBCAMS_KEY`, `LIGHTNING_KEY`, `RADAR_TILES_KEY`, `WI511_KEY`, `YOUTUBE_API_KEY`, and the optional `APP_PASSCODE`. "Settings & keys" in the app shows which are set.

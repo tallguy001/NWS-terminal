@@ -6,12 +6,12 @@
    - /api/cams       Windy Webcams API v3 near a point (key stays a worker secret)
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
-   - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (no key)
+   - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.101.0';
+const VERSION = '3.102.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -648,7 +648,64 @@ function livePick(streams, cam) {
   }
   return best;
 }
-async function liveList(ch, ctx) {   // -> { at, streams, kept? }
+/* ---- The whole list of a channel's live streams, with the YOUTUBE_API_KEY secret (v3.102.0) ----
+   The Live tab's first page holds 20 to 30 streams. For a channel whose first page is not the whole list (Tavern League's is, and
+   never uses the key), YouTube's Data API is asked for every live stream on the channel. That search costs 100 of the key's 10,000
+   units a day, so it runs at most once in three hours per channel and is kept in the PUSH KV store, which every Cloudflare location
+   shares (this location's cache when PUSH is not bound). Streams the search found beyond the first page are re-checked with
+   videos.list, 1 unit, each time the Live tab is read, so a camera that goes off the air drops out within fifteen minutes. The key
+   never leaves this file: no error or answer carries the address it was sent to. */
+const YT_API = 'https://www.googleapis.com/youtube/v3/', LIVE_DISC_MS = 3 * 3600000, LIVE_DISC_RETRY_MS = 30 * 60000;
+function htmlText(s) { return String(s || '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
+async function ytApi(path, q, env) {
+  const u = YT_API + path + '?' + new URLSearchParams(q).toString() + '&key=' + encodeURIComponent(env.YOUTUBE_API_KEY);
+  let res;
+  try { res = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) }); }
+  catch (err) { throw Object.assign(new Error('the YouTube Data API did not answer'), { status: err && err.name === 'TimeoutError' ? 504 : 502 }); }
+  let j = null; try { j = await res.json(); } catch { j = null; }
+  if (!res.ok) {
+    const e = j && j.error, why = e && ((e.errors && e.errors[0] && e.errors[0].reason) || e.status) || '';
+    throw Object.assign(new Error('the YouTube Data API answered ' + res.status + (why ? ' (' + String(why).replace(/[^\w .-]/g, '').slice(0, 40) + ')' : '')), { status: res.status });
+  }
+  return j || {};
+}
+async function liveDiscover(ch, env, ctx) {   // -> { at, streams: [{ vid, title }] }: every stream the channel has live now
+  const key = 'livecams:disc:' + ch, now = Date.now(), m = liveMem[key], kv = env && env.PUSH ? env.PUSH : null;
+  if (m && now - m.at < LIVE_DISC_MS) return m;
+  const cache = !kv && typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/' + key);
+  try {
+    const v = kv ? await kv.get(key, 'json') : cache ? await cache.match(cacheKey).then((r) => (r ? r.json() : null)) : null;
+    if (v && Array.isArray(v.streams) && now - v.at < LIVE_DISC_MS) return (liveMem[key] = v);
+  } catch { /* search afresh */ }
+  if (liveMem[key + ':fail'] && now - liveMem[key + ':fail'] < LIVE_DISC_RETRY_MS) throw Object.assign(new Error(liveMem[key + ':why']), { status: 502 });
+  const streams = [];
+  try {
+    let page = '';
+    for (let i = 0; i < 4; i++) {   // 50 a page; no channel here has more than 200 live at once
+      const j = await ytApi('search', Object.assign({ part: 'snippet', channelId: LIVE_CHANNELS[ch].id, eventType: 'live', type: 'video', maxResults: '50' }, page ? { pageToken: page } : {}), env);
+      for (const it of j.items || []) { const vid = it && it.id && it.id.videoId; if (/^[\w-]{11}$/.test(vid || '') && !streams.some((x) => x.vid === vid)) streams.push({ vid, title: htmlText(it.snippet && it.snippet.title) }); }
+      page = j.nextPageToken || ''; if (!page) break;
+    }
+  } catch (err) { liveMem[key + ':fail'] = now; liveMem[key + ':why'] = err.message; throw err; }
+  const v = { at: now, streams };
+  liveMem[key] = v; delete liveMem[key + ':fail'];
+  const keep = JSON.stringify(v);
+  if (ctx && ctx.waitUntil) ctx.waitUntil((kv ? kv.put(key, keep, { expirationTtl: 86400 }) : cache ? cache.put(cacheKey, new Response(keep, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } })) : Promise.resolve()).catch(() => {}));
+  return v;
+}
+/* Adds to a first page the streams the search found beyond it that are still live (videos.list, 1 unit per 50). -> the API's error, or '' */
+async function liveWhole(ch, streams, env, ctx) {
+  try {
+    const d = await liveDiscover(ch, env, ctx), have = new Set(streams.map((x) => x.vid)), extra = d.streams.filter((x) => !have.has(x.vid));
+    for (let i = 0; i < extra.length && i < 200; i += 50) {
+      const part = extra.slice(i, i + 50), j = await ytApi('videos', { part: 'snippet', id: part.map((x) => x.vid).join(',') }, env);
+      const got = new Map((j.items || []).map((it) => [it.id, it.snippet || {}]));
+      for (const x of part) { const sn = got.get(x.vid); if (sn && sn.liveBroadcastContent === 'live') streams.push({ vid: x.vid, title: String(sn.title || x.title), live: true, api: true }); }
+    }
+    return '';
+  } catch (err) { return String(err && err.message || 'the YouTube Data API failed'); }
+}
+async function liveList(ch, ctx, env) {   // -> { at, streams, whole, kept?, apiErr? }
   const C = LIVE_CHANNELS[ch], now = Date.now(), m = liveMem[ch];
   if (m && now - m.at < LIVE_KEEP_MS) return m;
   const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/livecams/' + ch);
@@ -661,20 +718,21 @@ async function liveList(ch, ctx) {   // -> { at, streams, kept? }
   }
   const kept = () => (old ? Object.assign({}, old, { kept: true }) : null);
   if (liveMem[ch + ':fail'] && now - liveMem[ch + ':fail'] < LIVE_RETRY_MS) { const k = kept(); if (k) return k; throw Object.assign(new Error('YouTube was not answering a moment ago'), { status: 502 }); }
-  let streams, whole;
+  let streams, whole, apiErr = '';
   try {
     const res = await fetch('https://www.youtube.com/channel/' + C.id + '/streams', { headers: { Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.9', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
     if (!res.ok) throw Object.assign(new Error('YouTube answered ' + res.status), { status: res.status });
     streams = liveParse(await res.text());
     if (!streams.length) throw Object.assign(new Error('no streams were found on the channel page'), { status: 502 });
     whole = streams.whole;
+    if (!whole && env && env.YOUTUBE_API_KEY) { apiErr = await liveWhole(ch, streams, env, ctx); if (!apiErr) whole = true; }   // v3.102.0
   } catch (err) {
     liveMem[ch + ':fail'] = now;
     const k = kept(); if (k) return k;
     throw err;
   }
   delete liveMem[ch + ':fail'];
-  liveMem[ch] = { at: now, streams, whole };
+  liveMem[ch] = { at: now, streams, whole, apiErr };
   if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(streams), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Fetched-At': String(now), 'X-Whole': whole ? '1' : '0' } })));
   return liveMem[ch];
 }
@@ -691,10 +749,11 @@ async function livecams(request, env, ctx) {
   if (!near.length) return json({ radiusKm: r, total: 0, cams: [] }, 200, NS);
   const read = {}, notes = [];
   await Promise.all([...new Set(near.map((x) => x.c.ch))].map(async (ch) => {
-    try { read[ch] = await liveList(ch, ctx); }
+    try { read[ch] = await liveList(ch, ctx, env); }
     catch (err) { read[ch] = null; notes.push('YouTube could not be read (' + String(err && err.message || 'no answer').slice(0, 80) + '), so these are the streams last known to the app and may have moved.'); }
   }));
   for (const ch in read) if (read[ch] && read[ch].kept) notes.push('YouTube could not be read just now; the streams are as of ' + Math.max(1, Math.round((Date.now() - read[ch].at) / 60000)) + ' minutes ago.');
+  for (const ch in read) if (read[ch] && read[ch].apiErr && near.some((x) => x.c.ch === ch)) notes.push(LIVE_CHANNELS[ch].name + '\u2019s full list of live streams could not be read (' + read[ch].apiErr + '), so cameras past the first page of its Live tab are unconfirmed.');
   const cams = near.map(({ c }) => {
     const R = read[c.ch], C = LIVE_CHANNELS[c.ch], s = R ? livePick(R.streams, c) : null;
     if (s) liveMem['seen:' + c.key] = s.vid;
@@ -1376,7 +1435,7 @@ export default {
     }
     if (path === '/api/unlock') return unlock(request, env);
     if (path === '/api/config') {
-      return json({ gsServerToken: !!env.GS_TOKEN, lightningServerKey: !!env.LIGHTNING_KEY, radarServerKey: !!env.RADAR_TILES_KEY, camsServerKey: !!env.WINDY_WEBCAMS_KEY, wi511ServerKey: !!env.WI511_KEY, claudeServerKey: !!env.ANTHROPIC_API_KEY, wethrServerKey: !!env.WETHR_API_KEY, pushStore: !!env.PUSH,
+      return json({ gsServerToken: !!env.GS_TOKEN, lightningServerKey: !!env.LIGHTNING_KEY, radarServerKey: !!env.RADAR_TILES_KEY, camsServerKey: !!env.WINDY_WEBCAMS_KEY, wi511ServerKey: !!env.WI511_KEY, youtubeServerKey: !!env.YOUTUBE_API_KEY, claudeServerKey: !!env.ANTHROPIC_API_KEY, wethrServerKey: !!env.WETHR_API_KEY, pushStore: !!env.PUSH,
                     passcode: !!env.APP_PASSCODE, locked: !(await unlocked(request, env)), version: VERSION }, 200, { 'Cache-Control': 'no-store' });
     }
     if (path === '/api/health') {

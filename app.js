@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.101.0';
+var APP_VERSION = '3.102.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17000,6 +17000,7 @@ function renderServerKeys(c) {
   var rows = [['GribStream', 'GS_TOKEN', c.gsServerToken, getGsToken(), 'Model tabs and the model map layers'], ['Anthropic', 'ANTHROPIC_API_KEY', c.claudeServerKey, getClaudeKey(), 'The chat assistant'],
               ['wethr.net', 'WETHR_API_KEY', c.wethrServerKey, getWethrKey(), 'Kalshi settlement data and the live station stream'], ['Windy Webcams', 'WINDY_WEBCAMS_KEY', c.camsServerKey, getWindyCamsKey(), 'The Webcams tab'],
               ['Wisconsin 511', 'WI511_KEY', c.wi511ServerKey, '', 'Road cameras on Webcams, from the Wisconsin Department of Transportation (511wi.gov)'],
+              ['YouTube', 'YOUTUBE_API_KEY', c.youtubeServerKey, '', 'Live-streamed cameras on Webcams: every live camera on each YouTube channel, not only the first page of its Live tab (YouTube Data API v3)'],
               ['Lightning', 'LIGHTNING_KEY', c.lightningServerKey, '', 'Live lightning flashes on the radar, from the WarPulse Lightning API (lightningapi.dev). Without it the radar shows the free 15-minute lightning grid'],
               ['Radar over you', 'RADAR_TILES_KEY', c.radarServerKey, '', 'The radar line on Current: what is over the loaded spot and how it changed in the last 15 minutes, from the WarPulse radar service (lightningapi.dev). One lookup is one radar tile; lookups stop before the month\u2019s free tiles run out']];
   ul.innerHTML = rows.map(function (r) {
