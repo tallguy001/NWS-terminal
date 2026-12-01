@@ -1791,7 +1791,7 @@ td { padding: 10px var(--s3); }
 }
 .cam-shot {
   display: grid; place-items: center; width: 100%; padding: 0; border: 0; cursor: pointer;
-  background: var(--bg-base); aspect-ratio: 11 / 7; overflow: hidden;   /* Windy previews are 352x224 */
+  background: #000; aspect-ratio: 4 / 3; overflow: hidden;   /* v3.100.1: every camera's box is one shape, the road cameras' 4:3, so a mixed grid lines up; a Windy preview (352x224) sits whole inside it */
 }
 /* Windy's terms: never larger than the size served. max-width comes from the API per image. */
 .cam-shot img { display: block; width: 100%; height: auto; max-width: 400px; }
@@ -3210,9 +3210,9 @@ body.snd-open #chatPanel { z-index: 9600; }
 .cam-shot .cam-vonly-play { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid rgba(230,237,245,.7); font-size: 15px; padding-left: 3px; margin-bottom: 2px; }
 .cam-shot:hover .cam-vonly-play { background: rgba(230,237,245,.12); }
 
-/* v3.100.0: cameras that stream live on YouTube. The play card of the video-only road cameras, 16:9, with a LIVE mark (red means live, as on
+/* v3.100.0: cameras that stream live on YouTube. The play card of the video-only road cameras, with a LIVE mark (red means live, as on
    every broadcast). No picture: YouTube's thumbnail for these streams is a still the channel chose, not the current view. */
-.cam-shot.is-live { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.cam-shot.is-live { position: relative; background: #000; }   /* 4:3, like every camera box (v3.100.1) */
 .cam-live-badge { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 3px; background: #C81E1E; color: #fff;
   font: 700 10px/16px var(--font-mono); letter-spacing: .06em; }
 .cam-card.cam-off .cam-title { color: var(--text-3); }
