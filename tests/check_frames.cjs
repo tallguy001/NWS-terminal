@@ -11,7 +11,9 @@
      - satellite state lines are not the highways' colour (v3.92.1)
      - the national outlook frame still names the Gulf of Mexico, and a regional frame names the loaded place
      - the interstates are current: I-41 has its shield on the 240-mile radar frame at Oconomowoc (v3.92.3)
-     - on a phone, radar and satellite use the narrow frame, and nothing sits under its zoom buttons (v3.93.0)
+     - on a phone, radar and satellite (v3.93.0) and the outlook maps (v3.93.1) use the narrow frame, and nothing sits
+       under radar's zoom buttons
+     - no text runs off the frame or out of the title card
      - the frame drew at all, with its title and its key, and no script error was thrown on the way
 
    A product or frame whose source did not answer is counted as skipped, not failed: that is NOAA's server, not the app.
@@ -32,6 +34,7 @@ if (!base) { console.error('usage: node tests/check_frames.cjs <base url> [--mod
 function judge(f, r) {   // the problems with one drawn frame
   const bad = [];
   if (r.under.length) bad.push('under the key: ' + r.under.join(', '));
+  if (r.cut.length) bad.push('text cut off: ' + r.cut.join(', '));
   if (r.tapShields) bad.push(r.tapShields + ' route shields would take a tap meant for the map');
   if (r.oldOrange) bad.push('orange road lines');
   if (r.oldTags) bad.push(r.oldTags + ' old-style route tags');
@@ -39,9 +42,9 @@ function judge(f, r) {   // the problems with one drawn frame
   if (f.wide && !r.interstates.length) bad.push('no interstate shield on a 760-mile frame');
   if (f.local && r.names.indexOf(short(f.place)) < 0) bad.push('the loaded place is not named');
   if (f.needs && r.interstates.indexOf(f.needs) < 0) bad.push('no I-' + f.needs + ' shield');
-  /* v3.93.0: radar and satellite have a narrow frame for a phone, as the regional maps do. Before it a phone was given
-     the wide frame at a third of its size, and a single radar's key lay over the names along the bottom. */
-  const narrow = f.kind === 'radar' && r.stagePx < 560, want = narrow ? '620x600' : '1000x640';
+  /* A narrow frame for a phone, as the regional maps have: radar and satellite since v3.93.0, the outlook maps since
+     v3.93.1. Before, a phone was given the wide frame at a third of its size, with names about 4 pixels high. */
+  const narrow = r.stagePx < 560, want = narrow ? '620x600' : '1000x640';
   if (r.frame !== want) bad.push('drawn as a ' + r.frame + ' frame at ' + r.stagePx + ' px wide, where ' + want + ' is expected');
   if (narrow && r.underZoom.length) bad.push('under the zoom buttons: ' + r.underZoom.join(', '));
   if (f.kind === 'outlook') {

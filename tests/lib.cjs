@@ -81,7 +81,7 @@ function inPage(width) {
       else if (img && img.naturalWidth) { var ib = img.getBoundingClientRect(); K = [(ib.left - box.left) / sc, (ib.top - box.top) / sc, (ib.right - box.left) / sc, (ib.bottom - box.top) / sc]; }
       var zb = stage.querySelector('.hr-zoom'), Z = null;   // the + and - buttons, in frame units
       if (zb) { var zr = zb.getBoundingClientRect(); Z = [(zr.left - box.left) / sc, (zr.top - box.top) / sc, (zr.right - box.left) / sc, (zr.bottom - box.top) / sc]; }
-      var out = { frame: vb.width + 'x' + vb.height, stagePx: Math.round(box.width), underZoom: [], title: svg.getAttribute('aria-label') || '', key: K, keyIsImage: !key && !!K, keyItems: svg.querySelectorAll(':scope > rect[rx="1.5"]').length, under: [], dotsUnder: 0, tapShields: 0, names: [], interstates: [], usRoutes: [], keyXml: '' };
+      var out = { cut: [], frame: vb.width + 'x' + vb.height, stagePx: Math.round(box.width), underZoom: [], title: svg.getAttribute('aria-label') || '', key: K, keyIsImage: !key && !!K, keyItems: svg.querySelectorAll(':scope > rect[rx="1.5"]').length, under: [], dotsUnder: 0, tapShields: 0, names: [], interstates: [], usRoutes: [], keyXml: '' };
       for (i = 0; i < kids.length; i++) {
         var el = kids[i]; if (el === key) break;
         var t = el.tagName.toLowerCase(), first = t === 'g' ? el.querySelector('rect') : null, num = t === 'g' ? el.querySelector('text') : null, fill = first ? first.getAttribute('style') || '' : '';
@@ -100,6 +100,15 @@ function inPage(width) {
         }
       }
       if (key) for (i = Array.prototype.indexOf.call(kids, key); i < kids.length; i++) out.keyXml += kids[i].outerHTML;
+      /* cut: text that runs past either side of the frame, or past the right edge of the title card it is written in */
+      var card = null; for (i = 0; i < kids.length && !card; i++) { var c0 = kids[i]; if (c0.tagName.toLowerCase() === 'rect' && +c0.getAttribute('x') === 12 && +c0.getAttribute('y') === 12) card = c0; }
+      var cardR = card ? 12 + (+card.getAttribute('width')) : vb.width, cardB = card ? 12 + (+card.getAttribute('height')) : 0;
+      out.cut = [];
+      Array.prototype.forEach.call(svg.querySelectorAll('text'), function (t) {
+        if (!t.textContent.trim()) return; var tb = t.getBBox(); if (!tb.width) return;
+        var inCard = card && tb.y < cardB && tb.y + tb.height > 12 && tb.x < cardR;
+        if (tb.x < -1 || tb.x + tb.width > vb.width + 1 || (inCard && tb.x + tb.width > cardR + 1)) out.cut.push(t.textContent.trim().slice(0, 40));
+      });
       var h = svg.outerHTML;
       out.oldOrange = /#F0915A/i.test(h); out.yellowBorders = /#FFE28A/i.test(h); out.oldTags = (h.match(/>(I-|US )[0-9A-Z]+<\/text>/g) || []).length;
       out.roadLines = (h.match(/stroke:rgba\(255,\s?221,\s?150/g) || []).length;

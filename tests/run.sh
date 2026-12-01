@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The checks to run on a build before it is pushed. From the repository, on any machine with Node, Python 3 and Chrome:
 #
-#   tests/run.sh                 quick: the files agree, every map frame for 5 places, radar at phone width, the app end to end  (about 3 minutes)
+#   tests/run.sh                 quick: the files agree, every map frame for 5 places at desktop and phone widths, the app end to end  (about 4 minutes)
 #   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, the app for two places  (about 10)
 #   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
 #   tests/run.sh live [url]      after a push: the live site reports this version and works end to end
@@ -64,7 +64,7 @@ case "$MODE" in
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     serve "$SITE"
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
-    step "Radar and satellite, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --only hr --json "$OUT/frames-390.json"
+    step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     ;;
   full)

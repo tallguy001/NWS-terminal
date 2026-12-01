@@ -5,7 +5,8 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
-   on a phone the radar opens in its narrow frame, zooms and saves; and nothing throws a script error anywhere.
+   on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; and nothing throws
+   a script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -141,6 +142,19 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (size === '1240x1200') ok('Save image on a phone', size); else fail('Save image on a phone', size);
     }
   } catch (e) { fail('Radar on a phone', 'nothing after two minutes'); }
+  // 9. on a phone: an outlook map opens in the narrow frame and saves a picture of that shape (v3.93.1)
+  try {
+    await phone.goto(link('wpc'), { waitUntil: 'domcontentloaded' }); await phone.reload({ waitUntil: 'domcontentloaded' });
+    const od = await phone.waitForFunction(() => { var st = document.querySelector('#olMap-wpc .ol-stage'); if (!st || st.classList.contains('is-loading')) return false; if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160); return !!st.querySelector('svg.regmap-svg'); }, null, { timeout: 120000 }).then(h => h.jsonValue());
+    if (isDown(od)) notLoaded('Outlook map on a phone', od, 'the outlook source');
+    else {
+      const f = await phone.evaluate(() => { var st = document.querySelector('#olMap-wpc .ol-stage'), r = st.getBoundingClientRect(); return { box: st.querySelector('svg').getAttribute('viewBox'), w: Math.round(r.width), h: Math.round(r.height) }; });
+      if (f.box === '0 0 620 600' && f.h > f.w * 0.9) ok('Outlook map on a phone', 'the narrow frame, ' + f.w + ' by ' + f.h + ' px'); else fail('Outlook map on a phone', 'not the narrow frame: ' + JSON.stringify(f));
+      const size = await phone.evaluate(() => new Promise(function (res) { OLMAP._lastExport = null; var b = document.querySelector('#olMap-wpc [data-save]'); if (!b) return res('no Save image button'); b.click();
+        var n = 0, t = setInterval(function () { var cv = OLMAP._lastExport; if (cv) { clearInterval(t); res(cv.width + 'x' + cv.height); } else if (++n > 100) { clearInterval(t); res('no picture after 25 seconds'); } }, 250); }));
+      if (size === '1240x1200') ok('Save image on an outlook map on a phone', size); else fail('Save image on an outlook map on a phone', size);
+    }
+  } catch (e) { fail('Outlook map on a phone', 'nothing after two minutes'); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();

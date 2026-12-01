@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.93.0';
+var APP_VERSION = '3.93.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14103,7 +14103,24 @@ document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
    conventions closely but are this app's palettes.
    ══════════════════════════════════════════════════════════════════ */
 var OLMAP = (function () {
+  /* v3.93.1: on a narrow screen (a map under 560 pixels wide) the outlook maps are drawn in a 620 by 600 frame, as radar,
+     satellite and the regional maps are, in place of the wide 1000 by 640 frame squeezed to fit. fit() sets W and H each
+     time a map is shown; a resize that crosses the line redraws the map shown. */
   var W = 1000, H = 640, R = Math.round, TTL = 10 * 60000;
+  function fit(el) {   // the frame for the room there is; true when its shape changed
+    var st = el && el.querySelector('.ol-stage'), cw = (st && st.clientWidth) || (el && el.clientWidth) || ((document.documentElement.clientWidth || 900) - 24);
+    var w = cw < 560 ? 620 : 1000, h = cw < 560 ? 600 : 640, changed = w !== W || h !== H;
+    W = w; H = h; if (st) st.style.aspectRatio = W + ' / ' + H;
+    return changed;
+  }
+  var refit = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(refit);
+    refit = setTimeout(function () { Object.keys(inst).forEach(function (k) {
+      var el = document.getElementById('olMap-' + k), st = el && el.querySelector('.ol-stage');
+      if (st && st.clientWidth && st.querySelector('svg') && (st.clientWidth < 560) !== (W < 1000)) show(k);
+    }); }, 250);
+  });
   var SPC = 'https://www.spc.noaa.gov/products', WPC = 'https://www.wpc.ncep.noaa.gov/exper/eromap/geojson', ARC = 'https://mapservices.weather.noaa.gov/vector/rest/services';
   function arc(svc, layer) { return ARC + '/' + svc + '/MapServer/' + layer + '/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=3&maxAllowableOffset=0.02&f=geojson'; }
   var CITIES = [['Seattle', 47.61, -122.33], ['Portland', 45.52, -122.68], ['San Francisco', 37.77, -122.42], ['Los Angeles', 34.05, -118.24], ['San Diego', 32.72, -117.16], ['Las Vegas', 36.17, -115.14],
@@ -14259,6 +14276,7 @@ var OLMAP = (function () {
     s.g = Math.max(0, Math.min(s.g, PRODUCTS[k].length - 1)); s.p = Math.max(0, Math.min(s.p, PRODUCTS[k][s.g][1].length - 1));
     renderBar(k);
     var prod = PRODUCTS[k][s.g][1][s.p], stage = el.querySelector('.ol-stage'), my = ++s.seq;
+    if (fit(el) && stage.querySelector('svg')) stage.innerHTML = '<div class="state-load">Loading the outlook…</div>';   // v3.93.1: a map of the other shape is not shown stretched while the new one is drawn
     if (stage.querySelector('svg')) stage.classList.add('is-loading');
     var c = cache[prod.url], data = c && Date.now() - c.at < TTL ? Promise.resolve(c.j) :
       netFetch(px(prod.url), { headers: { Accept: 'application/json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
@@ -14313,6 +14331,14 @@ var OLMAP = (function () {
     if (region) o.push('<path d="' + shapesPath(geo, geo.counties, proj, nearby) + '" style="fill:none;stroke:rgba(255,255,255,0.16);stroke-width:0.6;stroke-linejoin:round;pointer-events:none"></path>');
     o.push('<path d="' + landD + '" style="fill:none;stroke:rgba(255,255,255,0.72);stroke-width:' + (region ? 1.5 : 1) + ';stroke-linejoin:round;pointer-events:none"></path>');
     var lblAt = o.length, cityBoxes = []; o.push('');
+    /* v3.93.1, the narrow frame: the source line under the title runs onto a second line when it will not fit beside it,
+       and names keep below the taller card. */
+    var small = W < 1000, sub = NAMES[k] + (when(meta) ? ' · ' + when(meta) : ''), subLines = [sub], fitsW = function (t) { return t.length * 7.3 + 30 <= W - 24; };
+    if (small && !fitsW(sub)) {
+      subLines = []; sub.split(' · ').forEach(function (part) { var last = subLines[subLines.length - 1]; if (last != null && fitsW(last + ' · ' + part)) subLines[subLines.length - 1] = last + ' · ' + part; else subLines.push(subLines.length ? part.charAt(0).toUpperCase() + part.slice(1) : part); });
+    }
+    var cardH = 60 + (subLines.length - 1) * 16, topY = cardH + 26;   // 86, as before, under a one-line card
+    if (cardH > 60) cityBoxes.push([12, 12, W - 12, 12 + cardH + 2]);
     // reference cities
     var placed = [], hx = null, hy = null;
     if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; cityBoxes.push([hx - 10, hy - 11, hx + 120, hy + 11]); }
@@ -14328,7 +14354,7 @@ var OLMAP = (function () {
           var q = proj(p[i] / 1000, p[i + 1] / 1000), isIn = inV(q[0], q[1], 40);
           if (isIn || lastIn) { if (!pen) { d += 'M' + (i && !lastIn ? px0.toFixed(1) + ',' + py0.toFixed(1) + 'L' : '') + q[0].toFixed(1) + ',' + q[1].toFixed(1); pen = true; } else d += 'L' + q[0].toFixed(1) + ',' + q[1].toFixed(1); }
           else pen = false;
-          if (region && q[0] > 30 && q[0] < W - 30 && q[1] > 92 && q[1] < H - 52) (cand[key] || (cand[key] = { c: r[0], n: r[1], pts: [] })).pts.push([Math.abs(q[0] - W / 2) + Math.abs(q[1] - H / 2), q[0], q[1]]);
+          if (region && q[0] > 30 && q[0] < W - 30 && q[1] > topY + 6 && q[1] < H - 52) (cand[key] || (cand[key] = { c: r[0], n: r[1], pts: [] })).pts.push([Math.abs(q[0] - W / 2) + Math.abs(q[1] - H / 2), q[0], q[1]]);
           lastIn = isIn; px0 = q[0]; py0 = q[1];
         }
         if (r[0] === 'i') dI += d; else dU += d;
@@ -14338,12 +14364,12 @@ var OLMAP = (function () {
       if (dI) o.push(region ? ROADLOOK.lines(dI) : ROADLOOK.far(dI));
     }
     var cityList = ov && ov.cities ? ov.cities : CITIES.map(function (c) { return [c[0], c[1], c[2], MAJOR[c[0]] ? 1000 : (region ? 100 : 0)]; });
-    var narrow = stage.clientWidth > 0 && stage.clientWidth < 520;   // on a phone the map is small, so fewer, larger places
+    var narrow = small || (stage.clientWidth > 0 && stage.clientWidth < 520);   // on a phone the map is small, so fewer, larger places
     var minPop = region ? (narrow ? 90 : 40) : (narrow ? 600 : 350), shownC = 0, capC = region ? (narrow ? 26 : 48) : (narrow ? 20 : 42);
     for (var ci = 0; ci < cityList.length && shownC < capC; ci++) {
       var c = cityList[ci]; if (c[3] < minPop) { if (ov && ov.cities) break; continue; }
       var cq = proj(c[2], c[1]), x = cq[0], y = cq[1], fs = c[3] >= 500 ? 12.5 : c[3] >= 100 ? 11.5 : 10.5, w = c[0].length * fs * 0.56 + 10;
-      if (x < 14 || x > W - 14 || y < 86 || y > H - 44) continue;
+      if (x < 14 || x > W - 14 || y < topY || y > H - 44) continue;
       if (hx != null && Math.abs(x - hx) < 8 && Math.abs(y - hy) < 8) continue;   // the loaded place gets its own marker
       var right = [x - 5, y - 10, x + w + 4, y + 10], leftB = [x - w - 4, y - 10, x + 5, y + 10], side = 0;   // label to the right of the dot, or to the left when that is taken
       if (x + w <= W - 6 && !hitB(right) && !MAPKEY.name(keyBox, c[0], x, y, w - 10, 1, fs)) side = 1; else if (x - w >= 8 && !hitB(leftB) && !MAPKEY.name(keyBox, c[0], x, y, w - 10, -1, fs)) side = -1; else continue;
@@ -14351,7 +14377,7 @@ var OLMAP = (function () {
       o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1;pointer-events:none"></circle><text x="' + (x + side * 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
              ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';text-anchor:' + (side > 0 ? 'start' : 'end') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(c[0]) + '</text>');
     }
-    o.push(ROADLOOK.markers(cand, { max: 16, hit: function (b) { return hitB(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));   // v3.92.1: shields in place of the "I-94" and "US 151" tags
+    o.push(ROADLOOK.markers(cand, { max: small ? 12 : 16, hit: function (b) { return hitB(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));   // v3.92.1: shields in place of the "I-94" and "US 151" tags
     cityBoxes.push([keyBox[0], keyBox[1] + 2, keyBox[2], H]);   // lake and sea names keep off the key too (their boxes carry about 2 of air below the ink)
     if (bm) o[lblAt] = BASEMAP.labels(bm, W, H, cityBoxes, F);
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
@@ -14360,9 +14386,9 @@ var OLMAP = (function () {
              '<text x="' + (hx + 9).toFixed(1) + '" y="' + (hy + 4).toFixed(1) + '" style="font:600 12px ' + F + ';fill:#A5D4F4;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(place) + '</text>');
     }
     // title
-    var sub = NAMES[k] + (when(meta) ? ' · ' + when(meta) : ''), tw = Math.min(W - 24, Math.max(prod.title.length * 11.5 + 36, sub.length * 7.3 + 30));
-    o.push('<rect x="12" y="12" width="' + R(tw) + '" height="60" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
-    o.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(prod.title) + '</text><text x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(sub) + '</text>');
+    var tw = Math.min(W - 24, Math.max.apply(null, [prod.title.length * 11.5 + 36].concat(subLines.map(function (t) { return t.length * 7.3 + 30; }))));
+    o.push('<rect x="12" y="12" width="' + R(tw) + '" height="' + cardH + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
+    o.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(prod.title) + '</text>' + subLines.map(function (t, i) { return '<text x="26" y="' + (59 + i * 16) + '" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(t) + '</text>'; }).join(''));
     // the key, wrapped into rows, or the note: laid out above, drawn here so it stays on top
     if (keyRows) {
       o.push('<rect x="12" y="' + keyY + '" width="' + R(keyW) + '" height="' + keyH + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
@@ -14382,10 +14408,11 @@ var OLMAP = (function () {
 
   function saveImage(k) {
     var el = document.getElementById('olMap-' + k), svg = el && el.querySelector('.ol-stage svg'), det = el && el.querySelector('.regmap-detail'); if (!svg) return;
-    var xml = new XMLSerializer().serializeToString(svg).replace(/ class="[^"]*"/g, '').replace('<svg ', '<svg width="' + W + '" height="' + H + '" '), im = new Image(), sc = 2;
+    var vb = svg.viewBox.baseVal, w = vb.width || W, h = vb.height || H;   // the map as drawn, wide or narrow
+    var xml = new XMLSerializer().serializeToString(svg).replace(/ class="[^"]*"/g, '').replace('<svg ', '<svg width="' + w + '" height="' + h + '" '), im = new Image(), sc = 2;
     im.onload = function () {
       try {
-        var cv = document.createElement('canvas'); cv.width = W * sc; cv.height = H * sc; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        var cv = document.createElement('canvas'); cv.width = w * sc; cv.height = h * sc; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
         OLMAP._lastExport = cv;
         cv.toBlob(function (blob) {
           if (!blob) return;
