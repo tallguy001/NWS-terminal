@@ -11,7 +11,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.100.1';
+const VERSION = '3.101.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -555,18 +555,21 @@ async function dotcams(request, env, ctx) {
   return json({ radiusKm: r, total: near.length, more: near.length > limit, cams: near.slice(0, limit).map((x) => Object.assign({ attr: DOT_SRC[st].attr, page: x.c.page || DOT_SRC[st].page }, x.c)) }, 200, NS);
 }
 
-/* ---- Live-streamed cameras on YouTube (v3.100.0) ----
-   The Tavern League of Railfans channel streams railcams around the clock from venues in Wisconsin and Illinois. A stream's
-   video id changes whenever it is restarted (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids
-   below are only a fallback: this route reads the channel's Live tab, a public page that needs no key, at most once in
-   fifteen minutes, and gives each camera the stream YouTube marks LIVE whose title names the camera's town. Replays and
-   one-off event streams are left out. When YouTube cannot be read, the last good reading is used and its age is given; with
-   none, the ids below (live on 1 December 2026), marked unchecked. Each position is the venue's street address, geocoded
-   with OpenStreetMap (Nominatim) on 1 December 2026. A new camera on the channel is listed under "unmatched" until it is
-   added here. */
+/* ---- Live-streamed cameras on YouTube (v3.100.0; Hampton Beach and Boston and Maine Live added in v3.101.0) ----
+   Channels that stream cameras around the clock: Tavern League of Railfans (railcams at venues in Wisconsin and Illinois),
+   Hampton Beach - Official (two cameras on Hampton Beach, NH) and Boston and Maine Live (cameras across Maine and New Hampshire). A stream's video id changes whenever it is restarted
+   (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
+   channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
+   YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
+   that names another camera's venue on the same channel. Replays are left out. When YouTube cannot be read, the last good
+   reading is used and its age is given; with none, the ids below (live on 1 December 2026), marked unchecked. Each position
+   is the venue's street address (Hampton Beach's own camera: the beach itself, as no address is published), geocoded with
+   OpenStreetMap (Nominatim) on 1 December 2026. A new camera on a channel is listed under "unmatched" until it is added here. */
 const LIVE_KEEP_MS = 15 * 60000, LIVE_RETRY_MS = 2 * 60000, liveMem = {};
 const LIVE_CHANNELS = {
-  tlr: { id: 'UCzXQtf59x5F93X8NAUfx1Vw', name: 'Tavern League of Railfans', url: 'https://www.youtube.com/@TavernLeagueOfRailfans' },
+  tlr: { id: 'UCzXQtf59x5F93X8NAUfx1Vw', name: 'Tavern League of Railfans', url: 'https://www.youtube.com/@TavernLeagueOfRailfans', about: 'railcams, each hosted by the business it is named for', kind: 'railcam' },
+  hbo: { id: 'UCztcSr39dluY_X0U7Nu2C7A', name: 'Hampton Beach - Official', url: 'https://www.youtube.com/@HamptonNHBeach', about: 'cameras on Hampton Beach, NH', kind: 'webcam' },
+  bml: { id: 'UC8gbWbcNNyb5-NIXvFklkOA', name: 'Boston and Maine Live', url: 'https://www.youtube.com/@bostonandmainelive', about: 'webcams across Maine and New Hampshire', kind: 'webcam' },
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
@@ -578,12 +581,43 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'tlr-prairieduchien', ch: 'tlr', venue: 'Frazier’s Old Faithful Inn', tag: 'Frazier', town: 'Prairie du Chien', st: 'WI', lat: 43.05309, lon: -91.14254, vid: 'hz6_oM2q0gU' },
   { key: 'tlr-bangor', ch: 'tlr', venue: 'Village Inn Pub & Eatery', tag: 'Village Inn', town: 'Bangor', st: 'WI', lat: 43.89132, lon: -90.98933, vid: 'KYT-kAUgfkk' },
   { key: 'tlr-lombard', ch: 'tlr', venue: 'Otto’s Tavern', tag: 'Otto', town: 'Lombard', st: 'IL', lat: 41.88476, lon: -88.02917, vid: '4rsRk0MyC4g' },
+  { key: 'hbo-beach', ch: 'hbo', venue: 'Hampton Beach', title: 'Hampton Beach webcam', tag: 'Hampton Beach Webcam', town: 'Hampton Beach', st: 'NH', lat: 42.90892, lon: -70.80965, vid: 'jZEvrGZ_8y0' },
+  { key: 'hbo-pelham', ch: 'hbo', venue: 'Pelham Resort', title: 'Pelham Resort beach view', tag: 'Pelham', town: 'Hampton Beach', st: 'NH', lat: 42.90796, lon: -70.81140, vid: 'h-e0HcDBnBU' },
+  // Boston and Maine Live: the 22 single-place cameras on the first page of its Live tab on 1 December 2026 (its ski snow report,
+  // a montage of many resorts, has no one place). Where no venue is published the position is the village (Monson, Rockwood for the
+  // Moose River inlet, Greenville Junction). Each tag appears in that camera's stream title and no other's on the channel.
+  { key: 'bml-bigmoose', ch: 'bml', venue: 'Big Moose Mountain', title: 'Big Moose Mountain lift cam', match: 'Big Moose', tag: 'Lift Cam', town: 'Big Moose Township', st: 'ME', lat: 45.48406, lon: -69.71150, vid: 'clGmx61V2WQ' },
+  { key: 'bml-birches1', ch: 'bml', venue: 'The Birches Resort', title: 'The Birches, Moosehead Lake (cam 1)', match: 'Rockwood', tag: 'CAM 1', town: 'Rockwood', st: 'ME', lat: 45.70049, lon: -69.78709, vid: '9GV-QQMHj48' },
+  { key: 'bml-birches2', ch: 'bml', venue: 'The Birches Resort', title: 'The Birches, Moosehead Lake (cam 2)', match: 'Rockwood', tag: 'CAM 2', town: 'Rockwood', st: 'ME', lat: 45.70049, lon: -69.78709, vid: 'SnjIrRvqxjA' },
+  { key: 'bml-mooseriver', ch: 'bml', venue: 'Moose River inlet', title: 'Moose River inlet, Moosehead Lake', match: 'Rockwood', tag: 'Moose River', town: 'Rockwood', st: 'ME', lat: 45.67782, lon: -69.74089, vid: 'g1cF-XDb6Zg' },
+  { key: 'bml-blairhill', ch: 'bml', venue: 'Blair Hill Inn', title: 'Blair Hill Inn, Moosehead Lake', match: 'Blair Hill', tag: 'Blair Hill', town: 'Greenville', st: 'ME', lat: 45.49131, lon: -69.57989, vid: 'MyOJPk-HSeI' },
+  { key: 'bml-greenvillejct', ch: 'bml', venue: 'Greenville Junction depot', title: 'Greenville Junction rail depot', match: 'Greenville', tag: 'Rail Depot', town: 'Greenville Junction', st: 'ME', lat: 45.46088, lon: -69.61617, vid: '1M-B5mPAIy4' },
+  { key: 'bml-monson', ch: 'bml', venue: 'Monson', title: 'Monson ice cam', match: 'Monson', tag: 'Ice Cam 2', town: 'Monson', st: 'ME', lat: 45.28745, lon: -69.50157, vid: 'W6RWPWmGOvE' },
+  { key: 'bml-sebec', ch: 'bml', venue: 'Merrill’s Marina', title: 'Sebec Lake, Merrill’s Marina', match: 'Sebec', tag: 'Merrill', town: 'Dover-Foxcroft', st: 'ME', lat: 45.25030, lon: -69.23607, vid: '9a9x_6mqa1M' },
+  { key: 'bml-5lakes', ch: 'bml', venue: '5 Lakes Lodge', title: '5 Lakes Lodge, Katahdin view', match: '5 Lakes', tag: '5 Lakes Lodge', town: 'Millinocket', st: 'ME', lat: 45.60289, lon: -68.82109, vid: 'QOzzOXbGcMU' },
+  { key: 'bml-madawaska', ch: 'bml', venue: 'Four Seasons Trail', title: 'Four Seasons Trail, Madawaska', match: 'Madawaska', tag: 'Four Seasons', town: 'Madawaska', st: 'ME', lat: 47.34257, lon: -68.32532, vid: '380HxwgIq0E' },
+  { key: 'bml-barharbor-e', ch: 'bml', venue: 'Bar Harbor Inn', title: 'Bar Harbor Inn, Shore Path east view', match: 'Bar Harbor', tag: 'East view', town: 'Bar Harbor', st: 'ME', lat: 44.39057, lon: -68.20185, vid: 'qgQZF8leh0U' },
+  { key: 'bml-barharbor-n', ch: 'bml', venue: 'Bar Harbor Inn', title: 'Bar Harbor Inn, north view', match: 'Bar Harbor', tag: 'North View', town: 'Bar Harbor', st: 'ME', lat: 44.39057, lon: -68.20185, vid: 'AzTvfbTTHIk' },
+  { key: 'bml-barharbor-w', ch: 'bml', venue: 'Bar Harbor Inn', title: 'Bar Harbor Inn, west view', match: 'Bar Harbor', tag: 'West View', town: 'Bar Harbor', st: 'ME', lat: 44.39057, lon: -68.20185, vid: 'Qoe4x5Z7P08' },
+  { key: 'bml-jordanpond', ch: 'bml', venue: 'Jordan Pond', title: 'Jordan Pond, Acadia', match: 'Jordan Pond', tag: 'Acadia National Park - Live', town: 'Acadia National Park', st: 'ME', lat: 44.33133, lon: -68.25454, vid: 'AylWnPkXd-U' },
+  { key: 'bml-jordanstars', ch: 'bml', venue: 'Jordan Pond', title: 'Jordan Pond starcam, Acadia', match: 'Jordan Pond', tag: 'Starcam', town: 'Acadia National Park', st: 'ME', lat: 44.33133, lon: -68.25454, vid: '7wbnENtzZ64' },
+  { key: 'bml-sbm', ch: 'bml', venue: 'Strawbery Banke Museum', title: 'Strawbery Banke Museum', match: 'Portsmouth|Strawbery Banke', tag: 'Live from Portsmouth', town: 'Portsmouth', st: 'NH', lat: 43.07596, lon: -70.75338, vid: 'H-JJCDi3HNg' },
+  { key: 'bml-sbm-patio', ch: 'bml', venue: 'Strawbery Banke Museum', title: 'Strawbery Banke patio', match: 'Portsmouth|Strawbery Banke', tag: 'Patio Cam', town: 'Portsmouth', st: 'NH', lat: 43.07596, lon: -70.75338, vid: 'sPa16xGC2yI' },
+  { key: 'bml-sbm-rink', ch: 'bml', venue: 'Strawbery Banke Museum', title: 'Strawbery Banke skating rink', match: 'Portsmouth|Strawbery Banke', tag: 'Ice Skating', town: 'Portsmouth', st: 'NH', lat: 43.07596, lon: -70.75338, vid: 'nlz3pUoyHgQ' },
+  { key: 'bml-loon', ch: 'bml', venue: 'Loon Mountain Resort', title: 'Loon Mountain Resort', match: 'Loon', tag: 'Loon Mountain Resort', town: 'Lincoln', st: 'NH', lat: 44.05492, lon: -71.63496, vid: 'bFd_YvT6Xrw' },
+  { key: 'bml-kanc', ch: 'bml', venue: 'The Mountain Club at Loon', title: 'Kancamagus Highway view, Loon', match: 'Loon|Kancamagus', tag: 'Kancamagus', town: 'Lincoln', st: 'NH', lat: 44.05492, lon: -71.63496, vid: 'RTobggJdBhQ' },
+  { key: 'bml-kingpine', ch: 'bml', venue: 'King Pine Ski Area', title: 'King Pine summit', match: 'King Pine', tag: 'King Pine', town: 'Madison', st: 'NH', lat: 43.86824, lon: -71.08938, vid: 'M0I8-jQAtLA' },
+  { key: 'bml-chocorua', ch: 'bml', venue: 'Chocorua Lake', title: 'Chocorua Lake', match: 'Chocorua', tag: 'Chocorua Lake', town: 'Tamworth', st: 'NH', lat: 43.90286, lon: -71.23830, vid: 'NQIT9OOHaQs' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
    tiles, with plain searches rather than parsing the whole page. Two layouts: YouTube's current one and the one before. */
 function liveParse(html) {
   const out = [], seen = new Set(), s = String(html || '');
+  /* v3.101.0: the Live tab shows its first 20 to 30 streams and loads the rest as you scroll. Live streams come first, so the list of
+     live streams is whole when the page has no more to load or already reaches streams that have ended. */
+  const more = /"continuationCommand":\{"token"/.test(s);
+  Object.defineProperty(out, 'whole', { get() { return !more || out.some((x) => !x.live); } });
   const tiles = s.split('"lockupViewModel":{');
   for (let i = 1; i < tiles.length; i++) {
     const p = tiles[i].slice(0, 40000), id = /"contentId":"([\w-]{11})"/.exec(p), t = /"lockupMetadataViewModel":\{"title":\{"content":"((?:[^"\\]|\\.)*)"/.exec(p);
@@ -599,14 +633,18 @@ function liveParse(html) {
   }
   return out;
 }
-/* The stream a camera is on now: marked LIVE, not a replay, its title naming the town; one naming the venue as well wins. */
+/* The stream a camera is on now: marked LIVE, not a replay, its title naming the town; one naming the venue as well wins, and
+   one naming another camera's venue on the same channel is never taken (two Hampton Beach cameras share the town, v3.101.0). */
 function livePick(streams, cam) {
-  const town = new RegExp('\\b(?:' + (cam.match || cam.town) + ')\\b', 'i'), tag = new RegExp('\\b' + cam.tag, 'i');
+  const lit = (t) => new RegExp('\\b' + String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');   // a tag is plain text
+  const place = (c) => new RegExp('\\b(?:' + (c.match || c.town) + ')\\b', 'i');
+  const town = place(cam), tag = lit(cam.tag);
+  const others = LIVECAMS.filter((c) => c.ch === cam.ch && c.key !== cam.key).map((c) => ({ town: place(c), tag: lit(c.tag) }));   // cameras that could claim the same title
   let best = null;
   for (const x of streams) {
     if (!x.live || /\breplay\b/i.test(x.title) || !town.test(x.title)) continue;
     if (tag.test(x.title)) return x;
-    if (!best) best = x;
+    if (!best && !others.some((o) => o.town.test(x.title) && o.tag.test(x.title))) best = x;
   }
   return best;
 }
@@ -618,24 +656,26 @@ async function liveList(ch, ctx) {   // -> { at, streams, kept? }
   const hit = cache ? await cache.match(cacheKey) : null;
   if (hit) {
     const at = Number(hit.headers.get('X-Fetched-At')) || 0;
-    try { const streams = await hit.json(); if (Array.isArray(streams) && streams.length) { if (now - at < LIVE_KEEP_MS) return (liveMem[ch] = { at, streams }); if (!old || at > old.at) old = { at, streams }; } } catch { /* read it fresh */ }
+    const whole = hit.headers.get('X-Whole') !== '0';
+    try { const streams = await hit.json(); if (Array.isArray(streams) && streams.length) { if (now - at < LIVE_KEEP_MS) return (liveMem[ch] = { at, streams, whole }); if (!old || at > old.at) old = { at, streams, whole }; } } catch { /* read it fresh */ }
   }
   const kept = () => (old ? Object.assign({}, old, { kept: true }) : null);
   if (liveMem[ch + ':fail'] && now - liveMem[ch + ':fail'] < LIVE_RETRY_MS) { const k = kept(); if (k) return k; throw Object.assign(new Error('YouTube was not answering a moment ago'), { status: 502 }); }
-  let streams;
+  let streams, whole;
   try {
     const res = await fetch('https://www.youtube.com/channel/' + C.id + '/streams', { headers: { Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.9', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
     if (!res.ok) throw Object.assign(new Error('YouTube answered ' + res.status), { status: res.status });
     streams = liveParse(await res.text());
     if (!streams.length) throw Object.assign(new Error('no streams were found on the channel page'), { status: 502 });
+    whole = streams.whole;
   } catch (err) {
     liveMem[ch + ':fail'] = now;
     const k = kept(); if (k) return k;
     throw err;
   }
   delete liveMem[ch + ':fail'];
-  liveMem[ch] = { at: now, streams };
-  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(streams), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Fetched-At': String(now) } })));
+  liveMem[ch] = { at: now, streams, whole };
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(streams), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Fetched-At': String(now), 'X-Whole': whole ? '1' : '0' } })));
   return liveMem[ch];
 }
 async function livecams(request, env, ctx) {
@@ -657,9 +697,11 @@ async function livecams(request, env, ctx) {
   for (const ch in read) if (read[ch] && read[ch].kept) notes.push('YouTube could not be read just now; the streams are as of ' + Math.max(1, Math.round((Date.now() - read[ch].at) / 60000)) + ' minutes ago.');
   const cams = near.map(({ c }) => {
     const R = read[c.ch], C = LIVE_CHANNELS[c.ch], s = R ? livePick(R.streams, c) : null;
-    return { id: c.key, title: c.venue + ' railcam', venue: c.venue, town: c.town + ', ' + c.st, lat: c.lat, lon: c.lon,
-             vid: s ? s.vid : c.vid, live: R ? !!s : null, stream: s ? s.title : '', checked: R ? new Date(R.at).toISOString() : null,
-             channel: C.name, channelUrl: C.url + '/streams' };
+    if (s) liveMem['seen:' + c.key] = s.vid;
+    const unlisted = !!R && !s && R.whole === false;   // not on the first page of a longer list: neither live nor off the air is known
+    return { id: c.key, title: c.title || c.venue + ' ' + C.kind, venue: c.venue, town: c.town + ', ' + c.st, lat: c.lat, lon: c.lon,
+             vid: s ? s.vid : liveMem['seen:' + c.key] || c.vid, live: s ? true : R && !unlisted ? false : null, unlisted, stream: s ? s.title : '',
+             checked: R ? new Date(R.at).toISOString() : null, channel: C.name, channelUrl: C.url + '/streams', about: C.about };
   });
   const unmatched = [];
   for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && livePick([x], c))) unmatched.push({ ch, vid: x.vid, title: x.title });

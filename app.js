@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.100.1';
+var APP_VERSION = '3.101.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9693,7 +9693,7 @@ var CAMS = (function () {
   if (['all', 'windy', 'wis', 'live'].indexOf(srcPick) < 0) srcPick = 'all';
   var HLS = (function () { try { return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'); } catch (e) { return false; } })();   // Safari and every iPad browser play the stream; most desktop browsers do not
   function isRoad(c) { return c.src === 'wis' || c.src === 'dot'; }   // v3.86.0: the state DOT cameras read without a key
-  function isLive(c) { return c.src === 'yt'; }   // v3.100.0: cameras that stream live on YouTube (railcams)
+  function isLive(c) { return c.src === 'yt'; }   // v3.100.0: cameras that stream live on YouTube (railcams; beach cameras from v3.101.0)
   function isWindy(c) { return c.src === 'windy'; }
   function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
   function kinds() { var k = []; (data || []).forEach(function (c) { var x = kindOf(c); if (k.indexOf(x) < 0) k.push(x); }); return k; }
@@ -9775,11 +9775,11 @@ var CAMS = (function () {
     }
     var roads = list.some(function (x) { return isRoad(x.c); });
     var agencies = []; list.forEach(function (x) { if (isRoad(x.c)) { var k = x.c.src === 'wis' ? 'Wisconsin DOT (WisDOT), 511wi.gov' : x.c.attr; if (k && agencies.indexOf(k) < 0) agencies.push(k); } });
-    var streamers = []; list.forEach(function (x) { if (isLive(x.c) && x.c.channel && streamers.indexOf(x.c.channel) < 0) streamers.push(x.c.channel); });
+    var streamers = []; list.forEach(function (x) { if (!isLive(x.c) || !x.c.channel) return; var k = x.c.channel + (x.c.about ? ' (' + x.c.about + ')' : ''); if (streamers.indexOf(k) < 0) streamers.push(k); });
     el.innerHTML = (roads ? '<div class="source-note cams-credit">Road cameras: ' + esc(agencies.join('; ')) + '. Each image belongs to its agency. ' +
         'Most print the time on the image. Tap one for the latest image' + (HLS ? ' or, where the agency streams it, live video' : '') + '.</div>' : '') +
-      (streamers.length ? '<div class="source-note cams-credit">Live streams: railcams streamed on YouTube by ' + esc(streamers.join('; ')) + ', each hosted by the business it is named for. ' +
-        'They watch the tracks, and the sky and the street with them. No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '') +
+      (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
+        'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '') +
       '<div class="cams-grid">' + list.map(function (x) {
       var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img;
       if (isLive(c)) {   // v3.100.0
@@ -9790,7 +9790,7 @@ var CAMS = (function () {
             (off ? '<span class="cam-vonly">Not streaming right now<small>Tap for the channel\u2019s streams</small></span>'
                  : '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span>') + '</button>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + lsub + '</div>' +
-          '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? ' \u00B7 not checked just now' : '') + '</div></div></article>';
+          '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? (c.unlisted ? ' \u00B7 not confirmed' : ' \u00B7 not checked just now') : '') + '</div></div></article>';
       }
       if (isRoad(c)) {
         var rsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.dir || '', c.county ? c.county + ' County' : ''].filter(Boolean).map(esc).join(' \u00B7 ');
@@ -9876,7 +9876,7 @@ var CAMS = (function () {
         return { ok: true, more: false, notes: (res.j.notes || []).map(String), list: (res.j.cams || []).map(function (c) {
           var vid = ytId(c && c.vid); if (!vid || !/^[a-z0-9-]+$/.test(String(c.id || ''))) return null;
           return { src: 'yt', id: 'yt-' + c.id, vid: vid, title: String(c.title || 'Live camera'), venue: String(c.venue || ''), town: String(c.town || ''), lat: +c.lat, lon: +c.lon,
-                   live: c.live === true ? true : c.live === false ? false : null, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'),
+                   live: c.live === true ? true : c.live === false ? false : null, unlisted: c.unlisted === true, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'), about: String(c.about || ''),
                    channelUrl: httpsURL(c.channelUrl) };   // no picture: YouTube's "live" thumbnail is the channel's chosen still, not the current view
         }).filter(function (c) { return c && isFinite(c.lat) && isFinite(c.lon); }) };
       })
@@ -9985,10 +9985,11 @@ var CAMS = (function () {
       f.src ='https://www.youtube-nocookie.com/embed/' + encodeURIComponent(c.vid) + '?autoplay=1&mute=1&playsinline=1&rel=0';
       stage.appendChild(f);
     }
-    document.getElementById('camModalFoot').innerHTML = 'Railcam at ' + esc(c.venue || c.title) + (c.town ? ', ' + esc(c.town) : '') + ', streamed by ' +
+    document.getElementById('camModalFoot').innerHTML = esc(c.title) + (c.town ? ', ' + esc(c.town) : '') + ', streamed by ' +
       (c.channelUrl ? '<a href="' + esc(c.channelUrl) + '" target="_blank" rel="noopener">' + esc(c.channel) + '</a>' : esc(c.channel)) + ' on YouTube' +
       (c.live === false ? '.' : ' \u00B7 <a href="' + esc(watch) + '" target="_blank" rel="noopener">Open on YouTube</a>') +
-      (c.live === null ? '<br>YouTube could not be checked just now, so this may be an older stream. If it does not play, the channel\u2019s page has the current one.' : '') +
+      (c.live === null ? (c.unlisted ? '<br>This channel lists its streams over several pages and the app reads only the first, so this camera\u2019s current stream could not be confirmed. If it does not play, the channel\u2019s page has it.'
+                                       : '<br>YouTube could not be checked just now, so this may be an older stream. If it does not play, the channel\u2019s page has the current one.') : '') +
       (c.live && c.stream ? '<br>' + esc(c.stream) : '');
     document.getElementById('camModal').classList.add('open');
     var cb = document.getElementById('camModalClose'); if (cb) cb.focus();
