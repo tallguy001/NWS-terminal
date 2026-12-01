@@ -569,8 +569,8 @@ function switchSection(name) {
     }, 150);
   }
   if (name === 'models') {
-    var mOn = document.querySelector('#modelsSubNav .gs-sub-btn.active'), onCmp = !!(mOn && mOn.getAttribute('data-mtab') === 'compare');
-    if (onCmp && currentLat && currentLon) MODX.compare();   // v3.96.0: Compare needs no token
+    var mOn = document.querySelector('#modelsSubNav .gs-sub-btn.active'), mKey = mOn && mOn.getAttribute('data-mtab'), onCmp = mKey === 'compare' || mKey === 'ecens';
+    if (onCmp && currentLat && currentLon) { if (mKey === 'compare') MODX.compare(); else MODX.ensemble(); }   // v3.96.0: these two come from Open-Meteo and need no token
     if (onCmp && gsAvailable()) { /* nothing more: the GribStream tabs load when opened */ }
     else if (currentLat && currentLon && gsAvailable()) {
       var mTab = document.querySelector('#modelsSubNav .gs-sub-btn.active');
@@ -4233,7 +4233,7 @@ async function sendChatMessage() {
 
 // Chat enter key handler registered in DOMContentLoaded above
 
-async function gsPost(model, payload, timeoutMs) {   // timeoutMs: v3.96.0, for the ensemble's large answers
+async function gsPost(model, payload) {
   var token = getGsToken();
   if (!token && !gsServerToken) throw new Error('No GribStream token. Add the GS_TOKEN secret in Cloudflare.');
   var seq = _fetchSeq;
@@ -4273,7 +4273,7 @@ async function gsPost(model, payload, timeoutMs) {   // timeoutMs: v3.96.0, for 
     var p = proxies[i];
     try {
       var ctrl = new AbortController();
-      var tid = setTimeout(function() { ctrl.abort(); }, timeoutMs || 15000);
+      var tid = setTimeout(function() { ctrl.abort(); }, 15000);
       var res = await netFetch(p.url, { method: 'POST', headers: p.hdrs, body: body, signal: ctrl.signal });
       clearTimeout(tid);
       if (res.status === 401) throw new Error('Invalid token — check your GribStream API token');
@@ -4849,6 +4849,7 @@ function switchModelsTab(tab, btn) {
   if (panel) panel.classList.remove('hidden');
   if (tab === 'runs' && typeof GSRUNS !== 'undefined') { GSRUNS.show(); return; }   // a reference table: no place or token needed to read it
   if (tab === 'compare') { MODX.compare(); return; }   // v3.96.0: from Open-Meteo, so no GribStream token is needed
+  if (tab === 'ecens') { MODX.ensemble(); return; }   // v3.96.3: from Open-Meteo too
   if (currentLat && currentLon && gsAvailable() && btn) {
     triggerModelsTabLoad(btn.textContent.trim());
   }
@@ -7214,11 +7215,11 @@ async function doFetch(opts) {
 
     // Models (GribStream) — reset cache, defer load to tab switch
     resetGsCache();
-    ['gsGfsLoading','gsEcmwfLoading','gsEnsembleLoading','gsEcensLoading','gsHrrr15Loading','gsRtmaLoading','gsVerifyLoading','gsRapLoading','gsRrfsLoading','gsAifsLoading','gsGraphcastLoading','gsFourcastLoading','gsNbmLoading','gsSoundingLoading','gsThunderLoading','gsOddsLoading','gsTrendLoading'].forEach(function(id) {
+    ['gsGfsLoading','gsEcmwfLoading','gsEnsembleLoading','gsHrrr15Loading','gsRtmaLoading','gsVerifyLoading','gsRapLoading','gsRrfsLoading','gsAifsLoading','gsGraphcastLoading','gsFourcastLoading','gsNbmLoading','gsSoundingLoading','gsThunderLoading','gsOddsLoading','gsTrendLoading'].forEach(function(id) {
       var el = document.getElementById(id);
       if (el) { el.textContent = 'Fetch a location first...'; el.style.color = ''; el.classList.remove('hidden'); }
     });
-    ['gsGfsContent','gsEcmwfContent','gsEnsembleContent','gsEcensContent','gsHrrr15Content','gsRtmaContent','gsVerifyContent','gsRapContent','gsRrfsContent','gsAifsContent','gsGraphcastContent','gsFourcastContent','gsNbmContent','gsSoundingContent','gsThunderContent','gsOddsContent','gsTrendContent'].forEach(function(id) {
+    ['gsGfsContent','gsEcmwfContent','gsEnsembleContent','gsHrrr15Content','gsRtmaContent','gsVerifyContent','gsRapContent','gsRrfsContent','gsAifsContent','gsGraphcastContent','gsFourcastContent','gsNbmContent','gsSoundingContent','gsThunderContent','gsOddsContent','gsTrendContent'].forEach(function(id) {
       var el = document.getElementById(id);
       if (el) el.classList.add('hidden');
     });
@@ -7386,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.96.2';
+var APP_VERSION = '3.96.3';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16665,7 +16666,7 @@ function unlockApp() {
 var GSRUN = (function () {
   // model code: [name, minutes between runs, estimated minutes from run time to data, true if an analysis of current conditions]
   var M = { hrrr: ['HRRR', 60, 55], hrrrsubh: ['HRRR sub-hourly', 60, 75], rap: ['RAP', 60, 70], rrfs2dfld: ['RRFS', 180, 150], rrfsprslev: ['RRFS', 180, 150], rtma: ['RTMA', 60, 60, 1], rtmaru: ['RTMA rapid update', 15, 25, 1],
-            urma: ['URMA', 60, 425, 1], gfs: ['GFS', 360, 250], gefsatmos: ['GEFS ensemble', 360, 330], gefsatmosmean: ['GEFS mean', 360, 330], ifsoper: ['ECMWF IFS', 360, 430], ifsenfo: ['ECMWF ensemble', 720, 540], aifsoper: ['ECMWF AIFS', 360, 430],
+            urma: ['URMA', 60, 425, 1], gfs: ['GFS', 360, 250], gefsatmos: ['GEFS ensemble', 360, 330], gefsatmosmean: ['GEFS mean', 360, 330], ifsoper: ['ECMWF IFS', 360, 430], aifsoper: ['ECMWF AIFS', 360, 430],
             nbm: ['NBM', 60, 80], refsct: ['SPC thunderstorm guidance', 360, 240], grefs: ['SPC tornado, hail and wind guidance', 360, 270], aigfssfc: ['AIGFS (GraphCast)', 360, 330], aiwpfourcastnet: ['FourCastNet', 360, 330] };
   // model code: [hours the ordinary runs reach, minutes between the long runs, extra minutes a long run takes to arrive, what to call it]
   var LONG = { hrrr: [18, 360, 45, '48-hour'], rap: [21, 360, 45, '51-hour'] };
@@ -19288,11 +19289,8 @@ var PICKFOLD = (function () {
    day counts for a model only when the model reaches all of it; today counts from now. An hour's rain belongs to the hour
    it fell in, so the hour ending at midnight is the day before's. Snow is Open-Meteo's snowfall, which it makes from each
    model's frozen precipitation at 7 to 1; here it is put back to the usual 10 to 1.
-   ECMWF ensemble: ECMWF's 50 perturbed runs (GribStream ifsenfo, ECMWF's open data at 0.25°): 2 m temperature and
-   total precipitation, every 3 hours to 6 days then every 6; the highest and lowest of each six hours (mx2t6, mn2t6) for
-   each day's warmest and coldest; and snowfall as water (sf) for the snow odds. These are three requests at once, as one
-   asking for every field can run past GribStream's time limit. A day's chance of something is the share of the 50 runs
-   that bring it. Days are whole local days, each six- or three-hour step counted in the day that holds its middle.
+   ECMWF ensemble: its control run and 50 perturbed runs, also from Open-Meteo (see below; v3.96.0 and v3.96.1 read them
+   from GribStream, which was too slow). A day's chance of something is the share of the runs that bring it.
    ══════════════════════════════════════════════════════════════════ */
 var MODX = (function () {
   var OM = 'https://api.open-meteo.com/v1/forecast', META = 'https://api.open-meteo.com/data/', HR = 36e5, DAY = 864e5;
@@ -19311,6 +19309,7 @@ var MODX = (function () {
   function $(id) { return document.getElementById(id); }
   function dayKey(ms) { return Math.floor(gsLocal(ms).localMs / DAY); }
   function wdOf(ms) { var g = gsLocal(ms); return g.wd + ' ' + g.day; }
+  function zRun(ms) { var d = new Date(ms); return ('0' + d.getUTCHours()).slice(-2) + 'z ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()]; }   // a run is named by its UTC hour, so its day is the UTC day
   function median(a) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
   function pctl(a, p) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }), i = (s.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); }
   function inch(v, d) { return v == null ? '–' : v < 0.005 && d === 2 ? (v > 0 ? 'T' : '0') : v < 0.05 && d === 1 ? (v > 0 ? 'T' : '0') : v.toFixed(d); }
@@ -19433,7 +19432,7 @@ var MODX = (function () {
     var show = function () {
       var R = cmp.runs || {}, now = Date.now(), late = [];
       var bits = CMP.map(function (m) {
-        var parts = m[5].map(function (f) { var r = R[f]; if (!r || !r.t) return null; var z = new Date(r.t), s = ('0' + z.getUTCHours()).slice(-2) + 'z ' + gsLocal(r.t).wd;
+        var parts = m[5].map(function (f) { var r = R[f]; if (!r || !r.t) return null; var s = zRun(r.t);
           if (r.every && now - r.t > r.every + 8 * HR) late.push(m[1]); return s; }).filter(Boolean);
         return parts.length ? m[1] + ' ' + parts.join(' (2 days), ') + (parts.length > 1 ? ' (global)' : '') : null;
       }).filter(Boolean);
@@ -19468,108 +19467,98 @@ var MODX = (function () {
   });
   try { var sp = lsGet('mcmp_pick', 'hi'); if (PICKS.some(function (p) { return p[0] === sp; })) cmp.pick = sp; } catch (e) { /* storage off */ }
 
-  /* ---- ECMWF ensemble ---- */
-  var MEM = []; for (var mi = 1; mi <= 50; mi++) MEM.push(mi);
-  var ens = { key: null, data: null };   // kept here as well, so coming back to the tab redraws without asking GribStream again
-  function ensShow(force) {
-    if (!currentLat || !currentLon || !gsAvailable()) return;
-    if (gsDataCache.ecens && !force) return;
-    var lat = currentLat, lon = currentLon, seq = _fetchSeq, key = (+lat).toFixed(3) + ',' + (+lon).toFixed(3);
-    if (!force && ens.key === key && ens.data && Date.now() - ens.data.now < 30 * 60000) {
-      gsDataCache.ecens = ens.data; loadVendor('chart').then(function () { ensRender(); }).catch(function (e) { loading('gsEcensLoading', 'The ECMWF ensemble could not be drawn: ' + (e && e.message ? e.message : e), true); }); return;
+  /* ---- ECMWF ensemble (v3.96.3: from Open-Meteo) ----
+     GribStream took from 20 seconds to two minutes to read the 50 runs (v3.96.0 and v3.96.1 timed out on the live site), so
+     the ensemble comes from Open-Meteo's ensemble service, which keeps the same ECMWF open data as ready time series: one
+     request, the control run and its 50 perturbed runs, hourly to 15 days, back in about a second. Open-Meteo fills in the
+     hours between the ensemble's 3- and 6-hourly steps, so a day's warmest and coldest can sit a degree or two inside the
+     true high and low. Snowfall is Open-Meteo's, at 7 to 1, put back to 10 to 1 as on Compare. */
+  var ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble', ENSMETA = 'https://ensemble-api.open-meteo.com/data/ecmwf_ifs025_ensemble/static/meta.json';
+  var ens = { key: null, data: null, at: 0, p: null, run: null, runAt: 0 };
+  function ensUrl(lat, lon) {
+    return ENS + '?latitude=' + (+lat).toFixed(4) + '&longitude=' + (+lon).toFixed(4) + '&hourly=temperature_2m,precipitation,snowfall&models=ecmwf_ifs025' +
+      '&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=GMT&timeformat=unixtime&forecast_days=15';
+  }
+  function ensParse(j) {   // -> { t: [ms from this hour on], runs: [{ T: [], P: [], S: [] }], now }
+    var h = j && j.hourly; if (!h || !h.time || !h.time.length || !h.temperature_2m) throw new Error('Open-Meteo sent no ensemble values');
+    var now = Math.floor(Date.now() / HR) * HR, idx = [], t = [];
+    h.time.forEach(function (s, i) { var ms = s * 1000; if (ms >= now) { idx.push(i); t.push(ms); } });
+    var runs = [];
+    for (var m = 0; m <= 50; m++) {
+      var sfx = m ? '_member' + (m < 10 ? '0' : '') + m : '', T = h['temperature_2m' + sfx], P = h['precipitation' + sfx], S = h['snowfall' + sfx];
+      if (!T) continue;
+      runs.push({ T: idx.map(function (i) { return T[i]; }), P: idx.map(function (i) { return P ? P[i] : null; }), S: idx.map(function (i) { return S && S[i] != null ? S[i] * 10 / 7 : null; }) });
     }
-    $('gsEcensContent').classList.add('hidden'); loading('gsEcensLoading', 'Fetching the 50 runs of the ECMWF ensemble...');
-    gsDataCache.ecens = 'loading';
-    var now = Date.now(), from = new Date(Math.floor(now / HR) * HR - 7 * HR).toISOString(), until = new Date(now + 15.5 * DAY).toISOString();
-    var pt = [{ lat: +(+lat).toFixed(4), lon: +(+lon).toFixed(4), name: 'loc' }];
-    var ask = function (vars) { return gsPost('ifsenfo', { fromTime: from, untilTime: until, coordinates: pt, variables: vars, members: MEM }, 60000); };
-    /* v3.96.1: the temperatures and rain come first and are drawn as soon as they land; the six-hour highs and lows, then the
-       snowfall, follow one after the other, each redrawing the table. Asked all at once, GribStream could take longer than its
-       time limit over the three, and the tab sat empty and then failed. */
-    ask([{ name: '2t', level: 'sfc', alias: 'temp' }, { name: 'tp', level: 'sfc', alias: 'precip' }]).then(function (rows) {
-      if (seq !== _fetchSeq) return;
-      if (!rows || !rows.length) throw new Error('GribStream sent no ensemble data for this place');
-      var d = gsDataCache.ecens = ens.data = { base: rows, ext: null, snow: null, now: now, more: true }; ens.key = key;
-      var redraw = function () { if (seq === _fetchSeq && gsDataCache.ecens === d) { try { ensRender(true); } catch (e) { /* the first drawing stands */ } } };
-      return loadVendor('chart').then(function () { ensRender(); }).then(function () {
-        return ask([{ name: 'mx2t6', level: 'sfc', alias: 'tmax' }, { name: 'mn2t6', level: 'sfc', alias: 'tmin' }]).then(function (x) { d.ext = x; }, function () { d.extLost = true; }).then(redraw)
-          .then(function () { return ask([{ name: 'sf', level: 'sfc', alias: 'snow' }]); }).then(function (x) { d.snow = x; }, function () { d.snowLost = true; })
-          .then(function () { d.more = false; redraw(); });
+    if (runs.length < 40) throw new Error('Open-Meteo sent only ' + runs.length + ' of the 51 runs');
+    return { t: t, runs: runs, now: now };
+  }
+  function ensShow(force) {
+    if (!currentLat || !currentLon) return;
+    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
+    if (!force && ens.key === key && ens.data && Date.now() - ens.at < 30 * 60000) { if (!gsDataCache.ecens) loadVendor('chart').then(function () { ensRender(); }, function () {}); return; }
+    if (!force && ens.p && ens.key === key) return;
+    ens.key = key; ens.data = null; gsDataCache.ecens = null;
+    $('ecensContent').classList.add('hidden'); loading('ecensLoading', 'Fetching the 51 runs of the ECMWF ensemble from Open-Meteo...');
+    var p = ens.p = getJson(ensUrl(currentLat, currentLon), 2).then(function (j) {
+      if (ens.p !== p) return; ens.p = null; ens.data = ensParse(j); ens.at = Date.now();
+      return loadVendor('chart').then(function () { ensRender(); });
+    }).catch(function (e) { if (ens.p !== p && ens.p) return; ens.p = null; ens.key = null; loading('ecensLoading', 'The ECMWF ensemble could not be loaded: Open-Meteo did not answer (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
+  }
+  function ensRender() {
+    var c = ens.data; if (!c) return;
+    var t = c.t, R = c.runs, n = R.length, now = c.now;
+    // per run and local day: warmest, coldest (instants in the day), rain and snow (hours ending in the day), with the hours each day needs
+    var need = {}, needP = {};
+    t.forEach(function (x) { var k = dayKey(x); need[k] = (need[k] || 0) + 1; if (x > now) { var kp = dayKey(x - HR / 2); needP[kp] = (needP[kp] || 0) + 1; } });
+    var today = dayKey(Date.now()), keys = Object.keys(need).map(Number).sort(function (a, b) { return a - b; }).filter(function (k) { return k > today && need[k] >= 23 && needP[k] >= 23; });
+    var per = R.map(function (r) {
+      var o = {};
+      t.forEach(function (x, i) {
+        var k = dayKey(x), a = o[k] || (o[k] = { hi: -Infinity, lo: Infinity, n: 0, np: 0, rain: 0, snow: 0, sn: 0 });
+        if (r.T[i] != null) { a.n++; if (r.T[i] > a.hi) a.hi = r.T[i]; if (r.T[i] < a.lo) a.lo = r.T[i]; }
+        if (x > now && r.P[i] != null) { var kp = dayKey(x - HR / 2), b = o[kp] || (o[kp] = { hi: -Infinity, lo: Infinity, n: 0, np: 0, rain: 0, snow: 0, sn: 0 }); b.np++; b.rain += r.P[i]; if (r.S[i] != null) { b.snow += r.S[i]; b.sn++; } }
       });
-    }).catch(function (e) { if (seq !== _fetchSeq) return; gsDataCache.ecens = null; loading('gsEcensLoading', 'The ECMWF ensemble could not be loaded: ' + (e && e.message ? e.message : e), true); });
-  }
-  function byMember(rows, f) {   // {member: [[ms, value], ...] in time order}
-    var out = {}; (rows || []).forEach(function (r) { var v = r[f]; if (v == null || isNaN(v)) return; var m = String(r.member); (out[m] || (out[m] = [])).push([Date.parse(r.forecasted_time), +v]); });
-    Object.keys(out).forEach(function (m) { out[m].sort(function (a, b) { return a[0] - b[0]; }); }); return out;
-  }
-  function ensRender(tableOnly) {   // tableOnly: the later fields have landed; the charts do not use them
-    var c = gsDataCache.ecens; if (!c || !c.base) return;
-    var now = c.now, F = function (k) { return (k - 273.15) * 9 / 5 + 32; };
-    var T = byMember(c.base, 'temp'), P = byMember(c.base, 'precip'), X = byMember(c.ext, 'tmax'), N = byMember(c.ext, 'tmin'), SN = byMember(c.snow, 'snow');
-    var mem = Object.keys(T).sort(function (a, b) { return a - b; }), n = mem.length; if (!n) throw new Error('no runs in the answer');
-    var times = T[mem[0]].map(function (x) { return x[0]; }), t0 = times.filter(function (t) { return t <= now; }).pop() || times[0];
-    var steps = times.filter(function (t) { return t >= t0; });
-    // per run: increments of an accumulated field, each in the local day holding the step's middle, and the running total from now
-    var incr = function (series) { var out = []; for (var i = 1; i < series.length; i++) { if (series[i][0] <= t0) continue; out.push({ a: series[i - 1][0], b: series[i][0], v: Math.max(0, series[i][1] - series[i - 1][1]) }); } return out; };
-    var firstT = steps[0], lastT = steps[steps.length - 1];
-    var dks = {}; steps.forEach(function (t) { dks[dayKey(t)] = 1; });
-    // whole days: from the first local midnight after the start to the last before the end
-    var days = Object.keys(dks).map(Number).sort(function (a, b) { return a - b; }).filter(function (k) {
-      var ins = steps.filter(function (t) { return dayKey(t) === k; }); if (!ins.length) return false;
-      return dayKey(firstT) < k && dayKey(lastT) > k;
+      return o;
     });
-    var dayOfStep = function (s) { return dayKey((s.a + s.b) / 2); };
-    var perDay = function (series, conv) { var out = {}; mem.forEach(function (m) { var o = out[m] = {}; incr(series[m] || []).forEach(function (s) { var k = dayOfStep(s); o[k] = (o[k] || 0) + conv(s.v); }); }); return out; };
-    var rain = perDay(P, function (v) { return v * 39.3701; }), hasSnow = Object.keys(SN).length >= n * 0.8, snow = hasSnow ? perDay(SN, function (v) { return v * 39.3701 * 10; }) : null;
-    var hasX = Object.keys(X).length >= n * 0.8 && Object.keys(N).length >= n * 0.8;
-    var ext = function (k, hi) {   // each run's warmest or coldest of day k
-      var out = [];
-      mem.forEach(function (m) {
-        var ser = hasX ? (hi ? X[m] : N[m]) : T[m], best = null, cnt = 0;
-        (ser || []).forEach(function (x) { var mid = hasX ? x[0] - 3 * HR : x[0]; if (dayKey(mid) !== k) return; cnt++; var f = F(x[1]); if (best == null || (hi ? f > best : f < best)) best = f; });
-        if (best != null && (!hasX || cnt >= 4)) out.push(best);
-      });
-      return out.length >= n * 0.8 ? out : null;
-    };
-    var share = function (o, k, th) { var c = 0, t = 0; mem.forEach(function (m) { var v = o[m] && o[m][k]; t++; if (v != null && v >= th) c++; }); return t ? c / t : null; };
-    var mid = function (o, k) { return median(mem.map(function (m) { return (o[m] && o[m][k]) || 0; })); };
+    var whole = function (o, k) { return o[k] && o[k].n === need[k] && o[k].np === needP[k] ? o[k] : null; };
+    var col = function (k, f) { var out = []; per.forEach(function (o) { var a = whole(o, k); if (a && (f !== 'snow' || a.sn === a.np)) out.push(a[f]); }); return out.length >= n * 0.8 ? out : null; };
+    var share = function (a, th) { return a ? a.filter(function (v) { return v >= th; }).length / a.length : null; };
     var pc = function (v) { return v == null ? '–' : v < 0.02 && v > 0 ? '<2' : String(Math.round(v * 100)); };
-    var rowsD = days.map(function (k) { var t = steps.filter(function (x) { return dayKey(x) === k; })[0]; return { k: k, wd: wdOf(t), hi: ext(k, true), lo: ext(k, false) }; });
     var band = function (a) { return a ? deg(median(a)) + ' <span class="ens-rng">' + deg(pctl(a, 0.1)) + '–' + deg(pctl(a, 0.9)) + '</span>' : '–'; };
-    $('gsEcensTable').innerHTML = !rowsD.length ? '<div class="rg-note">No whole days in range.</div>' :
+    var days = keys.map(function (k) { var t0 = t.filter(function (x) { return dayKey(x) === k; })[0]; return { k: k, wd: wdOf(t0), hi: col(k, 'hi'), lo: col(k, 'lo'), rain: col(k, 'rain'), snow: col(k, 'snow') }; }).filter(function (d) { return d.hi && d.rain; });
+    var hasSnow = days.some(function (d) { return d.snow; });
+    $('ecensTable').innerHTML = !days.length ? '<div class="rg-note">No whole days in range.</div>' :
       '<div style="overflow-x:auto"><table class="regmap-grid ens-grid"><thead><tr><th scope="col" class="rg-l">Day</th><th scope="col">Warmest</th><th scope="col">Coldest</th>' +
       '<th scope="col" style="border-left:1px solid var(--border-default)">Rain or snow</th><th scope="col">0.25 in or more</th><th scope="col">Middle amount</th>' +
-      (snow ? '<th scope="col" style="border-left:1px solid var(--border-default)">1 in of snow or more</th><th scope="col">Middle snow</th>' : '') + '</tr></thead><tbody>' +
-      rowsD.map(function (d) {
+      (hasSnow ? '<th scope="col" style="border-left:1px solid var(--border-default)">1 in of snow or more</th><th scope="col">Middle snow</th>' : '') + '</tr></thead><tbody>' +
+      days.map(function (d) {
         return '<tr><td class="rg-day">' + esc(d.wd) + '</td><td class="rg-main">' + band(d.hi) + '</td><td class="rg-main">' + band(d.lo) + '</td>' +
-          '<td style="border-left:1px solid var(--border-default)">' + pc(share(rain, d.k, 0.01)) + '%</td><td>' + pc(share(rain, d.k, 0.25)) + '%</td><td>' + inch(mid(rain, d.k), 2) + '</td>' +
-          (snow ? '<td style="border-left:1px solid var(--border-default)">' + pc(share(snow, d.k, 1)) + '%</td><td>' + inch(mid(snow, d.k), 1) + '</td>' : '') + '</tr>';
+          '<td style="border-left:1px solid var(--border-default)">' + pc(share(d.rain, 0.01)) + '%</td><td>' + pc(share(d.rain, 0.25)) + '%</td><td>' + inch(median(d.rain), 2) + '</td>' +
+          (hasSnow ? '<td style="border-left:1px solid var(--border-default)">' + (d.snow ? pc(share(d.snow, 1)) + '%' : '–') + '</td><td>' + (d.snow ? inch(median(d.snow), 1) : '–') + '</td>' : '') + '</tr>';
       }).join('') + '</tbody></table></div>';
-    var runAt = c.base[0] && c.base[0].forecasted_at ? Date.parse(c.base[0].forecasted_at) : null;
-    $('gsEcensNote').innerHTML = esc('Warmest and coldest: the middle of the ' + n + ' runs, then the range that holds the middle 80% of them' + (hasX ? ', from each run’s highest and lowest of each six hours.' : ', from the 3- and 6-hourly temperatures, which can sit a few degrees inside the true high and low.') +
-      ' The chances are the share of runs that bring 0.01 in or more of rain and melted snow, or 0.25 in or more' + (snow ? ', and 1 in or more of snow at 10 to 1' : '') + '. Days run midnight to midnight here, to the nearest step of 3 or 6 hours.' +
-      (c.more ? ' The six-hour highs and lows and the snowfall are still coming from GribStream; the table fills in when they land.' : (c.snowLost ? ' The snowfall did not come back from GribStream this time, so there are no snow odds; Refresh tries again.' : ''))) + (runAt ? ' ' + fmtModelRun(c.base).replace(/margin-left:8px;/, '') : '');
-    // tiles
-    var tom = rowsD[0], wk = rowsD.slice(0, 7);
-    var total = function (o) { return mem.map(function (m) { var t = 0; wk.forEach(function (d) { t += (o[m] && o[m][d.k]) || 0; }); return t; }); };
-    var wkSnow = snow ? total(snow) : null, wkRain = total(rain);
-    var thru = wk.length ? 'through ' + wk[wk.length - 1].wd : '';
-    $('gsEcensKpis').innerHTML = (tom ? tile('Rain or snow, ' + tom.wd, pc(share(rain, tom.k, 0.01)), '%', 'of the runs bring 0.01 in or more', 'Middle of the runs ' + inch(mid(rain, tom.k), 2) + ' in') +
-        tile('Warmest, ' + tom.wd, tom.hi ? deg(median(tom.hi)) : '–', '°F', tom.hi ? '80% of runs between ' + deg(pctl(tom.hi, 0.1)) + '° and ' + deg(pctl(tom.hi, 0.9)) + '°' : '', '') : '') +
-      tile('Rain and melted snow, ' + thru, inch(median(wkRain), 2), ' in', 'Middle of the runs', '80% between ' + inch(pctl(wkRain, 0.1), 2) + ' and ' + inch(pctl(wkRain, 0.9), 2) + ' in') +
-      (wkSnow ? tile('1 in of snow or more, ' + thru, pc(wkSnow.filter(function (v) { return v >= 1; }).length / n), '%', 'of the runs, at 10 to 1', 'Middle of the runs ' + inch(median(wkSnow), 1) + ' in') : '');
-    if (tableOnly) return;
-    // charts: every step from now
-    var labels = steps.map(function (t) { return fmtGsTimeShort(new Date(t).toISOString()); });
-    var lineOf = function (ser, conv) { var m = {}; (ser || []).forEach(function (x) { m[x[0]] = x[1]; }); return steps.map(function (t) { return m[t] == null ? null : conv(m[t]); }); };
-    var tl = mem.map(function (m) { return lineOf(T[m], function (k) { return Math.round(F(k) * 10) / 10; }); });
-    var pl = mem.map(function (m) { var m0 = null; (P[m] || []).forEach(function (x) { if (x[0] === t0) m0 = x[1]; }); return lineOf(P[m], function (v) { return m0 == null ? null : Math.round(Math.max(0, v - m0) * 39.3701 * 100) / 100; }); });
+    var runTxt = ens.run ? ' Latest run at Open-Meteo: ' + zRun(ens.run) + '.' : '';
+    $('ecensNote').textContent = 'Warmest and coldest: the middle of the ' + n + ' runs, then the range that holds the middle 80% of them. Each run’s are the highest and lowest of its hourly temperatures, which Open-Meteo fills in between the ensemble’s 3- and 6-hourly steps, so they can sit a degree or two inside the true high and low. ' +
+      'The chances are the share of runs that bring 0.01 in or more of rain and melted snow, or 0.25 in or more' + (hasSnow ? ', and 1 in or more of snow at 10 to 1' : '') + '. Days run midnight to midnight here.' + runTxt;
+    if (!ens.run || Date.now() - ens.runAt > 10 * 60000) getJson(ENSMETA, 1).then(function (m) { if (m && m.last_run_initialisation_time) { ens.run = m.last_run_initialisation_time * 1000; ens.runAt = Date.now(); var el = $('ecensNote'); if (el && !/Latest run/.test(el.textContent)) el.textContent += ' Latest run at Open-Meteo: ' + zRun(ens.run) + '.'; } }, function () {});
+    // tiles: tomorrow, and the week from tomorrow
+    var tom = days[0], wk = days.slice(0, 7), thru = wk.length ? 'through ' + wk[wk.length - 1].wd : '';
+    var total = function (f) { var out = []; per.forEach(function (o) { var s = 0, ok = true; wk.forEach(function (d) { var a = whole(o, d.k); if (!a || (f === 'snow' && a.sn !== a.np)) ok = false; else s += a[f]; }); if (ok) out.push(s); }); return out.length >= n * 0.8 ? out : null; };
+    var wkRain = total('rain'), wkSnow = hasSnow ? total('snow') : null;
+    $('ecensKpis').innerHTML = (tom ? tile('Rain or snow, ' + tom.wd, pc(share(tom.rain, 0.01)), '%', 'of the runs bring 0.01 in or more', 'Middle of the runs ' + inch(median(tom.rain), 2) + ' in') +
+        tile('Warmest, ' + tom.wd, deg(median(tom.hi)), '°F', '80% of runs between ' + deg(pctl(tom.hi, 0.1)) + '° and ' + deg(pctl(tom.hi, 0.9)) + '°', '') : '') +
+      (wkRain ? tile('Rain and melted snow, ' + thru, inch(median(wkRain), 2), ' in', 'Middle of the runs', '80% between ' + inch(pctl(wkRain, 0.1), 2) + ' and ' + inch(pctl(wkRain, 0.9), 2) + ' in') : '') +
+      (wkSnow ? tile('1 in of snow or more, ' + thru, pc(share(wkSnow, 1)), '%', 'of the runs, at 10 to 1', 'Middle of the runs ' + inch(median(wkSnow), 1) + ' in') : '');
+    // charts: every three hours from now (the ensemble's own steps), all runs with their middle and the middle 80%
+    var steps = []; t.forEach(function (x, i) { if ((x - t[0]) % (3 * HR) === 0) steps.push(i); });
+    var labels = steps.map(function (i) { return fmtGsTimeShort(new Date(t[i]).toISOString()); });
+    var tl = R.map(function (r) { return steps.map(function (i) { return r.T[i] == null ? null : Math.round(r.T[i] * 10) / 10; }); });
+    var pl = R.map(function (r) { var run = 0, k = 0; return steps.map(function (i) { for (; k <= i; k++) if (t[k] > now && r.P[k] != null) run += r.P[k]; return Math.round(run * 100) / 100; }); });
     var stat = function (L, f) { return steps.map(function (_, i) { var a = L.map(function (l) { return l[i]; }).filter(function (v) { return v != null; }); return a.length ? Math.round(f(a) * 100) / 100 : null; }); };
-    var spag = function (L, col) { return L.map(function (d) { return { label: '', data: d, borderColor: col, borderWidth: 0.8, fill: false, _noEnd: true, pointHitRadius: 0 }; }); };
-    var bands = function (L, col) { return [{ label: 'Middle', data: stat(L, median), borderColor: '#E6EAF2', borderWidth: 3, fill: false },
-      { label: '10th percentile', data: stat(L, function (a) { return pctl(a, 0.1); }), borderColor: col, borderWidth: 1.5, borderDash: [5, 4], fill: false, _noEnd: true },
-      { label: '90th percentile', data: stat(L, function (a) { return pctl(a, 0.9); }), borderColor: col, borderWidth: 1.5, borderDash: [5, 4], fill: false, _noEnd: true }]; };
-    var tidy = function (id) {   // fifty unnamed runs: no legend entries or tooltip rows for them
+    var spag = function (L, colr) { return L.map(function (d) { return { label: '', data: d, borderColor: colr, borderWidth: 0.8, fill: false, _noEnd: true, pointHitRadius: 0 }; }); };
+    var bands = function (L, colr) { return [{ label: 'Middle', data: stat(L, median), borderColor: '#E6EAF2', borderWidth: 3, fill: false, _noExt: true },
+      { label: '10th percentile', data: stat(L, function (a) { return pctl(a, 0.1); }), borderColor: colr, borderWidth: 1.5, borderDash: [5, 4], fill: false, _noEnd: true },
+      { label: '90th percentile', data: stat(L, function (a) { return pctl(a, 0.9); }), borderColor: colr, borderWidth: 1.5, borderDash: [5, 4], fill: false, _noEnd: true }]; };
+    var tidy = function (id) {   // fifty-one unnamed runs: no legend entries or tooltip rows for them
       var ch = gsCharts[id]; if (!ch) return;
       ch.options.plugins.legend.labels.filter = function (it) { return it.text === 'Middle'; };
       ch.options.plugins.tooltip.filter = function (it) { return !!it.dataset.label; };
@@ -19577,11 +19566,14 @@ var MODX = (function () {
     };
     makeGsLineChart('gsEcensTempChart', labels, spag(tl, 'rgba(124,192,238,0.32)').concat(bands(tl, '#A9B2C3')), '°F'); tidy('gsEcensTempChart');
     makeGsLineChart('gsEcensPrecipChart', labels, spag(pl, 'rgba(74,222,128,0.30)').concat(bands(pl, '#A9B2C3')), 'in'); tidy('gsEcensPrecipChart');
-    $('gsEcensLoading').classList.add('hidden'); $('gsEcensContent').classList.remove('hidden');
+    gsDataCache.ecens = true;
+    $('ecensLoading').classList.add('hidden'); $('ecensContent').classList.remove('hidden');
   }
   function reset() {
-    cmp.key = null; cmp.res = null; cmp.p = null; ens.key = null; ens.data = null;
-    var l = $('mcmpLoading'), c = $('mcmpContent'); if (l) { l.textContent = 'Fetch a location to compare the models...'; l.style.color = ''; l.classList.remove('hidden'); } if (c) c.classList.add('hidden');
+    cmp.key = null; cmp.res = null; cmp.p = null; ens.key = null; ens.data = null; ens.p = null;
+    [['mcmpLoading', 'mcmpContent', 'Fetch a location to compare the models...'], ['ecensLoading', 'ecensContent', 'Fetch a location to load the ECMWF ensemble...']].forEach(function (x) {
+      var l = $(x[0]), c = $(x[1]); if (l) { l.textContent = x[2]; l.style.color = ''; l.classList.remove('hidden'); } if (c) c.classList.add('hidden');
+    });
   }
   return { compare: cmpShow, ensemble: ensShow, reset: reset, _cmp: cmp, _CMP: CMP };
 })();
@@ -19591,11 +19583,11 @@ var GSRUNS = (function () {
   try { seen = JSON.parse(lsGet('gs_runs', '{}')) || {}; } catch (e) { seen = {}; }
   var USED = {
     hrrr: 'Models: HRRR, Severe. Maps: model maps, storm potential', hrrrsubh: 'Models: HRRR 15-minute. Maps: future radar', rap: 'US map: isobars, temperature, 500 mb. Models: RAP',
-    rrfs2dfld: 'Models: RRFS. Maps: model maps', nbm: 'Models: NBM probabilities, snow odds, trend, thunder', gfs: 'Models: GFS', ifsoper: 'Models: ECMWF', gefsatmos: 'Models: GEFS ensemble', ifsenfo: 'Models: ECMWF ensemble',
+    rrfs2dfld: 'Models: RRFS. Maps: model maps', nbm: 'Models: NBM probabilities, snow odds, trend, thunder', gfs: 'Models: GFS', ifsoper: 'Models: ECMWF', gefsatmos: 'Models: GEFS ensemble',
     aifsoper: 'Models: AIFS', aigfssfc: 'Models: AIGFS', aiwpfourcastnet: 'Models: FourCastNet', refsct: 'Maps: thunderstorm guidance', grefs: 'Maps: tornado, hail and wind guidance',
     rtmaru: 'Models: RTMA, current conditions', urma: 'Models: Verify', mrms: 'Maps: rotation, hail size, radar and gauge rain', nwmshortland: 'Maps: snow on the ground'
   };
-  var SHORT = { hrrr: 'HRRR', hrrrsubh: 'HRRR 15-minute', rap: 'RAP', rrfs2dfld: 'RRFS', nbm: 'NBM', gfs: 'GFS', ifsoper: 'ECMWF IFS', gefsatmos: 'GEFS ensemble', ifsenfo: 'ECMWF ensemble', aifsoper: 'ECMWF AIFS', aigfssfc: 'AI GFS', aiwpfourcastnet: 'FourCastNet',
+  var SHORT = { hrrr: 'HRRR', hrrrsubh: 'HRRR 15-minute', rap: 'RAP', rrfs2dfld: 'RRFS', nbm: 'NBM', gfs: 'GFS', ifsoper: 'ECMWF IFS', gefsatmos: 'GEFS ensemble', aifsoper: 'ECMWF AIFS', aigfssfc: 'AI GFS', aiwpfourcastnet: 'FourCastNet',
                 refsct: 'SPC thunder guidance', grefs: 'SPC severe guidance', rtmaru: 'RTMA rapid update', urma: 'URMA analysis', mrms: 'MRMS radar', nwmshortland: 'National Water Model' };
   var CHECK = [['hrrr', 'TMP', '2 m above ground'], ['rap', 'TMP', '2 m above ground'], ['rrfs2dfld', 'TMP', '2 m above ground'], ['nbm', 'TMP', '2 m above ground'], ['gfs', 'TMP', '2 m above ground'], ['ifsoper', '2t', 'sfc']];
   function note(model, rows) {   // called with every GribStream answer

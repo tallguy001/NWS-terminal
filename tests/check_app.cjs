@@ -5,7 +5,7 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
-   Models: Compare draws its table and charts, and the ECMWF ensemble draws or says it needs a key;
+   Models: Compare draws its table and charts, and the ECMWF ensemble draws its table and all its runs;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
    every map of every screen, each choice opens its map, and its box finds them; and nothing throws a script error anywhere.
 
@@ -142,8 +142,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   } catch (e) { fail('The map screen offers no retired model', 'its model choices did not appear'); }
 
   /* 7b. Models (v3.96.0). Compare draws the models side by side from Open-Meteo, which needs no key: a table of days with a
-     column for each model and two charts. Open-Meteo's free service turns busy addresses away, so its refusal is a source
-     that did not answer. The ECMWF ensemble needs GribStream: with a key it draws its table; without one it says so. */
+     column for each model and two charts. The ECMWF ensemble (from Open-Meteo since v3.96.3) draws its table of days and its
+     charts of all the runs. Open-Meteo's free service turns busy addresses away, so its refusal is a source that did not answer. */
   await page.goto(link('models'), { waitUntil: 'domcontentloaded' });
   try {
     await page.waitForFunction(() => typeof MODX !== 'undefined' && typeof currentLat !== 'undefined' && currentLat, null, { timeout: 60000 });
@@ -160,15 +160,15 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   if (!(await page.evaluate(() => !!document.querySelector('#modelsSubNav [data-mtab="ecens"]')))) skip('Models: the ECMWF ensemble draws', 'the tab is not offered in this build');
   else try {
     await page.evaluate(() => switchModelsTab('ecens'));
-    const en = await page.waitForFunction(() => { var l = document.getElementById('gsEcensLoading'), ct = document.getElementById('gsEcensContent');
-      if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#gsEcensTable tbody tr').length) return 'ok';
-      if (l && /GribStream API token|could not be loaded/.test(l.textContent)) return (/token/.test(l.textContent) ? 'nokey: ' : /Timeout/.test(l.textContent) ? 'slow: ' : 'down: ') + l.textContent; return false; }, null, { timeout: 120000 }).then(h => h.jsonValue());
-    if (/^nokey/.test(en)) skip('Models: the ECMWF ensemble draws', 'no GribStream key on this server, and it says so');
-    // the app giving up on its own request is its own fault: v3.96.0 asked for too much at once and timed out on the live site
-    else if (/^slow/.test(en)) fail('Models: the ECMWF ensemble draws', 'the app gave up waiting on its own request: ' + en.replace(/^slow: /, '').slice(0, 140));
-    else if (isDown(en)) notLoaded('Models: the ECMWF ensemble draws', en, 'GribStream');
-    else { const n = await page.evaluate(() => document.querySelectorAll('#gsEcensTable tbody tr').length); ok('Models: the ECMWF ensemble draws', n + ' days'); }
-  } catch (e) { fail('Models: the ECMWF ensemble draws', 'nothing after a minute and a half'); }
+    const en = await page.waitForFunction(() => { var l = document.getElementById('ecensLoading'), ct = document.getElementById('ecensContent');
+      if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#ecensTable tbody tr').length) return 'ok';
+      if (l && /could not be loaded/.test(l.textContent)) return 'down: ' + l.textContent; return false; }, null, { timeout: 60000 }).then(h => h.jsonValue());
+    if (isDown(en)) notLoaded('Models: the ECMWF ensemble draws', en, 'Open-Meteo');
+    else {
+      const m = await page.evaluate(() => ({ rows: document.querySelectorAll('#ecensTable tbody tr').length, charts: ['gsEcensTempChart', 'gsEcensPrecipChart'].filter(id => gsCharts[id]).length, runs: gsCharts.gsEcensTempChart ? gsCharts.gsEcensTempChart.data.datasets.length - 3 : 0 }));
+      if (m.rows >= 7 && m.charts === 2 && m.runs >= 40) ok('Models: the ECMWF ensemble draws', m.runs + ' runs, ' + m.rows + ' days'); else fail('Models: the ECMWF ensemble draws', JSON.stringify(m));
+    }
+  } catch (e) { fail('Models: the ECMWF ensemble draws', 'nothing after a minute'); }
 
   // 8. on a phone: radar opens in the narrow frame, zooms, and saves a picture of that shape (v3.93.0)
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();

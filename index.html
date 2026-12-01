@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.96.2">
+<link rel="stylesheet" href="/app.css?v=3.96.3">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -897,7 +897,7 @@
           <button class="gs-sub-btn" data-mtab="graphcast" onclick="switchModelsTab('graphcast', this)">AIGFS (GraphCast)</button>
           <button class="gs-sub-btn" data-mtab="fourcast" onclick="switchModelsTab('fourcast', this)">FourCastNet</button>
           <button class="gs-sub-btn" data-mtab="ensemble" onclick="switchModelsTab('ensemble', this)">GEFS ensemble</button>
-          <!-- v3.96.2: the ECMWF ensemble tab is off until it has a source fast enough to use (GribStream took up to two minutes for its 50 runs); its panel stays below -->
+          <button class="gs-sub-btn" data-mtab="ecens" onclick="switchModelsTab('ecens', this)">ECMWF ensemble</button>
           <button class="gs-sub-btn" data-mtab="nbm" onclick="switchModelsTab('nbm', this)">NBM probabilities</button>
           <button class="gs-sub-btn" data-mtab="odds" onclick="switchModelsTab('odds', this)">Snow odds</button>
           <button class="gs-sub-btn" data-mtab="thunder" onclick="switchModelsTab('thunder', this)">Thunder</button>
@@ -1042,31 +1042,31 @@
         <!-- ======== ECMWF ENSEMBLE (v3.96.0) ======== -->
         <div id="gs-panel-ecens" class="gs-panel hidden">
           <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">ECMWF ensemble &mdash; 50 runs</div>
+            <div class="panel-title">ECMWF ensemble &mdash; 51 runs</div>
             <div style="font-size:14px;color:var(--text-dim);">
-              The European Centre&rsquo;s global model run 50 times, each from a slightly different start, out to 15 days. Where the runs bunch together the forecast is firm; where they fan out it is not. The share of runs that bring rain or snow on a day is that day&rsquo;s chance of it.
+              The European Centre&rsquo;s global model run 51 times, each from a slightly different start, out to 15 days. Where the runs bunch together the forecast is firm; where they fan out it is not. The share of runs that bring rain or snow on a day is that day&rsquo;s chance of it.
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('ecens')" title="Re-fetch latest run" style="margin-top:8px;">Refresh</button>
+            <button class="gs-refresh-btn" onclick="gsRefresh('ecens')" title="Fetch again" style="margin-top:8px;">Refresh</button>
           </div>
-          <div id="gsEcensLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load the ECMWF ensemble...</div>
-          <div id="gsEcensContent" class="hidden">
-            <div id="gsEcensKpis" class="stat-row"></div>
+          <div id="ecensLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load the ECMWF ensemble...</div>
+          <div id="ecensContent" class="hidden">
+            <div id="ecensKpis" class="stat-row"></div>
             <div class="card ts-table">
               <div class="panel-title">Day by day</div>
-              <div id="gsEcensTable"></div>
-              <div id="gsEcensNote" class="ts-cap"></div>
+              <div id="ecensTable"></div>
+              <div id="ecensNote" class="ts-cap"></div>
             </div>
             <div class="card" style="padding:10px;margin-top:8px;">
-              <div class="panel-title">Temperature, all 50 runs (&deg;F)</div>
+              <div class="panel-title">Temperature, all 51 runs (&deg;F)</div>
               <div style="position:relative;height:300px;"><canvas id="gsEcensTempChart"></canvas></div>
               <div class="ts-cap">Each thin line is one run; the thick line is the middle of them at each time, and the dashed lines hold the middle 80%.</div>
             </div>
             <div class="card" style="padding:10px;margin-top:8px;">
-              <div class="panel-title">Rain and melted snow, running total from now, all 50 runs (in)</div>
+              <div class="panel-title">Rain and melted snow, running total from now, all 51 runs (in)</div>
               <div style="position:relative;height:260px;"><canvas id="gsEcensPrecipChart"></canvas></div>
             </div>
           </div>
-          <div class="source-note">Source: GribStream.com &mdash; ECMWF ensemble (ENS), its 50 perturbed runs, from ECMWF&rsquo;s open data on a 0.25&deg; grid: 3-hourly to 6 days, then 6-hourly. Imperial units.</div>
+          <div class="source-note">Source: Open-Meteo (open-meteo.com, CC BY 4.0) &mdash; the ECMWF ensemble (ENS), its control run and 50 perturbed runs, from ECMWF&rsquo;s open data on a 0.25&deg; grid: 3-hourly to 6 days, then 6-hourly, which Open-Meteo fills in to hourly.</div>
         </div>
 
         <!-- ======== HRRR 15m ======== -->
@@ -2004,6 +2004,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.96.2" defer></script>
+<script src="/app.js?v=3.96.3" defer></script>
 </body>
 </html>
