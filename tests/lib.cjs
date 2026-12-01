@@ -66,8 +66,10 @@ function inPage(width) {
     only: function (id) { CARDS.forEach(function (c) { var el = document.getElementById(c); if (el) el.style.display = c === id ? 'block' : 'none'; }); },
     products: function () { var r = []; ['spc', 'wpc', 'cpc'].forEach(function (k) { OLMAP._products[k].forEach(function (g, gi) { g[1].forEach(function (p, pi) { r.push([k, gi, pi, p.title]); }); }); }); return r; },
 
-    /* What a drawn frame holds. Names are the place names and lake names below the title card; shields are route markers
-       (tapShields: those that would take a tap meant for the map under them).
+    /* What a drawn frame holds. frame is its size in units ("1000x640", or "620x600" for the narrow radar frame) and stagePx
+       the width it is shown at. Names are the place names and lake names below the title card; shields are route markers
+       (tapShields: those that would take a tap meant for the map under them). underZoom: names and shields under the
+       + and - buttons.
        under: every name or shield with more than a unit of its ink under the colour key. A name's ink ends at its baseline,
        or a quarter of its size lower when it has a descender; a shield's at its lower edge. */
     read: function (stage) {
@@ -77,15 +79,19 @@ function inPage(width) {
       var img = stage.querySelector('img.hr-legend'), box = svg.getBoundingClientRect(), sc = box.width / vb.width, K = null;
       if (key) K = [+key.getAttribute('x'), +key.getAttribute('y'), +key.getAttribute('x') + (+key.getAttribute('width')), +key.getAttribute('y') + (+key.getAttribute('height'))];
       else if (img && img.naturalWidth) { var ib = img.getBoundingClientRect(); K = [(ib.left - box.left) / sc, (ib.top - box.top) / sc, (ib.right - box.left) / sc, (ib.bottom - box.top) / sc]; }
-      var out = { title: svg.getAttribute('aria-label') || '', key: K, keyIsImage: !key && !!K, keyItems: svg.querySelectorAll(':scope > rect[rx="1.5"]').length, under: [], dotsUnder: 0, tapShields: 0, names: [], interstates: [], usRoutes: [], keyXml: '' };
+      var zb = stage.querySelector('.hr-zoom'), Z = null;   // the + and - buttons, in frame units
+      if (zb) { var zr = zb.getBoundingClientRect(); Z = [(zr.left - box.left) / sc, (zr.top - box.top) / sc, (zr.right - box.left) / sc, (zr.bottom - box.top) / sc]; }
+      var out = { frame: vb.width + 'x' + vb.height, stagePx: Math.round(box.width), underZoom: [], title: svg.getAttribute('aria-label') || '', key: K, keyIsImage: !key && !!K, keyItems: svg.querySelectorAll(':scope > rect[rx="1.5"]').length, under: [], dotsUnder: 0, tapShields: 0, names: [], interstates: [], usRoutes: [], keyXml: '' };
       for (i = 0; i < kids.length; i++) {
         var el = kids[i]; if (el === key) break;
         var t = el.tagName.toLowerCase(), first = t === 'g' ? el.querySelector('rect') : null, num = t === 'g' ? el.querySelector('text') : null, fill = first ? first.getAttribute('style') || '' : '';
         var shield = !!(first && num && /fill:#(1C4FA1|F8FAFC)/i.test(fill) && /^\s*[0-9]{1,3}[A-Z]?\s*$/.test(num.textContent));
         if (shield) { (/#1C4FA1/i.test(fill) ? out.interstates : out.usRoutes).push(num.textContent); if (!/pointer-events:\s?none/.test(el.getAttribute('style') || '')) out.tapShields++; }
         else if (t === 'text' && +el.getAttribute('y') > 76) out.names.push(el.textContent);
-        if (!K || (t !== 'text' && t !== 'circle' && !shield)) continue;
+        if (t !== 'text' && t !== 'circle' && !shield) continue;
         var bb = el.getBBox(), foot;
+        if (Z && t !== 'circle' && bb.y > 76 && Math.min(bb.x + bb.width, Z[2]) - Math.max(bb.x, Z[0]) > 1 && Math.min(bb.y + bb.height, Z[3]) - Math.max(bb.y, Z[1]) > 1) out.underZoom.push(shield ? 'shield ' + num.textContent : el.textContent);
+        if (!K) continue;
         if (t === 'text') { var fs = parseFloat((/(\d+(?:\.\d+)?)px/.exec(el.getAttribute('style') || '') || [0, 12])[1]); foot = +el.getAttribute('y') + (/[gjpqy]/.test(el.textContent) ? 0.24 * fs : 0); }
         else if (t === 'circle') foot = +el.getAttribute('cy') + (+el.getAttribute('r')) + 0.5;
         else foot = +first.getAttribute('y') + (+first.getAttribute('height')) + 0.5;

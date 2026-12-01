@@ -5,7 +5,7 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
-   and nothing throws a script error anywhere.
+   on a phone the radar opens in its narrow frame, zooms and saves; and nothing throws a script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -115,6 +115,32 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const models = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#mapsModelNav button'), b => b.textContent.trim()));
     if (models.indexOf('NAM') >= 0) fail('The map screen offers no retired model', 'NAM is still a choice'); else ok('The map screen offers no retired model', models.join(', '));
   } catch (e) { fail('The map screen offers no retired model', 'its model choices did not appear'); }
+
+  // 8. on a phone: radar opens in the narrow frame, zooms, and saves a picture of that shape (v3.93.0)
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
+  phone.on('pageerror', e => errors.push('on a phone: ' + String(e && e.message || e)));
+  const phoneReady = () => phone.waitForFunction(() => {
+    var st = document.querySelector('#hrMap-radar .hr-stage'); if (!st || st.classList.contains('is-loading')) return false;
+    if (!st.querySelector('svg.regmap-svg') && /could not be loaded|needs a connection/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160);
+    return st.querySelectorAll('svg.regmap-svg').length >= 2;
+  }, null, { timeout: 120000 }).then(h => h.jsonValue());
+  try {
+    await phone.goto(link('radar'), { waitUntil: 'domcontentloaded' });
+    const pr = await phoneReady();
+    if (isDown(pr)) notLoaded('Radar on a phone', pr, 'the radar imagery source');
+    else {
+      const shape = () => phone.evaluate(() => { var st = document.querySelector('#hrMap-radar .hr-stage'), sv = st.querySelectorAll('svg.regmap-svg'), r = st.getBoundingClientRect(); return { box: sv[sv.length - 1].getAttribute('viewBox'), w: Math.round(r.width), h: Math.round(r.height), half: HRMAP._state('radar').half }; });
+      const f0 = await shape();
+      if (f0.box === '0 0 620 600' && f0.h > f0.w * 0.9) ok('Radar on a phone', 'the narrow frame, ' + f0.w + ' by ' + f0.h + ' px'); else fail('Radar on a phone', 'not the narrow frame: ' + JSON.stringify(f0));
+      await phone.evaluate(() => { var b = document.querySelector('#hrMap-radar .hr-zoom [data-z="in"]'); if (b) b.click(); });
+      await phone.waitForTimeout(600); await phoneReady(); const f1 = await shape();
+      if (f1.half < f0.half && f1.box === f0.box) ok('Zoom on a phone', (f0.half * 2) + ' to ' + (f1.half * 2) + ' miles'); else fail('Zoom on a phone', JSON.stringify(f1));
+      await phone.waitForFunction(() => !document.querySelector('#hrMap-radar .hr-carry'), null, { timeout: 60000 }).catch(() => {});
+      const size = await phone.evaluate(() => new Promise(function (res) { HRMAP._lastExport = null; var b = document.querySelector('#hrMap-radar [data-save]'); if (!b) return res('no Save image button'); b.click();
+        var n = 0, t = setInterval(function () { var cv = HRMAP._lastExport; if (cv) { clearInterval(t); res(cv.width + 'x' + cv.height); } else if (++n > 100) { clearInterval(t); res('no picture after 25 seconds'); } }, 250); }));
+      if (size === '1240x1200') ok('Save image on a phone', size); else fail('Save image on a phone', size);
+    }
+  } catch (e) { fail('Radar on a phone', 'nothing after two minutes'); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();

@@ -25,6 +25,7 @@ function differences(o, n) {
   const oOk = o && !o.failed, nOk = n && !n.failed;   // the caller has dropped the frames neither build drew
   if (!oOk || !nOk) return ['drawn in one build only (old: ' + (oOk ? 'drawn' : (o && o.failed) || 'nothing') + '; new: ' + (nOk ? 'drawn' : (n && n.failed) || 'nothing') + ')'];
   const d = [], say = (what, a) => { if (a.length) d.push(what + ': ' + a.slice(0, 8).join(', ') + (a.length > 8 ? ' and ' + (a.length - 8) + ' more' : '')); };
+  if (o.frame !== n.frame) d.push('the frame is ' + n.frame + ', was ' + o.frame);
   if (o.title !== n.title) d.push('title "' + o.title + '" became "' + n.title + '"');
   say('names lost', lost(o.names, n.names)); say('names gained', lost(n.names, o.names));
   say('interstate shields lost', lost(o.interstates, n.interstates)); say('interstate shields gained', lost(n.interstates, o.interstates));

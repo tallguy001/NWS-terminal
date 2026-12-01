@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.92.3';
+var APP_VERSION = '3.93.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14861,7 +14861,27 @@ var NX3 = (function () {
 })();
 
 var HRMAP = (function () {
+  /* The frame, in the units everything below is laid out in: 1000 by 640, and on a narrow screen 620 by 600 as on the
+     regional maps (v3.93.0). Until then a phone was given the wide frame squeezed into its width: a map 234 pixels
+     tall with names 4 pixels high, and a single radar's colour key lying over the names along the bottom. In the narrow
+     frame the same width of country is shown half as tall again, and a name, a shield or the title is 1.7 times the
+     size it was. W and H are set by fit() each time a frame is shown; a frame's own projection keeps the size it was
+     made for, and the national frame other maps borrow (_geom.usView) is always the wide one. */
   var W = 1000, H = 640, MI = 1609.344, TTL = 2 * 60000;
+  function fit(el) {   // the frame for the room there is; true when its shape changed
+    var st = el && el.querySelector('.hr-stage'), cw = (st && st.clientWidth) || (el && el.clientWidth) || ((document.documentElement.clientWidth || 900) - 24);
+    var w = cw < 560 ? 620 : 1000, h = cw < 560 ? 600 : 640, changed = w !== W || h !== H;
+    W = w; H = h; if (st) st.style.aspectRatio = W + ' / ' + H;
+    return changed;
+  }
+  var refit = null;
+  window.addEventListener('resize', function () {   // a phone turned on its side, a window dragged narrow: the frame shown is redrawn in the other shape
+    clearTimeout(refit);
+    refit = setTimeout(function () { Object.keys(inst).forEach(function (k) {
+      var el = document.getElementById('hrMap-' + k), st = el && el.querySelector('.hr-stage');
+      if (st && st.clientWidth && inst[k].shown && (st.clientWidth < 560) !== (W < 1000)) show(k);
+    }); }, 250);
+  });
   var RADAR = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
   var SAT = 'https://nowcoast.noaa.gov/geoserver/satellite/wms';
   var SITE = 'https://opengeo.ncep.noaa.gov/geoserver/', SITES = [["kabr",45.456,-98.413,"Aberdeen"],["kabx",35.15,-106.824,"Albuquerque"],["kakq",36.984,-77.007,"Norfolk"],["kama",35.233,-101.709,"Amarillo"],["kamx",25.611,-80.413,"Miami"],["kapx",44.906,-84.72,"NCL Michigan"],["karx",43.823,-91.191,"La Crosse"],["katx",48.195,-122.496,"Seattle"],["kbbx",39.496,-121.632,"Beale AFB"],["kbgm",42.2,-75.985,"Binghamton"],["kbhx",40.498,-124.292,"Eureka (Bunker Hill)"],["kbis",46.771,-100.76,"Bismarck"],["kblx",45.854,-108.607,"Billings"],["kbmx",33.172,-86.77,"Birmingham"],["kbox",41.956,-71.137,"Boston"],["kbro",25.916,-97.419,"Brownsville"],["kbuf",42.949,-78.737,"Buffalo"],["kbyx",24.597,-81.703,"Key West"],["kcae",33.949,-81.119,"Columbia"],["kcbw",46.039,-67.806,"Caribou"],["kcbx",43.49,-116.236,"Boise"],["kccx",40.923,-78.004,"State College"],["kcle",41.413,-81.86,"Cleveland"],["kclx",32.656,-81.042,"Charleston,SC"],["kcrp",27.784,-97.511,"Corpus Christi"],["kcxx",44.511,-73.166,"Burlington"],["kcys",41.152,-104.806,"Cheyenne"],["kdax",38.501,-121.678,"Sacramento"],["kddc",37.761,-99.969,"Dodge City"],["kdfx",29.273,-100.28,"Laughlin AFB"],["kdgx",32.28,-89.984,"Jackson/Brandon,MS"],["kdix",39.947,-74.411,"Philadelphia"],["kdlh",46.837,-92.21,"Duluth"],["kdmx",41.731,-93.723,"Des Moines"],["kdox",38.826,-75.44,"Dover AFB"],["kdtx",42.7,-83.472,"Detroit"],["kdvn",41.612,-90.581,"Quad Cities"],["kdyx",32.538,-99.254,"Dyess AFB"],["keax",38.81,-94.264,"Pleasant Hill"],["kemx",31.894,-110.63,"Tucson"],["kenx",42.587,-74.064,"Albany"],["keox",31.461,-85.459,"Ft Rucker"],["kepz",31.873,-106.698,"El Paso"],["kesx",35.701,-114.891,"Las Vegas"],["kevx",30.565,-85.922,"Eglin Afb"],["kewx",29.704,-98.029,"Austin/San Antonio"],["keyx",35.098,-117.561,"Edwards AFB"],["kfcx",37.024,-80.274,"Roanoke"],["kfdr",34.362,-98.977,"Altus AFB"],["kfdx",34.634,-103.619,"Cannon AFB"],["kffc",33.363,-84.566,"Atlanta"],["kfsd",43.588,-96.729,"Sioux Falls"],["kfsx",34.574,-111.198,"Flagstaff"],["kftg",39.787,-104.546,"Denver"],["kfws",32.573,-97.303,"Dallas/Ft Worth"],["kggw",48.206,-106.625,"Glasgow"],["kgjx",39.062,-108.214,"Grand Junction"],["kgld",39.367,-101.7,"Goodland"],["kgrb",44.499,-88.111,"Green Bay"],["kgrk",30.722,-97.383,"Ft Hood"],["kgrr",42.894,-85.545,"Grand Rapids"],["kgsp",34.883,-82.22,"Greer"],["kgwx",33.897,-88.329,"Columbus AFB"],["kgyx",43.891,-70.256,"Portland,ME"],["khdc",30.52,-90.407,"Hammond"],["khdx",33.077,-106.12,"Holloman AFB"],["khgx",29.472,-95.079,"Houston"],["khnx",36.314,-119.632,"San Joaquin Valley"],["khpx",36.737,-87.285,"Ft Campbell"],["khtx",34.931,-86.084,"Northeast Alabama"],["kict",37.654,-97.443,"Wichita"],["kicx",37.591,-112.862,"Cedar City"],["kiln",39.42,-83.822,"Cincinnati"],["kilx",40.15,-89.337,"Lincoln"],["kind",39.707,-86.28,"Indianapolis"],["kinx",36.175,-95.564,"Tulsa"],["kiwa",33.289,-111.67,"Phoenix"],["kiwx",41.359,-85.7,"Northern Indiana"],["kjax",30.485,-81.702,"Jacksonville"],["kjgx",32.675,-83.351,"Robins AFB"],["kjkl",37.591,-83.313,"Jackson,KY"],["klbb",33.654,-101.814,"Lubbock"],["klch",30.125,-93.216,"Lake Charles"],["klgx",47.117,-124.107,"Langley Hill"],["klnx",41.958,-100.576,"North Platte"],["klot",41.604,-88.084,"Chicago"],["klrx",40.74,-116.803,"Elko"],["klsx",38.699,-90.683,"St Louis"],["kltx",33.989,-78.429,"Wilmington"],["klvx",37.975,-85.944,"Louisville"],["klwx",38.976,-77.487,"Sterling"],["klzk",34.836,-92.262,"Little Rock"],["kmaf",31.943,-102.189,"Midland/Odessa"],["kmax",42.081,-122.717,"Medford"],["kmbx",48.392,-100.864,"Minot AFB"],["kmhx",34.776,-76.876,"Morehead City"],["kmkx",42.968,-88.551,"Milwaukee"],["kmlb",28.113,-80.654,"Melbourne"],["kmob",30.679,-88.24,"Mobile"],["kmpx",44.849,-93.566,"Minneapolis"],["kmqt",46.531,-87.548,"Marquette"],["kmrx",36.168,-83.402,"Knoxville"],["kmsx",47.041,-113.986,"Missoula"],["kmtx",41.263,-112.448,"Salt Lake City"],["kmux",37.155,-121.898,"San Francisco"],["kmvx",47.528,-97.325,"Fargo/Grand Forks"],["kmxx",32.537,-85.79,"Maxwell AFB"],["knkx",32.919,-117.042,"San Diego"],["knqa",35.345,-89.873,"Memphis"],["koax",41.32,-96.367,"Omaha"],["kohx",36.247,-86.562,"Nashville"],["kokx",40.866,-72.864,"Brookhaven"],["kotx",47.681,-117.626,"Spokane"],["kpah",37.068,-88.772,"Paducah"],["kpbz",40.532,-80.218,"Pittsburgh"],["kpdt",45.691,-118.853,"Pendleton"],["kpoe",31.155,-92.976,"Ft Polk"],["kpux",38.459,-104.181,"Pueblo"],["krax",35.665,-78.49,"Raleigh/Durham"],["krgx",39.754,-119.462,"Reno"],["kriw",43.066,-108.477,"Riverton/Lander"],["krlx",38.311,-81.723,"Charleston,WV"],["krtx",45.715,-122.965,"Portland,OR"],["ksfx",43.106,-112.686,"Pocatello"],["ksgf",37.235,-93.4,"Springfield"],["kshv",32.451,-93.841,"Shreveport"],["ksjt",31.371,-100.492,"San Angelo"],["ksox",33.818,-117.636,"Santa Ana Mts"],["ksrx",35.29,-94.362,"Western Arkansas"],["ktbw",27.705,-82.402,"Tampa"],["ktfx",47.46,-111.385,"Great Falls"],["ktlh",30.397,-84.329,"Tallahassee"],["ktlx",35.333,-97.278,"Norman"],["ktwx",38.997,-96.232,"Topeka"],["ktyx",43.756,-75.68,"Ft Drum"],["kudx",44.125,-102.83,"Rapid City"],["kuex",40.321,-98.442,"Grand Island"],["kvax",30.89,-83.002,"Moody AFB"],["kvbx",34.839,-120.398,"Vandenberg AFB"],["kvnx",36.741,-98.127,"Vance AFB"],["kvtx",34.412,-119.179,"Los Angeles"],["kvwx",38.26,-87.725,"Evansville,IN"],["kyux",32.495,-114.657,"Yuma"],["pabc",60.792,-161.876,"Bethel"],["pacg",56.853,-135.529,"Sitka"],["paec",64.511,-165.295,"Nome"],["pahg",60.726,-151.351,"Kenai"],["paih",59.462,-146.301,"Middleton Island"],["pakc",58.679,-156.629,"King Salmon"],["papd",65.035,-147.501,"Fairbanks Faa"],["pgua",13.456,144.811,"Andersen AFB"],["phki",21.894,-159.552,"South Kauai"],["phkm",20.125,-155.778,"Kamuela/Kohala Apt"],["phmo",21.133,-157.18,"Molokai"],["phwa",19.095,-155.569,"South Shore"],["tjua",18.116,-66.078,"San Juan"]];
@@ -14904,7 +14924,8 @@ var HRMAP = (function () {
     var rho = Math.sqrt(x * x + (RHO0 - y) * (RHO0 - y)), q = (C - Math.pow(rho * N / A, 2)) / N, be = Math.asin(Math.max(-1, Math.min(1, q / qf(Math.PI / 2))));
     return [Math.atan2(x, RHO0 - y) / (N * D2R) - 96, (be + (E2 / 3 + 31 * E2 * E2 / 180) * Math.sin(2 * be) + (23 * E2 * E2 / 360) * Math.sin(4 * be)) / D2R];
   }
-  function viewOf(s) {
+  function viewOf(s) { return viewFor(s, W, H); }
+  function viewFor(s, W, H) {   // the view for a frame of that size: its projection keeps W and H as they are here, whatever the frame in use becomes
     var cx, cy, mpp, v = s.view === 'us' ? 'us' : 'loc';
     if (v !== 'us' && !(currentLat && currentLon)) v = 'us';
     if (v === 'us') {
@@ -15066,7 +15087,7 @@ var HRMAP = (function () {
     else { for (i = LADDER.length - 1; i >= 0; i--) if (LADDER[i] > s.half * 1.03 && LADDER[i] <= zmax(s)) { h = LADDER[i]; break; } if (h == null) { if (isSite(s)) return; s.view = 'us'; show(k, true); return; } }
     s.half = h; show(k, true);
   }
-  /* A pinch or drag: what was under p0 ends up under p1, magnified kf (frame units, 1000 by 640). V is the frame it was made on. */
+  /* A pinch or drag: what was under p0 ends up under p1, magnified kf (frame units). V is the frame it was made on. */
   function moveTo(k, V, p0, p1, kf) {
     var s = state(k); if (!(currentLat && currentLon)) return false;
     var was = V.mpp * W / 2 / MI, half = was / kf;
@@ -15201,6 +15222,10 @@ var HRMAP = (function () {
   function show(k, quiet) {   // quiet: only the frame changed (a zoom or a move), so the picture is kept while the new one is fetched
     var s = state(k), el = build(k); if (!el) return;
     if (s.fut) futClear(k);
+    if (fit(el)) {   // v3.93.0: a frame of the other shape: nothing on the map can be carried over to it
+      quiet = false; stop(k, false);
+      var stF = el.querySelector('.hr-stage'); if (stF && stF.querySelector('svg')) stF.innerHTML = '<div class="state-load">Loading imagery…</div>';
+    }
     var st0 = el.querySelector('.hr-stage'), keep = quiet && s.V && s.shown && st0 && (st0.querySelector('.hr-layers') || st0.querySelector('.hr-carry')) ? { V: s.V, loop: !!s.timer, at: s.frames[s.idx] ? s.frames[s.idx].at : null } : null;
     if (!(keep && keep.loop)) stop(k, false);   // a loop keeps playing through a zoom
     /* v3.54.0: each newly loaded city opens on Site radar with Lightning on, framed 240 miles wide on the city. Whatever is
@@ -15255,6 +15280,10 @@ var HRMAP = (function () {
     if (ctyD) o.push('<path d="' + ctyD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.26)' : 'rgba(255,255,255,0.14)') + ';stroke-width:0.6;stroke-linejoin:round"></path>');
     var us = V.v === 'us', boxes = [], cand = {}, inView = function (x, y, m) { return x > -m && x < W + m && y > -m && y < H + m; };
     var keyBox = !one && (!sat || s.overlay) ? [12, H - 46, 264] : null;   // v3.92.2: the colour key drawn below, which names and shields keep off (MAPKEY); a single radar's key is an image of its own
+    /* v3.93.0, the narrow frame. The + and - buttons are sized for a thumb, not for the frame, so there they take a real
+       share of the map: names and shields keep off them. upx is frame units to a screen pixel. */
+    var small = W < 1000, upx = W / (stage.clientWidth || 366);
+    if (small) boxes.push([W - 50 * upx, 0, W, (V.v !== 'us' && (s.off[0] || s.off[1]) ? 132 : 91) * upx]);
     if (ov) {   // highways: interstates everywhere, US routes on the closer frames
       var dI = '', dU = '';
       ov.roads.forEach(function (r) {
@@ -15298,7 +15327,7 @@ var HRMAP = (function () {
     /* v3.92.1: the regional maps' shields (ROADLOOK) in place of the "I-94" and "US 151" tags: an interstate's is blue under a
        red band, a US route's white, and each carries the number alone. They keep off the radar's own cross and name, drawn below. */
     if (one) { var rq0 = proj(one.lon, one.lat); boxes.push([rq0[0] - 8, rq0[1] - 18, rq0[0] + 44, rq0[1] + 8]); }
-    o.push(ROADLOOK.markers(cand, { max: 18, hit: function (b) { return hit(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
+    o.push(ROADLOOK.markers(cand, { max: small ? 12 : 18, hit: function (b) { return hit(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
     if (hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
       o.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="1.6" style="fill:#A5D4F4"></circle>' +
@@ -15329,7 +15358,7 @@ var HRMAP = (function () {
       (moved ? zb('home', 'Centre on ' + esc((((document.getElementById('locName') || {}).textContent) || 'the loaded location').split(',')[0]), '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"></circle><circle cx="12" cy="12" r="1.6" style="fill:currentColor"></circle><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"></path></svg>', true) : '') + '</div>';
     stage.classList.toggle('can-move', V.v !== 'us');
     var carry = kept ? carryOf(k, stage, kept.V) : null; if (!carry) s.carryV = null;   // v3.64.0
-    stage.innerHTML = bg + '<div class="hr-layers"></div>' + o.join('') + zoom + (one ? '<img class="hr-legend" alt="Colour key' + (s.base === 'site' ? ', dBZ' : '') + '" src="' + esc(b[5] ? l3Legend(b[5]) : legendUrl(one.id, b[4])) + '">' : '');
+    stage.innerHTML = bg + '<div class="hr-layers"></div>' + o.join('') + zoom + (one ? '<img class="hr-legend"' + (small ? ' style="left:1.935%;bottom:2%;width:40.32%;min-width:0"' : '') + ' alt="Colour key' + (s.base === 'site' ? ', dBZ' : '') + '" src="' + esc(b[5] ? l3Legend(b[5]) : legendUrl(one.id, b[4])) + '">' : '');   // narrow frame: the same 250 units wide and 12 in from the corner as on the wide one, where the style sheet's 180 pixels would be half the map
     if (carry) stage.insertBefore(carry, stage.querySelector('.hr-layers'));
     stage.classList.remove('is-loading');
   }
@@ -15841,7 +15870,7 @@ var HRMAP = (function () {
     });
   }
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
-  return { show: show, leave: leave, futPlay: futPlay, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewOf({ view: 'us' }); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { show: show, leave: leave, futPlay: futPlay, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 

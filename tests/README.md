@@ -5,7 +5,7 @@ Checks to run on a build before it is pushed to `main`, where it goes live. They
 ```
 tests/run.sh                 quick, about 3 minutes
 tests/run.sh full            thorough, about 10 minutes
-tests/run.sh compare [ref]   what this build draws differently from another (default: origin/main)
+tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default: origin/main, quick, 1100 px)
 tests/run.sh live [url]      after a push: the live site reports this version and works
 ```
 
@@ -26,17 +26,17 @@ All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame
 | A shield does not get in the way of a tap on the map under it | a requirement of v3.92.1, checked by hand until now |
 | Satellite state lines are not the colour of the highways | found while building v3.92.1 |
 | The interstates are current: I-41 and the others opened since 2015 are in the road data, and I-41 has its shield on the home radar | the road data dated from 2010 until v3.92.3 |
+| On a phone, radar and satellite use the narrow frame (620 by 600 units), and no name sits under the colour key or the zoom buttons | a phone got the wide frame at a third of its size, and a single radar's key covered the bottom row of names, until v3.93.0 |
 | The national outlook map still names the Gulf of Mexico; a regional frame names the loaded place | a first attempt at the v3.92.2 fix dropped the Gulf label from 26 maps |
 | The frame drew, with its title and key, and no script error was thrown | |
 
 **The app end to end** (a place loaded by its link, each screen opened in turn).
-Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; the Windy map screen offers no retired model (the NAM button went in v3.92.3); no script error anywhere.
+Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; the Windy map screen offers no retired model (the NAM button went in v3.92.3); on a phone the radar opens in its narrow frame, zooms and saves; no script error anywhere.
 
-Quick mode uses 5 places at desktop width: 329 frames. Full mode uses 14 places at desktop and tablet widths and the outlook maps at phone width, 4,348 frames, and runs the end-to-end check for two places.
+Quick mode uses 5 places at desktop width, 329 frames, and their radar and satellite frames again at phone width. Full mode uses 14 places at desktop, tablet and phone widths, 4,422 frames, and runs the end-to-end check for two places.
 
 ## What is not checked
 
-- **Radar and satellite at phone width.** They have no phone layout yet, and a single radar's colour key covers place names at that width. The release that fixes that adds the check (one line in `run.sh`).
 - **Whether the weather is right.** The checks look at how the maps are drawn, not at the forecast, the radar picture or any number.
 - **The Worker's own routes** (`/api/...`: GribStream models, cameras, lightning, Kalshi, the keys). The local test server does not have the keys, so those answer "not available" and the app treats them as a source that is down. `tests/run.sh live` is the check that covers them, after a push.
 - **Screens other than the maps**, beyond opening without an error.

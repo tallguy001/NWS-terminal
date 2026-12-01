@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The checks to run on a build before it is pushed. From the repository, on any machine with Node, Python 3 and Chrome:
 #
-#   tests/run.sh                 quick: the files agree, every map frame for 5 places, the app end to end   (about 3 minutes)
-#   tests/run.sh full            the same for 14 places at desktop and tablet widths, outlook maps at phone width too  (about 10)
-#   tests/run.sh compare [ref]   what this build draws differently from another (default origin/main), with pictures
+#   tests/run.sh                 quick: the files agree, every map frame for 5 places, radar at phone width, the app end to end  (about 3 minutes)
+#   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, the app for two places  (about 10)
+#   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
 #   tests/run.sh live [url]      after a push: the live site reports this version and works end to end
 #
 # NWST_SITE=<folder> tests a build that is somewhere else (an older release unpacked to a folder, say) with these checks.
@@ -64,6 +64,7 @@ case "$MODE" in
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     serve "$SITE"
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
+    step "Radar and satellite, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --only hr --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     ;;
   full)
@@ -71,9 +72,7 @@ case "$MODE" in
     serve "$SITE"
     step "Map frames, desktop width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, tablet width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 760 --json "$OUT/frames-760.json"
-    # Radar and satellite have no phone layout yet, and a single radar's colour key covers names at that width (known,
-    # reported 2026-11-30). The release that gives them one adds them to this line by dropping "--only ol".
-    step "Outlook maps, phone width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 390 --only ol --json "$OUT/frames-390.json"
+    step "Map frames, phone width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "The app end to end (Boston)" node "$ROOT/tests/check_app.cjs" "$BASE" "Boston, MA"
     ;;
@@ -84,7 +83,7 @@ case "$MODE" in
     serve "$OLD"; OLD_BASE="$BASE"
     serve "$SITE"
     echo "Comparing $REF ($(version_of "$OLD")) with this build ($(version_of "$SITE")), both drawn from the same data."
-    node "$ROOT/tests/compare.cjs" "$OLD_BASE" "$BASE" "$OUT/compare" --mode "${3:-quick}"
+    node "$ROOT/tests/compare.cjs" "$OLD_BASE" "$BASE" "$OUT/compare" --mode "${3:-quick}" --width "${4:-1100}"
     exit $?
     ;;
   live)
