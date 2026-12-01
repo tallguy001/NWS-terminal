@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.99.0';
+var APP_VERSION = '3.100.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9690,12 +9690,18 @@ var CAMS = (function () {
   /* v3.66.0: Wisconsin 511 road cameras (WisDOT) sit beside the Windy webcams. Each camera carries src: 'windy' or 'wis'. */
   var ROAD_REFRESH_MS = 30000;    // an open road camera re-reads its still this often; WisDOT lets a still be kept 10 s
   var srcPick = lsGet('nws_cams_src', 'all'), notes = [], stillTimer = null;
-  if (['all', 'windy', 'wis'].indexOf(srcPick) < 0) srcPick = 'all';
+  if (['all', 'windy', 'wis', 'live'].indexOf(srcPick) < 0) srcPick = 'all';
   var HLS = (function () { try { return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'); } catch (e) { return false; } })();   // Safari and every iPad browser play the stream; most desktop browsers do not
   function isRoad(c) { return c.src === 'wis' || c.src === 'dot'; }   // v3.86.0: the state DOT cameras read without a key
+  function isLive(c) { return c.src === 'yt'; }   // v3.100.0: cameras that stream live on YouTube (railcams)
+  function isWindy(c) { return c.src === 'windy'; }
+  function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
+  function kinds() { var k = []; (data || []).forEach(function (c) { var x = kindOf(c); if (k.indexOf(x) < 0) k.push(x); }); return k; }
+  function pick() { return kinds().indexOf(srcPick) >= 0 ? srcPick : 'all'; }   // a stored choice with no cameras of its kind here shows them all
   function bust(u, t) { return u + (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + t; }
   function credit(c) { return c.src === 'wis' ? 'WisDOT 511' : (c.attr || 'State DOT'); }
-  function bothKinds() { return !!data && data.some(isRoad) && data.some(function (c) { return !isRoad(c); }); }
+  function bothKinds() { return kinds().length > 1; }
+  function ytId(v) { return typeof v === 'string' && /^[\w-]{11}$/.test(v) ? v : ''; }
   function roadVideo(u) {
     u = httpsURL(u); if (!u) return '';
     try { var x = new URL(u); return (x.hostname === 'dot.wi.gov' || /\.dot\.wi\.gov$/.test(x.hostname)) && /\.m3u8$/i.test(x.pathname) ? u : ''; } catch (e) { return ''; }
@@ -9740,14 +9746,14 @@ var CAMS = (function () {
       on.innerHTML = '<button type="button" class="cpc-nav-btn' + (!useStation ? ' active' : '') + '" aria-pressed="' + !useStation + '" data-o="loc">Near ' + esc(nm) + '</button>' +
                      '<button type="button" class="cpc-nav-btn' + (useStation ? ' active' : '') + '" aria-pressed="' + useStation + '" data-o="stn">Near ' + esc(s.id) + ' (settlement station)</button>';
     }
-    var sn = document.getElementById('camsSrcNav'), both = bothKinds();
+    var sn = document.getElementById('camsSrcNav'), both = bothKinds(), here = kinds(), sp = pick();
     if (sn) {
       sn.classList.toggle('hidden', !both);
-      sn.innerHTML = !both ? '' : [['all', 'All cameras'], ['windy', 'Webcams'], ['wis', 'Road cameras']].map(function (s) {
-        return '<button type="button" class="cpc-nav-btn' + (s[0] === srcPick ? ' active' : '') + '" aria-pressed="' + (s[0] === srcPick) + '" data-s="' + s[0] + '">' + s[1] + '</button>'; }).join('');
+      sn.innerHTML = !both ? '' : [['all', 'All cameras'], ['windy', 'Webcams'], ['wis', 'Road cameras'], ['live', 'Live streams']].filter(function (s) { return s[0] === 'all' || here.indexOf(s[0]) >= 0; }).map(function (s) {
+        return '<button type="button" class="cpc-nav-btn' + (s[0] === sp ? ' active' : '') + '" aria-pressed="' + (s[0] === sp) + '" data-s="' + s[0] + '">' + s[1] + '</button>'; }).join('');
     }
-    vn.classList.toggle('hidden', !!data && (!data.some(function (c) { return !isRoad(c); }) || (both && srcPick === 'wis')));   // "last daylight" is a Windy image; road cameras have none
-    var wn = document.getElementById('camsWindyNote'); if (wn) wn.classList.toggle('hidden', !!data && !data.some(function (c) { return !isRoad(c); }));
+    vn.classList.toggle('hidden', !!data && (!data.some(isWindy) || (both && sp !== 'all' && sp !== 'windy')));   // "last daylight" is a Windy image; road cameras and live streams have none
+    var wn = document.getElementById('camsWindyNote'); if (wn) wn.classList.toggle('hidden', !!data && !data.some(isWindy));
     vn.innerHTML = '<button type="button" class="cpc-nav-btn' + (view === 'current' ? ' active' : '') + '" aria-pressed="' + (view === 'current') + '" data-v="current">Latest image</button>' +
                    '<button type="button" class="cpc-nav-btn' + (view === 'daylight' ? ' active' : '') + '" aria-pressed="' + (view === 'daylight') + '" data-v="daylight">Last daylight</button>';
   }
@@ -9755,8 +9761,8 @@ var CAMS = (function () {
   function render() {
     var el = box(); if (!el) return;
     if (!data) return;
-    var o = origin(), both = bothKinds(), stamp = Math.floor(dataAt / 60000);
-    var list = data.filter(function (c) { return !both || srcPick === 'all' || (srcPick === 'wis') === isRoad(c); }).map(function (c) {
+    var o = origin(), sp = pick(), stamp = Math.floor(dataAt / 60000);
+    var list = data.filter(function (c) { return sp === 'all' || kindOf(c) === sp; }).map(function (c) {
       var d = haversine(o.lat, o.lon, c.lat, c.lon);
       return { c: c, d: d, b: degToCompass(bearing(o.lat, o.lon, c.lat, c.lon)) };
     }).sort(function (a, b) { return a.d - b.d; });
@@ -9769,10 +9775,23 @@ var CAMS = (function () {
     }
     var roads = list.some(function (x) { return isRoad(x.c); });
     var agencies = []; list.forEach(function (x) { if (isRoad(x.c)) { var k = x.c.src === 'wis' ? 'Wisconsin DOT (WisDOT), 511wi.gov' : x.c.attr; if (k && agencies.indexOf(k) < 0) agencies.push(k); } });
+    var streamers = []; list.forEach(function (x) { if (isLive(x.c) && x.c.channel && streamers.indexOf(x.c.channel) < 0) streamers.push(x.c.channel); });
     el.innerHTML = (roads ? '<div class="source-note cams-credit">Road cameras: ' + esc(agencies.join('; ')) + '. Each image belongs to its agency. ' +
         'Most print the time on the image. Tap one for the latest image' + (HLS ? ' or, where the agency streams it, live video' : '') + '.</div>' : '') +
+      (streamers.length ? '<div class="source-note cams-credit">Live streams: railcams streamed on YouTube by ' + esc(streamers.join('; ')) + ', each hosted by the business it is named for. ' +
+        'They watch the tracks, and the sky and the street with them. No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '') +
       '<div class="cams-grid">' + list.map(function (x) {
       var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img;
+      if (isLive(c)) {   // v3.100.0
+        var lsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
+        var off = c.live === false;
+        return '<article class="cam-card' + (off ? ' cam-off' : '') + '">' +
+          '<button type="button" class="cam-shot is-live" data-cam="' + esc(c.id) + '" aria-label="' + (off ? 'Not streaming now: ' : 'Play live stream: ') + esc(c.title) + '">' +
+            (off ? '<span class="cam-vonly">Not streaming right now<small>Tap for the channel\u2019s streams</small></span>'
+                 : '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span>') + '</button>' +
+          '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + lsub + '</div>' +
+          '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? ' \u00B7 not checked just now' : '') + '</div></div></article>';
+      }
       if (isRoad(c)) {
         var rsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.dir || '', c.county ? c.county + ' County' : ''].filter(Boolean).map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
@@ -9795,7 +9814,7 @@ var CAMS = (function () {
         (isNaN(upd) ? '' : '<div class="cam-sub' + (old ? ' is-old' : '') + '">' + (view === 'daylight' ? 'Last daylight frame' : 'Image ' + esc(agoText(upd))) + '</div>') +
         '</div></article>';
     }).join('') + '</div>' +
-      (dataMore ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
+      (dataMore && sp !== 'live' ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
       notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('');
   }
 
@@ -9848,25 +9867,42 @@ var CAMS = (function () {
       return { ok: true, more: r.more, list: list, notes: notes };
     }, function (e) { return { ok: false, needsKey: false, err: offlineOr('Road cameras could not be loaded (' + ((e && e.message) || 'network error') + ').') }; });
   }
+  /* v3.100.0: cameras that stream live on YouTube (/api/livecams: the Worker finds the stream each one is on now) */
+  function liveJob(o) {
+    return netFetch('/api/livecams?lat=' + o.lat.toFixed(4) + '&lon=' + o.lon.toFixed(4) + '&r=' + radius, { cache: 'no-store' })
+      .then(both2)
+      .then(function (res) {
+        if (!res.ok) return { ok: false, needsKey: false, err: res.j.error || ('Live streams are unavailable (HTTP ' + res.status + ').') };
+        return { ok: true, more: false, notes: (res.j.notes || []).map(String), list: (res.j.cams || []).map(function (c) {
+          var vid = ytId(c && c.vid); if (!vid || !/^[a-z0-9-]+$/.test(String(c.id || ''))) return null;
+          return { src: 'yt', id: 'yt-' + c.id, vid: vid, title: String(c.title || 'Live camera'), venue: String(c.venue || ''), town: String(c.town || ''), lat: +c.lat, lon: +c.lon,
+                   live: c.live === true ? true : c.live === false ? false : null, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'),
+                   channelUrl: httpsURL(c.channelUrl) };   // no picture: YouTube's "live" thumbnail is the channel's chosen still, not the current view
+        }).filter(function (c) { return c && isFinite(c.lat) && isFinite(c.lon); }) };
+      })
+      .catch(function (e) { return { ok: false, needsKey: false, err: offlineOr('Live streams could not be loaded (' + ((e && e.message) || 'network error') + ').') }; });
+  }
   function load(force) {
     renderBar();
     var el = box(); if (!el) return;
     if (!currentLat || !currentLon) { el.innerHTML = '<div class="card state-load">Load a location to list nearby webcams.</div>'; return; }
     var useW = camsAvailable(), useT = roadCamsAvailable(), useD = typeof DOTCAMS !== 'undefined' && DOTCAMS.reaches(+currentLat, +currentLon, radius);
-    if (!useW && !useT && !useD) {
+    var noSource = function () {
       data = null; dataKey = ''; renderBar();
       el.innerHTML = '<div class="card empty-key">No road camera source covers this place yet. Webcams need a free Windy Webcams API key. ' +
         '<button type="button" class="btn-link" onclick="openDrawer()">Add it in Settings &amp; keys</button></div>';
-      return;
-    }
-    var o = origin(), key = o.lat.toFixed(3) + ',' + o.lon.toFixed(3) + ',' + radius + ',' + (useW ? 'w' : '') + (useT ? 't' : '') + (useD ? 'd' : '');
+    };
+    var o = origin(), key = o.lat.toFixed(3) + ',' + o.lon.toFixed(3) + ',' + radius + ',' + (useW ? 'w' : '') + (useT ? 't' : '') + (useD ? 'd' : '') + 'y';
     if (!force && data && key === dataKey && Date.now() - dataAt < REFRESH_MS) { render(); return; }
     if (busy && key === dataKey) return;
     if (key !== dataKey || !data) el.innerHTML = '<div class="card state-load">Finding webcams near ' + esc(o.label) + '…</div>';
     var my = ++seq; busy = true; dataKey = key;
-    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null]).then(function (res) {
+    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o)]).then(function (res) {
       if (my !== seq) return;
       busy = false;
+      var y = res[3];   // live streams are looked up everywhere, but where none are near and nothing else covers the place, the old answer stands
+      if (!useW && !useT && !useD && !(y.ok && y.list.length)) { noSource(); return; }
+      if (y.ok && !y.list.length) res[3] = null;   // none near: no note
       var got = res.filter(function (x) { return x && x.ok; }), bad = res.filter(function (x) { return x && !x.ok; });
       if (!got.length) { data = null; renderBar(); fail(bad[0].err, bad[0].needsKey); return; }
       data = []; dataMore = false;
@@ -9930,8 +9966,36 @@ var CAMS = (function () {
     setRoad(c.vonly ? 'video' : 'still');
     var cb = document.getElementById('camModalClose'); if (cb) cb.focus();
   }
+  /* v3.100.0: a live stream plays in YouTube's privacy-enhanced player (no cookies until it is played) */
+  function openLive(c) {
+    openCam = c; _opener = document.activeElement;
+    document.getElementById('camModalTitle').textContent = c.title + (c.town ? ' \u00B7 ' + c.town : '');
+    document.getElementById('camModalTabs').innerHTML = '';
+    var stage = document.getElementById('camPlayer'), watch = 'https://www.youtube.com/watch?v=' + c.vid;
+    stage.classList.remove('is-road'); stage.innerHTML = '';
+    if (c.live === false) {
+      stage.innerHTML = '<div class="cam-novid">This camera is not streaming right now.' + (c.channelUrl ? ' <a href="' + esc(c.channelUrl) + '" target="_blank" rel="noopener">See the channel\u2019s streams</a>' : '') + '</div>';
+    } else {
+      var f = document.createElement('iframe');
+      f.title = 'Live stream: ' + c.title;
+      f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
+      f.setAttribute('allowfullscreen', '');
+      f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');   // YouTube's player refuses to start without the page's origin (its Error 153)
+      // No sandbox here, unlike the Windy player: YouTube supports its player only as a plain embed. The page's CSP allows no other framed host.
+      f.src ='https://www.youtube-nocookie.com/embed/' + encodeURIComponent(c.vid) + '?autoplay=1&mute=1&playsinline=1&rel=0';
+      stage.appendChild(f);
+    }
+    document.getElementById('camModalFoot').innerHTML = 'Railcam at ' + esc(c.venue || c.title) + (c.town ? ', ' + esc(c.town) : '') + ', streamed by ' +
+      (c.channelUrl ? '<a href="' + esc(c.channelUrl) + '" target="_blank" rel="noopener">' + esc(c.channel) + '</a>' : esc(c.channel)) + ' on YouTube' +
+      (c.live === false ? '.' : ' \u00B7 <a href="' + esc(watch) + '" target="_blank" rel="noopener">Open on YouTube</a>') +
+      (c.live === null ? '<br>YouTube could not be checked just now, so this may be an older stream. If it does not play, the channel\u2019s page has the current one.' : '') +
+      (c.live && c.stream ? '<br>' + esc(c.stream) : '');
+    document.getElementById('camModal').classList.add('open');
+    var cb = document.getElementById('camModalClose'); if (cb) cb.focus();
+  }
   function setPlayer(kind) {
     if (!openCam) return;
+    if (isLive(openCam)) return;
     if (isRoad(openCam)) { setRoad(kind); return; }
     var src = openCam.player[kind]; if (!src) return;
     document.querySelectorAll('#camModalTabs .cpc-nav-btn').forEach(function (b) {
@@ -9951,6 +10015,7 @@ var CAMS = (function () {
   function open(id) {
     var c = null; (data || []).forEach(function (x) { if (x.id === String(id)) c = x; });
     if (!c) return;
+    if (isLive(c)) { openLive(c); return; }
     if (isRoad(c)) { openRoad(c); return; }
     document.getElementById('camPlayer').classList.remove('is-road');
     var kinds = [['live', 'Live'], ['day', 'Past day'], ['month', 'Past month'], ['year', 'Past year']].filter(function (k) { return c.player[k[0]]; });
@@ -10017,7 +10082,7 @@ var CAMS = (function () {
     if (!data) return 'No webcam list is loaded.';
     var o = origin();
     return data.length + ' webcams near ' + o.label + ': ' + data.slice(0, 12).map(function (c) {
-      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
+      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
   return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };

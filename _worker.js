@@ -1,4 +1,4 @@
-/* NWS Terminal edge worker (v3.83.0)
+/* NWS Terminal edge worker (v3.100.0)
    - serves the app shell from static assets with security + cache headers
    - /p/<kind>/...   same-origin read-only proxy for NOAA hosts without CORS
    - /p/gs/...       GribStream POST proxy (keeps the token off third parties)
@@ -6,11 +6,12 @@
    - /api/cams       Windy Webcams API v3 near a point (key stays a worker secret)
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
+   - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (no key)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.99.0';
+const VERSION = '3.100.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -53,7 +54,8 @@ const CSP = [
   "img-src 'self' data: blob: https:",
   "connect-src 'self' https: wss:",
   // Windy's map embed (embed.windy.com) and webcam player (webcams.windy.com).
-  "frame-src https://*.windy.com",
+  // v3.100.0: YouTube's privacy-enhanced player, for the live-streamed cameras on Webcams.
+  "frame-src https://*.windy.com https://www.youtube-nocookie.com",
   // WisDOT's live road-camera video (v3.66.0). Stills are images, which img-src already allows.
   // v3.86.0: the state DOTs' live road-camera streams (HLS) come from many agency and CDN hosts.
   "media-src 'self' https:",
@@ -551,6 +553,117 @@ async function dotcams(request, env, ctx) {
   const rad = Math.PI / 180, km = (la, lo) => { const a = Math.sin((la - lat) * rad / 2) ** 2 + Math.cos(lat * rad) * Math.cos(la * rad) * Math.sin((lo - lon) * rad / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
   const near = list.map((c) => ({ c, d: km(c.lat, c.lon) })).filter((x) => x.d <= r).sort((a, b) => a.d - b.d);
   return json({ radiusKm: r, total: near.length, more: near.length > limit, cams: near.slice(0, limit).map((x) => Object.assign({ attr: DOT_SRC[st].attr, page: x.c.page || DOT_SRC[st].page }, x.c)) }, 200, NS);
+}
+
+/* ---- Live-streamed cameras on YouTube (v3.100.0) ----
+   The Tavern League of Railfans channel streams railcams around the clock from venues in Wisconsin and Illinois. A stream's
+   video id changes whenever it is restarted (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids
+   below are only a fallback: this route reads the channel's Live tab, a public page that needs no key, at most once in
+   fifteen minutes, and gives each camera the stream YouTube marks LIVE whose title names the camera's town. Replays and
+   one-off event streams are left out. When YouTube cannot be read, the last good reading is used and its age is given; with
+   none, the ids below (live on 1 December 2026), marked unchecked. Each position is the venue's street address, geocoded
+   with OpenStreetMap (Nominatim) on 1 December 2026. A new camera on the channel is listed under "unmatched" until it is
+   added here. */
+const LIVE_KEEP_MS = 15 * 60000, LIVE_RETRY_MS = 2 * 60000, liveMem = {};
+const LIVE_CHANNELS = {
+  tlr: { id: 'UCzXQtf59x5F93X8NAUfx1Vw', name: 'Tavern League of Railfans', url: 'https://www.youtube.com/@TavernLeagueOfRailfans' },
+};
+const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
+  { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
+  { key: 'tlr-waukesha', ch: 'tlr', venue: 'Bulldog Builders', tag: 'Bulldog', town: 'Waukesha', st: 'WI', lat: 43.01073, lon: -88.22261, vid: 'ZEsQbDnAa5w' },
+  { key: 'tlr-butler', ch: 'tlr', venue: 'Wash Station', tag: 'Wash Station', town: 'Wauwatosa (Butler)', match: 'Wauwatosa|Butler', st: 'WI', lat: 43.10389, lon: -88.06480, vid: 'MWvINS97MGg' },
+  { key: 'tlr-sturtevant', ch: 'tlr', venue: 'Hiawatha Bar & Grill', tag: 'Hiawatha', town: 'Sturtevant', st: 'WI', lat: 42.69787, lon: -87.90526, vid: '-RCPQSPvv3I' },
+  { key: 'tlr-fonddulac', ch: 'tlr', venue: 'The Press Box', tag: 'Press Box', town: 'Fond du Lac', st: 'WI', lat: 43.77702, lon: -88.45614, vid: 'oCU7jHkUPmY' },
+  { key: 'tlr-greenbay', ch: 'tlr', venue: 'The Depot', tag: 'Depot', town: 'Green Bay', st: 'WI', lat: 44.51944, lon: -88.01786, vid: 'pT7lsBZ-M7w' },
+  { key: 'tlr-prairieduchien', ch: 'tlr', venue: 'Frazier’s Old Faithful Inn', tag: 'Frazier', town: 'Prairie du Chien', st: 'WI', lat: 43.05309, lon: -91.14254, vid: 'hz6_oM2q0gU' },
+  { key: 'tlr-bangor', ch: 'tlr', venue: 'Village Inn Pub & Eatery', tag: 'Village Inn', town: 'Bangor', st: 'WI', lat: 43.89132, lon: -90.98933, vid: 'KYT-kAUgfkk' },
+  { key: 'tlr-lombard', ch: 'tlr', venue: 'Otto’s Tavern', tag: 'Otto', town: 'Lombard', st: 'IL', lat: 41.88476, lon: -88.02917, vid: '4rsRk0MyC4g' },
+];
+function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
+/* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
+   tiles, with plain searches rather than parsing the whole page. Two layouts: YouTube's current one and the one before. */
+function liveParse(html) {
+  const out = [], seen = new Set(), s = String(html || '');
+  const tiles = s.split('"lockupViewModel":{');
+  for (let i = 1; i < tiles.length; i++) {
+    const p = tiles[i].slice(0, 40000), id = /"contentId":"([\w-]{11})"/.exec(p), t = /"lockupMetadataViewModel":\{"title":\{"content":"((?:[^"\\]|\\.)*)"/.exec(p);
+    if (!id || !t || seen.has(id[1])) continue;
+    seen.add(id[1]); out.push({ vid: id[1], title: liveText(t[1]), live: p.includes('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE') });
+  }
+  if (out.length) return out;
+  const old = s.split('"videoRenderer":{"videoId":"');
+  for (let i = 1; i < old.length; i++) {
+    const p = old[i].slice(0, 40000), id = /^([\w-]{11})"/.exec(p), t = /"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/.exec(p);
+    if (!id || !t || seen.has(id[1])) continue;
+    seen.add(id[1]); out.push({ vid: id[1], title: liveText(t[1]), live: /BADGE_STYLE_TYPE_LIVE_NOW|"style":"LIVE"/.test(p) });
+  }
+  return out;
+}
+/* The stream a camera is on now: marked LIVE, not a replay, its title naming the town; one naming the venue as well wins. */
+function livePick(streams, cam) {
+  const town = new RegExp('\\b(?:' + (cam.match || cam.town) + ')\\b', 'i'), tag = new RegExp('\\b' + cam.tag, 'i');
+  let best = null;
+  for (const x of streams) {
+    if (!x.live || /\breplay\b/i.test(x.title) || !town.test(x.title)) continue;
+    if (tag.test(x.title)) return x;
+    if (!best) best = x;
+  }
+  return best;
+}
+async function liveList(ch, ctx) {   // -> { at, streams, kept? }
+  const C = LIVE_CHANNELS[ch], now = Date.now(), m = liveMem[ch];
+  if (m && now - m.at < LIVE_KEEP_MS) return m;
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/livecams/' + ch);
+  let old = m || null;
+  const hit = cache ? await cache.match(cacheKey) : null;
+  if (hit) {
+    const at = Number(hit.headers.get('X-Fetched-At')) || 0;
+    try { const streams = await hit.json(); if (Array.isArray(streams) && streams.length) { if (now - at < LIVE_KEEP_MS) return (liveMem[ch] = { at, streams }); if (!old || at > old.at) old = { at, streams }; } } catch { /* read it fresh */ }
+  }
+  const kept = () => (old ? Object.assign({}, old, { kept: true }) : null);
+  if (liveMem[ch + ':fail'] && now - liveMem[ch + ':fail'] < LIVE_RETRY_MS) { const k = kept(); if (k) return k; throw Object.assign(new Error('YouTube was not answering a moment ago'), { status: 502 }); }
+  let streams;
+  try {
+    const res = await fetch('https://www.youtube.com/channel/' + C.id + '/streams', { headers: { Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.9', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    if (!res.ok) throw Object.assign(new Error('YouTube answered ' + res.status), { status: res.status });
+    streams = liveParse(await res.text());
+    if (!streams.length) throw Object.assign(new Error('no streams were found on the channel page'), { status: 502 });
+  } catch (err) {
+    liveMem[ch + ':fail'] = now;
+    const k = kept(); if (k) return k;
+    throw err;
+  }
+  delete liveMem[ch + ':fail'];
+  liveMem[ch] = { at: now, streams };
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(streams), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Fetched-At': String(now) } })));
+  return liveMem[ch];
+}
+async function livecams(request, env, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
+  if (!isSameOriginRead(request)) return json({ error: 'This route only answers the app itself.' }, 401, NS);
+  if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
+  const u = new URL(request.url), lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+  if (!u.searchParams.get('lat') || !u.searchParams.get('lon') || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: 'lat/lon required' }, 400, NS);
+  const r = Math.min(350, Math.max(1, Math.round(Number(u.searchParams.get('r')) || 50)));
+  const rad = Math.PI / 180, km = (la, lo) => { const a = Math.sin((la - lat) * rad / 2) ** 2 + Math.cos(lat * rad) * Math.cos(la * rad) * Math.sin((lo - lon) * rad / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
+  const near = LIVECAMS.map((c) => ({ c, d: km(c.lat, c.lon) })).filter((x) => x.d <= r).sort((a, b) => a.d - b.d);
+  if (!near.length) return json({ radiusKm: r, total: 0, cams: [] }, 200, NS);
+  const read = {}, notes = [];
+  await Promise.all([...new Set(near.map((x) => x.c.ch))].map(async (ch) => {
+    try { read[ch] = await liveList(ch, ctx); }
+    catch (err) { read[ch] = null; notes.push('YouTube could not be read (' + String(err && err.message || 'no answer').slice(0, 80) + '), so these are the streams last known to the app and may have moved.'); }
+  }));
+  for (const ch in read) if (read[ch] && read[ch].kept) notes.push('YouTube could not be read just now; the streams are as of ' + Math.max(1, Math.round((Date.now() - read[ch].at) / 60000)) + ' minutes ago.');
+  const cams = near.map(({ c }) => {
+    const R = read[c.ch], C = LIVE_CHANNELS[c.ch], s = R ? livePick(R.streams, c) : null;
+    return { id: c.key, title: c.venue + ' railcam', venue: c.venue, town: c.town + ', ' + c.st, lat: c.lat, lon: c.lon,
+             vid: s ? s.vid : c.vid, live: R ? !!s : null, stream: s ? s.title : '', checked: R ? new Date(R.at).toISOString() : null,
+             channel: C.name, channelUrl: C.url + '/streams' };
+  });
+  const unmatched = [];
+  for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && livePick([x], c))) unmatched.push({ ch, vid: x.vid, title: x.title });
+  return json({ radiusKm: r, total: cams.length, cams, notes: [...new Set(notes)], unmatched }, 200, NS);
 }
 
 /* ---- Wisconsin 511 winter road conditions (v3.71.0) ----
@@ -1182,6 +1295,10 @@ export default {
     if (path === '/api/wicams') {
       try { return await wicams(request, env, ctx); }
       catch (err) { return json({ error: 'Wisconsin 511 request failed.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }   // no detail: an upstream address would carry the key
+    }
+    if (path === '/api/livecams') {   // v3.100.0
+      try { return await livecams(request, env, ctx); }
+      catch (err) { return json({ error: 'Live camera request failed.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/dotcams') {   // v3.86.0
       try { return await dotcams(request, env, ctx); }

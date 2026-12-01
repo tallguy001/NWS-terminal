@@ -3210,6 +3210,14 @@ body.snd-open #chatPanel { z-index: 9600; }
 .cam-shot .cam-vonly-play { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid rgba(230,237,245,.7); font-size: 15px; padding-left: 3px; margin-bottom: 2px; }
 .cam-shot:hover .cam-vonly-play { background: rgba(230,237,245,.12); }
 
+/* v3.100.0: cameras that stream live on YouTube. The play card of the video-only road cameras, 16:9, with a LIVE mark (red means live, as on
+   every broadcast). No picture: YouTube's thumbnail for these streams is a still the channel chose, not the current view. */
+.cam-shot.is-live { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.cam-live-badge { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 3px; background: #C81E1E; color: #fff;
+  font: 700 10px/16px var(--font-mono); letter-spacing: .06em; }
+.cam-card.cam-off .cam-title { color: var(--text-3); }
+.cam-sub.is-unchecked { color: var(--warn-c); }   /* YouTube could not be read: the stream is the last one known */
+
 /* v3.89.0: road cameras on the maps */
 .radar-controls .radar-cams-btn { display: inline-flex; align-items: center; gap: 6px; }
 .radar-controls .radar-cams-btn svg { width: 16px; height: 16px; }
