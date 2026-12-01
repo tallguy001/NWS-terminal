@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# The checks to run on a build before it is pushed. From the repository, on any machine with Node, Python 3 and Chrome:
+#
+#   tests/run.sh                 quick: the files agree, every map frame for 5 places, the app end to end   (about 3 minutes)
+#   tests/run.sh full            the same for 14 places at desktop and tablet widths, outlook maps at phone width too  (about 10)
+#   tests/run.sh compare [ref]   what this build draws differently from another (default origin/main), with pictures
+#   tests/run.sh live [url]      after a push: the live site reports this version and works end to end
+#
+# NWST_SITE=<folder> tests a build that is somewhere else (an older release unpacked to a folder, say) with these checks.
+#
+# Exit 0 when every check passed, 1 when one failed, 3 when nothing failed but a part could not be tested (a source was
+# down), 2 when the machine lacks what the tests need. Nothing is written into the repository: pictures, lists and the
+# data cache go to $NWST_OUT (default: a folder under the system's temp folder).
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SITE="${NWST_SITE:-$ROOT}"   # the build under test: this checkout, unless another folder is named
+MODE="${1:-quick}"
+OUT="${NWST_OUT:-${TMPDIR:-/tmp}/nwst-tests}"
+LIVE_URL="https://nws4.pages.dev"
+mkdir -p "$OUT"
+CACHE="${NWST_CACHE:-$(mktemp -d "$OUT/cache.XXXXXX")}"   # fresh for each run, so no check is ever passed on yesterday's data
+PIDS=()
+cleanup() { for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done; [ -z "${NWST_CACHE:-}" ] && rm -rf "$CACHE"; }
+trap cleanup EXIT
+
+RESULTS=()
+FAILED=0
+UNTESTED=0
+note() { RESULTS+=("$1"); }
+step() {   # step "name" command...   0 = pass, 3 = nothing could be tested (a source was down), anything else = fail
+  local name="$1"; shift
+  echo; echo "== $name"
+  "$@"; local rc=$?
+  if [ $rc -eq 0 ]; then note "PASS        $name"
+  elif [ $rc -eq 3 ]; then note "NOT TESTED  $name (its sources did not answer)"; UNTESTED=1
+  else note "FAIL        $name"; FAILED=1; fi
+}
+
+preflight() {   # a machine without the tools is not a failed build: say what is missing and test nothing
+  command -v node > /dev/null || { echo "Node is not installed, so nothing was tested."; exit 2; }
+  python3 -c 'import requests' 2> /dev/null || { echo "Python 3 with the requests package is needed (pip install requests), so nothing was tested."; exit 2; }
+  node "$ROOT/tests/lib.cjs" || { echo "A browser could not be started, so nothing was tested. tests/README.md says what the machine needs."; exit 2; }
+}
+free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+serve() {   # serve <site folder> -> sets BASE to its address
+  local port; port="$(free_port)"
+  python3 "$ROOT/tests/server.py" "$1" "$port" "$CACHE" > "$OUT/server-$port.log" 2>&1 &
+  PIDS+=("$!")
+  BASE="http://127.0.0.1:$port"
+  for _ in $(seq 1 50); do curl -s --noproxy '*' "$BASE/__ping" 2>/dev/null | grep -q ok && return 0; sleep 0.2; done
+  echo "the test server did not start: see $OUT/server-$port.log"; cat "$OUT/server-$port.log"; exit 2
+}
+version_of() { sed -n "s/.*var APP_VERSION = '\([^']*\)'.*/\1/p" "$1/app.js" | head -1; }
+live_version() {   # the live site must be running the version in this checkout
+  local want got; want="$(version_of "$SITE")"
+  got="$(curl -s -m 30 "$1/api/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+  echo "  this checkout is $want; $1 reports ${got:-nothing}"
+  [ -n "$got" ] && [ "$want" = "$got" ]
+}
+
+case "$MODE" in quick|full|compare|live) preflight ;; esac
+case "$MODE" in
+  quick)
+    step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
+    serve "$SITE"
+    step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
+    step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
+    ;;
+  full)
+    step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
+    serve "$SITE"
+    step "Map frames, desktop width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 1100 --json "$OUT/frames-1100.json"
+    step "Map frames, tablet width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 760 --json "$OUT/frames-760.json"
+    # Radar and satellite have no phone layout yet, and a single radar's colour key covers names at that width (known,
+    # reported 2026-11-30). The release that gives them one adds them to this line by dropping "--only ol".
+    step "Outlook maps, phone width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 390 --only ol --json "$OUT/frames-390.json"
+    step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
+    step "The app end to end (Boston)" node "$ROOT/tests/check_app.cjs" "$BASE" "Boston, MA"
+    ;;
+  compare)
+    REF="${2:-origin/main}"
+    OLD="$OUT/build-old"; rm -rf "$OLD" "$OUT/compare"; mkdir -p "$OLD"
+    git -C "$ROOT" archive "$REF" | tar -x -C "$OLD" || { echo "could not read $REF from the repository"; exit 2; }
+    serve "$OLD"; OLD_BASE="$BASE"
+    serve "$SITE"
+    echo "Comparing $REF ($(version_of "$OLD")) with this build ($(version_of "$SITE")), both drawn from the same data."
+    node "$ROOT/tests/compare.cjs" "$OLD_BASE" "$BASE" "$OUT/compare" --mode "${3:-quick}"
+    exit $?
+    ;;
+  live)
+    URL="${2:-$LIVE_URL}"
+    step "The live site is running this version" live_version "$URL"
+    step "The live app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$URL" "Oconomowoc, WI"
+    ;;
+  *)
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+    ;;
+esac
+
+echo; echo "== Summary ($MODE, version $(version_of "$SITE"))"
+for r in "${RESULTS[@]}"; do echo "  $r"; done
+if [ $FAILED -ne 0 ]; then echo "RESULT: FAIL. Do not push this build."; exit 1; fi
+if [ $UNTESTED -ne 0 ]; then echo "RESULT: INCOMPLETE. Nothing failed, but part of it could not be tested. Run it again before pushing."; exit 3; fi
+echo "RESULT: PASS"

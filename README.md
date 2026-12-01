@@ -8,6 +8,10 @@ The Pages project is connected to this repository. A push to `main` is deployed 
 
 To go back to an earlier release, revert the commit on `main`; the revert deploys like any other push.
 
+## Tests
+
+`tests/run.sh` checks a build before it is pushed: the release's files agree with each other, every map frame draws cleanly, and the app works end to end. `tests/README.md` says what is checked and what is not. The tests are not part of the app.
+
 ## Keys
 
 No API key belongs in this repository, which is public. The app's keys are Cloudflare secrets on the Pages project, read only by `_worker.js`: `GS_TOKEN`, `ANTHROPIC_API_KEY`, `WETHR_API_KEY`, `WINDY_WEBCAMS_KEY`, `LIGHTNING_KEY`, `RADAR_TILES_KEY`, `WI511_KEY`, and the optional `APP_PASSCODE`. "Settings & keys" in the app shows which are set.

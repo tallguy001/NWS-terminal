@@ -1,0 +1,67 @@
+# Tests
+
+Checks to run on a build before it is pushed to `main`, where it goes live. They are not part of the app: nothing here is loaded by the site.
+
+```
+tests/run.sh                 quick, about 3 minutes
+tests/run.sh full            thorough, about 10 minutes
+tests/run.sh compare [ref]   what this build draws differently from another (default: origin/main)
+tests/run.sh live [url]      after a push: the live site reports this version and works
+```
+
+The last line it prints is the answer: `RESULT: PASS`, `RESULT: FAIL. Do not push this build.`, or `RESULT: INCOMPLETE` when nothing failed but a data source was down and part of the app could not be tested (run it again).
+
+## What is checked
+
+**The files agree with each other** (no browser, a few seconds).
+The scripts parse. The version number is the same in the four places a release writes it (`app.js`, `_worker.js`, and twice in `index.html`). Every file the page asks for exists. The map data is whole. No key or token is written into any file.
+
+**Every map frame** (the app's own drawing code, run in a real browser against live NOAA data).
+All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame, and radar and satellite at several zooms, for a set of places chosen because their maps are crowded in the awkward corners. On each frame:
+
+| Check | The fault it guards against |
+| --- | --- |
+| No place name or route shield sits under the colour key | 32 of 700 regional outlook maps had one, fixed in v3.92.2 |
+| Highways look as they do on the regional maps: cream lines and shields, no orange lines, no "I-94" tags | fixed in v3.92.1 |
+| A shield does not get in the way of a tap on the map under it | a requirement of v3.92.1, checked by hand until now |
+| Satellite state lines are not the colour of the highways | found while building v3.92.1 |
+| The national outlook map still names the Gulf of Mexico; a regional frame names the loaded place | a first attempt at the v3.92.2 fix dropped the Gulf label from 26 maps |
+| The frame drew, with its title and key, and no script error was thrown | |
+
+**The app end to end** (a place loaded by its link, each screen opened in turn).
+Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery choice; the regional maps draw; each outlook section draws; all 19 sections open; no script error anywhere.
+
+Quick mode uses 5 places at desktop width: 329 frames. Full mode uses 14 places at desktop and tablet widths and the outlook maps at phone width, 4,348 frames, and runs the end-to-end check for two places.
+
+## What is not checked
+
+- **Radar and satellite at phone width.** They have no phone layout yet, and a single radar's colour key covers place names at that width. The release that fixes that adds the check (one line in `run.sh`).
+- **Whether the weather is right.** The checks look at how the maps are drawn, not at the forecast, the radar picture or any number.
+- **The Worker's own routes** (`/api/...`: GribStream models, cameras, lightning, Kalshi, the keys). The local test server does not have the keys, so those answer "not available" and the app treats them as a source that is down. `tests/run.sh live` is the check that covers them, after a push.
+- **Screens other than the maps**, beyond opening without an error.
+
+## Reading a result
+
+- A frame or a screen whose data source did not answer is **skipped**, counted, and named. That is NOAA's server, not the app, and it is not a failure. If more than 15% of the frames are skipped, or a whole part could not be tested, the result is `INCOMPLETE`.
+- The app catches its own errors and shows "could not be loaded" with the reason. When the reason is a crash in the app's own code and not a source that failed to answer, the check fails.
+- `compare` is a report, not a pass or fail: a change is meant to change something. It lists every frame that came out different between the two builds, says what changed (names, shields, the key), and saves before-and-after pictures in one page. Both builds are drawn from the same saved data, so any difference is the code's. Use it to confirm a change did only what it was meant to.
+
+## What the machine needs
+
+Node 18 or later, Python 3 with `requests`, Chrome or Chromium, and Playwright (`npm i -g playwright-core`; the tests use the Chrome already installed). Pictures, lists and the saved data go to a temp folder (`$NWST_OUT`), never into the repository.
+
+## Keeping them useful
+
+When a fault reaches the live site and is fixed, add a check here that would have caught it, in the same release. The table above is the record of that.
+
+## The files
+
+| File | What it is |
+| --- | --- |
+| `run.sh` | The one command |
+| `check_static.cjs` | The files agree with each other |
+| `check_frames.cjs` | Every map frame |
+| `check_app.cjs` | The app end to end |
+| `compare.cjs` | What changed between two builds |
+| `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |
+| `server.py` | A local stand-in for the live site, which fetches each piece of NOAA data once and keeps it for the run |

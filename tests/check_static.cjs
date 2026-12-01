@@ -1,0 +1,62 @@
+'use strict';
+/* Checks that need no browser and no network: the files a release is made of agree with each other.
+   Usage: node tests/check_static.cjs [site root]   -> exit 0 when all pass, 1 otherwise */
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
+const root = path.resolve(process.argv[2] || path.join(__dirname, '..'));
+const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+const results = [];
+const check = (name, fn) => { try { const note = fn(); results.push([true, name, note || '']); } catch (e) { results.push([false, name, String(e.message || e).split('\n')[0].slice(0, 300)]); } };
+const must = (ok, why) => { if (!ok) throw new Error(why); };
+
+check('app.js parses', () => { execFileSync(process.execPath, ['--check', path.join(root, 'app.js')], { stdio: 'pipe' }); });
+check('_worker.js parses as a module', () => { execFileSync(process.execPath, ['--check', '--input-type=module'], { input: read('_worker.js'), stdio: 'pipe' }); });
+check('sw.js parses', () => { execFileSync(process.execPath, ['--check', path.join(root, 'sw.js')], { stdio: 'pipe' }); });
+
+/* A release carries its number in four places, bumped by hand. A page that asks for app.js?v=<old> can be handed a cached
+   older script, and /api/health would name a version the page is not running. */
+check('the version is the same in all four places', () => {
+  const app = (/var APP_VERSION = '([^']+)'/.exec(read('app.js')) || [])[1], worker = (/const VERSION = '([^']+)'/.exec(read('_worker.js')) || [])[1];
+  const html = read('index.html'), css = (/href="\/app\.css\?v=([^"]+)"/.exec(html) || [])[1], js = (/src="\/app\.js\?v=([^"]+)"/.exec(html) || [])[1];
+  must(app && worker && css && js, 'a version stamp is missing: app.js ' + app + ', _worker.js ' + worker + ', index.html css ' + css + ' and js ' + js);
+  must(app === worker && app === css && app === js, 'they differ: app.js ' + app + ', _worker.js ' + worker + ', index.html app.css?v=' + css + ' and app.js?v=' + js);
+  return app;
+});
+
+check('every local file index.html asks for exists', () => {
+  const html = read('index.html'), want = new Set();
+  html.replace(/(?:src|href)="(\/[^"#?]+)(?:\?[^"]*)?"/g, (m, p) => { if (!/^\/(p|api|push)\//.test(p)) want.add(p); return m; });
+  const missing = [...want].filter(p => p !== '/' && !fs.existsSync(path.join(root, p)));
+  must(!missing.length, 'missing: ' + missing.join(', '));
+  return want.size + ' files';
+});
+
+check('the map data files are whole', () => {
+  const ov = JSON.parse(read('geo/us-overlay.json'));
+  must(Array.isArray(ov.roads) && ov.roads.length > 1000, 'geo/us-overlay.json has ' + (ov.roads || []).length + ' roads');
+  must(Array.isArray(ov.cities) && ov.cities.length > 1000, 'geo/us-overlay.json has ' + (ov.cities || []).length + ' cities');
+  must(ov.roads.some(r => r[0] === 'i' && r[1] === '94') && ov.roads.some(r => r[0] === 'u'), 'no I-94 or no US routes in the road data');
+  const man = JSON.parse(read('manifest.webmanifest')); must(man.name && man.icons && man.icons.length, 'the web manifest has no name or icons');
+  return ov.roads.length + ' roads, ' + ov.cities.length + ' cities';
+});
+
+/* Keys belong in Cloudflare as secrets, never in the repository (the whole of it is served as the site). */
+check('no key or token is written into a tracked file', () => {
+  let files;
+  try { files = execFileSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); }
+  catch (e) {   // not a git checkout (a build unpacked to a folder): read every file in it
+    files = []; const walk = d => fs.readdirSync(path.join(root, d), { withFileTypes: true }).forEach(x => { const f = path.join(d, x.name); if (x.isDirectory()) { if (!/^(\.git|node_modules)$/.test(x.name)) walk(f); } else files.push(f); }); walk('');
+  }
+  const hits = [];
+  files.filter(f => /\.(js|cjs|mjs|html|css|md|py|sh|json|webmanifest|txt)$/.test(f) && !/^geo\//.test(f)).forEach(f => {
+    let text; try { text = read(f); } catch (e) { return; }
+    const re = /(key|token|secret|authorization|password)['"]?\s*[:=]\s*['"][A-Za-z0-9_\-]{24,}['"]/gi; let m;
+    while ((m = re.exec(text))) hits.push(f + ': ' + m[0].slice(0, 28) + '…');
+  });
+  must(!hits.length, hits.slice(0, 5).join('; '));
+  return files.length + ' files read';
+});
+
+const bad = results.filter(r => !r[0]);
+results.forEach(r => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
+console.log(bad.length ? 'static: ' + bad.length + ' of ' + results.length + ' failed' : 'static: all ' + results.length + ' pass');
+process.exit(bad.length ? 1 : 0);
