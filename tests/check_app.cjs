@@ -6,7 +6,8 @@
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
    Models: Compare draws its table and charts, and the ECMWF ensemble draws its table and all its runs; the surface forecast map
-   draws its pressure lines, its rain and snow key and the readout at the place;
+   draws its pressure lines, its rain and snow key and the readout at the place; the GFS rain total draws at the stations and
+   over the frame, out to 10 days;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
    every map of every screen, each choice opens its map, and its box finds them; and nothing throws a script error anywhere.
 
@@ -190,6 +191,23 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       else fail('The surface forecast map draws', JSON.stringify(m));
     }
   } catch (e) { fail('The surface forecast map draws', 'nothing after a minute and a half'); }
+
+  /* 7d. GFS and ECMWF storm totals (v3.98.0): Weather maps › Rain total › GFS draws its totals at the stations and its shading
+     over the frame, and its slider reaches 10 days. GribStream again: on the test server, a source that did not answer. */
+  await page.goto(link('regional'), { waitUntil: 'domcontentloaded' });
+  try {
+    await page.waitForFunction(() => typeof REGMAP !== 'undefined' && typeof currentLat !== 'undefined' && currentLat && REGMAP._obs(), null, { timeout: 90000 });
+    await page.evaluate(() => { var F = REGMAP._fams().fcrainF, i = F.members.findIndex(m => m[0] === 'gqpf' && m[1] === 'GFS'); REGMAP._st.tt = 40; REGMAP.pick(null, 'fcrainF', i); REGMAP.load(); });
+    const gt = await page.waitForFunction(() => { var v = REGMAP._view(), sg = document.getElementById('regMapStage'); if (!sg) return false;
+      if (v && /^GFS rain total, /.test(v.title || '') && !sg.classList.contains('is-loading')) return v.empty ? 'down: ' + v.empty : 'ok';
+      var t = sg.textContent || ''; if (/could not|need|did not load/i.test(t) && !sg.querySelector('.regmap-svg')) return 'down: ' + t.replace(/Try again|Open Settings.*/, '').trim(); return false; }, null, { timeout: 90000 }).then(h => h.jsonValue());
+    if (isDown(gt)) notLoaded('GFS rain total draws', gt, 'GribStream');
+    else {
+      const m = await page.evaluate(() => { var v = REGMAP._view(); return { pts: v.pts.length, grid: v.field && v.field.grid ? v.field.grid.n : 0, title: v.title, through: (document.querySelector('#regMapSub .regmap-stepin[data-key="tt"]') || {}).max }; });
+      if (m.pts >= 5 && m.grid >= 100 && +m.through >= 36) ok('GFS rain total draws', m.pts + ' stations, ' + m.grid + ' shading points, ' + m.title.replace(/^GFS rain total, /, ''));
+      else fail('GFS rain total draws', JSON.stringify(m));
+    }
+  } catch (e) { fail('GFS rain total draws', 'nothing after a minute and a half'); }
 
   // 8. on a phone: radar opens in the narrow frame, zooms, and saves a picture of that shape (v3.93.0)
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
