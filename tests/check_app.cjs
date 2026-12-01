@@ -5,7 +5,8 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
-   Models: Compare draws its table and charts, and the ECMWF ensemble draws its table and all its runs;
+   Models: Compare draws its table and charts, and the ECMWF ensemble draws its table and all its runs; the surface forecast map
+   draws its pressure lines, its rain and snow key and the readout at the place;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
    every map of every screen, each choice opens its map, and its box finds them; and nothing throws a script error anywhere.
 
@@ -169,6 +170,26 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (m.rows >= 7 && m.charts === 2 && m.runs >= 40) ok('Models: the ECMWF ensemble draws', m.runs + ' runs, ' + m.rows + ' days'); else fail('Models: the ECMWF ensemble draws', JSON.stringify(m));
     }
   } catch (e) { fail('Models: the ECMWF ensemble draws', 'nothing after a minute'); }
+
+  /* 7c. The surface forecast map (v3.97.0): Upper air › Surface draws the GFS pressure lines with their labels, the rain and
+     snow key, and the readout at the place. It needs GribStream, which the test server does not have: there it is a source
+     that did not answer. */
+  await page.goto(link('upper'), { waitUntil: 'domcontentloaded' });
+  try {
+    await page.waitForFunction(() => typeof UAMAP !== 'undefined' && typeof currentLat !== 'undefined' && currentLat, null, { timeout: 60000 });
+    await page.evaluate(() => { UAMAP.pick('sfc'); UAMAP._S.m = 'gfs'; UAMAP._S.i = 4; return UAMAP.show(); });
+    const sf = await page.waitForFunction(() => { var st = document.querySelector('#uaMap .ua-stage'); if (!st) return false; var svg = st.querySelector('svg');
+      if (svg && !st.classList.contains('is-loading')) return 'ok'; var t = st.textContent || '';
+      if (/could not be loaded|need GribStream|has nothing/.test(t)) return 'down: ' + t.replace(/Try again/, '').trim(); return false; }, null, { timeout: 90000 }).then(h => h.jsonValue());
+    if (isDown(sf)) notLoaded('The surface forecast map draws', sf, 'GribStream');
+    else {
+      const m = await page.evaluate(() => { var t = Array.prototype.map.call(document.querySelectorAll('#uaMap .ua-stage svg text'), x => x.textContent);
+        return { title: t.filter(x => /surface pressure, rain and snow/.test(x)).length, isobars: t.filter(x => /^(9[5-9]\d|10[0-4]\d)$/.test(x)).length, key: t.indexOf('Rain') >= 0 && t.indexOf('Snow') >= 0,
+                 hl: t.filter(x => x === 'H' || x === 'L').length, spot: (document.querySelector('#uaMap .regmap-detail') || {}).textContent || '' }; });
+      if (m.title && m.isobars >= 2 && m.key && /pressure \d{3,4} hPa/.test(m.spot)) ok('The surface forecast map draws', m.isobars + ' pressure labels, ' + m.hl + ' highs and lows');
+      else fail('The surface forecast map draws', JSON.stringify(m));
+    }
+  } catch (e) { fail('The surface forecast map draws', 'nothing after a minute and a half'); }
 
   // 8. on a phone: radar opens in the narrow frame, zooms, and saves a picture of that shape (v3.93.0)
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();

@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.96.3';
+var APP_VERSION = '3.97.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10755,7 +10755,8 @@ var MAPFIND = (function () {
     }
     if (typeof UAMAP !== 'undefined' && UAMAP.levels) {
       add('Upper air', 'fc', 'Upper-air maps', 'GFS · ECMWF', '250 500 700 850 mb heights vorticity jet stream pressure levels', 'ua:500');
-      UAMAP.levels().forEach(function (l) { add('Upper air', 'fc', l[1], 'Upper air · GFS · ECMWF', l[0] + ' mb millibars', 'ua:' + l[0], 1); });
+      add('Overview', 'fc', 'Surface forecast map', 'Upper air · GFS · ECMWF', 'pressure isobars highs lows mslp storm track rain snow sleet freezing rain precipitation type thickness 540 rain-snow line', 'ua:sfc');   // v3.97.0
+      UAMAP.levels().forEach(function (l) { if (l[0] !== 'sfc') add('Upper air', 'fc', l[1], 'Upper air · GFS · ECMWF', l[0] + ' mb millibars', 'ua:' + l[0], 1); });
     }
     add('Tropical', 'fc', 'Tropical storms', 'NHC', 'hurricane tropical storm depression cone track atlantic pacific nhc', 'trop');
     if (typeof MAPS !== 'undefined' && MAPS.layers) {
@@ -14598,6 +14599,8 @@ var OLMAP = (function () {
 /* ══════════════════════════════════════════════════════════════════
    UPPER-AIR MAPS (v3.71.0): Maps → Upper air.
    The forecaster's set, from the GFS or the ECMWF IFS through GribStream, every 6 hours out to 10 days:
+     Surface pressure every 4 hPa with highs and lows, rain, snow, freezing rain and sleet by rate, and the 1000-500 mb
+             thickness with its 540 line (v3.97.0)
      500 mb  heights (every 60 m) over absolute vorticity: troughs, ridges and the spin that drives storms
      850 mb  temperature (the 0 °C line is the rain-snow guide), heights every 30 m and the wind
      700 mb  relative humidity over 70 %, heights every 30 m, and where the air is rising (dashed orange)
@@ -14611,16 +14614,26 @@ var OLMAP = (function () {
 var UAMAP = (function () {
   var W = 1000, H = 640, R = Math.round, D2R = Math.PI / 180, HOUR = 36e5, STEP = 6, NSTEP = 40, cache = {}, order = [];
   var S = (function () { var o = {}; try { o = JSON.parse(lsGet('nws_uamap', '{}')) || {}; } catch (e) { o = {}; }
-    return { lev: ['500', '850', '700', '250'].indexOf(o.lev) >= 0 ? o.lev : '500', m: o.m === 'ecmwf' ? 'ecmwf' : 'gfs', view: o.view === 'us' ? 'us' : 'region', i: 0, seq: 0, play: null, f: null, taps: null }; })();
+    return { lev: ['sfc', '500', '850', '700', '250'].indexOf(o.lev) >= 0 ? o.lev : '500', m: o.m === 'ecmwf' ? 'ecmwf' : 'gfs', view: o.view === 'us' ? 'us' : 'region', i: 0, seq: 0, play: null, f: null, taps: null }; })();
   function save() { lsSet('nws_uamap', JSON.stringify({ lev: S.lev, m: S.m, view: S.view })); }
   var MODELS = { gfs: { label: 'GFS', id: 'gfs' }, ecmwf: { label: 'ECMWF', id: 'ifsoper' } };
   function v(m, lev, ncep, ec, alias) { return m === 'gfs' ? { name: ncep, level: lev + ' mb', alias: alias } : { name: ec, level: 'pl ' + lev, alias: alias }; }
+  /* v3.97.0: the surface map. Pressure at sea level every 4 hPa with its highs and lows, what is falling and how hard (the
+     model's precipitation rate, coloured by its own precipitation type), and the 1000-500 mb thickness every 6 dam: air
+     thinner than 540 dam is usually cold enough for snow, so the dashed 540 line is the rough rain-snow line. The GFS
+     sends rain, snow, freezing rain and sleet as yes-or-no flags; the ECMWF sends one type code. A frame is never a run's
+     first hour (minLeadTime), since a rate is an average over the hours before it and a run's first hour has none. */
   var LV = {
+    'sfc': { label: 'Surface', title: 'surface pressure, rain and snow', ci: 4, sfc: true, vars: function (m) { return m === 'gfs' ?
+      [{ name: 'MSLET', level: 'mean sea level', alias: 'p' }, { name: 'HGT', level: '1000 mb', alias: 'z1' }, { name: 'HGT', level: '500 mb', alias: 'z5' }, { name: 'PRATE', level: 'surface', alias: 'pr' },
+       { name: 'CRAIN', level: 'surface', alias: 'cr' }, { name: 'CSNOW', level: 'surface', alias: 'cs' }, { name: 'CFRZR', level: 'surface', alias: 'cz' }, { name: 'CICEP', level: 'surface', alias: 'ci' }] :
+      [{ name: 'msl', level: 'sfc', alias: 'p' }, { name: 'gh', level: 'pl 1000', alias: 'z1' }, { name: 'gh', level: 'pl 500', alias: 'z5' }, { name: 'tprate', level: 'sfc', alias: 'pr' }, { name: 'ptype', level: 'sfc', alias: 'pt' }]; } },
     '500': { label: '500 mb', title: '500 mb heights and vorticity', ci: 60, vars: function (m) { return [v(m, 500, 'HGT', 'gh', 'z'), v(m, 500, 'ABSV', 'vo', m === 'gfs' ? 'av' : 'vo')]; } },
     '850': { label: '850 mb', title: '850 mb temperature, heights and wind', ci: 30, barbs: true, vars: function (m) { return [v(m, 850, 'HGT', 'gh', 'z'), v(m, 850, 'TMP', 't', 't'), v(m, 850, 'UGRD', 'u', 'u'), v(m, 850, 'VGRD', 'v', 'v')]; } },
     '700': { label: '700 mb', title: '700 mb humidity, heights and rising air', ci: 30, vars: function (m) { return [v(m, 700, 'HGT', 'gh', 'z'), v(m, 700, 'RH', 'r', 'rh'), v(m, 700, 'VVEL', 'w', 'w')]; } },
     '250': { label: '250 mb', title: '250 mb jet stream', ci: 120, barbs: true, vars: function (m) { return [v(m, 250, 'HGT', 'gh', 'z'), v(m, 250, 'UGRD', 'u', 'u'), v(m, 250, 'VGRD', 'v', 'v')]; } }
   };
+  var LV_ORDER = ['sfc', '850', '700', '500', '250'];   // v3.97.0: from the ground up (the keys alone would sort by number)
   /* shading: [value, [r,g,b], alpha]; below the first stop nothing is drawn */
   var SHADE = {
     '500': { key: 'vort', unit: '×10⁻⁵ s⁻¹', stops: [[12, [250, 230, 120], 0.35], [16, [250, 200, 70], 0.55], [20, [245, 150, 50], 0.65], [24, [230, 80, 60], 0.72], [30, [200, 50, 140], 0.78], [40, [150, 60, 200], 0.82]] },
@@ -14628,6 +14641,19 @@ var UAMAP = (function () {
     '700': { key: 'rh', unit: '% humidity', stops: [[70, [110, 190, 110], 0.42], [80, [60, 160, 80], 0.58], [90, [30, 120, 60], 0.72]] },
     '250': { key: 'kt', unit: 'kt', stops: [[70, [110, 170, 230], 0.45], [90, [70, 120, 220], 0.58], [110, [120, 80, 210], 0.66], [130, [190, 70, 190], 0.72], [150, [235, 90, 140], 0.78], [170, [250, 160, 120], 0.82]] }
   };
+  /* rain, snow, freezing rain, sleet or a mix: light to heavy at 0.01, 0.03, 0.06, 0.1, 0.2 and 0.4 inches an hour of water */
+  var PT_LV = [0.01, 0.03, 0.06, 0.1, 0.2, 0.4], PT_NAME = ['', 'Rain', 'Snow', 'Freezing rain', 'Sleet or mix'], PT_WORD = ['', 'rain', 'snow', 'freezing rain', 'sleet or a mix'];
+  var PT_C = [null,
+    [[120, 200, 120], [70, 170, 80], [35, 135, 60], [225, 215, 70], [240, 150, 50], [215, 60, 50]],
+    [[160, 205, 245], [110, 170, 240], [70, 130, 230], [45, 95, 215], [35, 65, 185], [25, 40, 150]],
+    [[245, 170, 200], [235, 120, 165], [215, 70, 135], [185, 40, 105], [155, 25, 85], [125, 15, 65]],
+    [[210, 185, 240], [180, 145, 230], [150, 110, 215], [125, 80, 200], [105, 60, 180], [85, 40, 160]]];
+  function ptCat(r, th) {   // 0 none, 1 rain, 2 snow, 3 freezing rain, 4 sleet or a mix; th: thickness in dam, for a rate with no type
+    var y = function (k) { return r[k] != null && +r[k] >= 0.5; }, c = 0;
+    if (r.pt != null && isFinite(+r.pt)) { var p = +r.pt; c = p === 1 ? 1 : p === 5 || p === 6 ? 2 : p === 3 || p === 12 ? 3 : p === 7 || p === 8 ? 4 : 0; }
+    else c = y('cz') ? 3 : y('ci') ? 4 : y('cs') && y('cr') ? 4 : y('cs') ? 2 : y('cr') ? 1 : 0;
+    return c || (th == null ? 1 : th < 540 ? 2 : 1);
+  }
   function shadeAt(sh, x) {
     var st = sh.stops; if (x == null || !isFinite(x)) return null; if (x < st[0][0]) return sh.full ? [st[0][1], st[0][2]] : null;
     for (var i = st.length - 1; i >= 0; i--) if (x >= st[i][0]) { if (!sh.full || i === st.length - 1) return [st[i][1], st[i][2]];
@@ -14673,6 +14699,7 @@ var UAMAP = (function () {
     if (c && (c.f || c.p) && Date.now() - c.at < 3 * HOUR) return c.f ? Promise.resolve(c.f) : c.p;
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var body = { timesList: [new Date(t).toISOString().replace('.000Z', 'Z')], grid: { minLatitude: g.lat0, maxLatitude: +(g.lat0 + (g.ny - 1) * step).toFixed(3), minLongitude: g.lon0, maxLongitude: +(g.lon0 + (g.nx - 1) * step).toFixed(3), step: step }, variables: LV[lev].vars(m) }, pr;
+    if (LV[lev].sfc) body.minLeadTime = '1h';
     GSRUN.own = true; try { pr = gsPost(MODELS[m].id, body); } finally { GSRUN.own = false; }
     c = cache[key] = { at: Date.now(), f: null, p: null };
     order.push(key); while (order.length > 40) delete cache[order.shift()];
@@ -14680,11 +14707,18 @@ var UAMAP = (function () {
       var n = g.nx * g.ny, F = { g: g, t: t, run: 0, z: new Array(n), s: new Array(n), u: null, v: null, w: null, n: 0 };
       if (LV[lev].barbs) { F.u = new Array(n); F.v = new Array(n); }
       if (lev === '700') F.w = new Array(n);
+      if (lev === 'sfc') { F.th = new Array(n); F.c = new Uint8Array(n); }
       (rows || []).forEach(function (r) {
         var j = Math.round((+r.lat - g.lat0) / step), i = Math.round((+r.lon - g.lon0) / step); if (!(j >= 0 && j < g.ny && i >= 0 && i < g.nx)) { i = Math.round((+r.lon - 360 - g.lon0) / step); if (!(j >= 0 && j < g.ny && i >= 0 && i < g.nx)) return; }
         var k = j * g.nx + i, ra = Date.parse(r.forecasted_at); if (ra > F.run) F.run = ra;
         F.z[k] = r.z != null && isFinite(+r.z) ? +r.z : null;
-        if (lev === '500') { var av = r.av != null ? +r.av : r.vo != null ? +r.vo + 2 * 7.2921e-5 * Math.sin(+r.lat * D2R) : null; F.s[k] = av == null || !isFinite(av) ? null : av * 1e5 * (+r.lat < 0 ? -1 : 1); }
+        if (lev === 'sfc') {
+          F.z[k] = r.p != null && isFinite(+r.p) ? +r.p / 100 : null;
+          F.th[k] = r.z1 != null && r.z5 != null && isFinite(+r.z1) && isFinite(+r.z5) ? (+r.z5 - +r.z1) / 10 : null;
+          var rate = r.pr != null && isFinite(+r.pr) ? Math.max(0, +r.pr) * 3600 / 25.4 : null;   // kg m-2 s-1 is mm a second; in inches an hour
+          F.s[k] = rate; F.c[k] = rate != null && rate >= PT_LV[0] / 2 ? ptCat(r, F.th[k]) : 0;
+        }
+        else if (lev === '500') { var av = r.av != null ? +r.av : r.vo != null ? +r.vo + 2 * 7.2921e-5 * Math.sin(+r.lat * D2R) : null; F.s[k] = av == null || !isFinite(av) ? null : av * 1e5 * (+r.lat < 0 ? -1 : 1); }
         else if (lev === '850') F.s[k] = r.t != null ? +r.t - 273.15 : null;
         else if (lev === '700') { F.s[k] = r.rh != null ? +r.rh : null; F.w[k] = r.w != null ? +r.w : null; }
         else if (lev === '250') F.s[k] = r.u != null && r.v != null ? Math.hypot(+r.u, +r.v) * 1.943844 : null;
@@ -14692,6 +14726,7 @@ var UAMAP = (function () {
         F.n++;
       });
       if (!F.n) throw new Error('NODATA');
+      if (lev === 'sfc') { F.z = smooth(F.z, g, 1); F.th = smooth(F.th, g, 1); }   // one pass, for clean isobars
       if (lev === '500') F.s = smooth(F.s, g, 1);   // vorticity at 0.25° is grainy; one pass of a 3 × 3 average, as the usual charts do
       if (F.w) F.w = smooth(F.w, g, 2);
       c.f = F; c.p = null; return F;
@@ -14711,6 +14746,36 @@ var UAMAP = (function () {
     if (i < 0 || j < 0 || i >= g.nx - 1 || j >= g.ny - 1) return null;
     var a = arr[j * g.nx + i], b = arr[j * g.nx + i + 1], c = arr[(j + 1) * g.nx + i], d = arr[(j + 1) * g.nx + i + 1]; if (a == null || b == null || c == null || d == null) return null;
     var fx = x - i, fy = y - j; return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+  }
+
+  function catAt(F, lon, lat) {   // the type at the nearest grid point, or at a wet neighbour when that one is dry
+    var g = F.g, x = (lon - g.lon0) / g.step, y = (lat - g.lat0) / g.step, i = Math.round(x), j = Math.round(y);
+    if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) return 0;
+    var c = F.c[j * g.nx + i]; if (c) return c;
+    var i0 = Math.floor(x), j0 = Math.floor(y);
+    for (var dj = 0; dj <= 1; dj++) for (var di = 0; di <= 1; di++) { var ii = i0 + di, jj = j0 + dj; if (ii >= 0 && jj >= 0 && ii < g.nx && jj < g.ny && F.c[jj * g.nx + ii]) return F.c[jj * g.nx + ii]; }
+    return 0;
+  }
+  function ptShade(F, lon, lat) {
+    var rate = at(F, F.s, lon, lat); if (rate == null || rate < PT_LV[0] / 2) return null;
+    var c = catAt(F, lon, lat); if (!c) return null;
+    var b = 0; for (var n = PT_LV.length - 1; n >= 0; n--) if (rate >= PT_LV[n]) { b = n; break; }
+    return [PT_C[c][b], rate < PT_LV[0] ? 0.45 : 0.82];   // under 0.01 in/hr: the faint edge
+  }
+  function hiLo(F, region) {   // highs and lows: the lowest (highest) point within about 2.5 degrees (4 nationally), at least 2 hPa below (above) the highest (lowest) there
+    var g = F.g, r = region ? 10 : 8, out = [];
+    for (var j = 2; j < g.ny - 2; j++) for (var i = 2; i < g.nx - 2; i++) {
+      var k = j * g.nx + i, z = F.z[k]; if (z == null) continue;
+      var mn = true, mx = true, lo = z, hi = z;
+      for (var dj = -r; dj <= r && (mn || mx); dj++) for (var di = -r; di <= r; di++) {
+        if ((!di && !dj) || di * di + dj * dj > r * r) continue; var jj = j + dj, ii = i + di; if (jj < 0 || ii < 0 || jj >= g.ny || ii >= g.nx) continue;
+        var x = F.z[jj * g.nx + ii]; if (x == null) continue; var before = dj < 0 || (dj === 0 && di < 0);
+        if (x < z || (x === z && before)) mn = false; if (x > z || (x === z && before)) mx = false; if (x < lo) lo = x; if (x > hi) hi = x;
+      }
+      if (mn && hi - z >= 2) out.push({ low: true, lon: g.lon0 + i * g.step, lat: g.lat0 + j * g.step, z: z });
+      if (mx && z - lo >= 2) out.push({ low: false, lon: g.lon0 + i * g.step, lat: g.lat0 + j * g.step, z: z });
+    }
+    return out;
   }
 
   /* ---- drawing ---- */
@@ -14740,7 +14805,7 @@ var UAMAP = (function () {
     var cw = 500, chh = 320, cv = document.createElement('canvas'); cv.width = cw; cv.height = chh;
     var cx = cv.getContext('2d'), img = cx.createImageData(cw, chh);
     for (var py = 0; py < chh; py++) for (var px = 0; px < cw; px++) {
-      var q = proj.inv((px + 0.5) * W / cw, (py + 0.5) * H / chh), val = at(F, F.s, q[0], q[1]), c = shadeAt(sh, val), k4 = (py * cw + px) * 4; if (!c) continue;
+      var q = proj.inv((px + 0.5) * W / cw, (py + 0.5) * H / chh), c = spec.sfc ? ptShade(F, q[0], q[1]) : shadeAt(sh, at(F, F.s, q[0], q[1])), k4 = (py * cw + px) * 4; if (!c) continue;
       img.data[k4] = c[0][0]; img.data[k4 + 1] = c[0][1]; img.data[k4 + 2] = c[0][2]; img.data[k4 + 3] = R(c[1] * 255);
     }
     cx.putImageData(img, 0, 0);
@@ -14761,13 +14826,29 @@ var UAMAP = (function () {
     // the 0 °C line at 850 mb
     if (lev === '850') { var d0 = ''; isolines(F, F.s, 0, proj).forEach(function (l) { d0 += USNOW._t.pathOf(l.pts); });
       if (d0) o.push('<path d="' + d0 + '" style="fill:none;stroke:#E0F2FE;stroke-width:2.2;stroke-dasharray:10 5;stroke-linejoin:round;pointer-events:none"></path>'); }
-    // heights, labelled in decametres
+    // the surface map: 1000-500 mb thickness every 6 dam, blue at 540 and below, red above; the 540 line bold
+    var hl = [];
+    if (F.th) {
+      var ts = F.th.filter(function (x) { return x != null; }), tlo = Math.min.apply(null, ts), thi = Math.max.apply(null, ts), l540 = [];
+      for (var tv = Math.ceil(tlo / 6) * 6; tv <= thi; tv += 6) { var td = ''; isolines(F, F.th, tv, proj).forEach(function (l) { td += USNOW._t.pathOf(l.pts); if (tv === 540 && l.len > 160) l540.push(l); }); if (!td) continue;
+        o.push('<path d="' + td + '" style="fill:none;stroke:' + (tv <= 540 ? '#7DD3FC' : '#FCA5A5') + ';stroke-width:' + (tv === 540 ? 2.4 : 1) + ';stroke-dasharray:' + (tv === 540 ? '10 5' : '4 4') + ';stroke-opacity:' + (tv === 540 ? 0.95 : 0.62) + ';stroke-linejoin:round;pointer-events:none"></path>'); }
+      F._l540 = l540;
+      hiLo(F, region).forEach(function (e) { var q = proj(e.lon, e.lat); if (q[0] < 24 || q[0] > W - 24 || q[1] < 92 || q[1] > H - 62 || (q[0] < 830 && q[1] > H - 84)) return;   // clear of the title and the legend
+        var b3 = [q[0] - 16, q[1] - 22, q[0] + 16, q[1] + 14]; if (boxes.some(function (x) { return b3[0] < x[2] && b3[2] > x[0] && b3[1] < x[3] && b3[3] > x[1]; })) return; boxes.push(b3); hl.push({ e: e, q: q }); });
+    }
+    // heights, labelled in decametres (the surface map: pressure every 4 hPa, labelled in hPa)
     var zs = F.z.filter(function (x) { return x != null; }), zlo = Math.min.apply(null, zs), zhi = Math.max.apply(null, zs), hd = '', labs = [];
     for (var lv = Math.ceil(zlo / spec.ci) * spec.ci; lv <= zhi; lv += spec.ci) isolines(F, F.z, lv, proj).forEach(function (l) { hd += USNOW._t.pathOf(l.pts); if (l.len > 180) labs.push({ pts: l.pts, lev: lv }); });
     o.push('<path d="' + hd + '" style="fill:none;stroke:rgba(7,11,20,0.55);stroke-width:3.2;stroke-linejoin:round;pointer-events:none"></path><path d="' + hd + '" style="fill:none;stroke:#F8FAFC;stroke-width:1.4;stroke-linejoin:round;pointer-events:none"></path>');
     labs.forEach(function (Lb) { for (var k2 = 0; k2 < 3; k2++) { var q = Lb.pts[Math.floor(Lb.pts.length * (0.3 + 0.2 * k2))]; if (!q || q[0] < 20 || q[0] > W - 20 || q[1] < 84 || q[1] > H - 50) continue;
       var b2 = [q[0] - 15, q[1] - 8, q[0] + 15, q[1] + 8]; if (boxes.some(function (x) { return b2[0] < x[2] && b2[2] > x[0] && b2[1] < x[3] && b2[3] > x[1]; })) continue; boxes.push(b2);
-      o.push('<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 4).toFixed(1) + '" style="font:700 11px ' + Fn + ';fill:#fff;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3.5px;pointer-events:none">' + R(Lb.lev / 10) + '</text>'); break; } });
+      o.push('<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 4).toFixed(1) + '" style="font:700 11px ' + Fn + ';fill:#fff;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3.5px;pointer-events:none">' + R(spec.sfc ? Lb.lev : Lb.lev / 10) + '</text>'); break; } });
+    if (F._l540) F._l540.forEach(function (l) { var q = l.pts[Math.floor(l.pts.length * 0.42)]; if (!q || q[0] < 30 || q[0] > W - 30 || q[1] < 90 || q[1] > H - 60) return;
+      var b4 = [q[0] - 14, q[1] - 8, q[0] + 14, q[1] + 8]; if (boxes.some(function (x) { return b4[0] < x[2] && b4[2] > x[0] && b4[1] < x[3] && b4[3] > x[1]; })) return; boxes.push(b4);
+      o.push('<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 4).toFixed(1) + '" style="font:700 10.5px ' + Fn + ';fill:#7DD3FC;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.92);stroke-width:3.5px;pointer-events:none">540</text>'); });
+    hl.forEach(function (h) { var q = h.q, cl = h.e.low ? '#F87171' : '#60A5FA';
+      o.push('<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 2).toFixed(1) + '" style="font:800 26px ' + Fn + ';fill:' + cl + ';text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.88);stroke-width:4px;pointer-events:none">' + (h.e.low ? 'L' : 'H') + '</text>' +
+             '<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 15).toFixed(1) + '" style="font:700 11px ' + Fn + ';fill:#F1F5F9;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3.5px;pointer-events:none">' + R(h.e.z) + '</text>'); });
     // wind barbs on a lattice
     if (F.u) { var gap = region ? 62 : 52, bs = [];
       for (var by2 = 96; by2 < H - 40; by2 += gap) for (var bx2 = 24 + ((by2 / gap) % 2) * gap / 2; bx2 < W - 20; bx2 += gap) {
@@ -14783,10 +14864,22 @@ var UAMAP = (function () {
     if (currentLat) { var hq = proj(lon0, lat0); if (hq[0] > 6 && hq[0] < W - 6 && hq[1] > 6 && hq[1] < H - 6) o.push('<circle cx="' + hq[0].toFixed(1) + '" cy="' + hq[1].toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2;pointer-events:none"></circle>'); }
     // title
     var title = MODELS[S.m].label + ' ' + spec.title, fh = F.run ? R((F.t - F.run) / HOUR) : null,
-        sub = whenOf(F.t) + (F.run ? ' · ' + String(new Date(F.run).getUTCHours()).padStart(2, '0') + 'Z run, hour ' + fh : '') + ' · heights in decametres', tw = Math.min(W - 24, Math.max(title.length * 11 + 36, sub.length * 7.2 + 30));
+        sub = whenOf(F.t) + (F.run ? ' · ' + String(new Date(F.run).getUTCHours()).padStart(2, '0') + 'Z run, hour ' + fh : '') + (spec.sfc ? ' · pressure in hPa' : ' · heights in decametres'), tw = Math.min(W - 24, Math.max(title.length * 11 + 36, sub.length * 7.2 + 30));
     o.push('<rect x="12" y="12" width="' + R(tw) + '" height="60" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
     o.push('<text x="26" y="38" style="font:700 20px ' + Fn + ';fill:#fff">' + esc(title) + '</text><text x="26" y="59" style="font:500 12px ' + Fn + ';fill:#A9B2C3">' + esc(sub) + '</text>');
-    // legend
+    // legend (the surface map: one row of light-to-heavy swatches for each type, and a key to the lines)
+    if (spec.sfc) {
+      var lx = 20, row = [];
+      [1, 2, 3, 4].forEach(function (c) { row.push('<text x="' + lx + '" y="' + (H - 37) + '" style="font:600 11px ' + Fn + ';fill:#E2E8F0">' + PT_NAME[c] + '</text>'); lx += PT_NAME[c].length * 6.3 + 6;
+        PT_C[c].forEach(function (x, i) { row.push('<rect x="' + (lx + i * 12) + '" y="' + (H - 46) + '" width="12" height="10" style="fill:rgb(' + x.join(',') + ')"></rect>'); }); lx += 6 * 12 + 16; });
+      var key = 'light to heavy, 0.01 to 0.4+ in of water an hour · white lines: pressure · dashed: thickness, 540 the rough rain-snow line';
+      var bw = Math.max(lx, key.length * 5.6 + 24);
+      o.push('<rect x="12" y="' + (H - 58) + '" width="' + R(Math.min(W - 24, bw)) + '" height="48" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>' + row.join('') +
+             '<text x="20" y="' + (H - 18) + '" style="font:500 10.5px ' + Fn + ';fill:#A9B2C3">' + esc(key) + '</text></svg>');
+      stage.innerHTML = o.join(''); stage.classList.remove('is-loading'); stage._proj = proj;
+      var det0 = el.querySelector('.regmap-detail'); if (det0 && !det0.getAttribute('data-keep')) det0.innerHTML = currentLat ? spot(F, lon0, lat0, true) : '';
+      return;
+    }
     var st = sh.stops, sw = 30, lw = st.length * sw, extra = lev === '850' ? ' · dashed line: 0 °C' : lev === '700' ? ' · orange: rising air' : '';
     o.push('<rect x="12" y="' + (H - 48) + '" width="' + R(lw + 28 + (sh.unit.length + extra.length) * 6.4) + '" height="38" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
     st.forEach(function (x, i) { o.push('<rect x="' + (20 + i * sw) + '" y="' + (H - 40) + '" width="' + sw + '" height="9" style="fill:rgb(' + x[1].map(R).join(',') + ');fill-opacity:' + Math.min(1, x[2] + 0.2) + '"></rect><text x="' + (20 + i * sw) + '" y="' + (H - 18) + '" style="font:500 10px ' + Fn + ';fill:#A9B2C3">' + x[0] + '</text>'); });
@@ -14799,6 +14892,14 @@ var UAMAP = (function () {
   function spot(F, lon, lat, home) {   // the values at one place, in words
     var lev = S.lev, z = at(F, F.z, lon, lat), s = at(F, F.s, lon, lat), bits = [];
     if (z == null) return 'No values at this spot.';
+    var ln0 = document.getElementById('locName'), where = home ? ((ln0 && ln0.textContent) || '').split(',')[0] || 'Loaded location' : lat.toFixed(2) + ', ' + lon.toFixed(2), tail = home ? ' <span class="rg-note">Tap the map for the values anywhere.</span>' : '';
+    if (LV[lev].sfc) {
+      var th = at(F, F.th, lon, lat), c = s != null && s >= PT_LV[0] / 2 ? catAt(F, lon, lat) : 0;
+      bits.push('pressure <b>' + R(z) + ' hPa</b> (' + (z * 0.02953).toFixed(2) + ' inHg)');
+      if (th != null) bits.push('thickness <b>' + R(th) + ' dam</b>, ' + (th < 540 ? 'under' : 'over') + ' 540');
+      bits.push(c ? PT_WORD[c] + ' at <b>' + (s < PT_LV[0] ? 'under 0.01' : s.toFixed(2)) + ' in an hour</b>' : 'nothing falling');
+      return '<b>' + esc(where) + ':</b> ' + bits.join(', ') + '.' + tail;
+    }
     bits.push('height <b>' + R(z).toLocaleString() + ' m</b>');
     if (s != null && lev !== '250') bits.push(lev === '500' ? 'absolute vorticity <b>' + s.toFixed(1) + '</b> ×10⁻⁵ s⁻¹' : lev === '850' ? 'temperature <b>' + s.toFixed(1) + ' °C</b> (' + R(s * 9 / 5 + 32) + ' °F)' : lev === '700' ? 'humidity <b>' + R(s) + '%</b>' : 'wind <b>' + R(s) + ' kt</b>');
     if (F.u) { var u = at(F, F.u, lon, lat), v2 = at(F, F.v, lon, lat); if (u != null && v2 != null) { var dir = (Math.atan2(-u, -v2) / D2R + 360) % 360; bits.push('wind ' + R(dir / 10) * 10 + '° at <b>' + R(Math.hypot(u, v2) * 1.943844) + ' kt</b>'); } }
@@ -14817,7 +14918,7 @@ var UAMAP = (function () {
         '<div class="regmap-row ua-time"><button type="button" class="cpc-nav-btn" data-uplay="1" aria-label="Play">Play</button><label class="regmap-slider regmap-step"><input type="range" class="ua-slider" min="0" max="' + NSTEP + '" step="1" value="0" aria-label="Forecast hour"><output class="ua-out"></output></label>' +
         '<span class="regmap-stepby"><button type="button" class="cpc-nav-btn" data-uby="-1" aria-label="Six hours earlier">‹</button><button type="button" class="cpc-nav-btn" data-uby="1" aria-label="Six hours later">›</button></span></div>' +
         '<div class="regmap-detail" aria-live="polite"></div>' +
-        '<div class="rg-note ua-note">From GribStream: the GFS or the ECMWF IFS at 0.25°, every 6 hours to 10 days. Each frame is asked for when it is first shown (about 40 to 100 GribStream credits) and kept for the session.</div>';
+        '<div class="rg-note ua-note">From GribStream: the GFS or the ECMWF IFS at 0.25°, every 6 hours to 10 days. Each frame is asked for when it is first shown (about 40 to 200 GribStream credits) and kept for the session.</div>';
       el.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('button') : null;
         if (b && b.hasAttribute('data-ulev')) { S.lev = b.getAttribute('data-ulev'); save(); stopPlay(); show(); return; }
@@ -14833,7 +14934,7 @@ var UAMAP = (function () {
       sl.addEventListener('input', function () { el.querySelector('.ua-out').textContent = label(+sl.value); });
       sl.addEventListener('change', function () { stopPlay(); S.i = +sl.value; show(); });
     }
-    el.querySelector('.ua-lev').innerHTML = Object.keys(LV).map(function (k) { return chip(LV[k].label, k === S.lev, 'data-ulev="' + k + '"'); }).join('');
+    el.querySelector('.ua-lev').innerHTML = LV_ORDER.map(function (k) { return chip(LV[k].label, k === S.lev, 'data-ulev="' + k + '"'); }).join('');
     el.querySelector('.ua-mod').innerHTML = Object.keys(MODELS).map(function (k) { return chip(MODELS[k].label, k === S.m, 'data-umod="' + k + '"'); }).join('');
     el.querySelector('.ua-view').innerHTML = chip('My region', S.view === 'region', 'data-uview="region"' + (currentLat ? '' : ' disabled')) + chip('National', S.view === 'us', 'data-uview="us"');
     var sl2 = el.querySelector('.ua-slider'); if (+sl2.value !== S.i) sl2.value = S.i; el.querySelector('.ua-out').textContent = label(S.i);
@@ -14852,7 +14953,7 @@ var UAMAP = (function () {
     }).catch(function (e) {
       if (my !== S.seq) return; stopPlay();
       var m = (e && e.message) || 'network error'; stage.classList.remove('is-loading');
-      stage.innerHTML = '<div class="state-load">' + (m === 'NOGS' ? 'Upper-air maps need GribStream (the GS_TOKEN secret).' : m === 'NODATA' ? esc(MODELS[S.m].label + ' has nothing for ' + whenOf(tOf(S.i)) + ' yet. Try an earlier hour or the other model.') :
+      stage.innerHTML = '<div class="state-load">' + (m === 'NOGS' ? 'These maps need GribStream (the GS_TOKEN secret).' : m === 'NODATA' ? esc(MODELS[S.m].label + ' has nothing for ' + whenOf(tOf(S.i)) + ' yet. Try an earlier hour or the other model.') :
         'This map could not be loaded (' + esc(m) + ').') + ' <button type="button" class="btn-link" onclick="UAMAP.show()">Try again</button></div>';
     });
   }
@@ -14865,7 +14966,7 @@ var UAMAP = (function () {
   }
   function stopPlay() { if (!S.play) return; S.play = null; bar(); }
   function pick(lev) { if (LV[lev]) { S.lev = lev; save(); stopPlay(); } }   // v3.94.0: from the map finder
-  return { show: show, stop: stopPlay, pick: pick, levels: function () { return Object.keys(LV).map(function (k) { return [k, LV[k].title]; }); }, _S: S, _load: load, _proj: projector };
+  return { show: show, stop: stopPlay, pick: pick, levels: function () { return LV_ORDER.map(function (k) { return [k, LV[k].title.charAt(0).toUpperCase() + LV[k].title.slice(1)]; }); }, _S: S, _load: load, _proj: projector };
 })();
 
 /* ══════════════════════════════════════════════════════════════════
