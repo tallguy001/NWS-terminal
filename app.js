@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.98.0';
+var APP_VERSION = '3.99.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10876,10 +10876,10 @@ var REGMAP = (function () {
       ['Upper air', [['raob', 'Balloon soundings', 'Observed']]],
       ['Hazards, air and water', [['alerts', 'Alerts'], ['rivers', 'River levels']]]] },
     { id: 'fc', label: 'Forecast', note: 'NWS forecast and models, hours to two weeks ahead', tag: 'Forecast', color: '#C4B5FD', groups: [
-      ['Temperature', [['fcst', 'Highs and lows', 'NWS'], ['model', 'Temperature', 'Models'], ['ghigh', 'Daily high', 'GFS/ECMWF'], ['glow', 'Daily low', 'GFS/ECMWF']]],
+      ['Temperature', [['fcst', 'Highs and lows', 'NWS'], ['model', 'Temperature', 'Models'], ['ghigh', 'Daily high', 'GFS/ECMWF'], ['glow', 'Daily low', 'GFS/ECMWF'], ['wchill', 'Wind chill', 'HRRR/RRFS/GFS']]],
       ['Wind', [['mgust', 'Wind gusts', 'HRRR/RRFS']]],
       ['Rain', [['fcrain', 'Rain', 'NWS'], ['mqpf', 'Rain total', 'HRRR/RRFS'], ['gqpf', 'Rain total', 'GFS/ECMWF'], ['mptype', 'Rain or snow', 'HRRR/RRFS'], ['fradar', 'Future radar', 'HRRR/RRFS']]],
-      ['Snow and ice', [['fcsnow', 'Snow', 'NWS'], ['msnow', 'New snow', 'HRRR/RRFS'], ['gsnow', 'New snow', 'GFS/ECMWF'], ['ecsnow', 'Snow range and odds', 'ECMWF ensemble'], ['wssi', 'Storm severity', 'WPC'], ['wssip', 'Severity odds', 'WPC'], ['pwpf', 'Snow and ice odds', 'WPC']]],
+      ['Snow and ice', [['fcsnow', 'Snow', 'NWS'], ['msnow', 'New snow', 'HRRR/RRFS'], ['gsnow', 'New snow', 'GFS/ECMWF'], ['mice', 'Freezing rain', 'HRRR/RRFS/GFS'], ['ecsnow', 'Snow range and odds', 'ECMWF ensemble'], ['wssi', 'Storm severity', 'WPC'], ['wssip', 'Severity odds', 'WPC'], ['pwpf', 'Snow and ice odds', 'WPC']]],
       ['Storms', [['tstm', 'Thunderstorms', 'SPC'], ['gtor', 'Tornado', 'SPC'], ['ghail', 'Hail', 'SPC'], ['gwind', 'Damaging wind', 'SPC'], ['stormpot', 'Storm potential', 'Models']]],
       ['Sky and visibility', [['mcloud', 'Cloud cover', 'HRRR/RRFS'], ['mvis', 'Visibility', 'HRRR/RRFS'], ['mpwat', 'Moisture', 'HRRR/RRFS']]],
       ['Hazards, air and water', [['smoke', 'Smoke'], ['heatrisk', 'HeatRisk']]],
@@ -10904,7 +10904,7 @@ var REGMAP = (function () {
   }
   function famPick(f) { var F = FAMS[f], i = st.famLast && st.famLast[f] != null ? +st.famLast[f] : 0; return F.members[i] ? i : 0; }   // the member to open from the menu
   function famGo(f, i) { var m = FAMS[f].members[i]; if (!m) return; used(st.layer); st.layer = m[0]; if (m[2]) Object.keys(m[2]).forEach(function (k) { st[k] = m[2][k]; }); (st.famLast || (st.famLast = {}))[f] = i; used(st.layer); st.back = 0; save(); }
-  var OPT_NAME = { es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
+  var OPT_NAME = { es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
   function allLayers(m) { var a = []; MODES.forEach(function (x) { if (!m || x.id === m) x.groups.forEach(function (g) { g[1].forEach(function (p) { a.push(p[0]); }); }); }); return a; }
   function modeOf(layer) { return allLayers('fc').indexOf(layer) >= 0 ? 'fc' : 'now'; }
   function modeDef(m) { return MODES.filter(function (x) { return x.id === m; })[0] || MODES[0]; }
@@ -11038,7 +11038,7 @@ var REGMAP = (function () {
     if (ok) last[modeOf(o.layer)] = o.layer;
     var recent = { now: [], fc: [] }; ['now', 'fc'].forEach(function (m) { if (o.recent && Array.isArray(o.recent[m])) recent[m] = o.recent[m].filter(function (id) { return allLayers(m).indexOf(id) >= 0; }).slice(0, 6); });
     return { last: last, recent: recent, layer: ok ? o.layer : 'temp', range: RANGES.some(function (r) { return r[0] === o.range; }) ? o.range : 120, famLast: o.famLast && typeof o.famLast === 'object' ? o.famLast : {},
-             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, rain: '24', lsr: '24', model: 'hrrr', lead: 6 };
+             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6 };
   }
   function save() { st.last[modeOf(st.layer)] = st.layer; lsSet('nws_regmap', JSON.stringify({ layer: st.layer, range: st.range, last: st.last, recent: st.recent, famLast: st.famLast || {}, mm: st.mm })); }
   var R = Math.round;
@@ -12851,6 +12851,8 @@ var REGMAP = (function () {
     mptype: { label: 'Rain or snow', needs: 'mf:pt', controls: function () { return mfControls(); }, step: function () { return mfStep(); }, build: function () { return mfLayer('mptype'); } },
     mvis: { label: 'Visibility', needs: 'mf:pt', controls: function () { return mfControls(); }, step: function () { return mfStep(); }, build: function () { return mfLayer('mvis'); } },
     mcloud: { label: 'Cloud cover', needs: 'mf:pt', controls: function () { return mfControls(); }, step: function () { return mfStep(); }, build: function () { return mfLayer('mcloud'); } },
+    wchill: { label: 'Wind chill', needs: 'wi:wc', controls: function () { return wiControls(); }, step: function () { return wiStep('wc'); }, build: function () { return wcLayer(); } },   // v3.99.0
+    mice: { label: 'Freezing rain', needs: 'wi:ice', controls: function () { return wiControls(); }, step: function () { return wiStep('ice'); }, build: function () { return iceLayer(); } },
     gqpf: { label: 'Rain total', needs: 'gt:q', controls: function () { return gtControls(false); }, step: function () { return gtStep('q'); }, build: function () { return gtLayer('q'); } },   // v3.98.0
     gsnow: { label: 'Snow total', needs: 'gt:s', controls: function () { return gtControls(true); }, step: function () { return gtStep('s'); }, build: function () { return gtLayer('s'); } },
     ghigh: { label: 'Daily high', needs: 'gd', controls: function () { return gdControls(); }, step: function () { return gdStep('hi'); }, build: function () { return gdLayer('hi'); } },
@@ -13214,7 +13216,7 @@ var REGMAP = (function () {
     var p = gsOwn(M.id, { timesList: [iso[GT_N]], coordinates: list.slice(0, 1), variables: [M.q] }).then(function (rows) {
       var run = rows && rows[0] && rows[0].forecasted_at, body = { timesList: iso, coordinates: list, variables: vars };   // the newest run that reaches the last step
       if (run) body.asOf = run;
-      return gsOwn(M.id, body);
+      return gsOwn(M.id, body).then(function (rows) { return run ? (rows || []).filter(function (r) { return r.forecasted_at === run; }) : rows; });
     }).then(function (rows) {
       var by = {}, run = '';
       (rows || []).forEach(function (r) { var k = T.indexOf(Date.parse(r.forecasted_time)); if (!r.name || k < 0) return; (by[r.name] || (by[r.name] = []))[k] = r; if (r.forecasted_at > run) run = r.forecasted_at; });
@@ -13248,12 +13250,14 @@ var REGMAP = (function () {
     return { key: 'tt', name: 'Through', live: !!d, min: 1, max: mx, value: Math.min(mx, gtIdx()),
              label: function (v) { var h = v * 6; return hrDay(A + v * GT_STEP) + ' · ' + (h < 48 ? h + ' h' : Math.floor(h / 24) + ' days' + (h % 24 ? ' ' + (h % 24) + ' h' : '')); } };
   }
+  function spanText(A, B) {   // "6 PM Tue to 6 PM Sat"; a week or so on, the weekday alone repeats, so the date rides along
+    var x = new Date(gsLocal(B).localMs); return hrDay(A) + ' to ' + hrDay(B) + (B - A >= 6 * 24 * HOUR ? ' ' + (x.getUTCMonth() + 1) + '/' + x.getUTCDate() : '');
+  }
   function gtLayer(kind) {
     var snow = kind === 's', mk = gtModel(), M = GTM[mk], c = GT[gtKey(kind, frame ? frame.W : 0)], d = c && c.d, ku = st.tr !== '10';
     var T0 = M.label + (snow ? ' snow total' : ' rain total');
     if (!d) return { title: T0, pts: refNames(), subText: M.label + ' model', empty: 'The ' + M.label + ' totals did not load.' };
-    var v = Math.min(d.max, gtIdx()), A = d.T[0], B = d.T[v], md = function (ms) { var x = new Date(gsLocal(ms).localMs); return (x.getUTCMonth() + 1) + '/' + x.getUTCDate(); };
-    var span = hrDay(A) + ' to ' + hrDay(B) + (B - A >= 6 * 24 * HOUR ? ' ' + md(B) : ''), min = snow ? 0.05 : 0.005;   // a week on, the weekday alone repeats
+    var v = Math.min(d.max, gtIdx()), A = d.T[0], B = d.T[v], span = spanText(A, B), min = snow ? 0.05 : 0.005;
     var val = function (x) { return !x || x.n < v ? null : snow ? (ku && d.ku ? x.sku[v] : x.s10[v]) : x.q[v]; };
     var num = function (x) { return snow ? (x < 0.05 ? '0' : x < 9.95 ? x.toFixed(1) : String(R(x))) : (x < 0.005 ? '0' : x.toFixed(2)); };
     var say = function (x) { return snow ? (x < 0.05 ? 'none' : (x < 9.95 ? x.toFixed(1) : R(x)) + ' in') : (x < 0.005 ? 'none' : x.toFixed(2) + ' in'); };
@@ -13283,6 +13287,96 @@ var REGMAP = (function () {
                         : 'inches of liquid, with melted snow counted, from one run in 6-hour steps',
              field: { levels: snow ? SNOW_LV : RAIN_LV, cuts: cutsOf(snow ? SNOW_LV : RAIN_LV), colors: snow ? SNOW_C : RAIN_C, grid: G, unit: ' in' },
              empty: pts.length || G ? '' : 'The ' + M.label + ' has no ' + (snow ? 'snow' : 'rain') + ' amounts for this area.' };
+  }
+
+  /* ════ wind chill and freezing rain, forecast (v3.99.0) ════
+     Forecast → Temperature → Wind chill and Forecast → Snow and ice → Freezing rain, from the HRRR (to 48 hours), the RRFS
+     (to 60) or the GFS (to 7 days, in 3-hour steps), at the labelled stations. Each model's hours come in one request, so the
+     slider moves without asking again.
+     Wind chill: the NWS formula from the model's 2 m temperature and 10 m wind, where it is 50 °F or colder and the wind is
+     3 mph or more; otherwise the air temperature. Each hour from the newest run that reaches it, as the other hourly maps.
+     Freezing rain: the total from the next hour (the GFS's next 3-hour mark) to the chosen one, from one run (asOf), since a
+     total from mixed runs would not add up. The HRRR sends its own freezing-rain amount; for the RRFS and the GFS it is the
+     precipitation of each hour (3 hours) with the model's freezing-rain flag on. It is liquid that falls as freezing rain: the
+     ice that builds up on trees and wires is usually less.
+     Cost: about 3 fields x the hours (wind chill), 1 or 2 fields x the hours (freezing rain): 50 to 180 GribStream credits. */
+  var WIM = { hrrr: { label: 'HRRR', id: 'hrrr', max: 48, step: 1 }, rrfs: { label: 'RRFS', id: 'rrfs2dfld', max: 60, step: 1 }, gfs: { label: 'GFS', id: 'gfs', max: 168, step: 3 } };
+  var WI = {}, ICE_LV = [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1], ICE_C = ['#F9C6DA', '#F29BC0', '#E86FA6', '#D9468E', '#B92C7A', '#8E1D64', '#5E1048'].map(hex);
+  function wiModel() { return WIM[st.wm] ? st.wm : 'hrrr'; }
+  function wiKey(kind) { return D.key + ':' + wiModel() + ':' + kind; }
+  function wiTimes(M) { var w = M.step * HOUR, a = Math.ceil(Date.now() / w) * w, T = []; for (var h = 0; h <= M.max; h += M.step) T.push(a + h * HOUR); return T; }
+  function loadWi(kind) {
+    var mk = wiModel(), M = WIM[mk], ck = wiKey(kind), c = WI[ck];
+    if (c && c.d && Date.now() - c.at < HOUR) return Promise.resolve();
+    if (c && c.p) return c.p;
+    if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
+    var T = wiTimes(M), iso = T.map(function (t) { return new Date(t).toISOString().replace('.000Z', 'Z'); }), ice = kind === 'ice';
+    var coords = homePt().concat(framePts(30).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; }));
+    var vars = !ice ? [{ name: 'TMP', level: '2 m above ground', alias: 't' }, { name: 'UGRD', level: '10 m above ground', alias: 'u' }, { name: 'VGRD', level: '10 m above ground', alias: 'v' }]
+             : mk === 'hrrr' ? [{ name: 'FRZR', level: 'surface', info: 'acc-from-init', alias: 'fz' }] : [{ name: 'APCP', level: 'surface', info: 'acc-from-init', alias: 'q' }, { name: 'CFRZR', level: 'surface', alias: 'cz' }];
+    var first = !ice ? Promise.resolve(null) : gsOwn(M.id, { timesList: iso.slice(-8), coordinates: coords.slice(0, 1), variables: [vars[0]] }).then(function (rows) {
+      var best = null; (rows || []).forEach(function (r) { if (!best || r.forecasted_time > best.forecasted_time) best = r; }); return best ? best.forecasted_at : null; });   // the run that reaches furthest
+    var p = first.then(function (run) {   // freezing rain: every hour from the newest run that reaches the last one
+      var body = { timesList: iso, coordinates: coords, variables: vars }; if (run) body.asOf = run;
+      return gsOwn(M.id, body).then(function (rows) { return run ? (rows || []).filter(function (r) { return r.forecasted_at === run; }) : rows; });   // nothing from an older run past its reach
+    }).then(function (rows) {
+      var by = {}, run = '', mx = 0;
+      (rows || []).forEach(function (r) { var k = T.indexOf(Date.parse(r.forecasted_time)); if (!r.name || k < 0) return; (by[r.name] || (by[r.name] = []))[k] = r; if (r.forecasted_at > run) run = r.forecasted_at; });
+      var runMs = Date.parse(run), out = {}, n = function (r, a) { return r && r[a] != null && isFinite(+r[a]) ? +r[a] : null; };
+      Object.keys(by).forEach(function (id) {
+        var a = by[id], x = { v: [], n: -1 };
+        if (!ice) { for (var k = 0; k < T.length; k++) { var t = n(a[k], 't'), u = n(a[k], 'u'), w = n(a[k], 'v'); if (t == null) { x.v.push(null); continue; }
+            var tf = (t - 273.15) * 9 / 5 + 32, mph = u != null && w != null ? Math.hypot(u, w) * 2.23694 : null; x.v.push({ t: tf, w: mph, c: mph != null ? windChill(tf, mph) : tf, run: a[k].forecasted_at }); x.n = k; } }
+        else {
+          var key = mk === 'hrrr' ? 'fz' : 'q', base = n(a[0], key); if (base == null && T[0] <= runMs) base = 0; if (base == null) return;
+          x.v.push(0); var prev = base;
+          for (var j = 1; j < T.length; j++) { var cur = n(a[j], key); if (cur == null) break;
+            var add = mk === 'hrrr' ? Math.max(0, cur - prev) : Math.max(0, cur - prev) * (n(a[j], 'cz') >= 0.5 ? 1 : 0);
+            x.v.push(x.v[j - 1] + add / 25.4); prev = cur; x.n = j; }   // kg m-2 is mm
+        }
+        if (x.n > 0) { out[id] = x; if (x.n > mx) mx = x.n; }
+      });
+      if (!mx) throw new Error('the ' + M.label + ' returned no ' + (ice ? 'precipitation' : 'temperatures') + ' for this area');
+      WI[ck] = { at: Date.now(), d: { by: out, T: T, run: run, max: mx } };
+    });
+    WI[ck] = { p: p }; p.catch(function () { if (WI[ck] && WI[ck].p === p) delete WI[ck]; });
+    return p;
+  }
+  function wiControls() { return Object.keys(WIM).map(function (k) { return [k, WIM[k].label, 'wm']; }); }
+  function wiIdx(d, ice) {   // the step nearest the chosen hours ahead (st.wh), never the first for a total
+    var h = +st.wh; if (!isFinite(h) || h < 1) h = 12; var best = ice ? 1 : 0;
+    for (var k = 0; k <= d.max; k++) if (Math.abs((d.T[k] - d.T[0]) / HOUR - h) < Math.abs((d.T[best] - d.T[0]) / HOUR - h)) best = k;
+    return Math.max(ice ? 1 : 0, Math.min(d.max, best));
+  }
+  function wiStep(kind) {
+    var c = WI[wiKey(kind)], d = c && c.d, ice = kind === 'ice', M = WIM[wiModel()], T = d ? d.T : wiTimes(M), mx = d ? d.max : T.length - 1;
+    return { key: 'wh', name: ice ? 'Through' : 'Hour', live: !!d, min: ice ? 1 : 0, max: mx, value: d ? wiIdx(d, ice) : Math.min(mx, Math.max(ice ? 1 : 0, R((+st.wh || 12) / M.step))),
+             val: function (v) { return R((T[v] - T[0]) / HOUR); }, label: function (v) { return hrDay(T[v]) + ' · +' + R((T[v] - Date.now()) / HOUR) + ' h'; } };
+  }
+  function wcLayer() {
+    var M = WIM[wiModel()], c = WI[wiKey('wc')], d = c && c.d;
+    if (!d) return { title: M.label + ' wind chill', pts: refNames(), subText: M.label + ' model', empty: 'The ' + M.label + ' did not load.' };
+    var k = wiIdx(d, false), V = d.T[k], pts = [], run = '';
+    D.stn.forEach(function (o) { var x = d.by[o.id], m = x && x.v[k]; if (!m) return; run = run || m.run;
+      pts.push({ o: o, v: m.c, main: String(R(m.c)), badge: R(m.c) !== R(m.t) ? 'air ' + R(m.t) : null, wide: R(m.c) !== R(m.t),
+                 detail: head(o, M.label + ' forecast for ' + esc(clock(V)) + ' ' + esc(gsLocal(V).wd)) + kv([['Wind chill', '<b>' + R(m.c) + '°</b>'], ['Temperature', m.t.toFixed(1) + '°F'], m.w != null ? ['Wind', R(m.w) + ' mph'] : null,
+                   m.run ? ['Model run', esc(clock(Date.parse(m.run))) + ' ' + esc(gsLocal(Date.parse(m.run)).wd)] : null]) }); });
+    return { title: M.label + ' wind chill, ' + gsLocal(V).wd + ' ' + clock(V), pts: pts, subText: M.label + ' model' + (run ? ', run ' + clock(Date.parse(run)) : '') + ' · ' + pts.length + ' points',
+             sub2: 'degrees F: the wind chill where it is 50° or colder with 3 mph of wind or more, otherwise the air temperature; the badge is the air temperature', field: { stops: RAMP_T, band: 2, unit: '°' } };
+  }
+  function iceLayer() {
+    var mk = wiModel(), M = WIM[mk], c = WI[wiKey('ice')], d = c && c.d;
+    if (!d) return { title: M.label + ' freezing rain', pts: refNames(), subText: M.label + ' model', empty: 'The ' + M.label + ' did not load.' };
+    var k = wiIdx(d, true), A = d.T[0], B = d.T[k], span = spanText(A, B), pts = [], top = 0, say = function (v) { return v < 0.005 ? 'none' : v.toFixed(2) + ' in'; };
+    var rt = d.run ? clock(Date.parse(d.run)) + ' ' + gsLocal(Date.parse(d.run)).wd : '';
+    D.stn.forEach(function (o) { var x = d.by[o.id]; if (!x || x.n < k) return; var v = x.v[k]; if (v > top) top = v;
+      pts.push({ o: o, v: v, main: v < 0.005 ? '0' : v.toFixed(2), wide: v >= 0.005, detail: head(o, M.label + ' freezing rain, ' + esc(span) + ': <b>' + say(v) + '</b>') + kv([rt ? ['Model run', esc(rt)] : null]) }); });
+    var hm = d.by.home && d.by.home.n >= k ? d.by.home.v[k] : null;
+    return { title: M.label + ' freezing rain, ' + span, pts: pts,
+             subText: M.label + ' model' + (rt ? ', run ' + rt : '') + ' · ' + (top < 0.005 ? 'none in view' : hm != null ? say(hm) + ' at the marker' : pts.length + ' points'),
+             sub2: 'inches of liquid falling as freezing rain (the ice that builds up on trees and wires is usually less); ' +
+                   (mk === 'hrrr' ? 'the HRRR’s own freezing-rain amount' : 'the precipitation of each ' + (M.step > 1 ? M.step + '-hour step' : 'hour') + ' with the ' + M.label + '’s freezing-rain flag on'),
+             field: { levels: ICE_LV, cuts: cutsOf(ICE_LV), colors: ICE_C, unit: ' in' } };
   }
 
   /* ════ one time control for every forecast map (v3.53.0) ════
@@ -13316,7 +13410,7 @@ var REGMAP = (function () {
 
   function need(layer, W, H) {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
-    var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
+    var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
       n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
       n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
