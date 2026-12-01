@@ -5,6 +5,7 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
+   Models: Compare draws its table and charts, and the ECMWF ensemble draws or says it needs a key;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
    every map of every screen, each choice opens its map, and its box finds them; and nothing throws a script error anywhere.
 
@@ -139,6 +140,32 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const models = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#mapsModelNav button'), b => b.textContent.trim()));
     if (models.indexOf('NAM') >= 0) fail('The map screen offers no retired model', 'NAM is still a choice'); else ok('The map screen offers no retired model', models.join(', '));
   } catch (e) { fail('The map screen offers no retired model', 'its model choices did not appear'); }
+
+  /* 7b. Models (v3.96.0). Compare draws the models side by side from Open-Meteo, which needs no key: a table of days with a
+     column for each model and two charts. Open-Meteo's free service turns busy addresses away, so its refusal is a source
+     that did not answer. The ECMWF ensemble needs GribStream: with a key it draws its table; without one it says so. */
+  await page.goto(link('models'), { waitUntil: 'domcontentloaded' });
+  try {
+    await page.waitForFunction(() => typeof MODX !== 'undefined' && typeof currentLat !== 'undefined' && currentLat, null, { timeout: 60000 });
+    await page.evaluate(() => switchModelsTab('compare'));
+    const c = await page.waitForFunction(() => { var l = document.getElementById('mcmpLoading'), ct = document.getElementById('mcmpContent');
+      if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#mcmpTable tbody tr').length) return 'ok';
+      if (l && /could not be loaded|has no model data/.test(l.textContent)) return 'down: ' + l.textContent; return false; }, null, { timeout: 60000 }).then(h => h.jsonValue());
+    if (isDown(c)) notLoaded('Models: Compare draws', c, 'Open-Meteo');
+    else {
+      const m = await page.evaluate(() => ({ cols: document.querySelectorAll('#mcmpTable thead th').length - 3, rows: document.querySelectorAll('#mcmpTable tbody tr').length, charts: ['gsCmpTempChart', 'gsCmpPrecipChart'].filter(id => gsCharts[id]).length }));
+      if (m.cols >= 5 && m.rows >= 5 && m.charts === 2) ok('Models: Compare draws', m.cols + ' models, ' + m.rows + ' days'); else fail('Models: Compare draws', JSON.stringify(m));
+    }
+  } catch (e) { fail('Models: Compare draws', 'nothing after a minute'); }
+  try {
+    await page.evaluate(() => switchModelsTab('ecens'));
+    const en = await page.waitForFunction(() => { var l = document.getElementById('gsEcensLoading'), ct = document.getElementById('gsEcensContent');
+      if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#gsEcensTable tbody tr').length) return 'ok';
+      if (l && /GribStream API token|could not be loaded/.test(l.textContent)) return (/token/.test(l.textContent) ? 'nokey: ' : 'down: ') + l.textContent; return false; }, null, { timeout: 90000 }).then(h => h.jsonValue());
+    if (/^nokey/.test(en)) skip('Models: the ECMWF ensemble draws', 'no GribStream key on this server, and it says so');
+    else if (isDown(en)) notLoaded('Models: the ECMWF ensemble draws', en, 'GribStream');
+    else { const n = await page.evaluate(() => document.querySelectorAll('#gsEcensTable tbody tr').length); ok('Models: the ECMWF ensemble draws', n + ' days'); }
+  } catch (e) { fail('Models: the ECMWF ensemble draws', 'nothing after a minute and a half'); }
 
   // 8. on a phone: radar opens in the narrow frame, zooms, and saves a picture of that shape (v3.93.0)
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();

@@ -3397,3 +3397,15 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .pick-cell .pick-opt.pick-deep { background: transparent; box-shadow: inset 0 0 0 1px var(--border-default); }
 @media (max-width: 560px) { .mf-open span { display: none; } .mf-open { padding: 0 12px; } .sec-tabs.has-find + .mf-open { margin-left: 0; } }
 @media print { .mf-open, .mf-overlay { display: none !important; } }
+
+/* Models: Compare and the ECMWF ensemble (v3.96.0) */
+.gs-pick-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.gs-pick-row .cpc-nav-btn { margin: 0; }
+.mcmp-grid { max-width: none !important; }
+.mcmp-grid th { white-space: nowrap; }
+.mcmp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; box-shadow: 0 0 0 1px rgba(255,255,255,0.25); }
+.mcmp-grid td.mcmp-out { color: #FBBF24; font-weight: 600; }
+:root[data-theme="light"] .mcmp-grid td.mcmp-out { color: var(--warn-c); }
+.ens-grid { max-width: none !important; }
+.ens-rng { color: var(--text-3); font-weight: 400; margin-left: 4px; }
+.mcmp-grid td.rg-day, .mcmp-grid th.rg-l, .ens-grid td.rg-day, .ens-grid th.rg-l { position: sticky; left: 0; z-index: 1; background: var(--bg-surface); }   /* the day stays in view while the table scrolls sideways */
