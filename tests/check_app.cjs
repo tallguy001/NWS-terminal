@@ -161,8 +161,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.evaluate(() => switchModelsTab('ecens'));
     const en = await page.waitForFunction(() => { var l = document.getElementById('gsEcensLoading'), ct = document.getElementById('gsEcensContent');
       if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#gsEcensTable tbody tr').length) return 'ok';
-      if (l && /GribStream API token|could not be loaded/.test(l.textContent)) return (/token/.test(l.textContent) ? 'nokey: ' : 'down: ') + l.textContent; return false; }, null, { timeout: 90000 }).then(h => h.jsonValue());
+      if (l && /GribStream API token|could not be loaded/.test(l.textContent)) return (/token/.test(l.textContent) ? 'nokey: ' : /Timeout/.test(l.textContent) ? 'slow: ' : 'down: ') + l.textContent; return false; }, null, { timeout: 120000 }).then(h => h.jsonValue());
     if (/^nokey/.test(en)) skip('Models: the ECMWF ensemble draws', 'no GribStream key on this server, and it says so');
+    // the app giving up on its own request is its own fault: v3.96.0 asked for too much at once and timed out on the live site
+    else if (/^slow/.test(en)) fail('Models: the ECMWF ensemble draws', 'the app gave up waiting on its own request: ' + en.replace(/^slow: /, '').slice(0, 140));
     else if (isDown(en)) notLoaded('Models: the ECMWF ensemble draws', en, 'GribStream');
     else { const n = await page.evaluate(() => document.querySelectorAll('#gsEcensTable tbody tr').length); ok('Models: the ECMWF ensemble draws', n + ' days'); }
   } catch (e) { fail('Models: the ECMWF ensemble draws', 'nothing after a minute and a half'); }

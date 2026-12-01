@@ -10,7 +10,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.96.0';
+const VERSION = '3.96.1';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -347,7 +347,8 @@ async function proxyGribStream(rest, request, env) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: auth, 'User-Agent': UA },
     body,
-    signal: AbortSignal.timeout(30000),
+    // the ECMWF ensemble's 50 runs to 15 days can take GribStream past 30 seconds when it has not read them lately (v3.96.1); every other model keeps 30
+    signal: AbortSignal.timeout(/^api\/v2\/ifsenfo\//i.test(rest) ? 55000 : 30000),
   });
   const headers = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   const ct = res.headers.get('Content-Type');
