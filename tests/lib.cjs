@@ -128,7 +128,7 @@ function inPage(width) {
       return { failed: 'timeout' };
     },
 
-    /* One radar or satellite frame: base 'radar' (mosaic), 'site', 'ir', 'vis' or 'wv'; view 'loc' with a half-width in miles, or 'us'.
+    /* One radar or satellite frame: base 'radar' (mosaic), 'site', 'ir', 'vis', 'wv', 'geo', 'micro' or 'fire'; view 'loc' with a half-width in miles, or 'us'.
        The imagery is not waited for: the names, roads and key are drawn before it. A single radar's key is an image, and that is. */
     radar: async function (base, view, half, place) {
       T.place(place); T.only('hrMap-radar');
@@ -166,6 +166,10 @@ function frameList(products, places, mode, only) {
     radar({ sat: true }, 'ir', 'us', 0, places[0]);
     radar({ sat: true, local: true }, 'vis', 'loc', 120, places[0]);
     radar({ sat: true, local: true, wide: true }, 'wv', 'loc', 380, places[0]);
+    // v3.95.0: NOAA's own pictures (STAR), two of them with a colour key of their own, which names must keep off
+    radar({ sat: true }, 'geo', 'us', 0, places[0]);
+    radar({ sat: true, local: true, wide: true, starKey: true }, 'micro', 'loc', 380, places[0]);
+    radar({ sat: true, local: true, starKey: true }, 'fire', 'loc', 120, places[places.length - 1]);
   }
   return list;
 }

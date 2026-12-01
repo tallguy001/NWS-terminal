@@ -84,7 +84,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != 'HEAD':
+                self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass                        # the page moved on to the next frame before this answer arrived
 
@@ -107,6 +108,9 @@ class Handler(BaseHTTPRequestHandler):
         if not f.startswith(ROOT + os.sep) or not os.path.isfile(f):
             return self.send(404, 'application/json', b'{"error":"not found"}')
         self.send(200, mimetypes.guess_type(f)[0] or 'application/octet-stream', open(f, 'rb').read())
+
+    def do_HEAD(self):                  # the app asks this way whether a picture is published yet (NOAA STAR, v3.95.0)
+        self.do_GET()
 
     def do_POST(self):
         self.send(404, 'application/json', b'{"error":"not available in the test server"}')

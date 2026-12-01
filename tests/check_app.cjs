@@ -39,7 +39,9 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     return { shields: (h.match(/fill:#1C4FA1/g) || []).length, oldTags: (h.match(/>(I-|US )[0-9A-Z]+<\/text>/g) || []).length, orange: /#F0915A/i.test(h), yellow: /#FFE28A/i.test(h) }; }, sel);
   const saved = (mod, sel) => page.evaluate((a) => new Promise(function (res) {
     var M = window[a[0]]; M._lastExport = null; var b = document.querySelector(a[1] + ' [data-save]'); if (!b) return res('no Save image button'); b.click();
-    var n = 0, t = setInterval(function () { var cv = M._lastExport; if (cv) { clearInterval(t); res(cv.width > 100 && cv.height > 100 ? '' : 'an empty picture'); } else if (++n > 100) { clearInterval(t); res('no picture after 25 seconds'); } }, 250); }), [mod, sel]);
+    var n = 0, t = setInterval(function () { var cv = M._lastExport; if (cv) { clearInterval(t);
+      try { cv.toDataURL('image/png').length; } catch (e) { return res('the picture cannot be saved: ' + e.name); }   // a picture from another site taints the canvas
+      res(cv.width > 100 && cv.height > 100 ? '' : 'an empty picture'); } else if (++n > 100) { clearInterval(t); res('no picture after 25 seconds'); } }, 250); }), [mod, sel]);
 
   // 1. the place
   await page.goto(link('radar'), { waitUntil: 'domcontentloaded' });
@@ -73,6 +75,27 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (isDown(v)) notLoaded('Satellite draws', v, 'the satellite imagery source');
       else { const sm = await marks('#hrMap-radar .hr-stage'); if (sm && !sm.yellow && !sm.orange && !sm.oldTags) ok('Satellite draws', sm.shields + ' interstate shields'); else fail('Satellite draws', JSON.stringify(sm)); } }
     catch (e) { fail('Satellite draws', 'nothing after two minutes'); }
+    /* 3b. NOAA's own pictures (v3.95.0). True colour is redrawn on the device into the frame: it must fill it (the frame is
+       well inside NOAA's pictures here), and Save image must take it. Cloud type carries a colour key of its own. */
+    const star = async (b) => { await page.evaluate((b) => { var x = document.querySelector('#hrMap-radar [data-b="' + b + '"]'); if (x) x.click(); }, b); await page.waitForTimeout(700); return stageReady('#hrMap-radar .hr-stage'); };
+    try { const v = await star('geo');
+      if (isDown(v)) notLoaded('True colour draws', v, 'NOAA STAR');
+      else {
+        const g = await page.evaluate(() => { var el = document.getElementById('hrMap-radar'), c = el.querySelector('.hr-layers canvas.hr-sat'), det = (el.querySelector('.regmap-detail') || {}).textContent || '';
+          if (!c) return { none: det.slice(0, 120) };
+          var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, n = 0, k = 0; for (var i = 3; i < d.length; i += 4 * 97) { k++; if (d[i] > 200) n++; }
+          return { filled: n / k, size: c.width + 'x' + c.height, sub: (el.querySelector('.hr-sub') || {}).textContent || '' }; });
+        if (g.none) { if (/did not load/.test(g.none)) skip('True colour draws', 'NOAA STAR did not answer: ' + g.none); else fail('True colour draws', 'no picture: ' + g.none); }
+        else if (g.filled > 0.97 && /STAR/.test(g.sub)) ok('True colour draws', Math.round(g.filled * 100) + '% of a ' + g.size + ' frame, ' + g.sub.split(' \u00b7 ')[0]);
+        else fail('True colour draws', JSON.stringify(g));
+        const s2 = await saved('HRMAP', '#hrMap-radar'); if (s2) fail('Save image on True colour', s2); else ok('Save image on True colour');
+      } }
+    catch (e) { fail('True colour draws', 'nothing after two minutes'); }
+    try { const v = await star('micro');
+      if (isDown(v)) notLoaded('Cloud type draws with its key', v, 'NOAA STAR');
+      else { const kk = await page.evaluate(() => { var k = document.querySelector('#hrMap-radar svg rect.hr-skey'), c = document.querySelector('#hrMap-radar .hr-layers canvas.hr-sat'); return { key: !!k, pic: !!c }; });
+        if (kk.key && kk.pic) ok('Cloud type draws with its key'); else fail('Cloud type draws with its key', JSON.stringify(kk)); } }
+    catch (e) { fail('Cloud type draws with its key', 'nothing after two minutes'); }
   }
 
   // 4. the regional maps

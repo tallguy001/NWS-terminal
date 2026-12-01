@@ -12,6 +12,8 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `tests/run.sh` checks a build before it is pushed: the release's files agree with each other, every map frame draws cleanly, and the app works end to end. `tests/README.md` says what is checked and what is not. The tests are not part of the app.
 
+`tools/star_offsets.py --check` re-measures how far NOAA's cloud-type and fire satellite pictures sit from where they belong, against the table the radar screen corrects them by (`ST_FIX` in `app.js`), and exits 1 if NOAA has changed them. Run it now and then, and whenever those pictures look out of place against the map's lines.
+
 ## Keys
 
 No API key belongs in this repository, which is public. The app's keys are Cloudflare secrets on the Pages project, read only by `_worker.js`: `GS_TOKEN`, `ANTHROPIC_API_KEY`, `WETHR_API_KEY`, `WINDY_WEBCAMS_KEY`, `LIGHTNING_KEY`, `RADAR_TILES_KEY`, `WI511_KEY`, and the optional `APP_PASSCODE`. "Settings & keys" in the app shows which are set.

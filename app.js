@@ -137,11 +137,11 @@ async function geoSearch(params, query, limit) {
 }
 
 function px(url) {
-  var m = String(url).match(/^https?:\/\/(?:www\.)?(spc\.noaa\.gov|cpc\.ncep\.noaa\.gov|wpc\.ncep\.noaa\.gov|aviationweather\.gov|digital\.weather\.gov|mapservices\.weather\.noaa\.gov|api\.elections\.kalshi\.com|nowcoast\.noaa\.gov|opengeo\.ncep\.noaa\.gov|data\.cocorahs\.org|nasstatus\.faa\.gov)\/(.*)$/);
+  var m = String(url).match(/^https?:\/\/(?:www\.)?(spc\.noaa\.gov|cpc\.ncep\.noaa\.gov|wpc\.ncep\.noaa\.gov|aviationweather\.gov|digital\.weather\.gov|mapservices\.weather\.noaa\.gov|api\.elections\.kalshi\.com|nowcoast\.noaa\.gov|opengeo\.ncep\.noaa\.gov|data\.cocorahs\.org|nasstatus\.faa\.gov|cdn\.star\.nesdis\.noaa\.gov)\/(.*)$/);
   if (!m) return url;
   var kind = { 'spc.noaa.gov':'spc', 'cpc.ncep.noaa.gov':'cpc',
                'wpc.ncep.noaa.gov':'wpc', 'aviationweather.gov':'awc', 'digital.weather.gov':'ndfd',
-               'mapservices.weather.noaa.gov':'nwsmap', 'api.elections.kalshi.com':'kalshi', 'nowcoast.noaa.gov':'nowcoast', 'opengeo.ncep.noaa.gov':'opengeo', 'data.cocorahs.org':'cocorahs', 'nasstatus.faa.gov':'faa' }[m[1]];
+               'mapservices.weather.noaa.gov':'nwsmap', 'api.elections.kalshi.com':'kalshi', 'nowcoast.noaa.gov':'nowcoast', 'opengeo.ncep.noaa.gov':'opengeo', 'data.cocorahs.org':'cocorahs', 'nasstatus.faa.gov':'faa', 'cdn.star.nesdis.noaa.gov':'star' }[m[1]];
   return '/p/' + kind + '/' + m[2];
 }
 
@@ -7377,7 +7377,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.94.0';
+var APP_VERSION = '3.95.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -7413,6 +7413,7 @@ var SRC = (function () {
     if (u.indexOf('/p/awc/') === 0 || /aviationweather/.test(u)) return 'awc';
     if (u.indexOf('/p/ndfd/') === 0 || u.indexOf('/p/nwsmap/') === 0) return 'nws';
     if (u.indexOf('/p/kalshi/') === 0) return 'kalshi';
+    if (u.indexOf('/p/star/') === 0) return 'goes';
     if (u.indexOf('/p/geo/') === 0 || /nominatim|geocoding-api/.test(u)) return 'geocode';
     if (u.indexOf('/api/cams') === 0 || /(^|[\/.])windy\.com/.test(u)) return 'windy';
     if (u.indexOf('/api/normals') === 0 || /open-meteo/.test(u)) return 'openmeteo';
@@ -10715,9 +10716,12 @@ var MAPFIND = (function () {
     add(RS, 'now', 'Radar', 'Mosaic', 'nexrad mrms reflectivity echoes national loop', 'hr:radar');
     add(RS, 'now', 'Site radar', 'One radar', 'nexrad super-resolution reflectivity dbz loop', 'hr:site');
     add(RS, 'now', 'Velocity', 'One radar', 'doppler wind rotation inbound outbound', 'hr:vel');
+    add(RS, 'now', 'True colour satellite', 'GOES-19 GeoColor', 'satellite true color geocolor natural clouds smoke dust city lights noaa star', 'hr:geo');
     add(RS, 'now', 'Satellite', 'GOES infrared', 'clouds ir goes night', 'hr:ir');
     add(RS, 'now', 'Visible satellite', 'GOES', 'vis clouds daytime', 'hr:vis', 1);
     add(RS, 'now', 'Water vapor satellite', 'GOES', 'wv moisture jet stream', 'hr:wv', 1);
+    add(RS, 'now', 'Cloud type and fog', 'GOES-19', 'satellite fog low cloud stratus snow cover ice cloud phase microphysics night', 'hr:micro', 1);
+    add(RS, 'now', 'Fire hot spots', 'GOES-19', 'satellite wildfire fires fire temperature hotspots burning', 'hr:fire', 1);
     add(RS, 'now', 'Storm-relative velocity', 'One radar', 'srv rotation couplet tornado doppler', 'hr:srv', 1);
     add(RS, 'now', 'Correlation coefficient', 'One radar', 'cc dual-pol debris hail melting snow line', 'hr:cc', 1);
     add(RS, 'now', 'Differential reflectivity', 'One radar', 'zdr dual-pol drop shape hail', 'hr:zdr', 1);
@@ -14860,6 +14864,8 @@ var UAMAP = (function () {
    exact size and map projection of the frame, so nothing is stretched.
    - Radar: NOAA MRMS base reflectivity mosaic (NWS map services, /p/nwsmap).
    - Satellite: GOES infrared, visible and water vapor (NOAA nowCOAST, /p/nowcoast).
+   - Satellite, v3.95.0: true colour, cloud type and fire from NOAA/NESDIS STAR's GOES-19 pictures (/p/star), redrawn here
+     from the satellite's own scan grid into the frame (see "NOAA's own GOES-19 pictures" below).
    - Lightning (v3.41.0): 15-minute strike density from the ground networks, NWS Ocean Prediction Center
      (NOAA nowCOAST, /p/nowcoast), redrawn as bolts over any of the imagery.
    - Site radar: one NWS radar's own super-resolution scan (NWS geoserver, /p/opengeo),
@@ -15072,8 +15078,16 @@ var HRMAP = (function () {
                ['cc', 'CC', 'Radar, correlation coefficient', null, null, 161, 'CC', 'How alike the targets in each gate are. Near 1 (pink to white) is rain or snow alone; 0.90 to 0.97 is a mix, such as melting snow (the rain-snow line) or hail; under 0.8 in a strong rotation couplet can mean tornado debris. Birds, insects and ground clutter also read low.'],
                ['zdr', 'ZDR', 'Radar, differential reflectivity', null, null, 159, 'ZDR', 'The shape of the targets, in decibels. Large flat raindrops read 2 to 5; hail and dry snow tumble and read near 0; a ring or column of high values marks melting or growing drops. Birds and insects read high and noisy.'],
                ['hc', 'Precip type', 'Radar, hydrometeor classification', null, 'bdhc', 0, 'Precip type', 'The radar\u2019s own call for each gate (rain, heavy rain, dry snow, wet snow, ice crystals, graupel, hail, biological, ground clutter), worked out from all its dual-polarization readings. It describes what is at beam height, not necessarily what reaches the ground.'],
+               /* v3.95.0: NOAA's own GOES-19 pictures (STAR), redrawn into the map: b[3] names the product, b[7] is its guide, from the NOAA and CIRA quick guides */
+               ['geo', 'True colour', 'Satellite, true colour', 'star:GEOCOLOR', null, 0, null, 'NOAA\u2019s GeoColor, made by CIRA. By day it is close to what the eye would see from space, except that low clouds of water droplets are tinted light blue to set them apart from high cloud; smoke shows grey-blue and blowing dust tan. At night the clouds come from infrared, over a fixed picture of city lights (it does not show outages), and low clouds are blue.'],
                ['ir', 'Infrared', 'Satellite, infrared', 'goes_longwave_imagery'],
-               ['vis', 'Visible', 'Satellite, visible', 'goes_visible_imagery'], ['wv', 'Water vapor', 'Satellite, water vapor', 'goes_water_vapor_imagery']];
+               ['vis', 'Visible', 'Satellite, visible', 'goes_visible_imagery'], ['wv', 'Water vapor', 'Satellite, water vapor', 'goes_water_vapor_imagery'],
+               ['micro', 'Cloud type', 'Satellite, cloud type and fog', 'star:DayNightCloudMicroCombo', null, 0, null, 'NOAA\u2019s day and night cloud picture. By day (cloud phase): cyan or lavender, low cloud of water droplets; green, snow on the ground, or a cloud top turning to ice, as a growing storm\u2019s does; yellow, thick high ice cloud such as storm tops; red-orange, thin high ice cloud; magenta, thin mid-level water cloud; bare ground blue, water black. NOAA notes the daytime colours are still being studied, and that a low sun turns the scene reddish. At night (microphysics): very low, mild cloud aqua; low cloud in cold air bright green; fog a duller aqua to grey; thick high cloud dark red, very cold storm tops speckled red and yellow. Clear ground varies with its temperature.'],
+               ['fire', 'Fires', 'Satellite, fire hot spots', 'star:FireTemperature', null, 0, null, 'NOAA\u2019s fire temperature picture. A fire shows red when it is small or cooler, then yellow and white as it burns hotter; one much smaller than a 2 km pixel can still show. By day the ground and clouds show too, in muted colours; at night only the fires do.']];
+  /* the colour keys drawn on the map for the two pictures whose colours carry the meaning: [row label, [[colour, words], ...]] */
+  var STAR_KEYS = { micro: [['Day', [[['#6CCFE0', '#A9A3D9'], 'Water cloud'], ['#74C94F', 'Snow'], ['#E8D84A', 'Thick ice cloud'], ['#D0583F', 'Thin ice cloud']]],
+                            ['Night', [['#45C9C4', 'Low cloud'], ['#B4E85A', 'Low cloud, cold air'], ['#8AA8A4', 'Fog'], ['#8A1A1E', 'Thick high cloud']]]],
+                    fire: [['Fire', [['#E3301C', 'Small or cooler'], ['#F4D23C', 'Hotter'], ['#FFFFFF', 'Very hot']]]] };
   var VIEWS = [['us', 'National', 0], ['region', 'Region', 380], ['local', 'Local', 120], ['close', 'Close', 50]];
   var HALF = { region: 380, local: 120, close: 50 };
   /* Zoom (v3.29.0). A frame is either the national view or one centred near the loaded location: s.half is its half-width in
@@ -15127,6 +15141,175 @@ var HRMAP = (function () {
   }
   function radarUrl(V, ms, px2) { return px(RADAR + '/exportImage?bbox=' + V.bbox.join(',') + '&bboxSR=5070&imageSR=5070&size=' + px2[0] + ',' + px2[1] + '&format=png32&transparent=true&time=' + ms + '&f=image'); }
   function satUrl(V, layer, ms, px2) { return px(SAT + '?service=WMS&version=1.1.1&request=GetMap&layers=' + layer + '&styles=&srs=EPSG:5070&bbox=' + V.bbox.join(',') + '&width=' + px2[0] + '&height=' + px2[1] + '&format=image/jpeg&time=' + encodeURIComponent(new Date(ms).toISOString())); }
+  /* ---- NOAA's own GOES-19 pictures (v3.95.0) ----
+     NOAA/NESDIS STAR publishes true colour (CIRA's GeoColor), cloud type and fog (its Day/Night Cloud Micro Combo) and fire
+     temperature as plain pictures every 5 minutes, at minutes ending in 1 and 6, about 5 minutes after the scan: one of the
+     lower 48 and ten regional crops of it. Each is a piece of the satellite's own scan grid (the GOES-R fixed grid, 28
+     microradians a pixel at full size), so where every pixel falls on the Earth is known exactly. They are redrawn here, on
+     this device, into the map's own projection, so they take the roads, names, zoom, loop and Save image like the other
+     imagery. A regional crop is used where the frame lies in it (it is sharper); the picture of the lower 48 fills the rest.
+     Each picture carries a caption bar along its foot and NOAA's logo in its lower-left corner; those pixels are left out. */
+  var STAR = 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/', ST_D = 28e-6, ST_X0 = -0.10136, ST_Y0 = 0.12824;
+  var ST_SEC = { umv: [1540, 44], cgl: [2338, 58], ne: [3000, 52], se: [2425, 900], smv: [1743, 824], sp: [1015, 845], sr: [299, 653], nr: [837, 79], pnw: [201, 128], psw: [66, 378] };   // each crop's corner in the full-size picture of the lower 48
+  var ST_MASK = { 600: [18, 56, 60], 625: [18, 56, 60], 1200: [26, 96, 108], 1250: [26, 96, 108], 2500: [30, 166, 182], 5000: [44, 0, 0] };   // by width: caption bar height, logo right edge, logo top from the foot (pixels, with a margin)
+  /* NOAA's cloud-type and fire pictures do not sit quite where the grid says: each crop and size is shifted by its own
+     amount, up to about 3 km, the same at every scan (true colour is not). The borders NOAA draws into them move with the
+     picture, which is how this was measured: tools/star_offsets.py, against true colour at the same scan. In that picture's
+     own pixels, right and down. The two products come out of one pipeline and measure alike; where one found too few
+     straight state lines to measure, the other's figure is used (and 0 across the southeast, which has none running north-south). */
+  var ST_FIX = { CONUS1250: [-1.4, -1.1], CONUS2500: [-1.5, -1.1], umv600: [0.9, 0.6], umv1200: [3.0, 2.1], cgl600: [0, 0.5], cgl1200: [0.1, 2.0],
+    ne600: [-0.2, -0.7], ne1200: [0, 0], se600: [0, -0.2], se1200: [0, 0], smv600: [0.4, 0.5], smv1200: [1.3, 2.0], sp600: [0, 0.1], sp1200: [1.4, 1.1],
+    sr600: [0, 0], sr1200: [1.4, 1.0], nr600: [0, 0.1], nr1200: [1.4, 1.1], pnw600: [-0.2, -0.4], pnw1200: [0.9, 0], psw600: [-0.8, -0.5], psw1200: [0.1, -0.1] };
+  function starOf(b) { return b && typeof b[3] === 'string' && b[3].indexOf('star:') === 0 ? b[3].slice(5) : null; }
+  // GOES-R fixed grid (Product User's Guide, volume 4): longitude and latitude to the scan angles x and y in radians; null where the satellite cannot see the ground.
+  // The grid is centred on 75.0 W, GOES-East's nominal place, though GOES-19 itself sits at 75.2 W: centring it on 75.2 draws everything about 10 miles west of where it is.
+  var GR_REQ = 6378137, GR_RPOL = 6356752.31414, GR_H = 42164160, GR_E2 = 0.0066943800229, GR_L0 = -75.0 * D2R, GR_K = GR_RPOL * GR_RPOL / (GR_REQ * GR_REQ);
+  function geos(lon, lat) {
+    var pc = Math.atan(GR_K * Math.tan(lat * D2R)), cp = Math.cos(pc), lo = lon * D2R - GR_L0, rc = GR_RPOL / Math.sqrt(1 - GR_E2 * cp * cp);
+    var sx = GR_H - rc * cp * Math.cos(lo), sy = -rc * cp * Math.sin(lo), sz = rc * Math.sin(pc);
+    if (GR_H * (GR_H - sx) < sy * sy + sz * sz / GR_K) return null;
+    return [Math.asin(-sy / Math.sqrt(sx * sx + sy * sy + sz * sz)), Math.atan(sz / sx)];
+  }
+  function stArea(a, w, prod) {   // one picture at width w: its top-left corner and pixel size in scan angle, the part of it that is imagery, and its shift
+    var f = a === 'CONUS' ? [5000, 3000, ST_X0, ST_Y0] : [1200, 1200, ST_X0 + ST_SEC[a][0] * ST_D, ST_Y0 - ST_SEC[a][1] * ST_D], h = Math.round(w * f[1] / f[0]), m = ST_MASK[w];
+    var fix = prod && prod !== 'GEOCOLOR' && ST_FIX[a + w] || [0, 0];
+    return { a: a, w: w, h: h, x0: f[2], y0: f[3], d: ST_D * f[0] / w, hc: h - m[0], lx: m[1], ly: h - m[2], fu: fix[0] - 0.5, fv: fix[1] - 0.5 };
+  }
+  function stUV(A, g) { return [(g[0] - A.x0) / A.d + A.fu, (A.y0 - g[1]) / A.d + A.fv]; }
+  function stIn(A, g) { var q = stUV(A, g); return q[0] >= 0 && q[1] >= 0 && q[0] < A.w - 1 && q[1] < A.hc - 1 && !(q[0] < A.lx && q[1] > A.ly); }
+  function starUrl(prod, A, ms) {
+    var d = new Date(ms), y = d.getUTCFullYear(), doy = Math.round((Date.UTC(y, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(y, 0, 1)) / 864e5) + 1, p = function (n, k) { return ('00' + n).slice(-k); };
+    return STAR + (A.a === 'CONUS' ? 'CONUS/' : 'SECTOR/' + A.a + '/') + prod + '/' + y + p(doy, 3) + p(d.getUTCHours(), 2) + p(d.getUTCMinutes(), 2) + '_GOES19-ABI-' + A.a + '-' + prod + '-' + A.w + 'x' + A.h + '.jpg';
+  }
+  /* Which pictures make a frame, at what size: the frame's own scan angles on a 17 by 17 grid, then the fewest regional crops
+     that hold them (each time the crop holding most of what is left), with the picture of the lower 48 for anything left over.
+     The national frame, and any frame too wide for the crops to add detail, is the picture of the lower 48 alone. The size
+     follows the frame's own pixel: about 1 km in the crops at 1200 and 2 at 600, 2 and 4 km for the lower 48. The crops at 2400
+     (0.5 km) are not used: NOAA draws county lines into those, as dashes, which would show through the map's own. */
+  function starPlan(V, cw, crisp, prod) {
+    var b = V.bbox, n = 17, g = [];
+    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(b[0] + (b[2] - b[0]) * i / (n - 1), b[3] - (b[3] - b[1]) * j / (n - 1)), q = geos(ll[0], ll[1]); if (q) g.push(q); }
+    var km = (b[2] - b[0]) / cw / 1000, conus = stArea('CONUS', km < 3.5 ? 2500 : 1250, prod), inC = g.filter(function (q) { return stIn(conus, q); }).length;
+    if (V.v === 'us' || km > 2.2) return inC ? { g: g, list: [conus], conus: conus } : null;
+    var sw = km < 1.5 ? 1200 : 600, cand = Object.keys(ST_SEC).map(function (a) { return stArea(a, sw, prod); }), left = g, list = [];
+    while (left.length) {
+      var best = null, bn = 0;
+      cand.forEach(function (A) { var c = 0; left.forEach(function (q) { if (stIn(A, q)) c++; }); if (c > bn) { bn = c; best = A; } });
+      if (!best) break;
+      list.push(best); cand.splice(cand.indexOf(best), 1); left = left.filter(function (q) { return !stIn(best, q); });
+    }
+    if (left.some(function (q) { return stIn(conus, q); })) list.push(conus);
+    return list.length ? { g: g, list: list, conus: conus } : null;
+  }
+  function stRect(A, g) {   // the part of a picture the frame needs, a few pixels wide of it, in whole pixels; null if none
+    var u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+    g.forEach(function (q) { var t = stUV(A, q); if (t[0] < u0) u0 = t[0]; if (t[0] > u1) u1 = t[0]; if (t[1] < v0) v0 = t[1]; if (t[1] > v1) v1 = t[1]; });
+    var r = [Math.max(0, Math.floor(u0) - 3), Math.max(0, Math.floor(v0) - 3), Math.min(A.w, Math.ceil(u1) + 4), Math.min(A.hc, Math.ceil(v1) + 4)];
+    return r[2] - r[0] > 1 && r[3] - r[1] > 1 ? r : null;
+  }
+  function stGet(prod, A, ms, r) {   // the pixels of rect r of one picture, or null if it did not load
+    return new Promise(function (res) {
+      var im = new Image(); im.decoding = 'async';
+      im.onload = function () {
+        im.onerror = null;
+        if (im.naturalWidth !== A.w || im.naturalHeight !== A.h) { res(null); return; }   // not the picture this layout is for
+        try { var w = r[2] - r[0], h = r[3] - r[1], c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'); x.drawImage(im, r[0], r[1], w, h, 0, 0, w, h);
+          var d = x.getImageData(0, 0, w, h).data; c.width = c.height = 0; res({ A: A, px: d, r: r, rw: w, rh: h }); } catch (e) { res(null); }
+      };
+      im.onerror = function () { res(null); };
+      im.src = px(starUrl(prod, A, ms));
+    });
+  }
+  /* NOAA draws borders and coasts into the cloud-type picture in pure yellow, a pixel or two wide. Under the map's own lines
+     they do not matter, but across Canada, the lakes and Mexico they would show as a second set of lines. A pixel that is
+     bright red and green with little blue, and stands well above the pixels two away on both sides (across or up and down),
+     is such a line: it takes their average. Yellow cloud is wider than that, so it is left as it is. */
+  function stUnline(S) {
+    var P = S.px, w = S.rw, h = S.rh, q = new Uint8ClampedArray(P), L = function (k) { return q[k] + q[k + 1] - q[k + 2]; };
+    for (var y = 2; y < h - 2; y++) for (var x = 2; x < w - 2; x++) {   // the JPEG's coarser colour leaves a drawn line pale yellow, about (255, 212, 153)
+      var o = (y * w + x) * 4; if (q[o] < 200 || q[o + 1] < 150 || q[o + 2] > 210) continue;
+      var v = L(o), a = o - 8, b = o + 8, c = o - w * 8, d = o + w * 8, hx = v - Math.max(L(a), L(b)), hy = v - Math.max(L(c), L(d));
+      if (hx < 90 && hy < 90) continue;
+      if (hx < hy) { a = c; b = d; }
+      P[o] = (q[a] + q[b]) / 2; P[o + 1] = (q[a + 1] + q[b + 1]) / 2; P[o + 2] = (q[a + 2] + q[b + 2]) / 2;
+    }
+    return S;
+  }
+  /* The redraw. Every 16th pixel of the frame is taken to its scan angles exactly (frame to longitude and latitude to scan
+     angle); the pixels between are in step with those, which is good to a hundredth of a pixel at these scales. Each pixel
+     takes its colour from the first picture that holds it, blended from the four nearest of that picture's pixels. With fill,
+     only pixels still empty are drawn. Returns the number of pixels no picture held that the picture of the lower 48 (C) would.
+     The pictures end in a hard edge across Canada, Mexico and the oceans; there they fade out over about 14 pixels of the frame. */
+  function stWarp(V, img, srcs, fill, C) {
+    var cw = img.width, ch = img.height, G = 16, nx = Math.ceil(cw / G) + 1, ny = Math.ceil(ch / G) + 1, gx = new Float64Array(nx * ny), gy = new Float64Array(nx * ny), b = V.bbox, bw = b[2] - b[0], bh = b[3] - b[1];
+    for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var ll = invAlbers(b[0] + (i * G + 0.5) / cw * bw, b[3] - (j * G + 0.5) / ch * bh), q = geos(ll[0], ll[1]), o = j * nx + i; gx[o] = q ? q[0] : NaN; gy[o] = q ? q[1] : NaN; }
+    var D = img.data, miss = 0, ns = srcs.length, E = stArea('CONUS', 5000), fe = 14 * bw / cw / 35786e3, ex1 = E.x0 + 5000 * ST_D, ey1 = E.y0 - E.hc * ST_D;
+    for (var cj = 0; cj < ny - 1; cj++) for (var ci = 0; ci < nx - 1; ci++) {
+      var a0 = cj * nx + ci, a1 = a0 + 1, a2 = a0 + nx, a3 = a2 + 1;
+      if (isNaN(gx[a0] + gx[a1] + gx[a2] + gx[a3])) continue;   // the edge of the Earth as the satellite sees it, nowhere near these pictures
+      for (var py = cj * G, pe = Math.min(ch, py + G); py < pe; py++) {
+        var fy = (py - cj * G) / G, lx = gx[a0] + (gx[a2] - gx[a0]) * fy, ly = gy[a0] + (gy[a2] - gy[a0]) * fy, rx = gx[a1] + (gx[a3] - gx[a1]) * fy, ry = gy[a1] + (gy[a3] - gy[a1]) * fy;
+        for (var pxx = ci * G, qe = Math.min(cw, pxx + G); pxx < qe; pxx++) {
+          var o4 = (py * cw + pxx) * 4; if (fill && D[o4 + 3]) continue;
+          var fx = (pxx - ci * G) / G, x = lx + (rx - lx) * fx, y = ly + (ry - ly) * fx, k = 0;
+          for (; k < ns; k++) {
+            var S = srcs[k], A = S.A, u = (x - A.x0) / A.d + A.fu, v = (A.y0 - y) / A.d + A.fv;
+            if (u < 0 || v < 0 || u >= A.w - 1 || v >= A.hc - 1 || (u < A.lx && v > A.ly)) continue;
+            u -= S.r[0]; v -= S.r[1]; if (u < 0 || v < 0 || u >= S.rw - 1 || v >= S.rh - 1) continue;
+            var iu = u | 0, iv = v | 0, du = u - iu, dv = v - iv, P = S.px, p0 = (iv * S.rw + iu) * 4, p2 = p0 + S.rw * 4;
+            var w0 = (1 - du) * (1 - dv), w1 = du * (1 - dv), w2 = (1 - du) * dv, w3 = du * dv;
+            D[o4] = P[p0] * w0 + P[p0 + 4] * w1 + P[p2] * w2 + P[p2 + 4] * w3;
+            D[o4 + 1] = P[p0 + 1] * w0 + P[p0 + 5] * w1 + P[p2 + 1] * w2 + P[p2 + 5] * w3;
+            D[o4 + 2] = P[p0 + 2] * w0 + P[p0 + 6] * w1 + P[p2 + 2] * w2 + P[p2 + 6] * w3;
+            var edge = Math.min(x - E.x0, ex1 - x, E.y0 - y, y - ey1); D[o4 + 3] = edge >= fe ? 255 : Math.max(0, edge) / fe * 255; break;
+          }
+          if (k === ns && C) { u = (x - C.x0) / C.d + C.fu; v = (C.y0 - y) / C.d + C.fv; if (u >= 0 && v >= 0 && u < C.w - 1 && v < C.hc - 1 && !(u < C.lx && v > C.ly)) miss++; }
+        }
+      }
+    }
+    return miss;
+  }
+  /* One frame's picture, drawn into the frame's box: a canvas; an empty span when the frame is outside every picture; null
+     when nothing loaded. A regional crop that did not load, or a sliver no crop holds, is filled from the lower 48. */
+  function starLayer(V, prod, ms, size, crisp) {
+    var plan = starPlan(V, size[0], crisp, prod); if (!plan) return Promise.resolve(document.createElement('span'));
+    var fetchAll = function (list) { return Promise.all(list.map(function (A) { var r = stRect(A, plan.g); return r ? stGet(prod, A, ms, r).then(function (S) { return S && prod === 'DayNightCloudMicroCombo' ? stUnline(S) : S; }) : Promise.resolve(false); })); };
+    return fetchAll(plan.list).then(function (got) {
+      var srcs = got.filter(Boolean), lost = got.some(function (x) { return x === null; }), hasC = plan.list.indexOf(plan.conus) >= 0;
+      var cv = document.createElement('canvas'); cv.width = size[0]; cv.height = size[1]; cv.className = 'hr-sat';
+      var x = cv.getContext('2d'), img = x.createImageData(cv.width, cv.height), miss = srcs.length ? stWarp(V, img, srcs, false, plan.conus) : 1;
+      var done = function () { x.putImageData(img, 0, 0); return cv; };
+      if (!miss || hasC) return srcs.length ? done() : null;
+      return fetchAll([plan.conus]).then(function (c) {
+        if (c[0]) stWarp(V, img, [c[0]], true, null); else if (!srcs.length || lost) return null;
+        return done();
+      });
+    });
+  }
+  /* The newest time all of a frame's pictures have. STAR names each file by the start of its scan, so the newest is found by
+     asking for the expected names, newest first: about 5 minutes after a scan, back 5 minutes at a time. Kept a minute. */
+  function starNote(s, f) {   // under the map: the picture's guide, which half of its key applies, and where it falls short
+    var b = baseOf(s.base), V = s.V, n = 9, all = 0, inside = 0, out = ' ' + b[7];
+    var areas = Object.keys(ST_SEC).map(function (a) { return stArea(a, 1200); }).concat([stArea('CONUS', 2500)]);
+    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(V.bbox[0] + (V.bbox[2] - V.bbox[0]) * i / (n - 1), V.bbox[3] - (V.bbox[3] - V.bbox[1]) * j / (n - 1)), q = geos(ll[0], ll[1]); all++; if (q && areas.some(function (A) { return stIn(A, q); })) inside++; }
+    if (!inside) return out + ' This area is outside NOAA’s pictures, which cover the lower 48 and the seas and lands around them.';
+    if (inside < all - 2) out += ' Part of this frame is beyond NOAA’s pictures, which cover the lower 48 and the seas and lands around them.';
+    if (s.base === 'micro') { var up = null; try { up = ASTRO.sunPosition(f.at, V.latC, V.lonC).trueElev > 0; } catch (e) { up = null; }
+      if (up != null) out += up ? ' The sun is up over the middle of this map, so read the day colours there; where it has set, the night ones.' : ' The sun is down over the middle of this map, so read the night colours there; where it is still up, the day ones.'; }
+    if (V.lonC < -105) out += ' GOES-19 watches from over the equator at 75° W, so it sees the West at a slant: the picture is softer there, and tall cloud is drawn a few miles north-west of where it stands.';
+    return out;
+  }
+  function starAreas(V, prod) { var p = starPlan(V, W * 2 * V.fx, true, prod); return p ? p.list.map(function (A) { return A.a; }) : ['CONUS']; }
+  function starNewest(prod, areas) {
+    var key = 'star_' + prod + '_' + areas.join('+'), m = meta[key]; if (m && Date.now() - m.at < 60000) return Promise.resolve(m.v);
+    var t0 = Math.floor((Date.now() - 270000 - 60000) / 300000) * 300000 + 60000;
+    var has = function (t) { return Promise.all(areas.map(function (a) { return netFetch(px(starUrl(prod, stArea(a, a === 'CONUS' ? 625 : 600), t)), { method: 'HEAD' }).then(function (r) { return r.ok; }, function () { return false; }); })).then(function (v) { return v.every(Boolean); }); };
+    var tryAt = function (i) {
+      if (i > 5) return Promise.reject(new Error('no satellite times'));
+      var t = t0 - i * 300000; return has(t).then(function (ok) { if (!ok) return tryAt(i + 1); meta[key] = { at: Date.now(), v: t }; return t; });
+    };
+    return tryAt(0);
+  }
 
   function siteUrl(V, id, lay, ms, px2) { return px(SITE + id + '/ows?service=WMS&version=1.1.1&request=GetMap&layers=' + id + '_' + lay + '&styles=&srs=EPSG:5070&bbox=' + V.bbox.join(',') + '&width=' + px2[0] + '&height=' + px2[1] + '&format=image/png&transparent=true&time=' + encodeURIComponent(new Date(ms).toISOString())); }
   /* ---- Level III (v3.80.0) ---- */
@@ -15246,8 +15429,9 @@ var HRMAP = (function () {
       if (!s.long) return stepped(3600000);
       return mosaicTimes(s).then(function (v) { var out = scansFor(s, v, function (t) { return t; }).map(rad); s.own = true; return out; }, function () { s.thin = false; return stepped(90 * 60000); });
     }
-    return Promise.all([satTimes(), s.overlay ? radarTimes().catch(function () { return null; }) : null]).then(function (res) {
-      var last = res[0][b[3]], e = res[1], out = []; if (!last) throw new Error('no satellite times');
+    var st = starOf(b);
+    return Promise.all([st ? starNewest(st, starAreas(s.V, st)) : satTimes(), s.overlay ? radarTimes().catch(function () { return null; }) : null]).then(function (res) {
+      var last = st ? res[0] : res[0][b[3]], e = res[1], out = []; if (!last) throw new Error('no satellite times');
       for (var k = s.fast ? 12 : 6; k >= 0; k--) { var t = last - k * (s.fast ? 300000 : 900000); out.push({ sat: t, rad: e ? Math.max(e[0], Math.min(e[1], t)) : null, at: t }); }
       return out; });
   }
@@ -15465,6 +15649,18 @@ var HRMAP = (function () {
        share of the map: names and shields keep off them. upx is frame units to a screen pixel. */
     var small = W < 1000, upx = W / (stage.clientWidth || 366);
     if (small) boxes.push([W - 50 * upx, 0, W, (V.v !== 'us' && (s.off[0] || s.off[1]) ? 132 : 91) * upx]);
+    /* v3.95.0: the colour key of NOAA's cloud-type and fire pictures, laid out here so names keep off it and drawn below. It sits
+       above the radar's key when Radar on top is on, and wraps onto more lines where the frame is narrow. */
+    var sk = STAR_KEYS[s.base] || null, skL = [], skW = 0, skH = 0, skY = 0, kf = small ? 15 : 10, ktw = function (t) { return t.length * kf * 0.56; };
+    if (sk) {
+      var lab = kf * 4.2, maxW = small ? W - 24 - 190 : 540;
+      sk.forEach(function (row) { var line = { lab: row[0], items: [] }, x = 10 + lab;
+        row[1].forEach(function (it) { var w = kf * 1.4 + ktw(it[1]); if (line.items.length && x + w > maxW) { skL.push(line); line = { lab: '', items: [] }; x = 10 + lab; } line.items.push({ c: it[0], t: it[1], x: x }); x += w + kf * 1.2; });
+        skL.push(line); });
+      skL.forEach(function (l) { var e = l.items[l.items.length - 1]; skW = Math.max(skW, e.x + kf * 1.4 + ktw(e.t) + 10); });
+      skH = 8 + skL.length * kf * 1.7; skY = H - 12 - skH - (keyBox ? 40 : 0);
+      keyBox = [12, skY, 12 + Math.max(skW, keyBox ? 252 : 0)]; boxes.push([12, skY, 12 + skW, H]);
+    }
     if (ov) {   // highways: interstates everywhere, US routes on the closer frames
       var dI = '', dU = '';
       ov.roads.forEach(function (r) {
@@ -15524,6 +15720,14 @@ var HRMAP = (function () {
       var ramp = [['#6F86B8', 'Light'], ['#39C46B', ''], ['#1F8F3A', 'Moderate'], ['#F2E84A', ''], ['#F59E2B', 'Heavy'], ['#E5484D', ''], ['#D946EF', 'Intense']], x0 = 22, y0 = H - 34;
       o.push('<rect x="12" y="' + (H - 46) + '" width="252" height="34" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
       ramp.forEach(function (r, i) { o.push('<rect x="' + (x0 + i * 33) + '" y="' + y0 + '" width="33" height="7" style="fill:' + r[0] + '"></rect>' + (r[1] ? '<text x="' + (x0 + i * 33) + '" y="' + (y0 + 18) + '" style="font:500 9.5px ' + M + ';fill:#E6EAF2">' + r[1] + '</text>' : '')); });
+    }
+    if (sk) {
+      o.push('<rect class="hr-skey" x="12" y="' + skY.toFixed(1) + '" width="' + skW.toFixed(1) + '" height="' + skH.toFixed(1) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
+      skL.forEach(function (l, r) { var y = skY + 4 + (r + 0.5) * kf * 1.7, ty = (y + kf * 0.36).toFixed(1);
+        if (l.lab) o.push('<text x="22" y="' + ty + '" style="font:700 ' + kf + 'px ' + M + ';fill:#A9B2C3">' + esc(l.lab) + '</text>');
+        l.items.forEach(function (it) { var sx = 12 + it.x, sy = y - kf / 2;   // two colours: the swatch is split corner to corner
+          if (typeof it.c !== 'string') o.push('<path d="M' + sx.toFixed(1) + ',' + sy.toFixed(1) + 'h' + kf + 'l-' + kf + ',' + kf + 'Z" style="fill:' + it.c[0] + '"></path><path d="M' + (sx + kf).toFixed(1) + ',' + sy.toFixed(1) + 'v' + kf + 'h-' + kf + 'Z" style="fill:' + it.c[1] + '"></path>');
+          o.push('<rect x="' + sx.toFixed(1) + '" y="' + sy.toFixed(1) + '" width="' + kf + '" height="' + kf + '" rx="2" style="fill:' + (typeof it.c === 'string' ? it.c : 'none') + ';stroke:rgba(255,255,255,0.45);stroke-width:0.8"></rect><text x="' + (12 + it.x + kf * 1.4).toFixed(1) + '" y="' + ty + '" style="font:500 ' + kf + 'px ' + M + ';fill:#E6EAF2">' + esc(it.t) + '</text>'); }); });
     }
     // scale bar, bottom right: the longest round distance that fits in about 150 units
     var miPx = MI / V.mpp, sd = 1; [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].forEach(function (n) { if (n * miPx <= 150) sd = n; });
@@ -15740,7 +15944,7 @@ var HRMAP = (function () {
     var s = state(k), b = baseOf(s.base), jobs = [], V = s.V;
     size = [Math.round(size[0] * V.fx), Math.round(size[1] * V.fy)];
     var place = function (el) { el.style.cssText = 'position:absolute;inset:auto;left:50%;top:50%;width:' + (V.fx * 100).toFixed(3) + '%;height:' + (V.fy * 100).toFixed(3) + '%;transform:translate(-50%,-50%) rotate(' + V.rot.toFixed(5) + 'rad)'; return el; };
-    if (f.sat != null) jobs.push(one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
+    if (f.sat != null) jobs.push(starOf(b) ? starLayer(V, starOf(b), f.sat, size, crisp) : one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
     if (f.rad != null) jobs.push(one('hr-rad' + (f.sat != null ? ' hr-over' : ''), radarUrl(s.V, f.rad, size)));
     if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
     else if (f.site != null) { var id = siteOf(s).id; jobs.push((s.base === 'site' && !s.weak ? lut(id, b[4]) : Promise.resolve(null)).then(function (L) { return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L); } : null); })); }
@@ -15753,7 +15957,7 @@ var HRMAP = (function () {
   }
   function label(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), f = s.frames[s.idx], b = baseOf(s.base); if (!f) return;
-    var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
+    var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : starOf(b) ? 'GOES-19, NOAA/NESDIS STAR' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
     if (sub) sub.textContent = txt;
     el.querySelector('.hr-time').textContent = clock(f.at);
     el.querySelector('.hr-slider').value = String(s.idx);
@@ -15761,7 +15965,7 @@ var HRMAP = (function () {
     var det = el.querySelector('.regmap-detail'), dark = false;
     try { dark = s.base === 'vis' && currentLat && ASTRO.sunPosition(f.at, +currentLat, +currentLon).trueElev < -2; } catch (e) { dark = false; }
     det.textContent = dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
-      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.')) +
+      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
       (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '');
@@ -19020,7 +19224,7 @@ var PICKFOLD = (function () {
     { sel: '#modelsSubNav', id: 'pickModels', watch: 'section-models', label: 'View', title: 'Model views',
       heads: { 'HRRR': 'Models', 'Ensemble': 'Odds', 'Sounding': 'Severe', 'Trend': 'Track record', 'RTMA': 'Analysis and runs' } },   // v3.65.0: by what the view is for
     { sel: '#section-radar .hr-bases', id: 'pickRadar', watch: 'section-radar', label: 'Imagery', title: 'Radar and satellite imagery', skip: '[data-o], [data-l]',
-      heads: { 'Radar': 'Radar', 'Infrared': 'Satellite', 'Radar on top': 'Overlays' } }
+      heads: { 'Radar': 'Radar', 'True colour': 'Satellite', 'Radar on top': 'Overlays' } }
   ];
   function isOn(b) { return b.classList.contains('active') || b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-selected') === 'true'; }
   function sync(sp, nav) {

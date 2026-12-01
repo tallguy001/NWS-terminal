@@ -10,7 +10,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.94.0';
+const VERSION = '3.95.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -32,7 +32,12 @@ const ORIGINS = {
   faa: 'https://nasstatus.faa.gov',
   // New Mexico DOT's road-camera stills (v3.88.0): served over http only, which an https page cannot show. Snapshot files only.
   nmss: 'http://ss.nmroads.com',
+  // NOAA/NESDIS STAR's GOES-19 pictures for the radar screen (v3.95.0): read here so the app can redraw them into its maps and save them.
+  star: 'https://cdn.star.nesdis.noaa.gov',
 };
+// The STAR pictures the app asks for: true colour, cloud type and fire, of the lower 48 or one of ten regions, by scan time, at the sizes it uses.
+const STAR_AREA = '(?:CONUS|umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw)', STAR_PROD = '(?:GEOCOLOR|DayNightCloudMicroCombo|FireTemperature)';
+const STAR_PATH = new RegExp('^GOES19/ABI/(?:CONUS|SECTOR/(?:umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw))/' + STAR_PROD + '/\\d{11}_GOES19-ABI-' + STAR_AREA + '-' + STAR_PROD + '-(?:625x375|1250x750|2500x1500|600x600|1200x1200)\\.jpg$');
 const GS_ORIGIN = 'https://gribstream.com';
 const UA = 'NWSTerminal/3.0 (NWS Terminal edge)';
 const UPSTREAM_TIMEOUT_MS = 20000;
@@ -103,13 +108,16 @@ async function proxy(kind, rest, request) {
   if (kind === 'cocorahs' && rest !== 'export/exportreports.aspx') return new Response('Unsupported path', { status: 404 });
   if (kind === 'faa' && rest !== 'api/airport-status-information') return new Response('Unsupported path', { status: 404 });
   if (kind === 'nmss' && !/^snapshots\/[A-Za-z0-9_.-]+\.jpg$/.test(rest)) return new Response('Unsupported path', { status: 404 });
+  if (kind === 'star' && !STAR_PATH.test(rest)) return new Response('Unsupported path', { status: 404 });
   const upstream = new URL(base + '/' + rest);
   // The path is appended to a fixed origin; refuse anything that resolved elsewhere.
   if (upstream.origin !== base) return new Response('Bad proxy path', { status: 400 });
-  upstream.search = new URL(request.url).search;
-  const ttl = cacheFor(upstream.pathname);
+  upstream.search = kind === 'star' ? '' : new URL(request.url).search;
+  // A STAR picture never changes once published, but one asked for a minute early is a 404 that must not stick (the app looks for the newest by name).
+  const ttl = kind === 'star' ? 3600 : cacheFor(upstream.pathname);
+  const edgeCache = kind === 'star' ? { cacheTtlByStatus: { '200-299': ttl, '404': 10, '500-599': 0 }, cacheEverything: true } : { cacheTtl: ttl, cacheEverything: true };
   const ask = { method: request.method, headers: { 'User-Agent': UA, Accept: request.headers.get('Accept') || '*/*' } };
-  let res = await fetch(upstream.toString(), { ...ask, cf: { cacheTtl: ttl, cacheEverything: true }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  let res = await fetch(upstream.toString(), { ...ask, cf: edgeCache, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   /* Cloudflare may hand back a copy that has outlived its time: marked STALE when the source did not answer the refresh, UPDATING
      while a refresh is under way. For weather that is an old map shown as the current one (v3.42.1: station reports hours old on
      a slow morning). Such a copy is asked for again past the cache, and the old one is used only if that fails. */

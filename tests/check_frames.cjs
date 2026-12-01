@@ -55,6 +55,7 @@ function judge(f, r) {   // the problems with one drawn frame
   } else {
     if (f.sat && r.yellowBorders) bad.push('yellow state lines on satellite');
     if (f.base === 'radar' && !r.key) bad.push('the mosaic has no colour key');
+    if (f.starKey && !r.key) bad.push('no colour key on ' + f.base);
   }
   return bad;
 }
