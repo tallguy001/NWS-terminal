@@ -146,6 +146,19 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     must(cam(d, 'bml-fenway').live === false, 'Fenway Park, its stream gone from a whole page, came back live=' + cam(d, 'bml-fenway').live);
   });
 
+  await check('a reading made without the key (a preview build) is never served where the key is set (the v3.105.0 fault)', async () => {
+    const real = globalThis.caches.default, store = new Map();   // one cache shared by both builds, as Cloudflare's is
+    globalThis.caches.default = { match: async (r) => (store.has(r.url) ? store.get(r.url).clone() : undefined), put: async (r, res) => { store.set(r.url, res); } };
+    try {
+      reset(); ecPage(true); api.live = new Set([kc.vid]);
+      const pre = await ask(kc.lat, kc.lon, 5, {});   // the preview: no key, Kansas City past page one is "not checked"
+      must(cam(pre.d, 'ec-kc').live === null, 'the keyless reading came back live=' + cam(pre.d, 'ec-kc').live);
+      for (const k of Object.keys(liveMem)) delete liveMem[k];   // the live build runs in its own isolate: only the shared cache carries over
+      const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
+      must(cam(d, 'ec-kc').live === true, 'the live build served the keyless reading: Kansas City came back live=' + cam(d, 'ec-kc').live);
+    } finally { globalThis.caches.default = real; }
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   const bad = results.filter((r) => !r[0]);
   results.forEach((r) => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));

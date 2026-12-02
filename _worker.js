@@ -11,7 +11,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.105.0';
+const VERSION = '3.105.1';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -918,7 +918,10 @@ function liveFind(streams, cam) {
 async function liveList(ch, ctx, env) {   // -> { at, streams, whole, kept?, apiErr? }
   const C = LIVE_CHANNELS[ch], now = Date.now(), m = liveMem[ch];
   if (m && now - m.at < LIVE_KEEP_MS) return m;
-  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/livecams/' + ch);
+  /* v3.105.1: a reading made without the YOUTUBE_API_KEY secret (a preview build has none) is stored apart from one made with it.
+     Preview and live builds share this cache, and a preview's keyless reading was served on the live site, calling every camera
+     past the first page of a Live tab "not confirmed" for fifteen minutes. */
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/livecams/' + ch + (env && env.YOUTUBE_API_KEY ? '/key' : '/nokey'));
   let old = m || null;
   const hit = cache ? await cache.match(cacheKey) : null;
   if (hit) {
