@@ -119,6 +119,33 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     must(cam(d, 'ec-ts-north').vid === 'NEWstream01' && cam(d, 'ec-ts-north').live === true, 'Times Square North came back ' + JSON.stringify({ vid: cam(d, 'ec-ts-north').vid, live: cam(d, 'ec-ts-north').live }));
   });
 
+  // v3.105.0: Boston and Maine Live's Live tab as it was on 2 Dec 2026, scrolled to its end (83 live streams, then ended ones). Its
+  // Fenway Park camera was live and on no list, so the app did not show it; 49 of the channel's cameras were added.
+  const BML = LIVE_CHANNELS.bml, bmlReal = JSON.parse(fs.readFileSync(path.join(__dirname, 'livecams-bml-2026-12-02.json'), 'utf8')).streams;
+  const NOT_PLACED = ['3PQQIMKVxKU', 'AiNCbGzabVo', 'x_ruIH2UmjQ', 'hZJLS6Fu1JE', 'T7YOHk9wGIg', 'BIno8_T0uKc', 'gzUonydhf7E'];   // montages, abroad, no town
+
+  await check('on Boston and Maine Live’s real list every camera finds its own stream, and losing any one stream lets no other camera take a stream', () => {
+    const cams = LIVECAMS.filter((c) => c.ch === 'bml'), find = (s, c) => livePick(s, c) || s.find((x) => x.live && x.vid === c.vid) || null, wrong = [];
+    for (const c of cams) { const s = find(bmlReal, c); if (!s || s.vid !== c.vid) wrong.push(c.key + ' found ' + (s ? s.vid : 'nothing')); }
+    for (const gone of cams) {
+      const rest = bmlReal.filter((x) => x.vid !== gone.vid), took = livePick(rest, gone);
+      if (took) wrong.push(gone.key + ', its stream gone, took ' + took.vid);
+    }
+    must(!wrong.length, wrong.slice(0, 6).join('; '));
+    return cams.length + ' cameras, ' + bmlReal.filter((x) => x.live).length + ' live streams';
+  });
+
+  await check('a live stream that matches no camera comes back under "unmatched" with its channel, so the app can list it (the Fenway Park camera, v3.105.0)', async () => {
+    reset(); const fen = LIVECAMS.find((c) => c.key === 'bml-fenway');
+    pages[BML.id] = page(bmlReal.filter((x) => x.vid !== fen.vid).concat([{ vid: 'NEWcamera01', title: 'Somewhere New, Maine - Live Cam', live: true }]), false);
+    const { d } = await ask(fen.lat, fen.lon, 5, { YOUTUBE_API_KEY: KEY });
+    const un = d.unmatched || [], vids = un.map((u) => u.vid);
+    must(vids.includes('NEWcamera01'), 'the new stream is not in unmatched: ' + JSON.stringify(vids));
+    must(un.every((u) => u.channel === BML.name && u.channelUrl === BML.url + '/streams'), 'an unmatched stream lacks its channel: ' + JSON.stringify(un[0]));
+    must(NOT_PLACED.every((v) => vids.includes(v)) && vids.length === NOT_PLACED.length + 1, 'unmatched should be the 7 unplaced streams and the new one: ' + JSON.stringify(vids));
+    must(cam(d, 'bml-fenway').live === false, 'Fenway Park, its stream gone from a whole page, came back live=' + cam(d, 'bml-fenway').live);
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true });
   const bad = results.filter((r) => !r[0]);
   results.forEach((r) => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));

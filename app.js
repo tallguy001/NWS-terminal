@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.104.0';
+var APP_VERSION = '3.105.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9689,7 +9689,7 @@ var CAMS = (function () {
   var data = null, dataMore = false, dataKey = '', dataAt = 0, seq = 0, busy = false, lastErrRetry = 0, openCam = null;
   /* v3.66.0: Wisconsin 511 road cameras (WisDOT) sit beside the Windy webcams. Each camera carries src: 'windy' or 'wis'. */
   var ROAD_REFRESH_MS = 30000;    // an open road camera re-reads its still this often; WisDOT lets a still be kept 10 s
-  var srcPick = lsGet('nws_cams_src', 'all'), notes = [], stillTimer = null;
+  var srcPick = lsGet('nws_cams_src', 'all'), notes = [], alsoLive = [], stillTimer = null;   // alsoLive: v3.105.0
   if (['all', 'windy', 'wis', 'live'].indexOf(srcPick) < 0) srcPick = 'all';
   var HLS = (function () { try { return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'); } catch (e) { return false; } })();   // Safari and every iPad browser play the stream; most desktop browsers do not
   function isRoad(c) { return c.src === 'wis' || c.src === 'dot'; }   // v3.86.0: the state DOT cameras read without a key
@@ -9815,7 +9815,21 @@ var CAMS = (function () {
         '</div></article>';
     }).join('') + '</div>' +
       (dataMore && sp !== 'live' ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
+      alsoHtml(sp) +
       notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('');
+  }
+  /* v3.105.0: streams live now on a channel these cameras come from that are not on the map yet (a camera the channel has just
+     added, or a montage with no one place): listed as links, so a new camera is never silently missing. */
+  function alsoHtml(sp) {
+    if (!alsoLive.length || (sp !== 'all' && sp !== 'live')) return '';
+    var by = {};
+    alsoLive.forEach(function (u) { (by[u.channel] = by[u.channel] || { url: u.channelUrl, list: [] }).list.push(u); });
+    return Object.keys(by).map(function (ch) {
+      var g = by[ch];
+      return '<div class="source-note cams-also"><b>Also live on ' + esc(ch) + '</b>, not on the map (no single place, or new to the channel): ' +
+        g.list.map(function (u) { return '<a href="https://www.youtube.com/watch?v=' + esc(u.vid) + '" target="_blank" rel="noopener">' + esc(u.title) + '</a>'; }).join(' \u00B7 ') +
+        (g.url ? ' \u00B7 <a href="' + esc(g.url) + '" target="_blank" rel="noopener">the channel\u2019s Live tab</a>' : '') + '.</div>';
+    }).join('');
   }
 
   function fail(msg, needsKey) {
@@ -9873,7 +9887,11 @@ var CAMS = (function () {
       .then(both2)
       .then(function (res) {
         if (!res.ok) return { ok: false, needsKey: false, err: res.j.error || ('Live streams are unavailable (HTTP ' + res.status + ').') };
-        return { ok: true, more: false, notes: (res.j.notes || []).map(String), list: (res.j.cams || []).map(function (c) {
+        var also = (Array.isArray(res.j.unmatched) ? res.j.unmatched : []).map(function (u) {   // v3.105.0: live on a carried channel, not yet placed
+          var vid = ytId(u && u.vid); if (!vid) return null;
+          return { vid: vid, title: String(u.title || 'Live stream').slice(0, 160), channel: String(u.channel || 'YouTube'), channelUrl: httpsURL(u.channelUrl) };
+        }).filter(Boolean);
+        return { ok: true, more: false, also: also, notes: (res.j.notes || []).map(String), list: (res.j.cams || []).map(function (c) {
           var vid = ytId(c && c.vid); if (!vid || !/^[a-z0-9-]+$/.test(String(c.id || ''))) return null;
           return { src: 'yt', id: 'yt-' + c.id, vid: vid, title: String(c.title || 'Live camera'), venue: String(c.venue || ''), town: String(c.town || ''), lat: +c.lat, lon: +c.lon,
                    live: c.live === true ? true : c.live === false ? false : null, unlisted: c.unlisted === true, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'), about: String(c.about || ''),
@@ -9909,13 +9927,14 @@ var CAMS = (function () {
       got.forEach(function (x) { data = data.concat(x.list); if (x.more) dataMore = true; });
       notes = bad.map(function (x) { return x.err; });   // one source down: say so under the cameras the other one sent
       got.forEach(function (x) { if (x.notes) notes = notes.concat(x.notes); });
+      alsoLive = y && y.ok && y.also ? y.also : [];
       dataAt = Date.now();
       stampSection('cams', dataAt, 'Checked');
       renderBar(); render();
     });
   }
   function ensure() { load(false); }
-  function reset() { data = null; dataKey = ''; dataAt = 0; seq++; busy = false; }
+  function reset() { data = null; dataKey = ''; dataAt = 0; alsoLive = []; seq++; busy = false; }
 
   /* ---- timelapse player ---- */
   var _opener = null;

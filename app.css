@@ -2683,6 +2683,7 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
 .cam-shot.is-road img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: contain; }
 .cams-credit { margin: 0 0 var(--s3); }
 .cams-miss { color: var(--warn-c); }
+.cams-also { margin-top: var(--s3); overflow-wrap: anywhere; }   /* v3.105.0 */
 .cam-player.is-road img, .cam-player.is-road video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
 .cam-novid { position: absolute; inset: 0; display: grid; place-content: center; gap: var(--s2); padding: var(--s4); text-align: center; color: #C8CCD4; font-size: var(--fs-sm); }
 .cam-novid .btn-link { color: #9CC9FF; }

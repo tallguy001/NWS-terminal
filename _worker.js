@@ -11,7 +11,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.104.0';
+const VERSION = '3.105.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -558,7 +558,8 @@ async function dotcams(request, env, ctx) {
 /* ---- Live-streamed cameras on YouTube (v3.100.0; Hampton Beach and Boston and Maine Live added in v3.101.0) ----
    Channels that stream cameras around the clock: Tavern League of Railfans (railcams at venues in Wisconsin and Illinois),
    Hampton Beach - Official (two cameras on Hampton Beach, NH), Boston and Maine Live (cameras across New England) and, from v3.103.0,
-   51 city cameras in 27 metro areas from 26 more channels, and from v3.104.0 55 more from 33 more channels. A stream's video id changes whenever it is restarted
+   51 city cameras in 27 metro areas from 26 more channels, from v3.104.0 55 more from 33 more channels, and from v3.105.0 49 more
+   of Boston and Maine Live's. A stream's video id changes whenever it is restarted
    (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
    channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
    YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
@@ -668,7 +669,7 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'bml-sbm-rink', ch: 'bml', venue: 'Strawbery Banke Museum', title: 'Strawbery Banke skating rink', match: 'Portsmouth|Strawbery Banke', tag: 'Ice Skating', town: 'Portsmouth', st: 'NH', lat: 43.07596, lon: -70.75338, vid: 'nlz3pUoyHgQ' },
   { key: 'bml-loon', ch: 'bml', venue: 'Loon Mountain Resort', title: 'Loon Mountain Resort', match: 'Loon', tag: 'Loon Mountain Resort', town: 'Lincoln', st: 'NH', lat: 44.05492, lon: -71.63496, vid: 'bFd_YvT6Xrw' },
   { key: 'bml-kanc', ch: 'bml', venue: 'The Mountain Club at Loon', title: 'Kancamagus Highway view, Loon', match: 'Loon|Kancamagus', tag: 'Kancamagus', town: 'Lincoln', st: 'NH', lat: 44.05492, lon: -71.63496, vid: 'RTobggJdBhQ' },
-  { key: 'bml-kingpine', ch: 'bml', venue: 'King Pine Ski Area', title: 'King Pine summit', match: 'King Pine', tag: 'King Pine', town: 'Madison', st: 'NH', lat: 43.86824, lon: -71.08938, vid: 'M0I8-jQAtLA' },
+  { key: 'bml-kingpine', ch: 'bml', venue: 'King Pine Ski Area', title: 'King Pine summit', match: 'King Pine', tag: 'Summit Cam', town: 'Madison', st: 'NH', lat: 43.86824, lon: -71.08938, vid: 'M0I8-jQAtLA' },
   { key: 'bml-chocorua', ch: 'bml', venue: 'Chocorua Lake', title: 'Chocorua Lake', match: 'Chocorua', tag: 'Chocorua Lake', town: 'Tamworth', st: 'NH', lat: 43.90286, lon: -71.23830, vid: 'NQIT9OOHaQs' },
   // v3.103.0: city cameras. Each matches only by its own label (match = tag), so a camera whose stream is gone never borrows another's.
   // Positions: the camera's building or landmark from its stream description or operator, geocoded with OpenStreetMap (Nominatim) on
@@ -786,6 +787,60 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'stl-jeff', ch: 'stl', venue: 'Big Four Station', title: 'Ohio River and Louisville from Jeffersonville', match: 'Jeffersonville', tag: 'Jeffersonville', town: 'Jeffersonville', st: 'IN', lat: 38.27087, lon: -85.74212, vid: 'MqzQdTHCTOg' },
   { key: 'stl-lakehood', ch: 'stl', venue: 'Lake Hood Seaplane Base', title: 'Lake Hood Seaplane Base', match: 'Lake Hood', tag: 'Lake Hood', town: 'Anchorage', st: 'AK', lat: 61.18403, lon: -149.97192, vid: '61pi8UjLOlo' },
   { key: 'ec-councilbluffs', ch: 'ec', venue: 'Council Bluffs', title: 'Council Bluffs', match: 'Council Bluffs', tag: 'Council Bluffs', town: 'Council Bluffs', st: 'IA', lat: 41.25805, lon: -95.85085, vid: 'qsrevo5Vdkw' },
+  // v3.105.0: Boston and Maine Live's other 49 single-place cameras (83 streams were live on 2 December 2026; three montages, a camera in
+  // Italy, one in Canada, an indoor shop camera and one with no published town are left out). Each matches only by its own label, a phrase
+  // in its stream title and in no other live title on the channel. Positions: the venue each stream's description names, geocoded with
+  // OpenStreetMap (Nominatim) on 2 December 2026; where none is named, the lake or village (Sebec Lake, Shrewsbury, Southwest Harbor,
+  // Annisquam, Greenville for the Wildlands Barn, Jackman village for the two Big Wood Lake cabins).
+  { key: 'bml-fenway', ch: 'bml', venue: 'New Día Fenway', title: 'Fenway Park, from Lansdowne Street', match: 'Fenway Park', tag: 'Fenway Park', town: 'Boston', st: 'MA', lat: 42.34725, lon: -71.09731, vid: 'McxGia0qxq0' },
+  { key: 'bml-monson-lake', ch: 'bml', venue: 'Lakeshore House', title: 'Lake Hebron, Monson', match: 'Monson, Maine US - Live', tag: 'Monson, Maine US - Live', town: 'Monson', st: 'ME', lat: 45.28561, lon: -69.49969, vid: 'Vz3pCfSinek' },
+  { key: 'bml-piscataqua', ch: 'bml', venue: 'Piscataqua River', title: 'Piscataqua River tugboats and shipping', match: 'Piscataqua River', tag: 'Piscataqua River', town: 'Portsmouth', st: 'NH', lat: 43.07915, lon: -70.75810, vid: 'BEG9zonwEQ4' },
+  { key: 'bml-sebec-sunrise', ch: 'bml', venue: 'Sebec Lake', title: 'Sebec Lake sunrise', match: 'Sunrise Cam', tag: 'Sunrise Cam', town: 'Sebec Lake', st: 'ME', lat: 45.27914, lon: -69.28173, vid: 's_NrnW4FwsU' },
+  { key: 'bml-sebec-stars', ch: 'bml', venue: 'Sebec Lake', title: 'Sebec Lake night-sky camera', match: 'Dark Sky Maine', tag: 'Dark Sky Maine', town: 'Sebec Lake', st: 'ME', lat: 45.27914, lon: -69.28173, vid: '11peQay2K8Q' },
+  { key: 'bml-bigmoose-ski', ch: 'bml', venue: 'Big Moose Mountain', title: 'Big Moose Mountain ski cam', match: 'Ski Big Moose', tag: 'Ski Big Moose', town: 'Big Moose Township', st: 'ME', lat: 45.49813, lon: -69.70608, vid: '8cGtyN9MiwA' },
+  { key: 'bml-jackman-r', ch: 'bml', venue: 'Newton Field', title: 'Jackman airport (right)', match: 'Airport - Cam Right', tag: 'Airport - Cam Right', town: 'Jackman', st: 'ME', lat: 45.63199, lon: -70.24673, vid: 'BkAFEnQBnfg' },
+  { key: 'bml-jackman-l', ch: 'bml', venue: 'Newton Field', title: 'Jackman airport (left)', match: 'Newton Field', tag: 'Newton Field', town: 'Jackman', st: 'ME', lat: 45.63199, lon: -70.24673, vid: 'H7NMRkJDp18' },
+  { key: 'bml-chester', ch: 'bml', venue: 'Chester Railway Station', title: 'Chester Railway Station (CSX and Amtrak)', match: 'Chester Railway Station', tag: 'Chester Railway Station', town: 'Chester', st: 'MA', lat: 42.28002, lon: -72.97828, vid: 'fWCn2TOopUM' },
+  { key: 'bml-shrewsbury', ch: 'bml', venue: 'Shrewsbury', title: 'Shrewsbury pond', match: 'Shrewsbury', tag: 'Shrewsbury', town: 'Shrewsbury', st: 'MA', lat: 42.29602, lon: -71.71351, vid: 'PNJXkOaQD1I' },
+  { key: 'bml-marketsq-popovers', ch: 'bml', venue: 'Popovers on the Square', title: 'Market Square, Portsmouth (Popovers)', match: 'Popovers', tag: 'Popovers', town: 'Portsmouth', st: 'NH', lat: 43.07661, lon: -70.75811, vid: 'u_Rui4z-f2A' },
+  { key: 'bml-marketsq', ch: 'bml', venue: 'Market Square', title: 'Market Square, Portsmouth', match: 'Market Square, Portsmouth, NH US', tag: 'Market Square, Portsmouth, NH US', town: 'Portsmouth', st: 'NH', lat: 43.07700, lon: -70.75775, vid: 'LkZZTkRHLVQ' },
+  { key: 'bml-doverfoxcroft', ch: 'bml', venue: 'Center Theatre', title: 'Main Street, Dover-Foxcroft', match: 'Main St Live', tag: 'Main St Live', town: 'Dover-Foxcroft', st: 'ME', lat: 45.18395, lon: -69.22926, vid: 'KpabZIjvpyY' },
+  { key: 'bml-trenton', ch: 'bml', venue: 'Trenton Bridge Lobster', title: 'Trenton Bridge, gateway to Acadia', match: 'Trenton Bridge', tag: 'Trenton Bridge', town: 'Trenton', st: 'ME', lat: 44.43243, lon: -68.36878, vid: 'rYOLAEd-uYw' },
+  { key: 'bml-carrabassett', ch: 'bml', venue: 'Carrabassett Valley Airport', title: 'Carrabassett Valley airport', match: 'Carrabassett Valley', tag: 'Carrabassett Valley', town: 'Carrabassett Valley', st: 'ME', lat: 45.08592, lon: -70.21733, vid: 'FGiuprRXSRs' },
+  { key: 'bml-swharbor', ch: 'bml', venue: 'Southwest Harbor', title: 'Southwest Harbor, Mount Desert Island', match: 'Southwest Harbor', tag: 'Southwest Harbor', town: 'Southwest Harbor', st: 'ME', lat: 44.27975, lon: -68.32591, vid: 'LwzKzhHb0XM' },
+  { key: 'bml-weymouth', ch: 'bml', venue: 'Fore River', title: 'Fore River, Weymouth', match: 'Fore River', tag: 'Fore River', town: 'Weymouth', st: 'MA', lat: 42.24320, lon: -70.94956, vid: 'dtIcEq1itmU' },
+  { key: 'bml-turnersfalls', ch: 'bml', venue: 'Turners Falls Airport', title: 'Turners Falls airport', match: 'Turners Falls', tag: 'Turners Falls', town: 'Montague', st: 'MA', lat: 42.59076, lon: -72.52306, vid: 'f5D4lPET76s' },
+  { key: 'bml-capeporpoise-outer', ch: 'bml', venue: 'Cape Porpoise Pier', title: 'Cape Porpoise outer harbor', match: 'Outer Harbor', tag: 'Outer Harbor', town: 'Kennebunkport', st: 'ME', lat: 43.36570, lon: -70.43189, vid: 'xROnFN6dIZQ' },
+  { key: 'bml-capeporpoise-inner', ch: 'bml', venue: 'Cape Porpoise Pier', title: 'Cape Porpoise inner harbor', match: 'Inner Harbor', tag: 'Inner Harbor', town: 'Kennebunkport', st: 'ME', lat: 43.36570, lon: -70.43189, vid: 'OjVFvL3uH9A' },
+  { key: 'bml-capeporpoise', ch: 'bml', venue: 'Cape Porpoise', title: 'Cape Porpoise', match: 'Cape Porpoise, Maine - Live Cam', tag: 'Cape Porpoise, Maine - Live Cam', town: 'Kennebunkport', st: 'ME', lat: 43.37262, lon: -70.43811, vid: 'dWfYJUSiW6w' },
+  { key: 'bml-monadnock', ch: 'bml', venue: 'Franklin Pierce University', title: 'Mt Monadnock from Franklin Pierce University', match: 'Monadnock', tag: 'Monadnock', town: 'Rindge', st: 'NH', lat: 42.77754, lon: -72.05400, vid: 'yGLI83HgsMw' },
+  { key: 'bml-wildlands', ch: 'bml', venue: 'Wildlands Barn', title: 'Wildlands Barn, Moosehead Lake', match: 'Wildlands Barn', tag: 'Wildlands Barn', town: 'Greenville', st: 'ME', lat: 45.45896, lon: -69.59168, vid: 'InYOVxGg_uI' },
+  { key: 'bml-cundy-n', ch: 'bml', venue: 'Cundy Harbor Library', title: 'Cundy Harbor (north), Harpswell', match: 'Cundy Harbor North', tag: 'Cundy Harbor North', town: 'Harpswell', st: 'ME', lat: 43.79151, lon: -69.89286, vid: 'GbpxtPr-aI0' },
+  { key: 'bml-cundy-s', ch: 'bml', venue: 'Cundy Harbor Library', title: 'Cundy Harbor (south), Harpswell', match: 'Cundy Harbor South', tag: 'Cundy Harbor South', town: 'Harpswell', st: 'ME', lat: 43.79151, lon: -69.89286, vid: 'NMsh1qyZPXQ' },
+  { key: 'bml-barnstable', ch: 'bml', venue: 'Mattakeese Wharf', title: 'Barnstable Harbor', match: 'Barnstable', tag: 'Barnstable', town: 'Barnstable', st: 'MA', lat: 41.70723, lon: -70.29914, vid: 'cCg-J04fSuQ' },
+  { key: 'bml-greenville-airport', ch: 'bml', venue: 'Greenville Municipal Airport', title: 'Greenville airport', match: 'Airport Cam Live', tag: 'Airport Cam Live', town: 'Greenville', st: 'ME', lat: 45.46337, lon: -69.55278, vid: '1o39CobYA7Y' },
+  { key: 'bml-nubble', ch: 'bml', venue: 'Fox’s Lobster House', title: 'Nubble Lighthouse', match: 'Nubble Lighthouse', tag: 'Nubble Lighthouse', town: 'York', st: 'ME', lat: 43.16601, lon: -70.59402, vid: 'M6LiCaJKfMA' },
+  { key: 'bml-conway-rr', ch: 'bml', venue: 'Conway Scenic Railroad', title: 'Conway Scenic Railroad, North Conway', match: 'Conway Scenic Railroad', tag: 'Conway Scenic Railroad', town: 'North Conway', st: 'NH', lat: 44.05193, lon: -71.12874, vid: '3w3tepBwtRI' },
+  { key: 'bml-northconway', ch: 'bml', venue: 'Norcross Place', title: 'North Conway Village', match: 'North Conway, New Hampshire - LIVE CAM', tag: 'North Conway, New Hampshire - LIVE CAM', town: 'North Conway', st: 'NH', lat: 44.03778, lon: -71.12382, vid: 'H8bFFw-0ZQE' },
+  { key: 'bml-katahdin', ch: 'bml', venue: 'New England Outdoor Center', title: 'Mt Katahdin from Millinocket Lake', match: 'Mt Katahdin, Maine - LIVE', tag: 'Mt Katahdin, Maine - LIVE', town: 'Millinocket', st: 'ME', lat: 45.72635, lon: -68.81822, vid: 'HbM0rE2KGJs' },
+  { key: 'bml-katahdin-stars', ch: 'bml', venue: 'New England Outdoor Center', title: 'Mt Katahdin night-sky camera', match: 'Aurora, Meteors', tag: 'Aurora, Meteors', town: 'Millinocket', st: 'ME', lat: 45.72635, lon: -68.81822, vid: 'lzHbycN2CmY' },
+  { key: 'bml-annisquam', ch: 'bml', venue: 'Annisquam Yacht Club', title: 'Annisquam River, Gloucester', match: 'Annisquam', tag: 'Annisquam', town: 'Gloucester', st: 'MA', lat: 42.65843, lon: -70.67727, vid: '_j1qgdMnifk' },
+  { key: 'bml-yorkbeach-2', ch: 'bml', venue: 'Anchorage Inn', title: 'York Beach (south view)', match: 'Anchorage Inn, Live Cam 2', tag: 'Anchorage Inn, Live Cam 2', town: 'York Beach', st: 'ME', lat: 43.15913, lon: -70.62226, vid: 'V5ZGle1_tAI' },
+  { key: 'bml-yorkbeach-1', ch: 'bml', venue: 'Anchorage Inn', title: 'York Beach (north view)', match: 'Anchorage Inn, Live Cam 1', tag: 'Anchorage Inn, Live Cam 1', town: 'York Beach', st: 'ME', lat: 43.15913, lon: -70.62226, vid: 'JhzmoVE_Xag' },
+  { key: 'bml-bassriver', ch: 'bml', venue: 'Bass River', title: 'Bass River, Cape Cod', match: 'Bass River', tag: 'Bass River', town: 'Yarmouth', st: 'MA', lat: 41.65289, lon: -70.20363, vid: '-uE-gOt6shs' },
+  { key: 'bml-mooselook', ch: 'bml', venue: 'The Dunn Compound', title: 'Mooselookmeguntic Lake', match: 'Mooselookmeguntic', tag: 'Mooselookmeguntic', town: 'Rangeley', st: 'ME', lat: 44.92875, lon: -70.80919, vid: 'MOBWD8WBiD4' },
+  { key: 'bml-blockisland', ch: 'bml', venue: 'North Lighthouse', title: 'North Lighthouse, Block Island', match: 'Block Island', tag: 'Block Island', town: 'New Shoreham', st: 'RI', lat: 41.22790, lon: -71.57524, vid: 'ejDld-hWwiU' },
+  { key: 'bml-effingham-1', ch: 'bml', venue: 'Effingham Town Hall', title: 'Effingham (cam 1)', match: 'Effingham', tag: 'CAM 1', town: 'Effingham', st: 'NH', lat: 43.79479, lon: -71.04646, vid: 'HERP-WFHLCM' },
+  { key: 'bml-effingham-2', ch: 'bml', venue: 'Effingham Town Hall', title: 'Effingham (cam 2)', match: 'Effingham', tag: 'CAM 2', town: 'Effingham', st: 'NH', lat: 43.79479, lon: -71.04646, vid: 'DTlS71DA-es' },
+  { key: 'bml-cozycove', ch: 'bml', venue: 'Cozy Cove Cabins', title: 'Big Wood Lake, Jackman (Cozy Cove)', match: 'Cozy Cove', tag: 'Cozy Cove', town: 'Jackman', st: 'ME', lat: 45.62376, lon: -70.25398, vid: 'Sk1vBzY2BjE' },
+  { key: 'bml-sallymtn', ch: 'bml', venue: 'Sally Mountain Cabins', title: 'Big Wood Lake, Jackman (Sally Mountain)', match: 'Sally Mountain', tag: 'Sally Mountain', town: 'Jackman', st: 'ME', lat: 45.62376, lon: -70.25398, vid: 'djeIw7J94kY' },
+  { key: 'bml-kennebunk', ch: 'bml', venue: 'Seaside Inn', title: 'Kennebunk Beach', match: 'Seaside Inn', tag: 'Seaside Inn', town: 'Kennebunk', st: 'ME', lat: 43.34883, lon: -70.47932, vid: 'MnBqd6bB4Jw' },
+  { key: 'bml-indianhill', ch: 'bml', venue: 'Indian Hill Trading Post', title: 'Moosehead Lake from Indian Hill', match: 'Indian Hill', tag: 'Indian Hill', town: 'Greenville', st: 'ME', lat: 45.44951, lon: -69.59008, vid: '2Ack58jjvlE' },
+  { key: 'bml-attitash', ch: 'bml', venue: 'Attitash Mountain Village', title: 'Attitash Mountain Village', match: 'Attitash', tag: 'Attitash', town: 'Bartlett', st: 'NH', lat: 44.08339, lon: -71.23104, vid: 'dk8UdsE-BNQ' },
+  { key: 'bml-westfield-rail', ch: 'bml', venue: 'Pilgrim Candle', title: 'Westfield railfan cam', match: 'Railfan Cam', tag: 'Railfan Cam', town: 'Westfield', st: 'MA', lat: 42.12988, lon: -72.74453, vid: 'e3AB9nAhqjA' },
+  { key: 'bml-kingpine-base', ch: 'bml', venue: 'King Pine Ski Area', title: 'King Pine base', match: 'King Pine Base', tag: 'King Pine Base', town: 'Madison', st: 'NH', lat: 43.86824, lon: -71.08938, vid: '9Ah3utsQXkQ' },
+  { key: 'bml-thompsonspoint', ch: 'bml', venue: 'Thompson’s Point', title: 'Thompson’s Point rink, Portland', match: 'Point Rink', tag: 'Point Rink', town: 'Portland', st: 'ME', lat: 43.65148, lon: -70.29213, vid: 'L5PXjssNFqc' },
+  { key: 'bml-yorkharbor', ch: 'bml', venue: 'Stage Neck Inn', title: 'York Harbor Beach', match: 'York Harbor Beach', tag: 'York Harbor Beach', town: 'York Harbor', st: 'ME', lat: 43.13093, lon: -70.63855, vid: 'catvjIWNrZg' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
@@ -917,8 +972,13 @@ async function livecams(request, env, ctx) {
              vid: s ? s.vid : liveMem['seen:' + c.key] || c.vid, live: s ? true : R && !unlisted ? false : null, unlisted, stream: s ? s.title : '',
              checked: R ? new Date(R.at).toISOString() : null, channel: C.name, channelUrl: C.url + '/streams', about: C.about };
   });
+  /* v3.105.0: streams live on a channel carried here that match no camera on the list (a new camera, or one with no single place):
+     the app shows them as links under the cameras, so a channel's new camera is never silently missing. A new stream tops its
+     channel's Live tab, so it is on the page read here; one past the first page is not seen until it is added to LIVECAMS. */
   const unmatched = [];
-  for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && (livePick([x], c) || x.vid === (liveMem['seen:' + c.key] || c.vid)))) unmatched.push({ ch, vid: x.vid, title: x.title });
+  for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && (livePick([x], c) || x.vid === (liveMem['seen:' + c.key] || c.vid)))) {
+    if (unmatched.length < 40 && !unmatched.some((u) => u.vid === x.vid)) unmatched.push({ ch, vid: x.vid, title: String(x.title).slice(0, 160), channel: LIVE_CHANNELS[ch].name, channelUrl: LIVE_CHANNELS[ch].url + '/streams' });
+  }
   return json({ radiusKm: r, total: cams.length, cams, notes: [...new Set(notes)], unmatched }, 200, NS);
 }
 
