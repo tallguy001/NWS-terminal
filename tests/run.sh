@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The checks to run on a build before it is pushed. From the repository, on any machine with Node, Python 3 and Chrome:
 #
-#   tests/run.sh                 quick: the files agree, the live-camera code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 4 minutes)
+#   tests/run.sh                 quick: the files agree, the live-camera and Wisconet code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 4 minutes)
 #   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, the app for two places  (about 10)
 #   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
 #   tests/run.sh live [url]      after a push: the live site reports this version and works end to end
@@ -63,6 +63,7 @@ case "$MODE" in
   quick)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     step "Live cameras: matching and the stream checks (no network)" node "$ROOT/tests/check_livecams.cjs" "$SITE"
+    step "Wisconet: the station list and its checks (no network)" node "$ROOT/tests/check_wisconet.cjs" "$SITE"
     serve "$SITE"
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
@@ -71,6 +72,7 @@ case "$MODE" in
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     step "Live cameras: matching and the stream checks (no network)" node "$ROOT/tests/check_livecams.cjs" "$SITE"
+    step "Wisconet: the station list and its checks (no network)" node "$ROOT/tests/check_wisconet.cjs" "$SITE"
     serve "$SITE"
     step "Map frames, desktop width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, tablet width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 760 --json "$OUT/frames-760.json"

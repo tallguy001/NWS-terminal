@@ -7,6 +7,8 @@ Serves a folder as the site and answers /p/<kind>/... the way the Worker's read-
     when two servers share the folder at the same moment (the first to ask fetches, the other waits and reads its copy);
   - a run asks NOAA for each thing once, however many frames use it.
 Everything else the Worker does (/api/..., /push/..., GribStream) answers 404 here; the app treats that as a source being down.
+The exception is a keyless Worker route listed in WORKER_ROUTES (v3.105.0: /api/wisconet): the site's own _worker.js is run in Node
+for it, once per run, and its answer is kept like any upstream one. A build whose _worker.js lacks the route gets the 404.
 
 Usage: server.py <site root> <port> <cache dir>
 """
@@ -73,6 +75,47 @@ def upstream(url):
         raise last
 
 
+WORKER_ROUTES = ('/api/wisconet',)   # keyless routes the Worker computes; answered by running the site's own _worker.js
+WORKER_JS = r"""
+const fs = require('fs'), os = require('os'), path = require('path');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nwst-route-')), mod = path.join(tmp, 'worker.mjs');
+fs.writeFileSync(mod, fs.readFileSync(process.argv[1], 'utf8'));
+import('file://' + mod).then(async (W) => {
+  const r = await W.default.fetch(new Request('https://nws.test' + process.argv[2]), {}, { waitUntil() {} });
+  process.stdout.write(JSON.stringify({ status: r.status, body: await r.text() }));
+  fs.rmSync(tmp, { recursive: true, force: true });
+}).catch((e) => { process.stdout.write(JSON.stringify({ status: 502, body: JSON.stringify({ error: String(e && e.message || e).slice(0, 200) }) })); });
+"""
+
+
+def worker_route(path):
+    """The site's own Worker answers a keyless route, once per run (the same file lock as upstream())."""
+    src = open(os.path.join(ROOT, '_worker.js'), encoding='utf-8').read()
+    if "'" + path + "'" not in src:
+        return 404, 'application/json', b'{"error":"not available in the test server"}'
+    key = hashlib.sha1(('worker:' + path).encode()).hexdigest()
+    body_p, meta_p = os.path.join(CACHE, key + '.bin'), os.path.join(CACHE, key + '.json')
+    with LOCKS_GUARD:
+        lock = LOCKS.setdefault(key, threading.Lock())
+    with lock, open(os.path.join(CACHE, key + '.lock'), 'w') as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        if os.path.exists(meta_p):
+            meta = json.load(open(meta_p))
+            return meta['status'], 'application/json', open(body_p, 'rb').read()
+        import subprocess
+        out = subprocess.run(['node', '-e', WORKER_JS, os.path.join(ROOT, '_worker.js'), path], capture_output=True, text=True, timeout=90)
+        try:
+            r = json.loads(out.stdout)
+        except ValueError:
+            return 502, 'application/json', json.dumps({'error': (out.stderr or 'no answer')[:200]}).encode()
+        body = r['body'].encode()
+        if r['status'] == 200:
+            open(body_p, 'wb').write(body)
+            json.dump({'status': 200, 'url': path}, open(meta_p + '.part', 'w'))
+            os.replace(meta_p + '.part', meta_p)
+        return r['status'], 'application/json', body
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -102,6 +145,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:      # noqa: BLE001
                 return self.send(502, 'application/json', json.dumps({'error': str(e)[:200]}).encode())
             return self.send(code, ctype, body)
+        if path in WORKER_ROUTES:
+            try:
+                return self.send(*worker_route(path))
+            except Exception as e:      # noqa: BLE001
+                return self.send(502, 'application/json', json.dumps({'error': str(e)[:200]}).encode())
         if path == '/':
             path = '/index.html'
         f = os.path.normpath(os.path.join(ROOT, path.lstrip('/')))

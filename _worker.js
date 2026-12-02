@@ -7,11 +7,12 @@
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
    - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists)
+   - /api/wisconet   Wisconet (UW-Madison's Wisconsin mesonet): every station's newest 5-minute report, soil included; no key, cached 5 minutes
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.104.0';
+const VERSION = '3.105.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1003,6 +1004,66 @@ async function wiroads(request, env, ctx) {
   return json({ total: segs.length, segs, at: wrMem ? wrMem.at : 0, fields: wrMem && wrMem.fields ? wrMem.fields : undefined }, 200, NS);
 }
 
+/* ════ Wisconet (v3.105.0) ════
+   The Wisconsin Environmental Mesonet, run by UW-Madison: about 80 research stations, every 5 minutes, with soil temperature and
+   moisture under grass at five depths. Keyless and open, so nothing here is secret; the Worker reads it once for everyone and keeps it
+   five minutes, so the app never sends each viewer to UW's server. Its API's traps, found 2026-12-02 and why this code reads as it does:
+   one call to /api/v2/stations/map gives every station, but only when every field asked for is a 5-minute one (a 60-minute field in the
+   list silently drops the 5-minute ones); a calculated field (dew point) can be null on the newest record, with the previous value
+   alongside; every value carries quality flag "Z" (no QC), so values are range-checked here; test stations carry TEST in their id. */
+const WISCONET = 'https://api.wisconet.wisc.edu/api/v2/stations/map';
+const WN_F = { t: '5min_air_temp_f_avg', td: '5min_dew_point_f_avg', rh: '5min_relative_humidity_pct_avg', w: '5min_wind_speed_mph_avg', dir: '5min_wind_dir_deg_avg',
+  g: '5min_wind_gust_mph_max', sol: '5min_solar_radiation_wm2_avg', s5: '5min_soil_temp_5cm_f_avg', s10: '5min_soil_temp_10cm_f_avg', s20: '5min_soil_temp_20cm_f_avg',
+  s50: '5min_soil_temp_50cm_f_avg', m5: '5min_soil_moisture_5cm_m3m-3_avg', m10: '5min_soil_moisture_10cm_m3m-3_avg' };
+const WN_RANGE = { t: [-60, 120], td: [-80, 90], rh: [0, 100.5], w: [0, 150], dir: [0, 360], g: [0, 200], sol: [-5, 1400], s5: [-40, 110], s10: [-40, 110], s20: [-40, 110], s50: [-40, 110], m5: [0, 0.65], m10: [0, 0.65] };
+const WN_KEEP_MS = 5 * 60000;
+let wnMem = null;
+function wnTrim(raw, now) {
+  const out = [];
+  for (const f of (raw && raw.features) || []) {
+    const p = f && f.properties || {}, c = f && f.geometry && f.geometry.coordinates || [];
+    const id = String(p.station_id || '');
+    if (!/^[A-Z0-9]{3,8}$/.test(id) || /TEST/.test(id) || !Number.isFinite(+c[0]) || !Number.isFinite(+c[1])) continue;
+    const s = { id, name: String(p.station_name || id).slice(0, 40), county: String(p.county || '').replace(/ County$/, '').slice(0, 30), lat: +(+c[1]).toFixed(4), lon: +(+c[0]).toFixed(4), at: 0 };
+    for (const k of Object.keys(WN_F)) {
+      const o = ((p[WN_F[k]] || {}).observations || [])[0] || {};
+      let v = o.value, t = o.timestamp;
+      if (v == null && k === 'td' && o.precedingValue != null) { v = o.precedingValue; t = o.precedingTime; }   // calculated: one record behind
+      v = typeof v === 'number' && Number.isFinite(v) && v >= WN_RANGE[k][0] && v <= WN_RANGE[k][1] ? v : null;
+      s[k] = v == null ? null : +v.toFixed(k[0] === 'm' ? 3 : 1);
+      const ms = t ? Date.parse(t) : NaN; if (Number.isFinite(ms) && ms > s.at) s.at = ms;
+    }
+    if (s.td != null && s.t != null && s.td > s.t + 0.5) s.td = null;   // a dew point above the air temperature is a sensor fault
+    if (!s.at || now - s.at > 3 * 3600000) continue;                    // nothing in three hours: the station is down
+    out.push(s);
+  }
+  return out;
+}
+async function wnList(ctx) {
+  const now = Date.now();
+  if (wnMem && now - wnMem.at < WN_KEEP_MS) return wnMem;
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://cache.nws-terminal/wisconet/v1');
+  const hit = cache ? await cache.match(cacheKey) : null;
+  if (hit) { try { const j = await hit.json(); if (j && Array.isArray(j.list) && now - j.at < WN_KEEP_MS) { wnMem = j; return j; } } catch { /* read it again below */ } }
+  const q = '?fieldlist=' + encodeURIComponent(Object.values(WN_F).join(','));
+  let res;
+  try { res = await fetch(WISCONET + q, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) }); }
+  catch (err) { if (wnMem) return wnMem; const e = new Error(err && err.name === 'TimeoutError' ? 'Wisconet did not answer in time.' : 'Wisconet did not answer.'); e.status = 504; throw e; }
+  if (!res.ok) { if (wnMem) return wnMem; const e = new Error('Wisconet answered ' + res.status + '.'); e.status = 502; throw e; }
+  let raw = null; try { raw = await res.json(); } catch { raw = null; }
+  const list = wnTrim(raw, now);
+  if (!list.length) { if (wnMem) return wnMem; const e = new Error('Wisconet sent no current station reports.'); e.status = 502; throw e; }
+  wnMem = { at: now, list };
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(wnMem), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' } })));
+  return wnMem;
+}
+async function wisconet(request, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
+  try { const r = await wnList(ctx); return json({ at: r.at, total: r.list.length, list: r.list, src: 'Wisconet, UW-Madison' }, 200, NS); }
+  catch (err) { return json({ error: err && err.message || 'Wisconet is unavailable.' }, err && err.status || 502, NS); }
+}
+
 const WINDY_API = 'https://api.windy.com';
 const httpsOnly = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : '');
 function windyOnly(u) {
@@ -1556,6 +1617,7 @@ export default {
       try { return await livecams(request, env, ctx); }
       catch (err) { return json({ error: 'Live camera request failed.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
     }
+    if (path === '/api/wisconet') return wisconet(request, ctx);   // v3.105.0
     if (path === '/api/dotcams') {   // v3.86.0
       try { return await dotcams(request, env, ctx); }
       catch (err) { return json({ error: 'Road cameras are unavailable.' }, 502, { 'Cache-Control': 'no-store' }); }

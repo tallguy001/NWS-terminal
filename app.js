@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.104.0';
+var APP_VERSION = '3.105.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10937,6 +10937,7 @@ var REGMAP = (function () {
       ['Wind', [['wind', 'Wind'], ['gust', 'Peak gust'], ['pres', 'Pressure'], ['sfcmap', 'Surface map']]],
       ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
       ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
+      ['Ground', [['soilt', 'Soil temperature', 'Wisconet'], ['soilm', 'Soil moisture', 'Wisconet']]],   // v3.105.0
       ['Storms', [['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
       ['Sky and visibility', [['vis', 'Visibility']]],
       ['Upper air', [['raob', 'Balloon soundings', 'Observed']]],
@@ -10970,7 +10971,7 @@ var REGMAP = (function () {
   }
   function famPick(f) { var F = FAMS[f], i = st.famLast && st.famLast[f] != null ? +st.famLast[f] : 0; return F.members[i] ? i : 0; }   // the member to open from the menu
   function famGo(f, i) { var m = FAMS[f].members[i]; if (!m) return; used(st.layer); st.layer = m[0]; if (m[2]) Object.keys(m[2]).forEach(function (k) { st[k] = m[2][k]; }); (st.famLast || (st.famLast = {}))[f] = i; used(st.layer); st.back = 0; save(); }
-  var OPT_NAME = { es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
+  var OPT_NAME = { sd: 'Depth', md: 'Depth', es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
   function allLayers(m) { var a = []; MODES.forEach(function (x) { if (!m || x.id === m) x.groups.forEach(function (g) { g[1].forEach(function (p) { a.push(p[0]); }); }); }); return a; }
   function modeOf(layer) { return allLayers('fc').indexOf(layer) >= 0 ? 'fc' : 'now'; }
   function modeDef(m) { return MODES.filter(function (x) { return x.id === m; })[0] || MODES[0]; }
@@ -11104,7 +11105,7 @@ var REGMAP = (function () {
     if (ok) last[modeOf(o.layer)] = o.layer;
     var recent = { now: [], fc: [] }; ['now', 'fc'].forEach(function (m) { if (o.recent && Array.isArray(o.recent[m])) recent[m] = o.recent[m].filter(function (id) { return allLayers(m).indexOf(id) >= 0; }).slice(0, 6); });
     return { last: last, recent: recent, layer: ok ? o.layer : 'temp', range: RANGES.some(function (r) { return r[0] === o.range; }) ? o.range : 120, famLast: o.famLast && typeof o.famLast === 'object' ? o.famLast : {},
-             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6 };
+             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6, sd: '5', md: '5' };
   }
   function save() { st.last[modeOf(st.layer)] = st.layer; lsSet('nws_regmap', JSON.stringify({ layer: st.layer, range: st.range, last: st.last, recent: st.recent, famLast: st.famLast || {}, mm: st.mm })); }
   var R = Math.round;
@@ -12033,6 +12034,53 @@ var REGMAP = (function () {
              sub2: 'the condition WisDOT last reported on each state-maintained segment. Tap a road for its report',
              empty: R0.segs.length ? '' : 'No reported road segments in this view.' };
   }
+  /* ════ Wisconet soil (v3.105.0) ════
+     Current → Ground. Wisconet, the Wisconsin Environmental Mesonet run by UW-Madison: about 80 research stations reporting every
+     5 minutes, with soil temperature and moisture measured under grass. Read through this site's /api/wisconet (one read for everyone,
+     kept 5 minutes). Wisconsin only; elsewhere the map says so, and the shading stops at the state line so no other state is coloured
+     from Wisconsin's numbers. The question it answers in winter: is the ground frozen (new snow sticks at once) or still warm (an early
+     snow melts from below on grass and soil, while pavement can still ice)? */
+  var WN_DEPTH = { '5': ['2 in', 's5', 'm5', '5 cm'], '10': ['4 in', 's10', 'm10', '10 cm'], '20': ['8 in', 's20', null, '20 cm'], '50': ['20 in', 's50', null, '50 cm'] };
+  var RAMP_SM = [[5, [156, 102, 56]], [15, [206, 164, 88]], [25, [132, 188, 104]], [35, [66, 162, 198]], [45, [56, 96, 204]]];
+  function loadWn() {
+    if (D.wn && Date.now() - D.wn.at < (D.wn.list ? 5 : 1) * 6e4) return Promise.resolve();
+    return fetch('/api/wisconet', { headers: { Accept: 'application/json' } }).then(function (r) { return r.json().catch(function () { return { error: r.status === 404 ? 'this site has no Wisconet route yet' : 'HTTP ' + r.status }; }); })
+      .then(function (j) { D.wn = { at: Date.now(), list: j && Array.isArray(j.list) ? j.list : null, err: j && j.error ? String(j.error) : null }; },
+            function (e) { D.wn = { at: Date.now(), list: null, err: (e && e.message) || 'network error' }; });
+  }
+  function wnDetail(s, dk) {
+    var age = R((Date.now() - s.at) / 6e4), f = function (v) { return v == null ? '–' : v.toFixed(1) + '°'; }, pc = function (v) { return v == null ? '–' : R(v * 100) + '%'; };
+    var b = function (k, h) { return k === dk ? '<b>' + h + '</b>' : h; };
+    var wind = s.w == null ? 'Not reported' : s.w < 1 ? 'Calm' : (s.dir != null ? DIRS[R(s.dir / 22.5) % 16] + ' ' : '') + R(s.w) + ' mph' + (s.g != null && s.g > s.w ? ', gusts ' + R(s.g) : '');
+    return head({ alt: s.name + (s.county ? ', ' + s.county + ' Co.' : ''), id: s.id }, 'Wisconet, ' + esc(clock(s.at)) + ' ' + esc(gsLocal(s.at).wd) + (age > 30 ? ' (' + age + ' min old)' : '')) +
+      kv([['Soil, 2 in', b('5', f(s.s5))], ['Soil, 4 in', b('10', f(s.s10))], ['Soil, 8 in', b('20', f(s.s20))], ['Soil, 20 in', b('50', f(s.s50))],
+          ['Moisture, 2 in', pc(s.m5)], ['Moisture, 4 in', pc(s.m10)],
+          s.t != null ? ['Air', s.t.toFixed(1) + '°F'] : null, s.td != null ? ['Dew point', s.td.toFixed(1) + '°'] : null, ['Wind', esc(wind)],
+          s.sol != null ? ['Sunshine', R(Math.max(0, s.sol)) + ' W/m²'] : null]) +
+      '<div class="rg-note">From Wisconet, the Wisconsin Environmental Mesonet at UW–Madison: research stations reporting every 5 minutes, soil measured under grass. Moisture is the liquid water only, so frozen soil reads dry.</div>';
+  }
+  function soilLayer(kind) {
+    var temp = kind === 't', dk = String(temp ? st.sd : st.md), dp = WN_DEPTH[dk] && (temp || WN_DEPTH[dk][2]) ? WN_DEPTH[dk] : WN_DEPTH['5'], key = temp ? dp[1] : dp[2];
+    dk = dp === WN_DEPTH[dk] ? dk : '5';
+    var T = (temp ? 'Soil temperature, ' : 'Soil moisture, ') + dp[0] + ' down', S0 = 'Wisconet, UW–Madison', W0 = D.wn;
+    if (!W0 || !W0.list) return { title: T, pts: refNames(), subText: S0, empty: 'Wisconet did not load' + (W0 && W0.err ? ': ' + W0.err : '.') };
+    var b = frame.bbox, inWI = !(b[2] < -93.0 || b[0] > -86.6 || b[3] < 42.4 || b[1] > 47.4);
+    if (!inWI) return { title: T, pts: refNames(), subText: S0, empty: 'Wisconet’s stations are in Wisconsin only.' };
+    var pj = projector(frame.W, frame.H), pts = [], newest = 0, frozen = 0, inView = 0, lo = null, hi = null;
+    W0.list.forEach(function (s) {
+      var v = s[key]; if (v == null) return;
+      var q = pj(s.lon, s.lat), vis = q[0] >= 0 && q[0] <= frame.W && q[1] >= 0 && q[1] <= frame.H, sv = temp ? v : v * 100;
+      if (vis) { inView++; if (s.at > newest) newest = s.at; if (temp && v <= 32) frozen++; lo = lo == null ? sv : Math.min(lo, sv); hi = hi == null ? sv : Math.max(hi, sv); }
+      pts.push({ o: { id: s.id, city: s.name, alt: s.name + (s.county ? ', ' + s.county + ' Co.' : ''), lat: s.lat, lon: s.lon, tier: 1 }, v: sv, main: String(R(sv)), detail: wnDetail(s, dk) });
+    });
+    var span = inView ? (temp ? R(lo) + '–' + R(hi) + '°' : R(lo) + '–' + R(hi) + '%') : '';
+    return { title: T, pts: pts,
+             subText: S0 + ' · ' + (inView ? inView + ' stations in view, ' + span + (temp ? (frozen ? ', ' + frozen + ' at or below 32°' : ', none frozen') : '') : 'none in view') + (newest ? ' · newest ' + clock(newest) : ''),
+             sub2: temp ? 'degrees F, measured ' + dp[0] + ' (' + dp[3] + ') below grass. At 32° or colder the ground is frozen and new snow sticks at once; well above freezing, an early snow melts from below on grass and soil, while pavement can still ice. Tap a station for its full report'
+                        : 'water as a share of the soil’s volume, ' + dp[0] + ' (' + dp[3] + ') below grass. Soils differ from site to site, so a station is best compared with itself over time; frozen soil reads dry. Tap a station for its full report',
+             field: temp ? { stops: RAMP_T, band: 2, unit: '°', clip: '55' } : { stops: RAMP_SM, band: 5, unit: '%', clip: '55' },
+             empty: inView ? '' : 'No Wisconet station reports in this view.' };
+  }
   function snowGndLayer() {
     var S = SG && SG.st, miss = 'The National Water Model has no snow figures for this area.';
     if (!S || !S.V) return { title: 'Snow on the ground', pts: refNames(), subText: 'National Water Model estimate', empty: miss };
@@ -12937,6 +12985,8 @@ var REGMAP = (function () {
     mrain: { label: 'Radar and gauge rain', needs: 'mrain', controls: function () { return [[1, '1 hour', 'mh'], [12, '12 hours', 'mh'], [24, '24 hours', 'mh']]; }, build: function () { return mrainLayer(); } },
     snowgnd: { label: 'Snow on the ground', needs: 'snowgnd', build: function () { return snowGndLayer(); } },
     roads: { label: 'Road conditions', needs: 'roads', build: function () { return roadsLayer(); } },
+    soilt: { label: 'Soil temperature', needs: 'wisconet', controls: function () { return ['5', '10', '20', '50'].map(function (k) { return [k, WN_DEPTH[k][0], 'sd']; }); }, build: function () { return soilLayer('t'); } },   // v3.105.0
+    soilm: { label: 'Soil moisture', needs: 'wisconet', controls: function () { return ['5', '10'].map(function (k) { return [k, WN_DEPTH[k][0], 'md']; }); }, build: function () { return soilLayer('m'); } },
     cams: { label: 'Road cameras', needs: 'cams', build: function () { return camsLayer(); } },   // v3.89.0
     feels: { label: 'Feels like', slider: true, build: function () {   // v3.71.0: wind chill when it is cold, heat index when it is hot
       var v = obsLayer('Feels like (wind chill or heat index)', function (o, r) {
@@ -13480,7 +13530,7 @@ var REGMAP = (function () {
       n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
       n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
-      n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : Promise.resolve();
+      n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : Promise.resolve();
     return Promise.all([p, back]);
   }
 
@@ -13660,7 +13710,9 @@ var REGMAP = (function () {
       }
       octx.putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(off, 0, 0, W, H);
+      var clipTo = cfg.clip && geo && geo.states ? geo.states.filter(function (g0) { return g0.id === cfg.clip; }) : [];   // v3.105.0: a field held to one state (Wisconet)
+      if (clipTo.length) { try { ctx.save(); ctx.clip(new Path2D(pathFor(clipTo, proj))); ctx.drawImage(off, 0, 0, W, H); } catch (e) { ctx.drawImage(off, 0, 0, W, H); } ctx.restore(); }
+      else ctx.drawImage(off, 0, 0, W, H);
       if (!sea) { ctx.fillStyle = cfg.cat ? 'rgba(8,12,22,0.45)' : 'rgba(8,12,22,' + VEIL + ')'; ctx.fillRect(0, 0, W, H); }   // keeps white numerals readable (30% to v3.89; the numerals now carry a shadow)
     };
     ctx.save(); if (land) ctx.clip(land);

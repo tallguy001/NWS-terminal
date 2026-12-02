@@ -19,6 +19,9 @@ The scripts parse. The version number is the same in the four places a release w
 **The live cameras** (the Worker's `/api/livecams` code run in Node, with YouTube and the YouTube Data API played by the check; no network, no key, a second or two).
 Every camera names a known channel, has its own key and stream id, and sits in the United States. No camera takes another's stream: on a page holding every camera of its channel, each finds its own. A camera past the first page of its channel's Live tab is confirmed live by its own stream id in one Data API call, and is called off the air only when the API says so; with no key, or when the API refuses, it is "not checked", a note says why, and no answer carries the key. A whole first page costs no API call. A stream restarted under a new id is found by its title. The fault it guards against: in v3.102.0 YouTube's search was trusted to list every live stream on a channel, and it missed cameras past the first page (Boston and Maine Live's Boston cameras), which would have been called off the air; fixed in v3.103.0.
 
+**Wisconet** (the Worker's `/api/wisconet` code run in Node, with UW-Madison's API played by the check; no network, a second).
+The station list asks for 5-minute fields only (one 60-minute field in the list makes UW's API drop every 5-minute one without a word); test stations and stations silent for three hours are left out; a dew point not yet calculated falls back to the previous report; sensor faults (soil at -999, moisture of 7.2, humidity of 140, a dew point above the air) are blanked; one read serves everyone for five minutes; when UW is down the last good list is served, and with none a plain error. Added with the Current → Ground maps in v3.105.0. The test server answers `/api/wisconet` by running the site's own `_worker.js` for it, so the map checks draw the soil maps from live data.
+
 **Every map frame** (the app's own drawing code, run in a real browser against live NOAA data).
 All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame, and radar and satellite at several zooms, for a set of places chosen because their maps are crowded in the awkward corners. On each frame:
 
@@ -71,4 +74,5 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_app.cjs` | The app end to end |
 | `compare.cjs` | What changed between two builds |
 | `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |
-| `server.py` | A local stand-in for the live site, which fetches each piece of NOAA data once and keeps it for the run |
+| `check_wisconet.cjs` | The Wisconet route, offline |
+| `server.py` | A local stand-in for the live site, which fetches each piece of NOAA data once and keeps it for the run (and runs the site's own Worker for `/api/wisconet`) |
