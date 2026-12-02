@@ -18,7 +18,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nwst-livecams-'));
   const mod = path.join(tmp, 'worker.mjs');
-  fs.writeFileSync(mod, fs.readFileSync(path.join(root, '_worker.js'), 'utf8') + '\nexport { LIVECAMS, LIVE_CHANNELS, livePick, liveMem };\n');
+  fs.writeFileSync(mod, fs.readFileSync(path.join(root, '_worker.js'), 'utf8') + '\nexport { LIVECAMS, LIVE_CHANNELS, livePick, liveMem, avwxTrim };\n');
   const pages = {}, calls = { search: 0, videos: 0, ids: [] }, api = { mode: 'ok', live: new Set() };
   globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
   globalThis.fetch = async (u) => {
@@ -37,7 +37,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     throw new Error('unexpected request: ' + u.replace(/key=[^&]*/, 'key=…'));
   };
   const W = await import('file://' + mod);
-  const { LIVECAMS, LIVE_CHANNELS, livePick, liveMem } = W;
+  const { LIVECAMS, LIVE_CHANNELS, livePick, liveMem, avwxTrim } = W;
   const reset = () => { for (const k of Object.keys(liveMem)) delete liveMem[k]; calls.search = calls.videos = 0; calls.ids = []; api.mode = 'ok'; };
   const ask = async (lat, lon, r, env) => {
     const res = await W.default.fetch(new Request(`https://nws.test/api/livecams?lat=${lat}&lon=${lon}&r=${r}`, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), env, { waitUntil: (p) => p });
@@ -165,6 +165,15 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
       const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
       must(cam(d, 'ec-kc').live === true, 'the live build served the keyless reading: Kansas City came back live=' + cam(d, 'ec-kc').live);
     } finally { globalThis.caches.default = real; }
+  });
+
+  await check('AviationWX airport cameras: each listed camera keeps its airport, position and an api.aviationwx.org still; other hosts and maintenance airports are dropped (v3.107.0)', () => {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'avwx-bulk-sample.json'), 'utf8')), cams = avwxTrim(j);
+    const good = j.airports.filter((a) => !a.maintenance && a.id !== 'evil1').reduce((n, a) => n + a.webcams.length, 0);
+    must(cams.length === good, 'expected ' + good + ' cameras, got ' + cams.length);
+    must(cams.every((c) => /^https:\/\/api\.aviationwx\.org\//.test(c.img) && Number.isFinite(c.lat) && Number.isFinite(c.lon) && c.airport && /^[a-z0-9]+-\d+$/.test(c.id)), 'a camera is malformed: ' + JSON.stringify(cams[0]));
+    must(!cams.some((c) => /evil|maint1/.test(c.id + c.img)), 'a foreign image or a maintenance airport got through');
+    return cams.length + ' cameras';
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

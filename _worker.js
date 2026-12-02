@@ -7,11 +7,12 @@
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
    - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists)
+   - /api/avwxcams   AviationWX.org's airport weathercams, read through here because its JSON carries no CORS header (v3.107.0)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.106.0';
+const VERSION = '3.107.1';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -559,7 +560,7 @@ async function dotcams(request, env, ctx) {
    Channels that stream cameras around the clock: Tavern League of Railfans (railcams at venues in Wisconsin and Illinois),
    Hampton Beach - Official (two cameras on Hampton Beach, NH), Boston and Maine Live (cameras across New England) and, from v3.103.0,
    51 city cameras in 27 metro areas from 26 more channels, from v3.104.0 55 more from 33 more channels, from v3.105.0 49 more
-   of Boston and Maine Live's, and from v3.106.0 40 more from 19 more channels. A stream's video id changes whenever it is restarted
+   of Boston and Maine Live's, from v3.106.0 40 more from 19 more channels, and from v3.107.0 Salisbury Beach's two. A stream's video id changes whenever it is restarted
    (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
    channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
    YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
@@ -652,6 +653,7 @@ const LIVE_CHANNELS = {
   mokan: { id: 'UC4Nv2Ssy45CKx7XWnaUFexQ', name: 'MOKAN Railcams', url: 'https://www.youtube.com/channel/UC4Nv2Ssy45CKx7XWnaUFexQ', about: 'a Springfield railcam', kind: 'railcam' },   // v3.106.0
   shr: { id: 'UCJId-kbfsO5K4kU9cKE_TqA', name: 'Steel Highway Railcams', url: 'https://www.youtube.com/channel/UCJId-kbfsO5K4kU9cKE_TqA', about: 'Springfield railcams', kind: 'railcam' },   // v3.106.0
   bll: { id: 'UCuPitbTiTln7xvauj_DP-Bg', name: 'Branson Lake Lodge', url: 'https://www.youtube.com/channel/UCuPitbTiTln7xvauj_DP-Bg', about: 'a Table Rock Lake camera', kind: 'cam' },   // v3.106.0
+  sbp: { id: 'UC1sRvHkvcwUkVipMpCv2mjQ', name: 'Salisbury Beach Pavilion Cameras', url: 'https://www.youtube.com/channel/UC1sRvHkvcwUkVipMpCv2mjQ', about: 'Salisbury Beach cameras', kind: 'cam', also: true },   // v3.107.0
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
@@ -908,6 +910,9 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'ppa-fairchild-w', ch: 'ppa', venue: 'William R. Fairchild International Airport', title: 'Fairchild Airport, Port Angeles (west)', match: 'Fairchild', tag: 'Looking West', town: 'Port Angeles', st: 'WA', lat: 48.12101, lon: -123.50480, vid: 'xaZsifjEtws' },
   { key: 'mtspk-chair3', ch: 'mtspk', venue: 'Mt. Spokane, Chair 3', title: 'Mt. Spokane, Parkway Express (Chair 3)', match: 'Parkway Express', tag: 'Parkway Express', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'KSIuO1ITLlU' },
   { key: 'ocl-americana', ch: 'ocl', venue: 'Americana Hotel', title: 'Ocean City boardwalk at the Americana Hotel', match: 'Americana Hotel', tag: 'Americana Hotel', town: 'Ocean City', st: 'MD', lat: 38.34028, lon: -75.08048, vid: 'Snjh9Q1EGIY' },
+  // v3.107.0: Salisbury Beach, MA (the pavilion's two cameras, south and north), at the pavilion on Broadway (OpenStreetMap, 2 Dec 2026).
+  { key: 'sbp-south', ch: 'sbp', venue: 'Salisbury Beach Pavilion', title: 'Salisbury Beach, looking south', match: 'Camera South', tag: 'Camera South', town: 'Salisbury Beach', st: 'MA', lat: 42.84247, lon: -70.81656, vid: 'by7PwZvV_CU' },
+  { key: 'sbp-north', ch: 'sbp', venue: 'Salisbury Beach Pavilion', title: 'Salisbury Beach, looking north', match: 'Camera North', tag: 'Camera North', town: 'Salisbury Beach', st: 'MA', lat: 42.84247, lon: -70.81656, vid: '870YJO-cr_w' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
@@ -1052,6 +1057,56 @@ async function livecams(request, env, ctx) {
     if (unmatched.length < 40 && !unmatched.some((u) => u.vid === x.vid)) unmatched.push({ ch, vid: x.vid, title: String(x.title).slice(0, 160), channel: LIVE_CHANNELS[ch].name, channelUrl: LIVE_CHANNELS[ch].url + '/streams' });
   }
   return json({ radiusKm: r, total: cams.length, cams, notes: [...new Set(notes)], unmatched }, 200, NS);
+}
+
+/* ---- AviationWX.org airport weathercams (v3.107.0) ----
+   Its free public API (no key) lists every camera with its latest frame's address in one call. The JSON has no CORS header, so the
+   app reads it here; the images themselves are loaded by the viewer straight from api.aviationwx.org (they carry CORS and are public).
+   Anonymous use is 50 requests a minute and 2,000 a day per IP, shared by everything leaving the same address, so the list is read at
+   most once in ten minutes and kept, and the last good list is served when AviationWX does not answer. Attribution is required:
+   "Weather data from AviationWX.org". */
+const AVWX_KEEP_MS = 10 * 60000;
+let avwxMem = null;   // { at, cams }
+function avwxTrim(j) {
+  const out = [], img = (u) => { try { const x = new URL(String(u || '')); return x.protocol === 'https:' && x.hostname === 'api.aviationwx.org' ? x.href : ''; } catch { return ''; } };
+  for (const a of (j && Array.isArray(j.airports) ? j.airports : [])) {
+    if (!a || a.maintenance || !Number.isFinite(+a.lat) || !Number.isFinite(+a.lon)) continue;
+    const ident = String(a.faa || a.icao || a.id || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8), name = String(a.name || ident).slice(0, 80);
+    let page = ''; try { const u = new URL(String(a.url || '')); if (u.protocol === 'https:' && /(^|\.)aviationwx\.org$/.test(u.hostname)) page = u.href; } catch { /* none */ }
+    for (const w of (Array.isArray(a.webcams) ? a.webcams : [])) {
+      const v = (w.images || []).find((i) => i && String(i.variant) === '720' && i.format === 'jpg'), u = img(v && v.url) || img(w.image_url);
+      if (!u) continue;
+      const dir = String(w.name || '').replace(new RegExp('^' + ident + '\\s*-\\s*', 'i'), '').slice(0, 60);
+      out.push({ id: String(a.id || ident).toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + (Number(w.index) || 0), airport: name, ident, lat: +a.lat, lon: +a.lon, dir, img: u, page,
+                 heading: Number.isFinite(Number(w.approximate_heading)) && w.approximate_heading !== null ? Number(w.approximate_heading) : null,
+                 operator: String(w.operator || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), at: String(w.captured_at_iso || '').slice(0, 30) });
+    }
+  }
+  return out;
+}
+async function avwxcams(request, env, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
+  if (!isSameOriginRead(request)) return json({ error: 'This route only answers the app itself.' }, 401, NS);
+  if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
+  const now = Date.now();
+  if (avwxMem && now - avwxMem.at < AVWX_KEEP_MS) return json({ at: new Date(avwxMem.at).toISOString(), cams: avwxMem.cams, attribution: 'Weather data from AviationWX.org' }, 200, NS);
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/avwxcams');
+  const hit = cache ? await cache.match(cacheKey) : null;
+  if (hit) { try { const at = Number(hit.headers.get('X-Fetched-At')) || 0, cams = await hit.json(); if (Array.isArray(cams) && now - at < AVWX_KEEP_MS) { avwxMem = { at, cams }; return json({ at: new Date(at).toISOString(), cams, attribution: 'Weather data from AviationWX.org' }, 200, NS); } } catch { /* read it fresh */ } }
+  let cams;
+  try {
+    const res = await fetch('https://api.aviationwx.org/v1/weathercam/bulk', { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    if (!res.ok) throw new Error('AviationWX answered ' + res.status);
+    cams = avwxTrim(await res.json());
+    if (!cams.length) throw new Error('AviationWX listed no cameras');
+  } catch (err) {
+    if (avwxMem) return json({ at: new Date(avwxMem.at).toISOString(), cams: avwxMem.cams, kept: true, attribution: 'Weather data from AviationWX.org' }, 200, NS);
+    return json({ error: 'AviationWX airport cameras are unavailable (' + String(err && err.message || 'no answer').slice(0, 60) + ').' }, 502, NS);
+  }
+  avwxMem = { at: now, cams };
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(cams), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'X-Fetched-At': String(now) } })));
+  return json({ at: new Date(now).toISOString(), cams, attribution: 'Weather data from AviationWX.org' }, 200, NS);
 }
 
 /* ---- Wisconsin 511 winter road conditions (v3.71.0) ----
@@ -1687,6 +1742,10 @@ export default {
     if (path === '/api/livecams') {   // v3.100.0
       try { return await livecams(request, env, ctx); }
       catch (err) { return json({ error: 'Live camera request failed.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
+    }
+    if (path === '/api/avwxcams') {   // v3.107.0
+      try { return await avwxcams(request, env, ctx); }
+      catch (err) { return json({ error: 'AviationWX airport cameras are unavailable.' }, 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/dotcams') {   // v3.86.0
       try { return await dotcams(request, env, ctx); }

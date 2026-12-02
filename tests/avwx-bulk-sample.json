@@ -1,0 +1,351 @@
+{
+"success": true,
+"meta": {
+"api_version": "1",
+"request_time": "2026-12-02T21:30:05+00:00",
+"attribution": "Weather data from AviationWX.org",
+"timestamp_timezone": "UTC",
+"total": 54,
+"webcam_count": 113,
+"coordinate_system": "WGS84"
+},
+"airports": [
+{
+"id": "02id",
+"name": "Morgan Ranch Airport",
+"icao": null,
+"iata": null,
+"faa": "02ID",
+"lat": 44.55117,
+"lon": -115.30583,
+"elevation_ft": 5634,
+"country": "US",
+"country_name": "United States of America",
+"region": "US-ID",
+"region_name": "Idaho",
+"timezone": "America/Boise",
+"magnetic_declination": 12.500342668682874,
+"maintenance": false,
+"limited_availability": true,
+"unlisted": false,
+"has_weather": true,
+"has_webcams": true,
+"webcam_count": 2,
+"url": "https://02id.aviationwx.org/",
+"webcams": [
+{
+"index": 0,
+"name": "02ID - North",
+"image_url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image",
+"refresh_seconds": 60,
+"captured_at": 1796246736,
+"captured_at_iso": "2026-12-02T21:25:36+00:00",
+"approximate_heading": 0,
+"operator": "aviationwx",
+"images": [
+{
+"variant": "original",
+"height": null,
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image",
+"format": "jpg"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image?size=1080"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image?fmt=webp&size=1080"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image?size=720"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image?fmt=webp&size=720"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image?size=360"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/image?fmt=webp&size=360"
+}
+],
+"history_enabled": true,
+"history_url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/history"
+},
+{
+"index": 1,
+"name": "02ID - South",
+"image_url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image",
+"refresh_seconds": 60,
+"captured_at": 1796246735,
+"captured_at_iso": "2026-12-02T21:25:35+00:00",
+"approximate_heading": 180,
+"operator": "aviationwx",
+"images": [
+{
+"variant": "original",
+"height": null,
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image",
+"format": "jpg"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image?size=1080"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image?fmt=webp&size=1080"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image?size=720"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image?fmt=webp&size=720"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image?size=360"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/image?fmt=webp&size=360"
+}
+],
+"history_enabled": true,
+"history_url": "https://api.aviationwx.org/v1/airports/02id/webcams/1/history"
+}
+]
+},
+{
+"id": "05s",
+"name": "Vernonia Municipal Airport",
+"icao": null,
+"iata": null,
+"faa": "05S",
+"lat": 45.852106,
+"lon": -123.242869,
+"elevation_ft": 650,
+"country": "US",
+"country_name": "United States of America",
+"region": "US-OR",
+"region_name": "Oregon",
+"timezone": "America/Los_Angeles",
+"magnetic_declination": 14.624906748686987,
+"maintenance": false,
+"limited_availability": false,
+"unlisted": false,
+"has_weather": true,
+"has_webcams": true,
+"webcam_count": 1,
+"url": "https://05s.aviationwx.org/",
+"webcams": [
+{
+"index": 0,
+"name": "05S - North",
+"image_url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image",
+"refresh_seconds": 60,
+"captured_at": 1796246921,
+"captured_at_iso": "2026-12-02T21:28:41+00:00",
+"approximate_heading": 0,
+"operator": "aviationwx",
+"images": [
+{
+"variant": "original",
+"height": null,
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image",
+"format": "jpg"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?size=1080"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?fmt=webp&size=1080"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?size=720"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?fmt=webp&size=720"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?size=360"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?fmt=webp&size=360"
+}
+],
+"history_enabled": true,
+"history_url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/history"
+}
+]
+},
+{
+"id": "evil1",
+"name": "Morgan Ranch Airport",
+"icao": null,
+"iata": null,
+"faa": "02ID",
+"lat": 44.55117,
+"lon": -115.30583,
+"elevation_ft": 5634,
+"country": "US",
+"country_name": "United States of America",
+"region": "US-ID",
+"region_name": "Idaho",
+"timezone": "America/Boise",
+"magnetic_declination": 12.500342668682874,
+"maintenance": false,
+"limited_availability": true,
+"unlisted": false,
+"has_weather": true,
+"has_webcams": true,
+"webcam_count": 2,
+"url": "https://02id.aviationwx.org/",
+"webcams": [
+{
+"index": 0,
+"name": "02ID - North",
+"image_url": "https://evil.example/x.jpg",
+"refresh_seconds": 60,
+"captured_at": 1796246736,
+"captured_at_iso": "2026-12-02T21:25:36+00:00",
+"approximate_heading": 0,
+"operator": "aviationwx",
+"images": [],
+"history_enabled": true,
+"history_url": "https://api.aviationwx.org/v1/airports/02id/webcams/0/history"
+}
+]
+},
+{
+"id": "maint1",
+"name": "Vernonia Municipal Airport",
+"icao": null,
+"iata": null,
+"faa": "05S",
+"lat": 45.852106,
+"lon": -123.242869,
+"elevation_ft": 650,
+"country": "US",
+"country_name": "United States of America",
+"region": "US-OR",
+"region_name": "Oregon",
+"timezone": "America/Los_Angeles",
+"magnetic_declination": 14.624906748686987,
+"maintenance": true,
+"limited_availability": false,
+"unlisted": false,
+"has_weather": true,
+"has_webcams": true,
+"webcam_count": 1,
+"url": "https://05s.aviationwx.org/",
+"webcams": [
+{
+"index": 0,
+"name": "05S - North",
+"image_url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image",
+"refresh_seconds": 60,
+"captured_at": 1796246921,
+"captured_at_iso": "2026-12-02T21:28:41+00:00",
+"approximate_heading": 0,
+"operator": "aviationwx",
+"images": [
+{
+"variant": "original",
+"height": null,
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image",
+"format": "jpg"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?size=1080"
+},
+{
+"variant": "1080",
+"height": 1080,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?fmt=webp&size=1080"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?size=720"
+},
+{
+"variant": "720",
+"height": 720,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?fmt=webp&size=720"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "jpg",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?size=360"
+},
+{
+"variant": "360",
+"height": 360,
+"format": "webp",
+"url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/image?fmt=webp&size=360"
+}
+],
+"history_enabled": true,
+"history_url": "https://api.aviationwx.org/v1/airports/05s/webcams/0/history"
+}
+]
+}
+]
+}
