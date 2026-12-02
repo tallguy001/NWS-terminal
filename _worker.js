@@ -11,7 +11,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.105.1';
+const VERSION = '3.106.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -558,8 +558,8 @@ async function dotcams(request, env, ctx) {
 /* ---- Live-streamed cameras on YouTube (v3.100.0; Hampton Beach and Boston and Maine Live added in v3.101.0) ----
    Channels that stream cameras around the clock: Tavern League of Railfans (railcams at venues in Wisconsin and Illinois),
    Hampton Beach - Official (two cameras on Hampton Beach, NH), Boston and Maine Live (cameras across New England) and, from v3.103.0,
-   51 city cameras in 27 metro areas from 26 more channels, from v3.104.0 55 more from 33 more channels, and from v3.105.0 49 more
-   of Boston and Maine Live's. A stream's video id changes whenever it is restarted
+   51 city cameras in 27 metro areas from 26 more channels, from v3.104.0 55 more from 33 more channels, from v3.105.0 49 more
+   of Boston and Maine Live's, and from v3.106.0 40 more from 19 more channels. A stream's video id changes whenever it is restarted
    (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
    channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
    YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
@@ -569,27 +569,27 @@ async function dotcams(request, env, ctx) {
    OpenStreetMap (Nominatim) on 1 December 2026. A new camera on a channel is listed under "unmatched" until it is added here. */
 const LIVE_KEEP_MS = 15 * 60000, LIVE_RETRY_MS = 2 * 60000, liveMem = {};
 const LIVE_CHANNELS = {
-  tlr: { id: 'UCzXQtf59x5F93X8NAUfx1Vw', name: 'Tavern League of Railfans', url: 'https://www.youtube.com/@TavernLeagueOfRailfans', about: 'railcams, each hosted by the business it is named for', kind: 'railcam' },
-  hbo: { id: 'UCztcSr39dluY_X0U7Nu2C7A', name: 'Hampton Beach - Official', url: 'https://www.youtube.com/@HamptonNHBeach', about: 'cameras on Hampton Beach, NH', kind: 'webcam' },
-  bml: { id: 'UC8gbWbcNNyb5-NIXvFklkOA', name: 'Boston and Maine Live', url: 'https://www.youtube.com/@bostonandmainelive', about: 'webcams across New England', kind: 'webcam' },
+  tlr: { id: 'UCzXQtf59x5F93X8NAUfx1Vw', name: 'Tavern League of Railfans', url: 'https://www.youtube.com/@TavernLeagueOfRailfans', about: 'railcams, each hosted by the business it is named for', kind: 'railcam', also: true },
+  hbo: { id: 'UCztcSr39dluY_X0U7Nu2C7A', name: 'Hampton Beach - Official', url: 'https://www.youtube.com/@HamptonNHBeach', about: 'cameras on Hampton Beach, NH', kind: 'webcam', also: true },
+  bml: { id: 'UC8gbWbcNNyb5-NIXvFklkOA', name: 'Boston and Maine Live', url: 'https://www.youtube.com/@bostonandmainelive', about: 'webcams across New England', kind: 'webcam', also: true },
   // v3.103.0: city cameras, from the operator's own channel (camera networks, TV stations, cities, universities, venues); 24/7 news, walking tours, one-off events, restreams of others' cameras and street cameras pointed at people's lives are left out
   ec: { id: 'UC6qrG3W8SMK0jior2olka3g', name: 'EarthCam', url: 'https://www.youtube.com/@EarthCam', about: 'city and landmark cameras', kind: 'cam' },
   etv: { id: 'UCRuyAVeVd7oUwh0LWmxxBBQ', name: 'earthTV', url: 'https://www.youtube.com/channel/UCRuyAVeVd7oUwh0LWmxxBBQ', about: 'landmark cameras', kind: 'cam' },
-  mke: { id: 'UCgWmWt_zIBk-X4sCk8fgANA', name: 'MKElivecam', url: 'https://www.youtube.com/channel/UCgWmWt_zIBk-X4sCk8fgANA', about: 'MKE.com cameras over downtown Milwaukee', kind: 'cam' },
+  mke: { id: 'UCgWmWt_zIBk-X4sCk8fgANA', name: 'MKElivecam', url: 'https://www.youtube.com/channel/UCgWmWt_zIBk-X4sCk8fgANA', about: 'MKE.com cameras over downtown Milwaukee', kind: 'cam', also: true },
   axmw: { id: 'UCk27XZ4bnNTtZKz2urL1HmQ', name: 'Axis Midwest Tech Channel', url: 'https://www.youtube.com/channel/UCk27XZ4bnNTtZKz2urL1HmQ', about: 'Axis Communications rooftop cameras', kind: 'cam' },
   axsc: { id: 'UCdiPSngCBBo_6DBbj7oWNow', name: 'Axis Experience Center South Central', url: 'https://www.youtube.com/channel/UCdiPSngCBBo_6DBbj7oWNow', about: 'an Axis Communications rooftop camera', kind: 'cam' },
   camst: { id: 'UCs8QCDKYww0gFmZkJ3JHiBQ', name: 'CamStreamer', url: 'https://www.youtube.com/channel/UCs8QCDKYww0gFmZkJ3JHiBQ', about: 'Axis Experience Center cameras', kind: 'cam' },
   tp: { id: 'UCegzBUd6-PYoO_v7gjJgufg', name: 'Teleport.camera', url: 'https://www.youtube.com/channel/UCegzBUd6-PYoO_v7gjJgufg', about: 'hotel and beach cameras', kind: 'cam' },
   abc7sf: { id: 'UCYUbNjkuE4lsr2v1Id2O1oA', name: 'ABC7 News Bay Area', url: 'https://www.youtube.com/channel/UCYUbNjkuE4lsr2v1Id2O1oA', about: 'station cameras', kind: 'cam' },
   stl: { id: 'UCrtIIVfi-5tMlVXdMDzOMUA', name: 'StreamTime Live', url: 'https://www.youtube.com/channel/UCrtIIVfi-5tMlVXdMDzOMUA', about: 'waterfront cameras', kind: 'cam' },
-  uw: { id: 'UCHZoP1Jy-g_h3sqzScrOEwQ', name: 'UW Video', url: 'https://www.youtube.com/channel/UCHZoP1Jy-g_h3sqzScrOEwQ', about: 'University of Washington cameras', kind: 'cam' },
+  uw: { id: 'UCHZoP1Jy-g_h3sqzScrOEwQ', name: 'UW Video', url: 'https://www.youtube.com/channel/UCHZoP1Jy-g_h3sqzScrOEwQ', about: 'University of Washington cameras', kind: 'cam', also: true },
   ptz: { id: 'UCG8-xn6zUbEqmqlnsvrD33Q', name: 'PTZtv', url: 'https://www.youtube.com/channel/UCG8-xn6zUbEqmqlnsvrD33Q', about: 'port and beach cameras', kind: 'cam' },
   hwd: { id: 'UCVtTjaaajzCaWsMxHBmTIsA', name: 'City of Hollywood', url: 'https://www.youtube.com/channel/UCVtTjaaajzCaWsMxHBmTIsA', about: 'the city’s beach camera', kind: 'cam' },
   lvc: { id: 'UCCs9Fy2QlMXah1JPxRs9Xdw', name: 'City of Las Vegas TV', url: 'https://www.youtube.com/channel/UCCs9Fy2QlMXah1JPxRs9Xdw', about: 'the city’s rooftop camera', kind: 'cam' },
   las: { id: 'UCYDCnc3YBEqxfuhvQ4rxqSA', name: 'LAS Vegas Airport LIVE', url: 'https://www.youtube.com/channel/UCYDCnc3YBEqxfuhvQ4rxqSA', about: 'an airport camera', kind: 'cam' },
   wsmv: { id: 'UCW3Vc0gEOccJrQC-a25nGdg', name: 'WSMV 4 Nashville', url: 'https://www.youtube.com/channel/UCW3Vc0gEOccJrQC-a25nGdg', about: 'station cameras', kind: 'cam' },
   onb: { id: 'UCWowQG7UH7CL50ihuJP_J1w', name: 'On Broadway (Nashville)', url: 'https://www.youtube.com/channel/UCWowQG7UH7CL50ihuJP_J1w', about: 'a Lower Broadway camera', kind: 'cam' },
-  sdwc: { id: 'UC88QpAaX8sdqm1fWYSjzbSQ', name: 'San Diego Web Cam', url: 'https://www.youtube.com/channel/UC88QpAaX8sdqm1fWYSjzbSQ', about: 'bay cameras', kind: 'cam' },
+  sdwc: { id: 'UC88QpAaX8sdqm1fWYSjzbSQ', name: 'San Diego Web Cam', url: 'https://www.youtube.com/channel/UC88QpAaX8sdqm1fWYSjzbSQ', about: 'bay cameras', kind: 'cam', also: true },
   abc13: { id: 'UCDmNmxF3ZVMeGyvWE9tOqPQ', name: 'ABC13 Houston', url: 'https://www.youtube.com/channel/UCDmNmxF3ZVMeGyvWE9tOqPQ', about: 'station cameras', kind: 'cam' },
   boesen: { id: 'UCPQHImqkYaf7h3PzfQI9OmA', name: 'Boesen Law', url: 'https://www.youtube.com/channel/UCPQHImqkYaf7h3PzfQI9OmA', about: 'a downtown Denver camera', kind: 'cam' },
   gdyr: { id: 'UCSs1bHCZJ24SIsXnuTeeQOw', name: 'City of Goodyear', url: 'https://www.youtube.com/channel/UCSs1bHCZJ24SIsXnuTeeQOw', about: 'the city’s camera', kind: 'cam' },
@@ -600,10 +600,10 @@ const LIVE_CHANNELS = {
   pcw: { id: 'UC23g3NTQJs7sKaBRxeGyDPw', name: 'Portland’s CW', url: 'https://www.youtube.com/channel/UC23g3NTQJs7sKaBRxeGyDPw', about: 'a camera on KOIN Tower', kind: 'cam' },
   ut: { id: 'UCHhQ_iPVCxf_4_wa6YKeoYA', name: 'UTampa Video Channel', url: 'https://www.youtube.com/channel/UCHhQ_iPVCxf_4_wa6YKeoYA', about: 'a University of Tampa camera', kind: 'cam' },
   // v3.104.0: more cities (Wisconsin, Duluth, Buffalo, Cincinnati, Dayton, Raleigh, Charleston, Key West, Honolulu, Reno and others), chosen the same way
-  dhc: { id: 'UCzkaQrI9-nSv373EvK5p0SQ', name: 'Duluth Harbor Cam', url: 'https://www.youtube.com/channel/UCzkaQrI9-nSv373EvK5p0SQ', about: 'harbor and city cameras in Duluth and Superior', kind: 'cam' },
-  neenah: { id: 'UCt1-zxvKU4YKAqyazdcJEow', name: 'City of Neenah', url: 'https://www.youtube.com/channel/UCt1-zxvKU4YKAqyazdcJEow', about: 'the city’s cameras', kind: 'cam' },
-  vsheb: { id: 'UCidgJyUlJHtDx9i-E1ym60g', name: 'Visit Sheboygan', url: 'https://www.youtube.com/channel/UCidgJyUlJHtDx9i-E1ym60g', about: 'lakefront cameras', kind: 'cam' },
-  sbay: { id: 'UCHYDlYVS0Lb8M7WCMAlNp4g', name: 'Sturgeon Bay', url: 'https://www.youtube.com/channel/UCHYDlYVS0Lb8M7WCMAlNp4g', about: 'cameras on the Door County Maritime Museum', kind: 'cam' },
+  dhc: { id: 'UCzkaQrI9-nSv373EvK5p0SQ', name: 'Duluth Harbor Cam', url: 'https://www.youtube.com/channel/UCzkaQrI9-nSv373EvK5p0SQ', about: 'harbor and city cameras in Duluth and Superior', kind: 'cam', also: true },
+  neenah: { id: 'UCt1-zxvKU4YKAqyazdcJEow', name: 'City of Neenah', url: 'https://www.youtube.com/channel/UCt1-zxvKU4YKAqyazdcJEow', about: 'the city’s cameras', kind: 'cam', also: true },
+  vsheb: { id: 'UCidgJyUlJHtDx9i-E1ym60g', name: 'Visit Sheboygan', url: 'https://www.youtube.com/channel/UCidgJyUlJHtDx9i-E1ym60g', about: 'lakefront cameras', kind: 'cam', also: true },
+  sbay: { id: 'UCHYDlYVS0Lb8M7WCMAlNp4g', name: 'Sturgeon Bay', url: 'https://www.youtube.com/channel/UCHYDlYVS0Lb8M7WCMAlNp4g', about: 'cameras on the Door County Maritime Museum', kind: 'cam', also: true },
   fr24: { id: 'UCcGI_kXwKl_QhyW9jK_8gIA', name: 'Flightradar24', url: 'https://www.youtube.com/channel/UCcGI_kXwKl_QhyW9jK_8gIA', about: 'airport cameras', kind: 'cam' },
   corpx: { id: 'UChuXpVaax2jRcmmGKvJ_cWA', name: 'Corporex Companies', url: 'https://www.youtube.com/channel/UChuXpVaax2jRcmmGKvJ_cWA', about: 'a camera on the Cincinnati skyline', kind: 'cam' },
   wdtn: { id: 'UC659PRLT5K2h7QBLN2Q6Iaw', name: 'WDTN 2 News', url: 'https://www.youtube.com/channel/UC659PRLT5K2h7QBLN2Q6Iaw', about: 'a downtown Dayton camera', kind: 'cam' },
@@ -615,10 +615,10 @@ const LIVE_CHANNELS = {
   ncsu: { id: 'UCpyvIHANW0AIb1BvBLGjorw', name: 'NC State Security Applications', url: 'https://www.youtube.com/channel/UCpyvIHANW0AIb1BvBLGjorw', about: 'NC State campus cameras', kind: 'cam' },
   cary: { id: 'UCFO7o7pWJ05YPZH6-T0hiyw', name: 'Town of Cary', url: 'https://www.youtube.com/channel/UCFO7o7pWJ05YPZH6-T0hiyw', about: 'a downtown camera', kind: 'cam' },
   apex: { id: 'UCqXHHT3ybdTRXMEWuDmtamQ', name: 'Town of Apex', url: 'https://www.youtube.com/channel/UCqXHHT3ybdTRXMEWuDmtamQ', about: 'a downtown camera', kind: 'cam' },
-  cofc: { id: 'UC7uz5eStbaIddGGvNUxiP1Q', name: 'College of Charleston', url: 'https://www.youtube.com/channel/UC7uz5eStbaIddGGvNUxiP1Q', about: 'campus cameras', kind: 'cam' },
+  cofc: { id: 'UC7uz5eStbaIddGGvNUxiP1Q', name: 'College of Charleston', url: 'https://www.youtube.com/channel/UC7uz5eStbaIddGGvNUxiP1Q', about: 'campus cameras', kind: 'cam', also: true },
   mbt: { id: 'UC_fclmrAMo6eXyXCZ9LILew', name: 'Myrtle Beach Today', url: 'https://www.youtube.com/channel/UC_fclmrAMo6eXyXCZ9LILew', about: 'beach cameras', kind: 'cam' },
   s911: { id: 'UCGG6iTf5eFcFY0OeIyjfbVQ', name: '911 Surf Report', url: 'https://www.youtube.com/channel/UCGG6iTf5eFcFY0OeIyjfbVQ', about: 'beach cameras', kind: 'cam' },
-  ssa: { id: 'UCznXKvxj3U1dEQDprXBmlQA', name: 'See St. Augustine', url: 'https://www.youtube.com/channel/UCznXKvxj3U1dEQDprXBmlQA', about: 'cameras across St. Augustine', kind: 'cam' },
+  ssa: { id: 'UCznXKvxj3U1dEQDprXBmlQA', name: 'See St. Augustine', url: 'https://www.youtube.com/channel/UCznXKvxj3U1dEQDprXBmlQA', about: 'cameras across St. Augustine', kind: 'cam', also: true },
   wghf: { id: 'UCYCVwMuFBia4usSBbFj2Ycg', name: 'Winter Garden Heritage Foundation', url: 'https://www.youtube.com/channel/UCYCVwMuFBia4usSBbFj2Ycg', about: 'a downtown camera', kind: 'cam' },
   fktv: { id: 'UC_JkC_sNaRfTrbRw9_b2QoA', name: 'FloridaKeysTV', url: 'https://www.youtube.com/channel/UC_JkC_sNaRfTrbRw9_b2QoA', about: 'Florida Keys cameras', kind: 'cam' },
   pim: { id: 'UClcrEBzk8rQWpLhbBu1RLqQ', name: 'Progressive Integrated Marketing', url: 'https://www.youtube.com/channel/UClcrEBzk8rQWpLhbBu1RLqQ', about: 'Key West cameras', kind: 'cam' },
@@ -633,6 +633,25 @@ const LIVE_CHANNELS = {
   tls: { id: 'UCCG1RLmUI06JnYlt08bh7Mw', name: 'Tucson Live Stream', url: 'https://www.youtube.com/channel/UCCG1RLmUI06JnYlt08bh7Mw', about: 'downtown Tucson cameras', kind: 'cam' },
   phl: { id: 'UCefcZWd7iNbBwydSPCOlOTw', name: 'Portland Head Light', url: 'https://www.youtube.com/channel/UCefcZWd7iNbBwydSPCOlOTw', about: 'a camera on Casco Bay', kind: 'cam' },
   lpfa: { id: 'UCMMBk7t5_yJ03OWwHdGTWOw', name: 'Lorain Port and Finance Authority', url: 'https://www.youtube.com/channel/UCMMBk7t5_yJ03OWwHdGTWOw', about: 'harbor cameras', kind: 'cam' },
+  uiuc: { id: 'UCzq2rnoZ4iC-30wYZkqRrGw', name: 'University of Illinois Urbana-Champaign', url: 'https://www.youtube.com/channel/UCzq2rnoZ4iC-30wYZkqRrGw', about: 'campus cameras', kind: 'cam', also: true },   // v3.106.0
+  jdfc: { id: 'UCjJ007OIJGw5A54sfi94cwQ', name: 'Juan De Fuca Cottages', url: 'https://www.youtube.com/channel/UCjJ007OIJGw5A54sfi94cwQ', about: 'a Dungeness Bay camera', kind: 'cam' },   // v3.106.0
+  jdfe: { id: 'UC-kXjkspfh8H_ZttXUt5BnQ', name: 'Juan de Fuca Cottages (east camera)', url: 'https://www.youtube.com/channel/UC-kXjkspfh8H_ZttXUt5BnQ', about: 'a Dungeness Bay camera', kind: 'cam' },   // v3.106.0
+  ppa: { id: 'UCGdN7euhQIEeA8F0iX-E5bQ', name: 'Port of Port Angeles', url: 'https://www.youtube.com/channel/UCGdN7euhQIEeA8F0iX-E5bQ', about: 'harbor and marina cameras', kind: 'cam', also: true },   // v3.106.0
+  wala: { id: 'UC_B1lpgj2DH_wO8T1jJnSYA', name: 'FOX10 News (Mobile)', url: 'https://www.youtube.com/channel/UC_B1lpgj2DH_wO8T1jJnSYA', about: 'a Mississippi Coast camera', kind: 'cam' },   // v3.106.0
+  biloxi: { id: 'UCoA1QcioL4aGra1fPQ6wlGg', name: 'City of Biloxi', url: 'https://www.youtube.com/channel/UCoA1QcioL4aGra1fPQ6wlGg', about: 'the city’s lighthouse camera', kind: 'cam' },   // v3.106.0
+  garjen: { id: 'UCwh2Zhuyqstd78pbPiNRe4w', name: 'GarJen Technologies', url: 'https://www.youtube.com/channel/UCwh2Zhuyqstd78pbPiNRe4w', about: 'a Flint weather camera', kind: 'cam' },   // v3.106.0
+  mwn: { id: 'UCa9pRBA9OAxj0gPOOX_Xjow', name: 'Michigan Weather Network', url: 'https://www.youtube.com/channel/UCa9pRBA9OAxj0gPOOX_Xjow', about: 'a Burton camera', kind: 'cam' },   // v3.106.0
+  warton: { id: 'UCm4RqHlrmcdGCArzxSJpB9A', name: 'Rick Warton', url: 'https://www.youtube.com/channel/UCm4RqHlrmcdGCArzxSJpB9A', about: 'a Pflugerville weather camera', kind: 'cam' },   // v3.106.0
+  vrf: { id: 'UCOIkT9bq-1N2BvrsBjhNlag', name: 'Virtual Railfan', url: 'https://www.youtube.com/channel/UCOIkT9bq-1N2BvrsBjhNlag', about: 'railcams', kind: 'railcam' },   // v3.106.0
+  mtspk: { id: 'UC5SGIeFEOa6YIOl3lThEzKA', name: 'Mt. Spokane Ski & Snowboard Park', url: 'https://www.youtube.com/channel/UC5SGIeFEOa6YIOl3lThEzKA', about: 'ski-area cameras', kind: 'cam', also: true },   // v3.106.0
+  corskie: { id: 'UCV3XQHHmxN0i5KmJp4zw8SQ', name: 'Corskie House Lakeside Suites', url: 'https://www.youtube.com/channel/UCV3XQHHmxN0i5KmJp4zw8SQ', about: 'a Lake Coeur d’Alene camera', kind: 'cam' },   // v3.106.0
+  ocl: { id: 'UCaInTXiabNlYe1zreHafFvA', name: 'Ocean City Live', url: 'https://www.youtube.com/channel/UCaInTXiabNlYe1zreHafFvA', about: 'Ocean City, MD cameras', kind: 'cam', also: true },   // v3.106.0
+  cib: { id: 'UCaB5aGiO7SXlksQrt18CWVA', name: 'Comfort Inn Boardwalk', url: 'https://www.youtube.com/channel/UCaB5aGiO7SXlksQrt18CWVA', about: 'an Ocean City, MD beach camera', kind: 'cam' },   // v3.106.0
+  ginn: { id: 'UC-szBTOZqw5cvTbOtgwy7KA', name: 'Jim Ginn (AtTheShore.com)', url: 'https://www.youtube.com/channel/UC-szBTOZqw5cvTbOtgwy7KA', about: 'Ocean City, NJ cameras', kind: 'cam', also: true },   // v3.106.0
+  owx: { id: 'UC51Pk4e13b9ICMb6Obo6fpg', name: 'The Ozarks Weather Network', url: 'https://www.youtube.com/channel/UC51Pk4e13b9ICMb6Obo6fpg', about: 'a Hollister weather camera', kind: 'cam' },   // v3.106.0
+  mokan: { id: 'UC4Nv2Ssy45CKx7XWnaUFexQ', name: 'MOKAN Railcams', url: 'https://www.youtube.com/channel/UC4Nv2Ssy45CKx7XWnaUFexQ', about: 'a Springfield railcam', kind: 'railcam' },   // v3.106.0
+  shr: { id: 'UCJId-kbfsO5K4kU9cKE_TqA', name: 'Steel Highway Railcams', url: 'https://www.youtube.com/channel/UCJId-kbfsO5K4kU9cKE_TqA', about: 'Springfield railcams', kind: 'railcam' },   // v3.106.0
+  bll: { id: 'UCuPitbTiTln7xvauj_DP-Bg', name: 'Branson Lake Lodge', url: 'https://www.youtube.com/channel/UCuPitbTiTln7xvauj_DP-Bg', about: 'a Table Rock Lake camera', kind: 'cam' },   // v3.106.0
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
@@ -841,6 +860,54 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'bml-kingpine-base', ch: 'bml', venue: 'King Pine Ski Area', title: 'King Pine base', match: 'King Pine Base', tag: 'King Pine Base', town: 'Madison', st: 'NH', lat: 43.86824, lon: -71.08938, vid: '9Ah3utsQXkQ' },
   { key: 'bml-thompsonspoint', ch: 'bml', venue: 'Thompson’s Point', title: 'Thompson’s Point rink, Portland', match: 'Point Rink', tag: 'Point Rink', town: 'Portland', st: 'ME', lat: 43.65148, lon: -70.29213, vid: 'L5PXjssNFqc' },
   { key: 'bml-yorkharbor', ch: 'bml', venue: 'Stage Neck Inn', title: 'York Harbor Beach', match: 'York Harbor Beach', tag: 'York Harbor Beach', town: 'York Harbor', st: 'ME', lat: 43.13093, lon: -70.63855, vid: 'catvjIWNrZg' },
+  // v3.106.0: public YouTube cameras in or near 10 cities of FOX 10 Phoenix's "Webcams around the world" that had none (its own feeds are
+  // Weather Vision's, not on YouTube): Champaign-Urbana, Sequim and Port Angeles, Biloxi and D'Iberville (Gulfport), Flint, Pflugerville
+  // (Austin), Spokane and Mt. Spokane, Harrison (Coeur d'Alene), Ocean City MD and NJ, Springfield, Hollister and Table Rock Lake (Ozark),
+  // and Fort Worth. Each is its owner's own stream (no re-streams) and matches only by its own label. Positions: the venue each stream
+  // names, geocoded with OpenStreetMap (Nominatim) on 2 December 2026; the city where no spot is published (Burton, Springfield's
+  // Thayer North cam, Hollister, Harrison), Dungeness for the Juan de Fuca cottages, Table Rock Dam for the lake, the Mt. Spokane summit
+  // for its eight ski-area cameras. Four (Fairchild Airport east and west, Mt. Spokane's Chair 3, the Americana Hotel) were found by the
+  // "Also live" list of the preview build.
+  { key: 'uiuc-quad', ch: 'uiuc', venue: 'Main Quad', title: 'Main Quad, University of Illinois', match: 'Quad Cam', tag: 'Quad Cam', town: 'Urbana', st: 'IL', lat: 40.10763, lon: -88.22721, vid: 'GsCTrqe8XLY' },
+  { key: 'uiuc-morrow', ch: 'uiuc', venue: 'Morrow Plots', title: 'Morrow Plots, University of Illinois', match: 'Morrow Plots', tag: 'Morrow Plots', town: 'Urbana', st: 'IL', lat: 40.10464, lon: -88.22613, vid: '4PMMSI_p7BE' },
+  { key: 'uiuc-alma', ch: 'uiuc', venue: 'Alma Mater', title: 'Alma Mater, University of Illinois', match: 'Alma Cam', tag: 'Alma Cam', town: 'Urbana', st: 'IL', lat: 40.10992, lon: -88.22840, vid: 'LOX9hlq6YLQ' },
+  { key: 'jdfc-west', ch: 'jdfc', venue: 'Juan de Fuca Cottages', title: 'Dungeness Bay, Sequim', match: 'Dungeness Bay Webcam', tag: 'Dungeness Bay Webcam', town: 'Sequim', st: 'WA', lat: 48.14676, lon: -123.12323, vid: 'L7k3FHk2gCM' },
+  { key: 'jdfe-east', ch: 'jdfe', venue: 'Juan de Fuca Cottages', title: 'Dungeness Bay, Sequim (east)', match: 'EAST Dungeness Bay', tag: 'EAST Dungeness Bay', town: 'Sequim', st: 'WA', lat: 48.14676, lon: -123.12323, vid: 'YCgbNaF6VfU' },
+  { key: 'ppa-jwm', ch: 'ppa', venue: 'John Wayne Marina', title: 'John Wayne Marina, Sequim', match: 'JWM Main Webcam', tag: 'JWM Main Webcam', town: 'Sequim', st: 'WA', lat: 48.06287, lon: -123.03969, vid: 'o76PCTDyR0Q' },
+  { key: 'ppa-jwm2', ch: 'ppa', venue: 'John Wayne Marina', title: 'John Wayne Marina boat launch, Sequim', match: 'JMW Webcam 2', tag: 'JMW Webcam 2', town: 'Sequim', st: 'WA', lat: 48.06287, lon: -123.03969, vid: 'weaRP4GtMW8' },
+  { key: 'ppa-harbor', ch: 'ppa', venue: 'Port Angeles Harbor', title: 'Port Angeles Harbor', match: 'Port Angeles Harbor', tag: 'Port Angeles Harbor', town: 'Port Angeles', st: 'WA', lat: 48.12872, lon: -123.43060, vid: 'TXGu1Kv2bao' },
+  { key: 'wala-scarletpearl', ch: 'wala', venue: 'Scarlet Pearl Casino Resort', title: 'D’Iberville and Back Bay of Biloxi', match: 'Scarlet Pearl', tag: 'Scarlet Pearl', town: 'D’Iberville', st: 'MS', lat: 30.42466, lon: -88.89021, vid: 'fYsEy6RFskY' },
+  { key: 'biloxi-light', ch: 'biloxi', venue: 'Biloxi Lighthouse', title: 'Biloxi Lighthouse', match: 'Biloxi Lighthouse', tag: 'Biloxi Lighthouse', town: 'Biloxi', st: 'MS', lat: 30.39442, lon: -88.90122, vid: 'pQgC_z1AW5M' },
+  { key: 'garjen-hurley', ch: 'garjen', venue: 'Hurley Medical Center', title: 'Flint weather camera, Hurley Medical Center', match: 'Hurley Medical Center', tag: 'Hurley Medical Center', town: 'Flint', st: 'MI', lat: 43.02144, lon: -83.70458, vid: 'KxcvJfGipEE' },
+  { key: 'mwn-burton', ch: 'mwn', venue: 'Burton', title: 'Burton nature camera', match: 'Burton, MI', tag: 'Burton, MI', town: 'Burton', st: 'MI', lat: 42.98973, lon: -83.63350, vid: 'uq8Zn5HGxXw' },
+  { key: 'warton-pflugerville', ch: 'warton', venue: 'Villages of Hidden Lake', title: 'Pflugerville weather camera, toward Austin', match: 'Villages of Hidden Lake', tag: 'Villages of Hidden Lake', town: 'Pflugerville', st: 'TX', lat: 30.44935, lon: -97.57103, vid: 'oHEkMeSQbPw' },
+  { key: 'vrf-spokane', ch: 'vrf', venue: 'BNSF Spokane Subdivision, MP 71.9', title: 'Downtown Spokane railcam', match: 'Spokane, Washington', tag: 'Spokane, Washington', town: 'Spokane', st: 'WA', lat: 47.65641, lon: -117.41541, vid: '2blgPhEGUy0' },
+  { key: 'vrf-tower55', ch: 'vrf', venue: 'Tower 55', title: 'Tower 55 railcam, Fort Worth', match: 'Tower 55', tag: 'Tower 55', town: 'Fort Worth', st: 'TX', lat: 32.74481, lon: -97.32125, vid: 'blcDjPvPbss' },
+  { key: 'mtspk-lodge1', ch: 'mtspk', venue: 'Mt. Spokane, Lodge 1', title: 'Mt. Spokane, Hourglass from Lodge 1', match: 'Hourglass', tag: 'Hourglass', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'rvY2pHYzMlE' },
+  { key: 'mtspk-lodge2', ch: 'mtspk', venue: 'Mt. Spokane, Lodge 2', title: 'Mt. Spokane, Lodge 2', match: 'Lodge 2', tag: 'Lodge 2', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: '0i8hMjxhnho' },
+  { key: 'mtspk-stake', ch: 'mtspk', venue: 'Mt. Spokane, Lodge 2', title: 'Mt. Spokane snow stake', match: 'Snow Stake', tag: 'Snow Stake', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'lBgqL-YwCcE' },
+  { key: 'mtspk-vista', ch: 'mtspk', venue: 'Mt. Spokane, Vista Cruiser', title: 'Mt. Spokane summit (Vista Cruiser)', match: 'Vista Cruiser', tag: 'Vista Cruiser', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'r1N4CmHq0RA' },
+  { key: 'mtspk-chair4', ch: 'mtspk', venue: 'Mt. Spokane, Chair 4', title: 'Mt. Spokane, Hidden Treasure (Chair 4)', match: 'Hidden Treasure', tag: 'Hidden Treasure', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'rQnOjOnHrpw' },
+  { key: 'mtspk-chair6', ch: 'mtspk', venue: 'Mt. Spokane, Chair 6', title: 'Mt. Spokane, Northwood (Chair 6)', match: 'Northwood', tag: 'Northwood', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'm1kzBdiTyFU' },
+  { key: 'mtspk-park', ch: 'mtspk', venue: 'Mt. Spokane, Half Hitch', title: 'Mt. Spokane terrain park', match: 'Terrain Park', tag: 'Terrain Park', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'itPwz9u27K4' },
+  { key: 'corskie-harrison', ch: 'corskie', venue: 'Corskie House Lakeside Suites', title: 'Lake Coeur d’Alene from Harrison', match: 'Harrison, Idaho', tag: 'Harrison, Idaho', town: 'Harrison', st: 'ID', lat: 47.45430, lon: -116.78602, vid: '6g9eV5ErJJw' },
+  { key: 'ocl-dolles', ch: 'ocl', venue: 'Dolle’s', title: 'Ocean City boardwalk at Dolle’s', match: 'Dolle', tag: 'Dolle', town: 'Ocean City', st: 'MD', lat: 38.32810, lon: -75.08679, vid: 'ZuoPcyW1AGM' },
+  { key: 'ocl-plim', ch: 'ocl', venue: 'Plim Plaza Hotel', title: 'Ocean City boardwalk at Plim Plaza', match: 'Plim Plaza', tag: 'Plim Plaza', town: 'Ocean City', st: 'MD', lat: 38.33297, lon: -75.08499, vid: 'dayhuMuNKaA' },
+  { key: 'ocl-94th', ch: 'ocl', venue: '94th Street', title: 'Coastal Highway at 94th Street', match: '94th Street', tag: '94th Street', town: 'Ocean City', st: 'MD', lat: 38.40990, lon: -75.06496, vid: 'DqeH3ixWD3Q' },
+  { key: 'ocl-wedge', ch: 'ocl', venue: 'The Wedge Bar', title: 'Ocean City Inlet', match: 'Wedge Bar', tag: 'Wedge Bar', town: 'Ocean City', st: 'MD', lat: 38.32628, lon: -75.09631, vid: 'FkzL1eZvgAA' },
+  { key: 'ocl-flamingo', ch: 'ocl', venue: 'Ocean City Boardwalk', title: 'Ocean City boardwalk (Flamingo Coast)', match: 'Flamingo Coast', tag: 'Flamingo Coast', town: 'Ocean City', st: 'MD', lat: 38.32704, lon: -75.08712, vid: '5p0pRywT1iU' },
+  { key: 'cib-beach', ch: 'cib', venue: 'Comfort Inn Boardwalk', title: 'Ocean City beach, 5th Street', match: 'Econolodge', tag: 'Econolodge', town: 'Ocean City', st: 'MD', lat: 38.33632, lon: -75.08311, vid: 'zGima24vRHM' },
+  { key: 'ginn-boardwalk', ch: 'ginn', venue: 'Ocean City Boardwalk', title: 'Ocean City, NJ boardwalk', match: 'Boardwalk Pan Cam', tag: 'Boardwalk Pan Cam', town: 'Ocean City', st: 'NJ', lat: 39.27018, lon: -74.58028, vid: 'DFI784Q_S7s' },
+  { key: 'ginn-pier', ch: 'ginn', venue: 'Ocean City Fishing Pier', title: 'Ocean City, NJ fishing pier', match: 'Fishing Club PTZ', tag: 'Fishing Club PTZ', town: 'Ocean City', st: 'NJ', lat: 39.26996, lon: -74.57999, vid: '9S4VUEFfo_g' },
+  { key: 'owx-hollister', ch: 'owx', venue: 'Hollister', title: 'Hollister and Branson weather camera', match: 'Hollister, MO', tag: 'Hollister, MO', town: 'Hollister', st: 'MO', lat: 36.62333, lon: -93.21632, vid: 'x1oYMViJhQ8' },
+  { key: 'mokan-springfield', ch: 'mokan', venue: 'BNSF Thayer North Subdivision', title: 'Springfield railcam (BNSF Thayer North)', match: 'Thayer North', tag: 'Thayer North', town: 'Springfield', st: 'MO', lat: 37.20817, lon: -93.29227, vid: 'BJHCuIJpC2g' },
+  { key: 'shr-cid-static', ch: 'shr', venue: 'BNSF North Yard', title: 'Springfield railcam, BNSF North Yard', match: 'Springfield CID', tag: 'Railcam (Static)', town: 'Springfield', st: 'MO', lat: 37.23013, lon: -93.25908, vid: 'qJ0ADUNfEhM' },
+  { key: 'shr-cid-ptz', ch: 'shr', venue: 'BNSF North Yard', title: 'Springfield railcam, BNSF North Yard (PTZ)', match: 'Springfield CID', tag: 'Railcam (PTZ)', town: 'Springfield', st: 'MO', lat: 37.23013, lon: -93.25908, vid: '_ml6k80wSVc' },
+  { key: 'bll-tablerock', ch: 'bll', venue: 'Table Rock Lake', title: 'Table Rock Lake', match: 'Table Rock Lake', tag: 'Table Rock Lake', town: 'Branson', st: 'MO', lat: 36.59597, lon: -93.31105, vid: 'lAhAHOFOqys' },
+  { key: 'ppa-fairchild-e', ch: 'ppa', venue: 'William R. Fairchild International Airport', title: 'Fairchild Airport, Port Angeles (east)', match: 'Fairchild', tag: 'Looking East', town: 'Port Angeles', st: 'WA', lat: 48.12101, lon: -123.50480, vid: 'ObYKq2Ckbqo' },
+  { key: 'ppa-fairchild-w', ch: 'ppa', venue: 'William R. Fairchild International Airport', title: 'Fairchild Airport, Port Angeles (west)', match: 'Fairchild', tag: 'Looking West', town: 'Port Angeles', st: 'WA', lat: 48.12101, lon: -123.50480, vid: 'xaZsifjEtws' },
+  { key: 'mtspk-chair3', ch: 'mtspk', venue: 'Mt. Spokane, Chair 3', title: 'Mt. Spokane, Parkway Express (Chair 3)', match: 'Parkway Express', tag: 'Parkway Express', town: 'Mead (Mt. Spokane)', st: 'WA', lat: 47.92129, lon: -117.11409, vid: 'KSIuO1ITLlU' },
+  { key: 'ocl-americana', ch: 'ocl', venue: 'Americana Hotel', title: 'Ocean City boardwalk at the Americana Hotel', match: 'Americana Hotel', tag: 'Americana Hotel', town: 'Ocean City', st: 'MD', lat: 38.34028, lon: -75.08048, vid: 'Snjh9Q1EGIY' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
@@ -977,9 +1044,11 @@ async function livecams(request, env, ctx) {
   });
   /* v3.105.0: streams live on a channel carried here that match no camera on the list (a new camera, or one with no single place):
      the app shows them as links under the cameras, so a channel's new camera is never silently missing. A new stream tops its
-     channel's Live tab, so it is on the page read here; one past the first page is not seen until it is added to LIVECAMS. */
+     channel's Live tab, so it is on the page read here; one past the first page is not seen until it is added to LIVECAMS.
+     v3.106.0: only for channels that cover one area (also: true). A network's other streams (EarthCam's 16 worldwide, Flightradar24's
+     other airports) were listed under Milwaukee's cameras in v3.105.0. */
   const unmatched = [];
-  for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && (livePick([x], c) || x.vid === (liveMem['seen:' + c.key] || c.vid)))) {
+  for (const ch in read) if (read[ch] && LIVE_CHANNELS[ch].also) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && (livePick([x], c) || x.vid === (liveMem['seen:' + c.key] || c.vid)))) {
     if (unmatched.length < 40 && !unmatched.some((u) => u.vid === x.vid)) unmatched.push({ ch, vid: x.vid, title: String(x.title).slice(0, 160), channel: LIVE_CHANNELS[ch].name, channelUrl: LIVE_CHANNELS[ch].url + '/streams' });
   }
   return json({ radiusKm: r, total: cams.length, cams, notes: [...new Set(notes)], unmatched }, 200, NS);

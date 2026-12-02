@@ -146,6 +146,14 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     must(cam(d, 'bml-fenway').live === false, 'Fenway Park, its stream gone from a whole page, came back live=' + cam(d, 'bml-fenway').live);
   });
 
+  await check('a network’s other streams are not listed under "unmatched": EarthCam’s worldwide cameras under Milwaukee (the v3.105.0 fault)', async () => {
+    reset(); ecPage(false, [{ vid: 'ECworld0001', title: 'EarthCam Live: Somewhere Far Away', live: true }]);
+    const mke = LIVECAMS.find((c) => c.key === 'ec-milwaukee');
+    const { d } = await ask(mke.lat, mke.lon, 5, { YOUTUBE_API_KEY: KEY });
+    must(!(d.unmatched || []).some((u) => u.ch === 'ec'), 'EarthCam streams listed: ' + JSON.stringify((d.unmatched || []).map((u) => u.title)));
+    must(Object.entries(LIVE_CHANNELS).filter(([, C]) => C.also).length >= 10 && LIVE_CHANNELS.bml.also && !LIVE_CHANNELS.ec.also, 'the one-area channels are not marked');
+  });
+
   await check('a reading made without the key (a preview build) is never served where the key is set (the v3.105.0 fault)', async () => {
     const real = globalThis.caches.default, store = new Map();   // one cache shared by both builds, as Cloudflare's is
     globalThis.caches.default = { match: async (r) => (store.has(r.url) ? store.get(r.url).clone() : undefined), put: async (r, res) => { store.set(r.url, res); } };
