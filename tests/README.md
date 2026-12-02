@@ -16,6 +16,9 @@ The last line it prints is the answer: `RESULT: PASS`, `RESULT: FAIL. Do not pus
 **The files agree with each other** (no browser, a few seconds).
 The scripts parse. The version number is the same in the four places a release writes it (`app.js`, `_worker.js`, and twice in `index.html`). Every file the page asks for exists. The map data is whole. No key or token is written into any file.
 
+**The live cameras** (the Worker's `/api/livecams` code run in Node, with YouTube and the YouTube Data API played by the check; no network, no key, a second or two).
+Every camera names a known channel, has its own key and stream id, and sits in the United States. No camera takes another's stream: on a page holding every camera of its channel, each finds its own. A camera past the first page of its channel's Live tab is confirmed live by its own stream id in one Data API call, and is called off the air only when the API says so; with no key, or when the API refuses, it is "not checked", a note says why, and no answer carries the key. A whole first page costs no API call. A stream restarted under a new id is found by its title. The fault it guards against: in v3.102.0 YouTube's search was trusted to list every live stream on a channel, and it missed cameras past the first page (Boston and Maine Live's Boston cameras), which would have been called off the air; fixed in v3.103.0.
+
 **Every map frame** (the app's own drawing code, run in a real browser against live NOAA data).
 All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame, and radar and satellite at several zooms, for a set of places chosen because their maps are crowded in the awkward corners. On each frame:
 
@@ -41,7 +44,7 @@ Quick mode uses 5 places at desktop and phone widths: 332 frames at each. Full m
 ## What is not checked
 
 - **Whether the weather is right.** The checks look at how the maps are drawn, not at the forecast, the radar picture or any number.
-- **The Worker's own routes** (`/api/...`: GribStream models, cameras, lightning, Kalshi, the keys). The local test server does not have the keys, so those answer "not available" and the app treats them as a source that is down. `tests/run.sh live` is the check that covers them, after a push.
+- **The Worker's own routes** (`/api/...`: GribStream models, cameras, lightning, Kalshi, the keys). The local test server does not have the keys, so those answer "not available" and the app treats them as a source that is down. `tests/run.sh live` is the check that covers them, after a push. The live-camera route's own logic is the exception, checked above without the network; whether YouTube's pages still read the same way is not.
 - **Screens other than the maps**, beyond opening without an error.
 
 ## Reading a result

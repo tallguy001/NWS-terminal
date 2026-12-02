@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.102.0">
+<link rel="stylesheet" href="/app.css?v=3.103.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -356,7 +356,7 @@
       </div>
     </div>
 
-    <!-- WEBCAMS SECTION (Windy Webcams API via /api/cams; Wisconsin 511 road cameras via /api/wicams; live YouTube cameras (railcams, Hampton Beach, Boston and Maine Live) via /api/livecams) -->
+    <!-- WEBCAMS SECTION (Windy Webcams API via /api/cams; Wisconsin 511 road cameras via /api/wicams; live YouTube cameras (railcams, New England, major cities) via /api/livecams) -->
     <div id="section-cams" class="section-panel hidden">
       <div class="section">
         <h2 class="section-label">Webcams nearby<span class="sec-age" data-age="cams"></span><button type="button" class="gs-refresh-btn" onclick="CAMS.load(true)">Refresh</button></h2>
@@ -2004,6 +2004,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.102.0" defer></script>
+<script src="/app.js?v=3.103.0" defer></script>
 </body>
 </html>

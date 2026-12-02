@@ -11,7 +11,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.102.0';
+const VERSION = '3.103.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -557,7 +557,8 @@ async function dotcams(request, env, ctx) {
 
 /* ---- Live-streamed cameras on YouTube (v3.100.0; Hampton Beach and Boston and Maine Live added in v3.101.0) ----
    Channels that stream cameras around the clock: Tavern League of Railfans (railcams at venues in Wisconsin and Illinois),
-   Hampton Beach - Official (two cameras on Hampton Beach, NH) and Boston and Maine Live (cameras across Maine and New Hampshire). A stream's video id changes whenever it is restarted
+   Hampton Beach - Official (two cameras on Hampton Beach, NH), Boston and Maine Live (cameras across New England) and, from v3.103.0,
+   51 city cameras in 27 metro areas from 26 more channels. A stream's video id changes whenever it is restarted
    (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
    channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
    YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
@@ -569,7 +570,34 @@ const LIVE_KEEP_MS = 15 * 60000, LIVE_RETRY_MS = 2 * 60000, liveMem = {};
 const LIVE_CHANNELS = {
   tlr: { id: 'UCzXQtf59x5F93X8NAUfx1Vw', name: 'Tavern League of Railfans', url: 'https://www.youtube.com/@TavernLeagueOfRailfans', about: 'railcams, each hosted by the business it is named for', kind: 'railcam' },
   hbo: { id: 'UCztcSr39dluY_X0U7Nu2C7A', name: 'Hampton Beach - Official', url: 'https://www.youtube.com/@HamptonNHBeach', about: 'cameras on Hampton Beach, NH', kind: 'webcam' },
-  bml: { id: 'UC8gbWbcNNyb5-NIXvFklkOA', name: 'Boston and Maine Live', url: 'https://www.youtube.com/@bostonandmainelive', about: 'webcams across Maine and New Hampshire', kind: 'webcam' },
+  bml: { id: 'UC8gbWbcNNyb5-NIXvFklkOA', name: 'Boston and Maine Live', url: 'https://www.youtube.com/@bostonandmainelive', about: 'webcams across New England', kind: 'webcam' },
+  // v3.103.0: city cameras, from the operator's own channel (camera networks, TV stations, cities, universities, venues); 24/7 news, walking tours, one-off events, restreams of others' cameras and street cameras pointed at people's lives are left out
+  ec: { id: 'UC6qrG3W8SMK0jior2olka3g', name: 'EarthCam', url: 'https://www.youtube.com/@EarthCam', about: 'city and landmark cameras', kind: 'cam' },
+  etv: { id: 'UCRuyAVeVd7oUwh0LWmxxBBQ', name: 'earthTV', url: 'https://www.youtube.com/channel/UCRuyAVeVd7oUwh0LWmxxBBQ', about: 'landmark cameras', kind: 'cam' },
+  mke: { id: 'UCgWmWt_zIBk-X4sCk8fgANA', name: 'MKElivecam', url: 'https://www.youtube.com/channel/UCgWmWt_zIBk-X4sCk8fgANA', about: 'MKE.com cameras over downtown Milwaukee', kind: 'cam' },
+  axmw: { id: 'UCk27XZ4bnNTtZKz2urL1HmQ', name: 'Axis Midwest Tech Channel', url: 'https://www.youtube.com/channel/UCk27XZ4bnNTtZKz2urL1HmQ', about: 'Axis Communications rooftop cameras', kind: 'cam' },
+  axsc: { id: 'UCdiPSngCBBo_6DBbj7oWNow', name: 'Axis Experience Center South Central', url: 'https://www.youtube.com/channel/UCdiPSngCBBo_6DBbj7oWNow', about: 'an Axis Communications rooftop camera', kind: 'cam' },
+  camst: { id: 'UCs8QCDKYww0gFmZkJ3JHiBQ', name: 'CamStreamer', url: 'https://www.youtube.com/channel/UCs8QCDKYww0gFmZkJ3JHiBQ', about: 'the Atlanta Axis Experience Center camera', kind: 'cam' },
+  tp: { id: 'UCegzBUd6-PYoO_v7gjJgufg', name: 'Teleport.camera', url: 'https://www.youtube.com/channel/UCegzBUd6-PYoO_v7gjJgufg', about: 'hotel and beach cameras', kind: 'cam' },
+  abc7sf: { id: 'UCYUbNjkuE4lsr2v1Id2O1oA', name: 'ABC7 News Bay Area', url: 'https://www.youtube.com/channel/UCYUbNjkuE4lsr2v1Id2O1oA', about: 'station cameras', kind: 'cam' },
+  stl: { id: 'UCrtIIVfi-5tMlVXdMDzOMUA', name: 'StreamTime Live', url: 'https://www.youtube.com/channel/UCrtIIVfi-5tMlVXdMDzOMUA', about: 'waterfront cameras', kind: 'cam' },
+  uw: { id: 'UCHZoP1Jy-g_h3sqzScrOEwQ', name: 'UW Video', url: 'https://www.youtube.com/channel/UCHZoP1Jy-g_h3sqzScrOEwQ', about: 'University of Washington cameras', kind: 'cam' },
+  ptz: { id: 'UCG8-xn6zUbEqmqlnsvrD33Q', name: 'PTZtv', url: 'https://www.youtube.com/channel/UCG8-xn6zUbEqmqlnsvrD33Q', about: 'port cameras', kind: 'cam' },
+  hwd: { id: 'UCVtTjaaajzCaWsMxHBmTIsA', name: 'City of Hollywood', url: 'https://www.youtube.com/channel/UCVtTjaaajzCaWsMxHBmTIsA', about: 'the city’s beach camera', kind: 'cam' },
+  lvc: { id: 'UCCs9Fy2QlMXah1JPxRs9Xdw', name: 'City of Las Vegas TV', url: 'https://www.youtube.com/channel/UCCs9Fy2QlMXah1JPxRs9Xdw', about: 'the city’s rooftop camera', kind: 'cam' },
+  las: { id: 'UCYDCnc3YBEqxfuhvQ4rxqSA', name: 'LAS Vegas Airport LIVE', url: 'https://www.youtube.com/channel/UCYDCnc3YBEqxfuhvQ4rxqSA', about: 'an airport camera', kind: 'cam' },
+  wsmv: { id: 'UCW3Vc0gEOccJrQC-a25nGdg', name: 'WSMV 4 Nashville', url: 'https://www.youtube.com/channel/UCW3Vc0gEOccJrQC-a25nGdg', about: 'station cameras', kind: 'cam' },
+  onb: { id: 'UCWowQG7UH7CL50ihuJP_J1w', name: 'On Broadway (Nashville)', url: 'https://www.youtube.com/channel/UCWowQG7UH7CL50ihuJP_J1w', about: 'a Lower Broadway camera', kind: 'cam' },
+  sdwc: { id: 'UC88QpAaX8sdqm1fWYSjzbSQ', name: 'San Diego Web Cam', url: 'https://www.youtube.com/channel/UC88QpAaX8sdqm1fWYSjzbSQ', about: 'bay cameras', kind: 'cam' },
+  abc13: { id: 'UCDmNmxF3ZVMeGyvWE9tOqPQ', name: 'ABC13 Houston', url: 'https://www.youtube.com/channel/UCDmNmxF3ZVMeGyvWE9tOqPQ', about: 'station cameras', kind: 'cam' },
+  boesen: { id: 'UCPQHImqkYaf7h3PzfQI9OmA', name: 'Boesen Law', url: 'https://www.youtube.com/channel/UCPQHImqkYaf7h3PzfQI9OmA', about: 'a downtown Denver camera', kind: 'cam' },
+  gdyr: { id: 'UCSs1bHCZJ24SIsXnuTeeQOw', name: 'City of Goodyear', url: 'https://www.youtube.com/channel/UCSs1bHCZJ24SIsXnuTeeQOw', about: 'the city’s camera', kind: 'cam' },
+  mncam: { id: 'UCGMCIiOelr1UlVNxFXibrgQ', name: 'MNCam', url: 'https://www.youtube.com/channel/UCGMCIiOelr1UlVNxFXibrgQ', about: 'an MSP airport camera', kind: 'cam' },
+  boatnerd: { id: 'UCqfPoSUtVhsQp2AmJ4uot1w', name: 'BoatNerd', url: 'https://www.youtube.com/channel/UCqfPoSUtVhsQp2AmJ4uot1w', about: 'a Detroit River camera', kind: 'cam' },
+  fox2stl: { id: 'UClMs26ViHFMy7MS897Alcxw', name: 'FOX 2 St. Louis', url: 'https://www.youtube.com/channel/UClMs26ViHFMy7MS897Alcxw', about: 'a station camera', kind: 'cam' },
+  cpl: { id: 'UCScr1jPa4ECbP4fI0J6gRyA', name: 'Cleveland Public Library', url: 'https://www.youtube.com/channel/UCScr1jPa4ECbP4fI0J6gRyA', about: 'a weather camera', kind: 'cam' },
+  pcw: { id: 'UC23g3NTQJs7sKaBRxeGyDPw', name: 'Portland’s CW', url: 'https://www.youtube.com/channel/UC23g3NTQJs7sKaBRxeGyDPw', about: 'a camera on KOIN Tower', kind: 'cam' },
+  ut: { id: 'UCHhQ_iPVCxf_4_wa6YKeoYA', name: 'UTampa Video Channel', url: 'https://www.youtube.com/channel/UCHhQ_iPVCxf_4_wa6YKeoYA', about: 'a University of Tampa camera', kind: 'cam' },
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
@@ -608,6 +636,65 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'bml-kanc', ch: 'bml', venue: 'The Mountain Club at Loon', title: 'Kancamagus Highway view, Loon', match: 'Loon|Kancamagus', tag: 'Kancamagus', town: 'Lincoln', st: 'NH', lat: 44.05492, lon: -71.63496, vid: 'RTobggJdBhQ' },
   { key: 'bml-kingpine', ch: 'bml', venue: 'King Pine Ski Area', title: 'King Pine summit', match: 'King Pine', tag: 'King Pine', town: 'Madison', st: 'NH', lat: 43.86824, lon: -71.08938, vid: 'M0I8-jQAtLA' },
   { key: 'bml-chocorua', ch: 'bml', venue: 'Chocorua Lake', title: 'Chocorua Lake', match: 'Chocorua', tag: 'Chocorua Lake', town: 'Tamworth', st: 'NH', lat: 43.90286, lon: -71.23830, vid: 'NQIT9OOHaQs' },
+  // v3.103.0: city cameras. Each matches only by its own label (match = tag), so a camera whose stream is gone never borrows another's.
+  // Positions: the camera's building or landmark from its stream description or operator, geocoded with OpenStreetMap (Nominatim) on
+  // 1 December 2026; a camera with no published spot (Houston, Denver, downtown Nashville, EarthCam's Milwaukee RiverWalk) sits at the city centre.
+  { key: 'bml-boston-greenline', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: Green Line view', match: 'Green Line', tag: 'Green Line', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'exkU6Rjn0vM' },
+  { key: 'bml-boston-charles', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: Charles River view', match: 'Charles River', tag: 'Charles River', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'UZ20XjGsCCs' },
+  { key: 'bml-boston-city', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: city view', match: 'City of Boston', tag: 'City of Boston', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'BBlaNNmUJy8' },
+  { key: 'bml-boston-harbor', ch: 'bml', venue: 'Hyatt Regency Boston Harbor', title: 'Boston Harbor, Hyatt Regency', match: 'Hyatt Regency', tag: 'Hyatt Regency', town: 'East Boston', st: 'MA', lat: 42.35921, lon: -71.02721, vid: '3I_cIS24AfY' },
+  { key: 'bml-westfield', ch: 'bml', venue: 'Park Square', title: 'Westfield, Park Square', match: 'Park Square', tag: 'Park Square', town: 'Westfield', st: 'MA', lat: 42.12049, lon: -72.74890, vid: 'JHEmvHrNfJg' },
+  { key: 'ec-ts-north', ch: 'ec', venue: 'Times Square', title: 'Times Square (north view)', match: 'Times Square North', tag: 'Times Square North', town: 'New York', st: 'NY', lat: 40.75701, lon: -73.98597, vid: 'ZxCeWQ3Lcig' },
+  { key: 'ec-ts-cross', ch: 'ec', venue: 'Times Square', title: 'Times Square Crossroads', match: 'Times Square Crossroads', tag: 'Times Square Crossroads', town: 'New York', st: 'NY', lat: 40.75701, lon: -73.98597, vid: 'KHy_n-EMWY8' },
+  { key: 'ec-herald', ch: 'ec', venue: 'Herald Square', title: 'Herald Square', match: 'Herald Square', tag: 'Herald Square', town: 'New York', st: 'NY', lat: 40.75026, lon: -73.98791, vid: 'hWcg3CuCEYA' },
+  { key: 'ec-brooklyn', ch: 'ec', venue: 'Brooklyn Bridge', title: 'Brooklyn Bridge', match: 'Brooklyn Bridge', tag: 'Brooklyn Bridge', town: 'New York', st: 'NY', lat: 40.70929, lon: -74.00073, vid: 'tErYxn2UM5Y' },
+  { key: 'ec-liberty', ch: 'ec', venue: 'Statue of Liberty', title: 'Statue of Liberty', match: 'Statue of Liberty', tag: 'Statue of Liberty', town: 'New York', st: 'NY', lat: 40.68925, lon: -74.04455, vid: 'o5Ie_LpZ9uk' },
+  { key: 'ec-911', ch: 'ec', venue: '9/11 Memorial', title: '9/11 Memorial', match: '9/11 Memorial', tag: '9/11 Memorial', town: 'New York', st: 'NY', lat: 40.71137, lon: -74.01327, vid: 'ZYQlLQHz2Mg' },
+  { key: 'ec-lincolnharbor', ch: 'ec', venue: 'Sheraton Lincoln Harbor', title: 'Manhattan from Lincoln Harbor', match: 'Lincoln Harbor', tag: 'Lincoln Harbor', town: 'Weehawken', st: 'NJ', lat: 40.75878, lon: -74.02356, vid: 'b0_xx0YRq3E' },
+  { key: 'ec-skydeck', ch: 'ec', venue: 'Willis Tower', title: 'Chicago Skydeck (Willis Tower)', match: 'Skydeck', tag: 'Skydeck', town: 'Chicago', st: 'IL', lat: 41.87874, lon: -87.63596, vid: 'W9ghgZD6Ugw' },
+  { key: 'ec-midway', ch: 'ec', venue: 'Midway Airport', title: 'Midway Airport', match: 'Midway Airport', tag: 'Midway Airport', town: 'Chicago', st: 'IL', lat: 41.78551, lon: -87.75172, vid: 'EiUyBIcG4fQ' },
+  { key: 'ec-washmon', ch: 'ec', venue: 'Washington Monument', title: 'Washington Monument', match: 'Washington Monument', tag: 'Washington Monument', town: 'Washington', st: 'DC', lat: 38.88948, lon: -77.03524, vid: 'mG2gAWY_Guw' },
+  { key: 'ec-philly', ch: 'ec', venue: 'The Franklin Institute', title: 'Philadelphia from the Franklin Institute', match: 'Live: Philadelphia', tag: 'Live: Philadelphia', town: 'Philadelphia', st: 'PA', lat: 39.95824, lon: -75.17308, vid: 'P3sGke9M59o' },
+  { key: 'ec-libertybell', ch: 'ec', venue: 'Liberty Bell Center', title: 'Liberty Bell and Independence Hall', match: 'Liberty Bell', tag: 'Liberty Bell', town: 'Philadelphia', st: 'PA', lat: 39.94995, lon: -75.15021, vid: 'F1EQEDL4ddU' },
+  { key: 'ec-nola-street', ch: 'ec', venue: 'Cat’s Meow, Bourbon Street', title: 'Bourbon Street (street view)', match: 'New Orleans Street View', tag: 'New Orleans Street View', town: 'New Orleans', st: 'LA', lat: 29.95872, lon: -90.06568, vid: 'xqdukYhcGEU' },
+  { key: 'ec-nola-balcony', ch: 'ec', venue: 'Cat’s Meow, Bourbon Street', title: 'Bourbon Street (balcony view)', match: 'New Orleans Balcony View', tag: 'New Orleans Balcony View', town: 'New Orleans', st: 'LA', lat: 29.95872, lon: -90.06568, vid: 'QxFFjXu_zqs' },
+  { key: 'ec-portla', ch: 'ec', venue: 'Port of Los Angeles', title: 'Port of Los Angeles, San Pedro', match: 'Port of Los Angeles', tag: 'Port of Los Angeles', town: 'San Pedro', st: 'CA', lat: 33.73881, lon: -118.27870, vid: 'PJnUsRA4HLQ' },
+  { key: 'ec-milwaukee', ch: 'ec', venue: 'Milwaukee RiverWalk', title: 'Milwaukee RiverWalk', match: 'Milwaukee, WI', tag: 'Milwaukee, WI', town: 'Milwaukee', st: 'WI', lat: 43.04171, lon: -87.90975, vid: 'MT5Og9gOKuM' },
+  { key: 'ec-kc', ch: 'ec', venue: 'National WWI Museum and Memorial', title: 'Kansas City from the WWI Museum', match: 'Kansas City Cam', tag: 'Kansas City Cam', town: 'Kansas City', st: 'MO', lat: 39.08068, lon: -94.58608, vid: '9fzUjSTK5F8' },
+  { key: 'ec-terminal', ch: 'ec', venue: 'Terminal Tower', title: 'Terminal Tower', match: 'Terminal Tower', tag: 'Terminal Tower', town: 'Cleveland', st: 'OH', lat: 41.49828, lon: -81.69381, vid: 'iHqqkh_Lths' },
+  { key: 'etv-whitehouse', ch: 'etv', venue: 'White House', title: 'White House', match: 'White House', tag: 'White House', town: 'Washington', st: 'DC', lat: 38.89764, lon: -77.03655, vid: '5p_KGD4fJZs' },
+  { key: 'mke-live', ch: 'mke', venue: 'Steinmeyer Building', title: 'Downtown Milwaukee (MKE.com)', match: 'MKE Live Cam', tag: 'MKE Live Cam', town: 'Milwaukee', st: 'WI', lat: 43.04405, lon: -87.91402, vid: '7fZ2JLtv_c8' },
+  { key: 'mke-river', ch: 'mke', venue: 'Steinmeyer Building', title: 'Milwaukee River (MKE.com)', match: 'MKE River Cam', tag: 'MKE River Cam', town: 'Milwaukee', st: 'WI', lat: 43.04405, lon: -87.91402, vid: 'JATo2lPJcaE' },
+  { key: 'axmw-mke', ch: 'axmw', venue: '833 East Michigan', title: 'Milwaukee harbor and Summerfest grounds', match: 'Summerfest', tag: 'Summerfest', town: 'Milwaukee', st: 'WI', lat: 43.03723, lon: -87.90084, vid: 'ctrwip5GIb0' },
+  { key: 'axmw-chi', ch: 'axmw', venue: 'Axis Experience Center, O’Hare', title: 'Chicago O’Hare-area rooftop', match: 'Chicago Axis', tag: 'Chicago Axis', town: 'Chicago', st: 'IL', lat: 41.98275, lon: -87.84343, vid: '2d2axdfZ0nA' },
+  { key: 'axsc-frisco', ch: 'axsc', venue: 'The Star', title: 'Frisco, The Star', match: 'Dallas Axis Experience Center', tag: 'Dallas Axis Experience Center', town: 'Frisco', st: 'TX', lat: 33.10940, lon: -96.82498, vid: 'IpSUg5XA2bA' },
+  { key: 'camst-atl', ch: 'camst', venue: 'The Pinnacle, Buckhead', title: 'Buckhead, Atlanta', match: 'ATL Axis', tag: 'ATL Axis', town: 'Atlanta', st: 'GA', lat: 33.85093, lon: -84.36073, vid: '7k7RTdANPqM' },
+  { key: 'tp-venice', ch: 'tp', venue: 'Venice V Hotel', title: 'Venice Beach', match: 'Venice Beach', tag: 'Venice Beach', town: 'Venice (Los Angeles)', st: 'CA', lat: 33.97996, lon: -118.46877, vid: 'EO_1LWqsCNE' },
+  { key: 'abc7sf-baybridge', ch: 'abc7sf', venue: 'ABC7 Broadcast Center', title: 'Bay Bridge from ABC7', match: 'Bay Bridge Live Camera', tag: 'Bay Bridge Live Camera', town: 'San Francisco', st: 'CA', lat: 37.80020, lon: -122.39959, vid: 'CXYr04BWvmc' },
+  { key: 'stl-pier23', ch: 'stl', venue: 'Pier 23 Cafe', title: 'Pier 23, San Francisco Bay', match: 'Pier 23', tag: 'Pier 23', town: 'San Francisco', st: 'CA', lat: 37.80332, lon: -122.40087, vid: 'PDKGik7Np88' },
+  { key: 'stl-baltimore', ch: 'stl', venue: 'Inner Harbor', title: 'Baltimore', match: 'Baltimore, Maryland', tag: 'Baltimore, Maryland', town: 'Baltimore', st: 'MD', lat: 39.28596, lon: -76.61204, vid: 'fE02qa-Phs0' },
+  { key: 'uw-tower', ch: 'uw', venue: 'UW Tower', title: 'Seattle from UW Tower', match: 'Continuum College', tag: 'Continuum College', town: 'Seattle', st: 'WA', lat: 47.66074, lon: -122.31467, vid: '9-hGCRgqMMs' },
+  { key: 'uw-lakewa', ch: 'uw', venue: 'Waterfront Activities Center', title: 'Lake Washington from UW', match: 'Lake Washington', tag: 'Lake Washington', town: 'Seattle', st: 'WA', lat: 47.64968, lon: -122.29871, vid: 'NCzKkn0wD30' },
+  { key: 'ptz-portmiami', ch: 'ptz', venue: 'PortMiami', title: 'PortMiami', match: 'Port Miami', tag: 'Port Miami', town: 'Miami', st: 'FL', lat: 25.77351, lon: -80.16920, vid: 'DxZziUUr6CY' },
+  { key: 'hwd-beach', ch: 'hwd', venue: 'Hollywood Broadwalk', title: 'Hollywood Beach Broadwalk', match: 'Broadwalk', tag: 'Broadwalk', town: 'Hollywood', st: 'FL', lat: 26.01952, lon: -80.11514, vid: 'cmkAbDUEoyA' },
+  { key: 'lvc-cityhall', ch: 'lvc', venue: 'Las Vegas City Hall', title: 'Las Vegas City Hall roof', match: 'City Hall Roof', tag: 'City Hall Roof', town: 'Las Vegas', st: 'NV', lat: 36.16730, lon: -115.14850, vid: 'T9me0N2i2M4' },
+  { key: 'las-airport', ch: 'las', venue: 'Harry Reid International Airport', title: 'Harry Reid Airport and the Strip', match: 'Vegas Airport', tag: 'Vegas Airport', town: 'Las Vegas', st: 'NV', lat: 36.08610, lon: -115.16110, vid: 'iIUCaiiMmNs' },
+  { key: 'wsmv-ne', ch: 'wsmv', venue: 'Downtown Nashville', title: 'Downtown Nashville, northeast view', match: 'Northeast View', tag: 'Northeast View', town: 'Nashville', st: 'TN', lat: 36.16228, lon: -86.77430, vid: 'Gw0FXKfyBno' },
+  { key: 'wsmv-nissan', ch: 'wsmv', venue: 'Nissan Stadium', title: 'Downtown from Nissan Stadium', match: 'Nissan Stadium', tag: 'Nissan Stadium', town: 'Nashville', st: 'TN', lat: 36.16652, lon: -86.77131, vid: 'ATbtGvbExP4' },
+  { key: 'onb-broadway', ch: 'onb', venue: 'Lower Broadway', title: 'Lower Broadway', match: 'Lower Broadway', tag: 'Lower Broadway', town: 'Nashville', st: 'TN', lat: 36.16089, lon: -86.77828, vid: 'ICva1RPK6Do' },
+  { key: 'sdwc-harbor', ch: 'sdwc', venue: 'Harbor Island', title: 'Harbor Island', match: 'Harbor Island Live', tag: 'Harbor Island Live', town: 'San Diego', st: 'CA', lat: 32.72533, lon: -117.20642, vid: 'iaBfYxbmwXA' },
+  { key: 'sdwc-shelter', ch: 'sdwc', venue: 'Shelter Island', title: 'Shelter Island', match: 'Shelter Island Live', tag: 'Shelter Island Live', town: 'San Diego', st: 'CA', lat: 32.71131, lon: -117.23003, vid: 'OUB8NDFSmFI' },
+  { key: 'abc13-skyline', ch: 'abc13', venue: 'Downtown Houston', title: 'Downtown Houston skyline', match: 'Downtown Skyline', tag: 'Downtown Skyline', town: 'Houston', st: 'TX', lat: 29.75894, lon: -95.36770, vid: 'wUQc3RoLAPs' },
+  { key: 'abc13-city', ch: 'abc13', venue: 'Houston', title: 'Houston city camera', match: 'Live City Camera', tag: 'Live City Camera', town: 'Houston', st: 'TX', lat: 29.75894, lon: -95.36770, vid: 'SDK_m1_BVJ4' },
+  { key: 'abc13-galveston', ch: 'abc13', venue: 'Galveston Seawall', title: 'Galveston beach', match: 'Live Beach Camera', tag: 'Live Beach Camera', town: 'Galveston', st: 'TX', lat: 29.30771, lon: -94.76997, vid: 'HkHhXsWci7Q' },
+  { key: 'boesen-denver', ch: 'boesen', venue: 'Downtown Denver', title: 'Denver city camera', match: 'Denver City Camera', tag: 'Denver City Camera', town: 'Denver', st: 'CO', lat: 39.73924, lon: -104.98486, vid: 'E_VpviMTH9k' },
+  { key: 'gdyr-bullard', ch: 'gdyr', venue: 'Bullard Wash', title: 'Bullard Wash, Goodyear', match: 'Bullard Wash', tag: 'Bullard Wash', town: 'Goodyear', st: 'AZ', lat: 33.46041, lon: -112.38369, vid: 'vaPiidcJMr4' },
+  { key: 'mncam-msp', ch: 'mncam', venue: 'MSP Airport', title: 'Minneapolis–St. Paul Airport', match: 'MSP Webcam', tag: 'MSP Webcam', town: 'Minneapolis', st: 'MN', lat: 44.87802, lon: -93.22093, vid: 'ChrgcfLhBTU' },
+  { key: 'boatnerd-detroit', ch: 'boatnerd', venue: 'Dossin Great Lakes Museum', title: 'Detroit River from the Dossin Museum', match: 'Dossin', tag: 'Dossin', town: 'Detroit', st: 'MI', lat: 42.33462, lon: -82.98545, vid: '1KG2FbTdUAM' },
+  { key: 'fox2stl-lambert', ch: 'fox2stl', venue: 'Lambert Airport', title: 'Lambert Airport', match: 'Lambert', tag: 'Lambert', town: 'St. Louis', st: 'MO', lat: 38.74963, lon: -90.37047, vid: 'GzMKaI8NZng' },
+  { key: 'cpl-weather', ch: 'cpl', venue: 'Cleveland Public Library', title: 'Cleveland Public Library weather camera', match: 'Weather Camera', tag: 'Weather Camera', town: 'Cleveland', st: 'OH', lat: 41.50117, lon: -81.69180, vid: '7BZp9mivXR8' },
+  { key: 'pcw-koin-sw', ch: 'pcw', venue: 'KOIN Tower', title: 'KOIN Tower, southwest view', match: 'Southwest View', tag: 'Southwest View', town: 'Portland', st: 'OR', lat: 45.51314, lon: -122.67773, vid: 'z6EO3VeAg6s' },
+  { key: 'ut-river', ch: 'ut', venue: 'University of Tampa', title: 'Hillsborough River, University of Tampa', match: 'Riverfront Webcam', tag: 'Riverfront Webcam', town: 'Tampa', st: 'FL', lat: 27.94735, lon: -82.46542, vid: 'QvNWCIOaB4Y' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
@@ -648,15 +735,15 @@ function livePick(streams, cam) {
   }
   return best;
 }
-/* ---- The whole list of a channel's live streams, with the YOUTUBE_API_KEY secret (v3.102.0) ----
-   The Live tab's first page holds 20 to 30 streams. For a channel whose first page is not the whole list (Tavern League's is, and
-   never uses the key), YouTube's Data API is asked for every live stream on the channel. That search costs 100 of the key's 10,000
-   units a day, so it runs at most once in three hours per channel and is kept in the PUSH KV store, which every Cloudflare location
-   shares (this location's cache when PUSH is not bound). Streams the search found beyond the first page are re-checked with
-   videos.list, 1 unit, each time the Live tab is read, so a camera that goes off the air drops out within fifteen minutes. The key
-   never leaves this file: no error or answer carries the address it was sent to. */
-const YT_API = 'https://www.googleapis.com/youtube/v3/', LIVE_DISC_MS = 3 * 3600000, LIVE_DISC_RETRY_MS = 30 * 60000;
-function htmlText(s) { return String(s || '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
+/* ---- Every registered camera's stream checked, with the YOUTUBE_API_KEY secret (v3.102.0; v3.103.0 checks each camera directly) ----
+   The Live tab's first page holds 20 to 30 streams. For a channel whose first page is not its whole list, each registered camera the
+   page did not show is checked by its own stream id with YouTube's videos.list (1 of the key's 10,000 daily units per 50 cameras), so
+   a camera past page one is confirmed live, or known to be off the air. v3.102.0 asked YouTube's search for the channel's live
+   streams instead; that search proved incomplete (it missed Boston and Maine Live's Boston cameras) and costs 100 units a call, so it
+   is gone. The check knows a camera's last-known id only: a camera whose stream restarts under a new id while it is past page one
+   reads as off the air until the new stream reaches page one. The key never leaves this file: no error or answer carries the
+   address it was sent to. */
+const YT_API = 'https://www.googleapis.com/youtube/v3/';
 async function ytApi(path, q, env) {
   const u = YT_API + path + '?' + new URLSearchParams(q).toString() + '&key=' + encodeURIComponent(env.YOUTUBE_API_KEY);
   let res;
@@ -669,41 +756,18 @@ async function ytApi(path, q, env) {
   }
   return j || {};
 }
-async function liveDiscover(ch, env, ctx) {   // -> { at, streams: [{ vid, title }] }: every stream the channel has live now
-  const key = 'livecams:disc:' + ch, now = Date.now(), m = liveMem[key], kv = env && env.PUSH ? env.PUSH : null;
-  if (m && now - m.at < LIVE_DISC_MS) return m;
-  const cache = !kv && typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/' + key);
-  try {
-    const v = kv ? await kv.get(key, 'json') : cache ? await cache.match(cacheKey).then((r) => (r ? r.json() : null)) : null;
-    if (v && Array.isArray(v.streams) && now - v.at < LIVE_DISC_MS) return (liveMem[key] = v);
-  } catch { /* search afresh */ }
-  if (liveMem[key + ':fail'] && now - liveMem[key + ':fail'] < LIVE_DISC_RETRY_MS) throw Object.assign(new Error(liveMem[key + ':why']), { status: 502 });
-  const streams = [];
-  try {
-    let page = '';
-    for (let i = 0; i < 4; i++) {   // 50 a page; no channel here has more than 200 live at once
-      const j = await ytApi('search', Object.assign({ part: 'snippet', channelId: LIVE_CHANNELS[ch].id, eventType: 'live', type: 'video', maxResults: '50' }, page ? { pageToken: page } : {}), env);
-      for (const it of j.items || []) { const vid = it && it.id && it.id.videoId; if (/^[\w-]{11}$/.test(vid || '') && !streams.some((x) => x.vid === vid)) streams.push({ vid, title: htmlText(it.snippet && it.snippet.title) }); }
-      page = j.nextPageToken || ''; if (!page) break;
-    }
-  } catch (err) { liveMem[key + ':fail'] = now; liveMem[key + ':why'] = err.message; throw err; }
-  const v = { at: now, streams };
-  liveMem[key] = v; delete liveMem[key + ':fail'];
-  const keep = JSON.stringify(v);
-  if (ctx && ctx.waitUntil) ctx.waitUntil((kv ? kv.put(key, keep, { expirationTtl: 86400 }) : cache ? cache.put(cacheKey, new Response(keep, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } })) : Promise.resolve()).catch(() => {}));
-  return v;
+/* Adds to a first page the registered cameras it did not show that are live under their last-known stream id. Throws the API's error. */
+async function liveConfirm(ch, streams, env) {
+  const ids = [...new Set(LIVECAMS.filter((c) => c.ch === ch && !liveFind(streams, c)).map((c) => liveMem['seen:' + c.key] || c.vid))].filter((v) => !streams.some((x) => x.vid === v));
+  for (let i = 0; i < ids.length && i < 400; i += 50) {
+    const j = await ytApi('videos', { part: 'snippet', id: ids.slice(i, i + 50).join(',') }, env);
+    for (const it of j.items || []) if (it && /^[\w-]{11}$/.test(it.id || '') && it.snippet && it.snippet.liveBroadcastContent === 'live') streams.push({ vid: it.id, title: String(it.snippet.title || ''), live: true, api: true });
+  }
 }
-/* Adds to a first page the streams the search found beyond it that are still live (videos.list, 1 unit per 50). -> the API's error, or '' */
-async function liveWhole(ch, streams, env, ctx) {
-  try {
-    const d = await liveDiscover(ch, env, ctx), have = new Set(streams.map((x) => x.vid)), extra = d.streams.filter((x) => !have.has(x.vid));
-    for (let i = 0; i < extra.length && i < 200; i += 50) {
-      const part = extra.slice(i, i + 50), j = await ytApi('videos', { part: 'snippet', id: part.map((x) => x.vid).join(',') }, env);
-      const got = new Map((j.items || []).map((it) => [it.id, it.snippet || {}]));
-      for (const x of part) { const sn = got.get(x.vid); if (sn && sn.liveBroadcastContent === 'live') streams.push({ vid: x.vid, title: String(sn.title || x.title), live: true, api: true }); }
-    }
-    return '';
-  } catch (err) { return String(err && err.message || 'the YouTube Data API failed'); }
+/* A camera's stream: by its title (livePick), or else live under the camera's own last-known id, whatever its title now says (v3.103.0). */
+function liveFind(streams, cam) {
+  const own = liveMem['seen:' + cam.key] || cam.vid;
+  return livePick(streams, cam) || streams.find((x) => x.live && x.vid === own) || null;
 }
 async function liveList(ch, ctx, env) {   // -> { at, streams, whole, kept?, apiErr? }
   const C = LIVE_CHANNELS[ch], now = Date.now(), m = liveMem[ch];
@@ -725,7 +789,7 @@ async function liveList(ch, ctx, env) {   // -> { at, streams, whole, kept?, api
     streams = liveParse(await res.text());
     if (!streams.length) throw Object.assign(new Error('no streams were found on the channel page'), { status: 502 });
     whole = streams.whole;
-    if (!whole && env && env.YOUTUBE_API_KEY) { apiErr = await liveWhole(ch, streams, env, ctx); if (!apiErr) whole = true; }   // v3.102.0
+    if (!whole && env && env.YOUTUBE_API_KEY) { try { await liveConfirm(ch, streams, env); whole = true; } catch (err) { apiErr = String(err && err.message || 'the YouTube Data API failed'); } }   // v3.102.0
   } catch (err) {
     liveMem[ch + ':fail'] = now;
     const k = kept(); if (k) return k;
@@ -755,7 +819,7 @@ async function livecams(request, env, ctx) {
   for (const ch in read) if (read[ch] && read[ch].kept) notes.push('YouTube could not be read just now; the streams are as of ' + Math.max(1, Math.round((Date.now() - read[ch].at) / 60000)) + ' minutes ago.');
   for (const ch in read) if (read[ch] && read[ch].apiErr && near.some((x) => x.c.ch === ch)) notes.push(LIVE_CHANNELS[ch].name + '\u2019s full list of live streams could not be read (' + read[ch].apiErr + '), so cameras past the first page of its Live tab are unconfirmed.');
   const cams = near.map(({ c }) => {
-    const R = read[c.ch], C = LIVE_CHANNELS[c.ch], s = R ? livePick(R.streams, c) : null;
+    const R = read[c.ch], C = LIVE_CHANNELS[c.ch], s = R ? liveFind(R.streams, c) : null;
     if (s) liveMem['seen:' + c.key] = s.vid;
     const unlisted = !!R && !s && R.whole === false;   // not on the first page of a longer list: neither live nor off the air is known
     return { id: c.key, title: c.title || c.venue + ' ' + C.kind, venue: c.venue, town: c.town + ', ' + c.st, lat: c.lat, lon: c.lon,
@@ -763,7 +827,7 @@ async function livecams(request, env, ctx) {
              checked: R ? new Date(R.at).toISOString() : null, channel: C.name, channelUrl: C.url + '/streams', about: C.about };
   });
   const unmatched = [];
-  for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && livePick([x], c))) unmatched.push({ ch, vid: x.vid, title: x.title });
+  for (const ch in read) if (read[ch]) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && (livePick([x], c) || x.vid === (liveMem['seen:' + c.key] || c.vid)))) unmatched.push({ ch, vid: x.vid, title: x.title });
   return json({ radiusKm: r, total: cams.length, cams, notes: [...new Set(notes)], unmatched }, 200, NS);
 }
 
