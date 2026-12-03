@@ -3217,6 +3217,10 @@ body.snd-open #chatPanel { z-index: 9600; }
 .cam-live-badge { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 3px; background: #C81E1E; color: #fff;
   font: 700 10px/16px var(--font-mono); letter-spacing: .06em; }
 .cam-card.cam-off .cam-title { color: var(--text-3); }
+/* v3.110.0: stations' Weather Vision cameras show their latest frame under the play mark; if it will not load, the play card shows */
+.cam-shot.is-wv img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; }
+.cam-shot .cam-wv-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; padding-left: 3px;
+  background: rgba(8,12,18,.55); border: 1.5px solid rgba(230,237,245,.8); color: #fff; font-size: 15px; }
 .cam-sub.is-unchecked { color: var(--warn-c); }   /* YouTube could not be read: the stream is the last one known */
 
 /* v3.89.0: road cameras on the maps */

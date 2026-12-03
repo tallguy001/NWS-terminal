@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.109.0';
+var APP_VERSION = '3.110.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9785,7 +9785,7 @@ var CAMS = (function () {
         'Each still is the airport camera\u2019s latest frame, re-taken about once a minute; tap one to follow it.</div>' : '') +
       (list.some(function (x) { return isWv(x.c); }) ? '<div class="source-note cams-credit">Live cameras: ' +
         esc(list.filter(function (x) { return isWv(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
-        ', in the station\u2019s own Weather Vision player. Each camera belongs to its station. Tap one to play it.</div>' : '') +
+        ', in the station\u2019s own Weather Vision player. Each camera belongs to its station; the picture is its latest frame. Tap one to play it live.</div>' : '') +
       (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
         'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '') +
       '<div class="cams-grid">' + list.map(function (x) {
@@ -9793,8 +9793,10 @@ var CAMS = (function () {
       if (isWv(c)) {   // v3.108.0
         var wsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
-          '<button type="button" class="cam-shot is-live" data-cam="' + esc(c.id) + '" aria-label="Play live camera: ' + esc(c.title) + '">' +
-            '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span></button>' +
+          '<button type="button" class="cam-shot is-live is-wv" data-cam="' + esc(c.id) + '" aria-label="Play live camera: ' + esc(c.title) + '">' +
+            '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span>' +
+            (c.thumb ? '<img loading="lazy" decoding="async" alt="" src="' + esc(bust(c.thumb, stamp)) + '" onerror="this.remove()"><span class="cam-wv-play" aria-hidden="true">\u25B6</span>' : '') +
+            '<span class="cam-live-badge" aria-hidden="true">LIVE</span></button>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + wsub + '</div>' +
           '<div class="cam-sub">Live camera \u00B7 ' + esc(c.owner) + '</div></div></article>';
       }
@@ -9941,8 +9943,91 @@ var CAMS = (function () {
     { id: 'wv-tmj4-westbend', uid: '0afc39327eaa289f4200dec72545c91f', title: 'West Bend', town: 'West Bend, WI', lat: 43.42528, lon: -88.18343 },
     // v3.109.0: FOX's camera on Avenue of the Americas (at the News Corp. Building, 1211 6th Ave), as FOX 10 Phoenix's webcam page shows it
     { id: 'wv-fox-nyc', uid: '6bb4df6ffcfeefb8e7ad1f85f6facd53', title: 'Avenue of the Americas', town: 'New York, NY', lat: 40.75867, lon: -73.98238,
-      owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-new-york-city' }
-  ].map(function (c) { return Object.assign({ src: 'wv', owner: 'TMJ4 Milwaukee', ownerUrl: TMJ4 }, c); });
+      owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-new-york-city' },
+    // v3.110.0: the other 79 cameras on FOX 10 Phoenix's "Weather around the USA" page, one per Weather Vision camera (FOX's West Reading
+    // page plays the West Chester camera, kept once; Wildwood's does not play and is left out). Positions: the spot each camera is named
+    // for (OpenStreetMap, 2 Dec 2026), the city or town where only that is named. Sedona's is TravelTV.com's, shown by FOX.
+    { id: 'wv-fox-005801', uid: '85fe3c5577738e0e6c3ee75e33f23f4c', title: 'Chicago River view', town: 'Chicago, IL', lat: 41.88723, lon: -87.62723, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-chicago-river' },
+    { id: 'wv-fox-2070101', uid: '0f9b7ded3837e2d7d2d1368e1fa84649', title: 'Chase Center on the Riverfront', town: 'Wilmington, DE', lat: 39.73123, lon: -75.56308, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-wilmington' },
+    { id: 'wv-fox-2070201', uid: '723f54439e3a9bcc52f8a657091c8026', title: 'West Chester', town: 'West Chester, PA', lat: 39.95974, lon: -75.60446, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-west-chester' },
+    { id: 'wv-fox-2070301', uid: 'b5f2ad7231d37e14a0bd3a38817540c8', title: 'Ben Franklin Parkway', town: 'Philadelphia, PA', lat: 39.96551, lon: -75.18087, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-philly1' },
+    { id: 'wv-fox-2070401', uid: '9ceb44a3ac0dd16631700e6753a417e1', title: 'West Reading', town: 'West Reading, PA', lat: 40.33370, lon: -75.94743, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/weather-around-the-usa-webcams' },
+    { id: 'wv-fox-2070501', uid: '3cb66b464f97fb24eff8de9fc864dcf9', title: 'Allentown', town: 'Allentown, PA', lat: 40.60226, lon: -75.47161, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-allentown' },
+    { id: 'wv-fox-2070601', uid: '5441f06dc4b8845fa9369fca39d53662', title: 'Rehoboth Beach', town: 'Rehoboth Beach, DE', lat: 38.71058, lon: -75.07544, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-rehoboth' },
+    { id: 'wv-fox-2070701', uid: 'edab873ca5f46adbac8c6efd8ecf33dd', title: 'Ocean City boardwalk', town: 'Ocean City, NJ', lat: 39.27522, lon: -74.56949, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-ocean-city' },
+    { id: 'wv-fox-2070901', uid: '6c26527dfb4e51fdd6fed526ea6633f8', title: 'Cape May', town: 'Cape May, NJ', lat: 39.17654, lon: -74.80121, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-cape-may' },
+    { id: 'wv-fox-2071001', uid: 'b97cb90467d6bc54adb50a0e7a088202', title: 'Doylestown', town: 'Doylestown, PA', lat: 40.31004, lon: -75.13046, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-doylestown' },
+    { id: 'wv-fox-2071101', uid: '1b0820c47fa5bd80f9741f1d97171d5e', title: 'Camden, Philadelphia skyline', town: 'Camden, NJ', lat: 39.93971, lon: -75.13207, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-camden' },
+    { id: 'wv-fox-2071201', uid: 'cfdfdf22dd0486e385d3b6c5650c4a8a', title: 'Philadelphia International Airport', town: 'Philadelphia, PA', lat: 39.87502, lon: -75.23521, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-philly2' },
+    { id: 'wv-fox-2071401', uid: 'c56bdc60114cb9d7a1fde111aecd920a', title: 'South Philadelphia stadium complex', town: 'Philadelphia, PA', lat: 39.90091, lon: -75.16749, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-philly3' },
+    { id: 'wv-fox-2071601', uid: '3e1d90563b26e8b22d60c5b11af4e487', title: 'Atlantic City', town: 'Atlantic City, NJ', lat: 39.35111, lon: -74.44659, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-atlantic-city' },
+    { id: 'wv-fox-2670601', uid: '485b1c54e61ad0384ef137b8e0015ad7', title: 'Reynolds Channel', town: 'Long Beach, NY', lat: 40.59658, lon: -73.60915, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/weather-around-the-usa-webcams' },
+    { id: 'wv-fox-2690101', uid: '98cbdc7138cb0156ef3d253a47d43de4', title: 'National Harbor', town: 'Oxon Hill, MD', lat: 38.78334, lon: -77.01483, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-dc2' },
+    { id: 'wv-fox-2690301', uid: '7b4f8fdbae7392c31cdf0b72a547b396', title: 'Leonardtown', town: 'Leonardtown, MD', lat: 38.29124, lon: -76.63579, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-leonardtown' },
+    { id: 'wv-fox-2690501', uid: '6f6b9939b1ddebc9ab2bbf3b5e12dc83', title: 'Frederick', town: 'Frederick, MD', lat: 39.41578, lon: -77.41276, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-frederick' },
+    { id: 'wv-fox-2690601', uid: '0e71a266a725895f4fdd999f06bc1316', title: 'Southwest Washington', town: 'Washington, DC', lat: 38.87768, lon: -77.02078, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-sw-dc' },
+    { id: 'wv-fox-2690701', uid: 'b509d8beb95f040327934350a414c1e9', title: 'The Wharf', town: 'Washington, DC', lat: 38.87869, lon: -77.02376, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-dc1' },
+    { id: 'wv-fox-2690901', uid: '410ab4b4e4d33906bcdba222743baa5c', title: 'Mount Weather', town: 'Bluemont, VA', lat: 39.06645, lon: -77.89193, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/weather-around-the-usa-webcams' },
+    { id: 'wv-fox-2691101', uid: '07f60c8f2db3b479f84d337088546af4', title: 'Prince William Marina', town: 'Woodbridge, VA', lat: 38.67686, lon: -77.25290, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-woodbridge' },
+    { id: 'wv-fox-2810201', uid: '0985333ee65625a3b1139ed97b4f27bc', title: 'Santa Monica Beach', town: 'Santa Monica, CA', lat: 34.00890, lon: -118.49740, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-santa-monica-beach' },
+    { id: 'wv-fox-2810301', uid: 'a4a30b2291758ac24d435acf266bb100', title: 'LAX', town: 'Los Angeles, CA', lat: 33.94217, lon: -118.42136, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-los-angeles' },
+    { id: 'wv-fox-2810601', uid: '51419faa06e9da22df214389866d3562', title: 'Avalon, Catalina Island', town: 'Avalon, CA', lat: 33.34221, lon: -118.32726, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-catalina' },
+    { id: 'wv-fox-2810701', uid: '6436dd2cc533c4a071c72fa95c447a90', title: 'Ontario International Airport', town: 'Ontario, CA', lat: 34.05560, lon: -117.60137, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-ontario' },
+    { id: 'wv-fox-2820101', uid: '724f4c75b95fbc55a0e72fd096f5cd9a', title: 'Tempe Town Lake, Hayden Ferry Lakeside', town: 'Tempe, AZ', lat: 33.43055, lon: -111.93850, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-tempe' },
+    { id: 'wv-fox-2820201', uid: 'd9c103dd597b5f4fdd091870a16ed98d', title: 'South Mountain', town: 'Phoenix, AZ', lat: 33.34515, lon: -112.05842, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-south-mountain' },
+    { id: 'wv-fox-2820301', uid: 'cb84984026d7747244da7a381d0d7480', title: 'Downtown Phoenix', town: 'Phoenix, AZ', lat: 33.44879, lon: -112.07711, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-phoenix' },
+    { id: 'wv-fox-2820401', uid: '9751d3e2378d7c84547b076018fb3a70', title: 'State Farm Stadium area', town: 'Glendale, AZ', lat: 33.52704, lon: -112.26171, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-glendale' },
+    { id: 'wv-fox-2820501', uid: 'e1f43d2c0ee1817ba9a478551f226045', title: 'Downtown Flagstaff', town: 'Flagstaff, AZ', lat: 35.19855, lon: -111.64807, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-flagstaff' },
+    { id: 'wv-fox-2820601', uid: 'b0a03c72f1ee33b8f328f58558f0db08', title: 'Twin Arrows Resort', town: 'Flagstaff, AZ', lat: 35.16067, lon: -111.27939, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-twin-arrows' },
+    { id: 'wv-fox-2830101', uid: '4b035f1ca4abddf4494b7838364d7b8f', title: 'Port Canaveral', town: 'Cape Canaveral, FL', lat: 28.41606, lon: -80.60783, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-orlando' },
+    { id: 'wv-fox-2830201', uid: '445947f0e0432148e540fb7da43d5265', title: 'Daytona Beach', town: 'Daytona Beach, FL', lat: 29.22747, lon: -81.00565, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-daytona' },
+    { id: 'wv-fox-2830301', uid: '92a7c04e1f7e3e95130e5ce3ef32dbd4', title: 'Downtown Orlando', town: 'Orlando, FL', lat: 28.54397, lon: -81.37043, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-orlando2' },
+    { id: 'wv-fox-2830401', uid: 'cacead674779224d597133150ac1c593', title: 'International Drive', town: 'Orlando, FL', lat: 28.46218, lon: -81.46375, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-orlando3' },
+    { id: 'wv-fox-2840201', uid: '24e5ec3fd0e127d91fef83dd6e65509e', title: 'Mount Clemens', town: 'Mount Clemens, MI', lat: 42.59726, lon: -82.87798, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/weather-around-the-usa-webcams' },
+    { id: 'wv-fox-2840401', uid: 'bc5f4893cda1674c37fe61efcd58a1dd', title: 'Southfield', town: 'Southfield, MI', lat: 42.47337, lon: -83.22187, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-michigan' },
+    { id: 'wv-fox-2850101', uid: 'ec00d5438012ee35304eef2c8e3d1b16', title: 'Lake Union', town: 'Seattle, WA', lat: 47.63992, lon: -122.33556, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-seattle' },
+    { id: 'wv-fox-2850201', uid: '08514954c9e5c313710ce5216f2f5089', title: 'Narrows Marina', town: 'Tacoma, WA', lat: 47.23714, lon: -122.55862, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-seattle2' },
+    { id: 'wv-fox-2850401', uid: '7683690d70237b0f4cce926f266ac15d', title: 'Stadium Place', town: 'Seattle, WA', lat: 47.59796, lon: -122.33244, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-downtown-seattle' },
+    { id: 'wv-fox-2850601', uid: '2b63bcb97ceb58b5a7524d26be911452', title: 'Gold Mountain', town: 'Bremerton, WA', lat: 47.54873, lon: -122.78658, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-bremerton' },
+    { id: 'wv-fox-2850701', uid: '545e73f3db925bd71954ebc65006e696', title: 'Seattle-Tacoma International Airport', town: 'SeaTac, WA', lat: 47.44757, lon: -122.30802, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-seattle-tacoma-airport' },
+    { id: 'wv-fox-2860501', uid: '757d4814c0686b81618b103f0a113381', title: 'Emeryville', town: 'Emeryville, CA', lat: 37.83141, lon: -122.28653, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-emeryville' },
+    { id: 'wv-fox-2860601', uid: 'ef04c3a79954199ff8fbfedef9dd6ffc', title: 'Highway 4, Bay Point', town: 'Bay Point, CA', lat: 38.03311, lon: -121.97930, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-bay-point' },
+    { id: 'wv-fox-2861101', uid: '3718cfcbcf8cdc63680e93b29a04f84f', title: 'Oakland Estuary', town: 'Oakland, CA', lat: 37.79579, lon: -122.27469, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-sf-bay' },
+    { id: 'wv-fox-2870101', uid: '31254f92c5e58929c6ebec01e7ccc57c', title: 'White Bear Lake', town: 'White Bear Lake, MN', lat: 45.08381, lon: -93.00693, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-white-bear-lake' },
+    { id: 'wv-fox-2870301', uid: 'c52e130e68c39c2fdcfdd46689e1074a', title: 'Downtown St. Paul', town: 'St. Paul, MN', lat: 44.94463, lon: -93.09711, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-minneapolis1' },
+    { id: 'wv-fox-2870401', uid: 'd1fa9992465be7426f9725e4f286ea86', title: 'Downtown Minneapolis', town: 'Minneapolis, MN', lat: 44.97731, lon: -93.26507, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-minneapolis2' },
+    { id: 'wv-fox-2870501', uid: '38de6eea0f42cc974b884b112667c0f7', title: 'CHS Field', town: 'St. Paul, MN', lat: 44.95095, lon: -93.08520, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-chs-field' },
+    { id: 'wv-fox-2870901', uid: '166972131cd21f3a1edfe6ad52fadf0c', title: 'Como Conservatory', town: 'St. Paul, MN', lat: 44.98095, lon: -93.14769, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-st-paul2' },
+    { id: 'wv-fox-2871001', uid: '89dfbc7dfc916c1ebd805572eb537fb3', title: 'Red Wing', town: 'Red Wing, MN', lat: 44.56247, lon: -92.53380, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-red-wing' },
+    { id: 'wv-fox-2890101', uid: 'c96eee217ff59ac5a65c1a527638962b', title: 'CDC campus', town: 'Atlanta, GA', lat: 33.79845, lon: -84.32735, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-atlanta' },
+    { id: 'wv-fox-2890301', uid: 'f959e743316dcc7a976d75e26d0d8456', title: 'DeKalb-Peachtree Airport', town: 'Chamblee, GA', lat: 33.87593, lon: -84.30284, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-peachtree-airport' },
+    { id: 'wv-fox-2890501', uid: 'd503979315e7e02efab05a1458b10567', title: 'Mercedes-Benz Stadium', town: 'Atlanta, GA', lat: 33.75541, lon: -84.40085, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-atlanta3' },
+    { id: 'wv-fox-2890901', uid: '507d5bcd09a004adc2b5418bb3bca235', title: 'King and Queen buildings', town: 'Sandy Springs, GA', lat: 33.91703, lon: -84.35456, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/weather-around-the-usa-webcams' },
+    { id: 'wv-fox-2910101', uid: '04b6595bb201be5218cd6a7ac1634399', title: 'Brown Deer, toward the Milwaukee skyline', town: 'Brown Deer, WI', lat: 43.17444, lon: -87.97272, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-brown-deer' },
+    { id: 'wv-fox-2910201', uid: '5e07f95428be6d3a62e1dbfc92075e5b', title: 'Shorewood', town: 'Shorewood, WI', lat: 43.08840, lon: -87.88813, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-shorewood' },
+    { id: 'wv-fox-2910301', uid: 'a0bfb2ab914b1406f89b3122143362b4', title: 'Downtown Milwaukee', town: 'Milwaukee, WI', lat: 43.04171, lon: -87.90975, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-downtown-milwaukee' },
+    { id: 'wv-fox-2910401', uid: '4cec96374851470a53ee501bef16da0d', title: 'General Mitchell International Airport', town: 'Milwaukee, WI', lat: 42.94654, lon: -87.89726, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-milwaukee2' },
+    { id: 'wv-fox-2910501', uid: '2d8f166094aad2dfa2a6d168b09c18be', title: 'Clark Building', town: 'Milwaukee, WI', lat: 43.03860, lon: -87.91997, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-milwaukee-skyline' },
+    { id: 'wv-fox-2910601', uid: 'f1f7ad2c80586c690eca769d638bb381', title: 'City Center Building', town: 'Milwaukee, WI', lat: 43.03952, lon: -87.90948, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-milwaukee' },
+    { id: 'wv-fox-2920202', uid: '99361b73677ed595fba2111bb9df2b6e', title: 'Downtown Chicago tower camera', town: 'Chicago, IL', lat: 41.88383, lon: -87.63195, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-downtown-chicago' },
+    { id: 'wv-fox-2920203', uid: '99b98373cd0500d39b0c1671b2774f9e', title: 'Hancock Building view', town: 'Chicago, IL', lat: 41.89888, lon: -87.62310, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/weather-around-the-usa-webcams' },
+    { id: 'wv-fox-2980101', uid: '8b3b1b22cf24fd9e09494fa5047e071a', title: 'Downtown Austin', town: 'Austin, TX', lat: 30.27469, lon: -97.74052, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-austin' },
+    { id: 'wv-fox-3050101', uid: 'bce254866e958b2320831177928d019d', title: 'Fort Worth', town: 'Fort Worth, TX', lat: 32.75481, lon: -97.33142, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-ftworth' },
+    { id: 'wv-fox-3050201', uid: '2ba5b6853e21b5fb318ded3b917e1c7f', title: 'North Dallas', town: 'Dallas, TX', lat: 32.93006, lon: -96.82020, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-north-dallas' },
+    { id: 'wv-fox-3050301', uid: 'c10dea4444a7ca5261fc70f574a0747f', title: 'Downtown Dallas, north view', town: 'Dallas, TX', lat: 32.77627, lon: -96.79694, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-downtown-dallas-north' },
+    { id: 'wv-fox-3050401', uid: 'f6fc21de77cce889b5bc8d3ef240a82b', title: 'Downtown Dallas, south view', town: 'Dallas, TX', lat: 32.77627, lon: -96.79694, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-dallas2' },
+    { id: 'wv-fox-3050501', uid: '0e82ece516e15c2906dcac76d658434d', title: 'DFW International Airport', town: 'DFW Airport, TX', lat: 32.89620, lon: -97.04585, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-dallas' },
+    { id: 'wv-fox-3060301', uid: '94ad70051f29b42cb54ef9687b9740b1', title: 'Uptown District', town: 'Houston, TX', lat: 29.73796, lon: -95.46428, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-houston-uptown' },
+    { id: 'wv-fox-3060601', uid: '86aa2316eb39a88f786148468acb9162', title: 'Houston', town: 'Houston, TX', lat: 29.76018, lon: -95.36937, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-houston' },
+    { id: 'wv-fox-3070101', uid: '16b2280cc95e382c691c3b067bb4f952', title: 'SkyTower, looking east', town: 'Tampa, FL', lat: 27.94499, lon: -82.45831, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-tampa-skytower-east' },
+    { id: 'wv-fox-3070401', uid: 'bf0569a353e07ba236d727bb31180659', title: 'Hillsborough Bay', town: 'Tampa, FL', lat: 27.91727, lon: -82.49125, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-tampa-bayshore' },
+    { id: 'wv-fox-3070501', uid: '9cdc6596b5a9fb5065c207783f450cb6', title: 'Hudson Beach', town: 'Hudson, FL', lat: 28.36160, lon: -82.71079, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-hudson-beach' },
+    { id: 'wv-fox-3070601', uid: 'ae224c49a1b5598833e76eac8671ee22', title: 'SkyTower, looking north', town: 'Tampa, FL', lat: 27.94499, lon: -82.45831, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-tampa-skytower-north' },
+    { id: 'wv-fox-3070701', uid: '00f8510f6f751ae55d80d6a9c3bf6586', title: 'Dunedin', town: 'Dunedin, FL', lat: 28.01293, lon: -82.79358, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-dunedin' },
+    { id: 'wv-fox-3071301', uid: '171a0e4d99423859a3c0b2d77f4b6cc7', title: 'Clearwater Beach', town: 'Clearwater Beach, FL', lat: 27.97756, lon: -82.83104, owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-clearwater-beach' },
+    { id: 'wv-fox-9000601', uid: 'e60d57e63961ec2e45cac17ca33cc9fa', title: 'Sedona', town: 'Sedona, AZ', lat: 34.86886, lon: -111.76144, owner: 'TravelTV.com (via FOX)', ownerUrl: 'https://www.fox10phoenix.com/webcams-sedona' }
+  ].map(function (c) { return Object.assign({ src: 'wv', owner: 'TMJ4 Milwaukee', ownerUrl: TMJ4,
+    thumb: 'https://api.wetmet.net/widgets/image/frame.php?uid=' + c.uid + '&type=image&format=image.jpg' }, c); });   // v3.110.0: the camera's current frame (1920x1080 JPEG)
   function wvJob(o) {
     return Promise.resolve({ ok: true, more: false, list: WVCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
   }
