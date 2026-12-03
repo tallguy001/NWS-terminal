@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.112.0';
+var APP_VERSION = '3.113.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9698,6 +9698,7 @@ var CAMS = (function () {
   function isAvwx(c) { return c.src === 'avwx'; }
   function isWv(c) { return c.src === 'wv'; }   // v3.108.0: a station's live camera in its Weather Vision (wetmet.net) player   // v3.107.0: airport weathercams from AviationWX.org (stills, listed under Webcams)
   function isSsec(c) { return c.src === 'ssec'; }   // v3.111.0: UW-Madison SSEC/AOS rooftop cameras (stills)
+  function isSky(c) { return c.src === 'sky'; }   // v3.113.0: SkylineWebcams, shown only by its own Embed code (a linked picture)
   function isStill(c) { return isRoad(c) || isAvwx(c) || isSsec(c); }   // a still re-read while it is open
   function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) || isWv(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
   function kinds() { var k = []; (data || []).forEach(function (c) { var x = kindOf(c); if (k.indexOf(x) < 0) k.push(x); }); return k; }
@@ -9784,6 +9785,8 @@ var CAMS = (function () {
         'Most print the time on the image. Tap one for the latest image' + (HLS ? ' or, where the agency streams it, live video' : '') + '.</div>' : '') +
       (list.some(function (x) { return isAvwx(x.c); }) ? '<div class="source-note cams-credit">Airport weathercams: Weather data from AviationWX.org. ' +
         'Each still is the airport camera\u2019s latest frame, re-taken about once a minute; tap one to follow it.</div>' : '') +
+      (list.some(function (x) { return isSky(x.c); }) ? '<div class="source-note cams-credit">SkylineWebcams: each picture is the camera\u2019s embed from SkylineWebcams, ' +
+        'as its own Embed code gives it; tap one to watch it live on skylinewebcams.com.</div>' : '') +
       (list.some(function (x) { return isSsec(x.c); }) ? '<div class="source-note cams-credit">Rooftop cameras: UW-Madison SSEC/AOS (the Space Science and Engineering Center ' +
         'and the Department of Atmospheric and Oceanic Sciences), on the AOSS Building, one per direction. Each still is the newest, taken about every two minutes, ' +
         'with its time printed on it; tap one to follow it.</div>' : '') +
@@ -9813,6 +9816,13 @@ var CAMS = (function () {
                  : '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span>') + '</button>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + lsub + '</div>' +
           '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? (c.unlisted ? ' \u00B7 not confirmed' : ' \u00B7 not checked just now') : '') + '</div></div></article>';
+      }
+      if (isSky(c)) {   // v3.113.0: SkylineWebcams' Embed code, unchanged: <a href="page" target="_blank"><img src="embed image" alt="page title"></a>
+        var ksub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
+        return '<article class="cam-card">' +
+          '<a class="cam-shot is-road" href="' + esc(c.page) + '" target="_blank" rel="noopener"><img src="' + esc(c.img) + '" alt="' + esc(c.alt) + '"></a>' +
+          '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + ksub + '</div>' +
+          '<div class="cam-sub">Live on SkylineWebcams \u00B7 opens skylinewebcams.com</div></div></article>';
       }
       if (isSsec(c)) {   // v3.111.0
         var ssub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, 'AOSS Building, Madison'].map(esc).join(' \u00B7 ');
@@ -10055,6 +10065,21 @@ var CAMS = (function () {
              full: SSEC_BASE + d[0] + '/latest_orig.jpg',   // 2592x1944, up to 2 MB: a link, not loaded
              lapse: SSEC_BASE + d[0] + '/latest_sunrise_to_sunset_' + d[0] + '_640x480.mp4', refresh: 60000 };
   });
+  /* v3.113.0: SkylineWebcams. Its terms allow a camera on another site only through its "Embed" code, unmodified, and forbid reading
+     its site by automated means, so each camera is added by hand from its own page. The Embed code is a link to the camera's page
+     around its current picture (embed.skylinewebcams.com, about 450x264, renewed each minute); the live stream plays only on
+     skylinewebcams.com. Position: the place the page names (Open-Meteo geocoder, 3 Dec 2026). */
+  var SKYCAMS = [
+    { id: 'sky-6175', title: 'Delavan Lake', town: 'Delavan Lake, WI', lat: 42.58418, lon: -88.63260, eid: 6175,
+      page: 'https://www.skylinewebcams.com/en/webcam/united-states/wisconsin/delavan/delavan-lake.html',
+      alt: '\u3010LIVE\u3011 Live Cam Delavan Lake - Wisconsin | SkylineWebcams' },
+    { id: 'sky-4312', title: 'Egg Harbor, Green Bay view', town: 'Egg Harbor, WI', lat: 45.04638, lon: -87.29705, eid: 4312,
+      page: 'https://www.skylinewebcams.com/en/webcam/united-states/wisconsin/egg-harbor/green-bay.html',
+      alt: '\u3010LIVE\u3011 Webcam Egg Harbor - Wisconsin | SkylineWebcams' }
+  ].map(function (c) { return Object.assign({ src: 'sky', img: 'https://embed.skylinewebcams.com/img/' + c.eid + '.jpg' }, c); });
+  function skyJob(o) {
+    return Promise.resolve({ ok: true, more: false, list: SKYCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
+  }
   function ssecJob(o) {
     return Promise.resolve({ ok: true, more: false, list: SSECCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
   }
@@ -10092,14 +10117,15 @@ var CAMS = (function () {
     if (busy && key === dataKey) return;
     if (key !== dataKey || !data) el.innerHTML = '<div class="card state-load">Finding webcams near ' + esc(o.label) + '…</div>';
     var my = ++seq; busy = true; dataKey = key;
-    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o), avwxJob(o), wvJob(o), ssecJob(o)]).then(function (res) {
+    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o), avwxJob(o), wvJob(o), ssecJob(o), skyJob(o)]).then(function (res) {
       if (my !== seq) return;
       busy = false;
       var y = res[3];   // live streams are looked up everywhere, but where none are near and nothing else covers the place, the old answer stands
       var av = res[4];   // v3.107.0: airport weathercams, looked up everywhere like the live streams
       var wv = res[5]; if (!wv.list.length) res[5] = null;   // v3.108.0: station cameras (a fixed list)
       var sc = res[6]; if (!sc.list.length) res[6] = null;   // v3.111.0: UW-Madison rooftop cameras (a fixed list)
-      if (!useW && !useT && !useD && !(y.ok && y.list.length) && !(av.ok && av.list.length) && !(wv && wv.list.length) && !(sc && sc.list.length)) { noSource(); return; }
+      var sk = res[7]; if (!sk.list.length) res[7] = null;   // v3.113.0: SkylineWebcams (a fixed list)
+      if (!useW && !useT && !useD && !(y.ok && y.list.length) && !(av.ok && av.list.length) && !(wv && wv.list.length) && !(sc && sc.list.length) && !(sk && sk.list.length)) { noSource(); return; }
       if (y.ok && !y.list.length) res[3] = null;   // none near: no note
       if (!av.ok || !av.list.length) res[4] = null;   // none near, or AviationWX down: no note (it covers few places)
       var got = res.filter(function (x) { return x && x.ok; }), bad = res.filter(function (x) { return x && !x.ok; });
@@ -10317,7 +10343,7 @@ var CAMS = (function () {
     if (!data) return 'No webcam list is loaded.';
     var o = origin();
     return data.length + ' webcams near ' + o.label + ': ' + data.slice(0, 12).map(function (c) {
-      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
+      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
   return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
