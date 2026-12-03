@@ -12,7 +12,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.111.0';
+const VERSION = '3.112.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -718,6 +718,19 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'ec-milwaukee', ch: 'ec', venue: 'Milwaukee RiverWalk', title: 'Milwaukee RiverWalk', match: 'Milwaukee, WI', tag: 'Milwaukee, WI', town: 'Milwaukee', st: 'WI', lat: 43.04171, lon: -87.90975, vid: 'MT5Og9gOKuM' },
   { key: 'ec-kc', ch: 'ec', venue: 'National WWI Museum and Memorial', title: 'Kansas City from the WWI Museum', match: 'Kansas City Cam', tag: 'Kansas City Cam', town: 'Kansas City', st: 'MO', lat: 39.08068, lon: -94.58608, vid: '9fzUjSTK5F8' },
   { key: 'ec-terminal', ch: 'ec', venue: 'Terminal Tower', title: 'Terminal Tower', match: 'Terminal Tower', tag: 'Terminal Tower', town: 'Cleveland', st: 'OH', lat: 41.49828, lon: -81.69381, vid: 'iHqqkh_Lths' },
+  // v3.112.0: the rest of EarthCam's US streams live on its YouTube channel's Live tab (3 Dec 2026). EarthCam allows its feeds on other
+  // sites only under its media terms, so its cameras play here only as it posts them on YouTube. Positions: the landmark named
+  // (OpenStreetMap: Anglin's Pier Reef, Greenville Zoo, the Tower of Voices, the World's Largest Buffalo); the town where only that is named.
+  { key: 'ec-anglins', ch: 'ec', venue: 'Anglin\u2019s Pier', title: 'Anglin\u2019s Pier', match: 'Anglins Pier|Anglin\u2019s Pier|Anglin\'s Pier', tag: 'Pier', town: 'Lauderdale-By-The-Sea', st: 'FL', lat: 26.18692, lon: -80.09329, vid: 'BcvEo7ML2L4' },
+  { key: 'ec-gvlzoo-barn', ch: 'ec', venue: 'Greenville Zoo', title: 'Greenville Zoo giraffe barn', match: 'Giraffe Cam Barn', tag: 'Giraffe Cam Barn', town: 'Greenville', st: 'SC', lat: 34.84690, lon: -82.38783, vid: '3P3238M9rtA' },
+  { key: 'ec-gvlzoo-paddock', ch: 'ec', venue: 'Greenville Zoo', title: 'Greenville Zoo giraffe paddock', match: 'Giraffe Paddock', tag: 'Giraffe Paddock', town: 'Greenville', st: 'SC', lat: 34.84690, lon: -82.38783, vid: 'JOMP7iuVvRk' },
+  { key: 'ec-wildwood', ch: 'ec', venue: 'The Wildwoods', title: 'The Wildwoods', match: 'Wildwoods', tag: 'Wildwoods', town: 'Wildwood', st: 'NJ', lat: 38.99178, lon: -74.81489, vid: '-Y7U1t8iTgk' },
+  { key: 'ec-buffalo', ch: 'ec', venue: 'World\u2019s Largest Buffalo', title: 'World\u2019s Largest Buffalo', match: 'Largest Buffalo', tag: 'Largest Buffalo', town: 'Jamestown', st: 'ND', lat: 46.88929, lon: -98.69858, vid: 'ieIn2xxR6Ho' },
+  { key: 'ec-spiritlake', ch: 'ec', venue: 'Spirit Lake', title: 'Spirit Lake', match: 'Spirit Lake', tag: 'Spirit Lake', town: 'Spirit Lake', st: 'IA', lat: 43.42218, lon: -95.10222, vid: 'WHve7zk9jds' },
+  { key: 'ec-gaylord', ch: 'ec', venue: 'Gaylord', title: 'Gaylord snowman cam', match: 'Snowman Cam', tag: 'Gaylord', town: 'Gaylord', st: 'MI', lat: 45.02751, lon: -84.67475, vid: 'TPGY7UYzbKw' },
+  { key: 'ec-flight93', ch: 'ec', venue: 'Flight 93 National Memorial', title: 'Flight 93 Memorial, Tower of Voices', match: 'Flight 93', tag: 'Tower of Voices', town: 'Shanksville', st: 'PA', lat: 40.07714, lon: -78.88508, vid: 'OSI8qWMoK5E' },
+  { key: 'ec-madison-in', ch: 'ec', venue: 'Madison', title: 'Madison, Indiana', match: 'Madison, Indiana', tag: 'Madison, Indiana', town: 'Madison', st: 'IN', lat: 38.73589, lon: -85.37996, vid: 'Ez6xC43MMTQ' },
+  { key: 'ec-pigeonriver', ch: 'ec', venue: 'Pigeon River', title: 'Pigeon River', match: 'Pigeon River', tag: 'Pigeon River', town: 'Hartford', st: 'TN', lat: 35.81676, lon: -83.14321, vid: '6tq8S2pp8PQ' },
   { key: 'etv-whitehouse', ch: 'etv', venue: 'White House', title: 'White House', match: 'White House', tag: 'White House', town: 'Washington', st: 'DC', lat: 38.89764, lon: -77.03655, vid: '5p_KGD4fJZs' },
   { key: 'mke-live', ch: 'mke', venue: 'Steinmeyer Building', title: 'Downtown Milwaukee (MKE.com)', match: 'MKE Live Cam', tag: 'MKE Live Cam', town: 'Milwaukee', st: 'WI', lat: 43.04405, lon: -87.91402, vid: '7fZ2JLtv_c8' },
   { key: 'mke-river', ch: 'mke', venue: 'Steinmeyer Building', title: 'Milwaukee River (MKE.com)', match: 'MKE River Cam', tag: 'MKE River Cam', town: 'Milwaukee', st: 'WI', lat: 43.04405, lon: -87.91402, vid: 'JATo2lPJcaE' },
