@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.107.1';
+var APP_VERSION = '3.108.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9695,9 +9695,10 @@ var CAMS = (function () {
   function isRoad(c) { return c.src === 'wis' || c.src === 'dot'; }   // v3.86.0: the state DOT cameras read without a key
   function isLive(c) { return c.src === 'yt'; }   // v3.100.0: cameras that stream live on YouTube (railcams; beach cameras from v3.101.0)
   function isWindy(c) { return c.src === 'windy'; }
-  function isAvwx(c) { return c.src === 'avwx'; }   // v3.107.0: airport weathercams from AviationWX.org (stills, listed under Webcams)
+  function isAvwx(c) { return c.src === 'avwx'; }
+  function isWv(c) { return c.src === 'wv'; }   // v3.108.0: a station's live camera in its Weather Vision (wetmet.net) player   // v3.107.0: airport weathercams from AviationWX.org (stills, listed under Webcams)
   function isStill(c) { return isRoad(c) || isAvwx(c); }   // a still re-read while it is open
-  function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
+  function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) || isWv(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
   function kinds() { var k = []; (data || []).forEach(function (c) { var x = kindOf(c); if (k.indexOf(x) < 0) k.push(x); }); return k; }
   function pick() { return kinds().indexOf(srcPick) >= 0 ? srcPick : 'all'; }   // a stored choice with no cameras of its kind here shows them all
   function bust(u, t) { return u + (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + t; }
@@ -9782,10 +9783,21 @@ var CAMS = (function () {
         'Most print the time on the image. Tap one for the latest image' + (HLS ? ' or, where the agency streams it, live video' : '') + '.</div>' : '') +
       (list.some(function (x) { return isAvwx(x.c); }) ? '<div class="source-note cams-credit">Airport weathercams: Weather data from AviationWX.org. ' +
         'Each still is the airport camera\u2019s latest frame, re-taken about once a minute; tap one to follow it.</div>' : '') +
+      (list.some(function (x) { return isWv(x.c); }) ? '<div class="source-note cams-credit">Live cameras: ' +
+        esc(list.filter(function (x) { return isWv(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
+        ', in the station\u2019s own Weather Vision player. Each camera belongs to its station. Tap one to play it.</div>' : '') +
       (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
         'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '') +
       '<div class="cams-grid">' + list.map(function (x) {
       var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img;
+      if (isWv(c)) {   // v3.108.0
+        var wsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
+        return '<article class="cam-card">' +
+          '<button type="button" class="cam-shot is-live" data-cam="' + esc(c.id) + '" aria-label="Play live camera: ' + esc(c.title) + '">' +
+            '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span></button>' +
+          '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + wsub + '</div>' +
+          '<div class="cam-sub">Live camera \u00B7 ' + esc(c.owner) + '</div></div></article>';
+      }
       if (isLive(c)) {   // v3.100.0
         var lsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         var off = c.live === false;
@@ -9915,6 +9927,22 @@ var CAMS = (function () {
       return { ok: true, more: false, list: all.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) };   // the radius is in km (RADII: 25 = 15 mi)
     }, function (e) { return { ok: false, needsKey: false, err: offlineOr('AviationWX airport cameras could not be loaded (' + ((e && e.message) || 'network error') + ').') }; });
   }
+  /* v3.108.0: TV stations' live cameras in their Weather Vision players (not on YouTube). Positions: the spot each camera is named for
+     (OpenStreetMap, 2 Dec 2026); the city where only a city is named. Added at the owner's request, credited to the station. */
+  var TMJ4 = 'https://www.tmj4.com/weather/weather-cams';
+  var WVCAMS = [
+    { id: 'wv-tmj4-marquette', uid: 'e6c8abb0ca38a3035b522d5e7c316241', title: 'Marquette University', town: 'Milwaukee, WI', lat: 43.03743, lon: -87.92948 },
+    { id: 'wv-tmj4-discovery', uid: '001a1020a431c1cc1c50d2d6b351d84a', title: 'Discovery World and the lakefront', town: 'Milwaukee, WI', lat: 43.03691, lon: -87.89614 },
+    { id: 'wv-tmj4-mlk', uid: '94c317c1feb6f6aab98359b9e0c943c9', title: 'Martin Luther King Drive', town: 'Milwaukee, WI', lat: 43.06663, lon: -87.91407 },
+    { id: 'wv-tmj4-sherman', uid: 'b5f1834f3963a5ca2c1dc2b55bf3681e', title: 'Sherman Phoenix', town: 'Milwaukee, WI', lat: 43.07607, lon: -87.95808 },
+    { id: 'wv-tmj4-portwash', uid: 'c629b68c433d116df961007198fe5d48', title: 'Port Washington', town: 'Port Washington, WI', lat: 43.38855, lon: -87.86928 },
+    { id: 'wv-tmj4-racine', uid: 'f4a161a7c8d232fb3589683a200fc218', title: 'Racine', town: 'Racine, WI', lat: 42.73138, lon: -87.78348 },
+    { id: 'wv-tmj4-waukesha', uid: '7a2755179b937562de1579aa0ac83cd9', title: 'Waukesha', town: 'Waukesha, WI', lat: 43.01156, lon: -88.23164 },
+    { id: 'wv-tmj4-westbend', uid: '0afc39327eaa289f4200dec72545c91f', title: 'West Bend', town: 'West Bend, WI', lat: 43.42528, lon: -88.18343 }
+  ].map(function (c) { return Object.assign({ src: 'wv', owner: 'TMJ4 Milwaukee', ownerUrl: TMJ4 }, c); });
+  function wvJob(o) {
+    return Promise.resolve({ ok: true, more: false, list: WVCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
+  }
   /* v3.100.0: cameras that stream live on YouTube (/api/livecams: the Worker finds the stream each one is on now) */
   function liveJob(o) {
     return netFetch('/api/livecams?lat=' + o.lat.toFixed(4) + '&lon=' + o.lon.toFixed(4) + '&r=' + radius, { cache: 'no-store' })
@@ -9944,17 +9972,18 @@ var CAMS = (function () {
       el.innerHTML = '<div class="card empty-key">No road camera source covers this place yet. Webcams need a free Windy Webcams API key. ' +
         '<button type="button" class="btn-link" onclick="openDrawer()">Add it in Settings &amp; keys</button></div>';
     };
-    var o = origin(), key = o.lat.toFixed(3) + ',' + o.lon.toFixed(3) + ',' + radius + ',' + (useW ? 'w' : '') + (useT ? 't' : '') + (useD ? 'd' : '') + 'ya';
+    var o = origin(), key = o.lat.toFixed(3) + ',' + o.lon.toFixed(3) + ',' + radius + ',' + (useW ? 'w' : '') + (useT ? 't' : '') + (useD ? 'd' : '') + 'yaw';
     if (!force && data && key === dataKey && Date.now() - dataAt < REFRESH_MS) { render(); return; }
     if (busy && key === dataKey) return;
     if (key !== dataKey || !data) el.innerHTML = '<div class="card state-load">Finding webcams near ' + esc(o.label) + '…</div>';
     var my = ++seq; busy = true; dataKey = key;
-    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o), avwxJob(o)]).then(function (res) {
+    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o), avwxJob(o), wvJob(o)]).then(function (res) {
       if (my !== seq) return;
       busy = false;
       var y = res[3];   // live streams are looked up everywhere, but where none are near and nothing else covers the place, the old answer stands
       var av = res[4];   // v3.107.0: airport weathercams, looked up everywhere like the live streams
-      if (!useW && !useT && !useD && !(y.ok && y.list.length) && !(av.ok && av.list.length)) { noSource(); return; }
+      var wv = res[5]; if (!wv.list.length) res[5] = null;   // v3.108.0: station cameras (a fixed list)
+      if (!useW && !useT && !useD && !(y.ok && y.list.length) && !(av.ok && av.list.length) && !(wv && wv.list.length)) { noSource(); return; }
       if (y.ok && !y.list.length) res[3] = null;   // none near: no note
       if (!av.ok || !av.list.length) res[4] = null;   // none near, or AviationWX down: no note (it covers few places)
       var got = res.filter(function (x) { return x && x.ok; }), bad = res.filter(function (x) { return x && !x.ok; });
@@ -10054,9 +10083,29 @@ var CAMS = (function () {
     document.getElementById('camModal').classList.add('open');
     var cb = document.getElementById('camModalClose'); if (cb) cb.focus();
   }
+  /* v3.108.0: a station's camera plays in its own Weather Vision player (the station's page embeds the same one). The player asks
+     wetmet.net for a signed stream link good for 30 minutes, so nothing here is kept. */
+  function openWv(c) {
+    openCam = c; _opener = document.activeElement;
+    document.getElementById('camModalTitle').textContent = c.title + (c.town ? ' \u00B7 ' + c.town : '');
+    document.getElementById('camModalTabs').innerHTML = '';
+    var stage = document.getElementById('camPlayer'); stage.classList.remove('is-road'); stage.innerHTML = '';
+    var f = document.createElement('iframe');
+    f.title = 'Live camera: ' + c.title;
+    f.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture');
+    f.setAttribute('allowfullscreen', '');
+    f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');   // the player runs its own script; no popups, forms or top navigation
+    f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    f.src = 'https://api.wetmet.net/widgets/stream/frame.php?uid=' + encodeURIComponent(c.uid);
+    stage.appendChild(f);
+    document.getElementById('camModalFoot').innerHTML = esc(c.title) + (c.town ? ', ' + esc(c.town) : '') + '. Camera: ' +
+      (c.ownerUrl ? '<a href="' + esc(c.ownerUrl) + '" target="_blank" rel="noopener">' + esc(c.owner) + '</a>' : esc(c.owner)) + ', via Weather Vision. If it does not play, the station\u2019s page has it.';
+    document.getElementById('camModal').classList.add('open');
+    var cb = document.getElementById('camModalClose'); if (cb) cb.focus();
+  }
   function setPlayer(kind) {
     if (!openCam) return;
-    if (isLive(openCam)) return;
+    if (isLive(openCam) || isWv(openCam)) return;
     if (isStill(openCam)) { setRoad(kind); return; }
     var src = openCam.player[kind]; if (!src) return;
     document.querySelectorAll('#camModalTabs .cpc-nav-btn').forEach(function (b) {
@@ -10076,6 +10125,7 @@ var CAMS = (function () {
   function open(id) {
     var c = null; (data || []).forEach(function (x) { if (x.id === String(id)) c = x; });
     if (!c) return;
+    if (isWv(c)) { openWv(c); return; }
     if (isLive(c)) { openLive(c); return; }
     if (isStill(c)) { openRoad(c); return; }
     document.getElementById('camPlayer').classList.remove('is-road');
@@ -10143,7 +10193,7 @@ var CAMS = (function () {
     if (!data) return 'No webcam list is loaded.';
     var o = origin();
     return data.length + ' webcams near ' + o.label + ': ' + data.slice(0, 12).map(function (c) {
-      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
+      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
   return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };

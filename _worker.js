@@ -12,7 +12,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.107.1';
+const VERSION = '3.108.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -56,7 +56,7 @@ const CSP = [
   "connect-src 'self' https: wss:",
   // Windy's map embed (embed.windy.com) and webcam player (webcams.windy.com).
   // v3.100.0: YouTube's privacy-enhanced player, for the live-streamed cameras on Webcams.
-  "frame-src https://*.windy.com https://www.youtube-nocookie.com",
+  "frame-src https://*.windy.com https://www.youtube-nocookie.com https://api.wetmet.net",   // wetmet: stations' Weather Vision camera players (v3.108.0)
   // WisDOT's live road-camera video (v3.66.0). Stills are images, which img-src already allows.
   // v3.86.0: the state DOTs' live road-camera streams (HLS) come from many agency and CDN hosts.
   "media-src 'self' https:",
