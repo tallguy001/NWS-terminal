@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.114.0';
+var APP_VERSION = '3.115.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17111,16 +17111,56 @@ function removeFavoriteByName(loc) {
   var favs = getFavorites().filter(function (f) { return f.toLowerCase() !== String(loc).toLowerCase(); });
   saveFavorites(favs); renderFavorites(); updateFavButton(); PLACES.refresh();
 }
+/* STATE PLACES (v3.115.0): the towns of one state, for the Places panel and the start page's Pick a place.
+   The lower 48 and DC: the city list in /geo/us-overlay.json (7,500 people or more), loaded by name as before.
+   That list has no Alaska or Hawaii, so until v3.115.0 both states listed no towns at all. They come from the gazetteer in
+   /geo/us-places.json and load by their coordinates, because their names do not geocode reliably (Sitka landed 25 miles off,
+   Kailua on the wrong island, and Hawaii's combined place names not at all). GeoNames' district names ("Makiki / Lower
+   Punchbowl / Tantalus") are left out, and of two places within a mile and a half of each other the larger is kept. */
+var STATEPLACES = (function () {
+  var cache = {};
+  var BOX = { AK: { la0: 51, la1: 72, lo0: -180, lo1: -129, min: 1, note: 'Towns of 1,000 people or more.' },
+              HI: { la0: 18, la1: 23, lo0: -161, lo1: -154, min: 3, note: 'Towns of 3,000 people or more.' } };
+  var byPop = function (a, b) { return b.pop - a.pop || a.name.localeCompare(b.name); };
+  function gaz(st) {
+    var b = BOX[st];
+    return usPlaces().then(function (g) {
+      if (!g || !g.places) return null;
+      var out = [], seen = {};
+      g.places.filter(function (x) { return x[1] > b.la0 && x[1] < b.la1 && x[2] > b.lo0 && x[2] < b.lo1 && x[3] >= b.min && !/\/| - /.test(x[0]); })
+        .sort(function (a, c) { return c[3] - a[3]; })
+        .forEach(function (x) {
+          if (seen[x[0]]) return;
+          var k = Math.cos(x[1] * Math.PI / 180);
+          if (out.some(function (o) { var dy = (o.la - x[1]) * 69.05, dx = (o.lo - x[2]) * 69.05 * k; return dx * dx + dy * dy < 2.25; })) return;
+          seen[x[0]] = 1; out.push({ name: x[0], q: x[1].toFixed(3) + ', ' + x[2].toFixed(3), pop: x[3], la: x[1], lo: x[2] });
+        });
+      return out.length ? out : null;
+    });
+  }
+  function overlay(st) {
+    return usOverlay().then(function (ov) {
+      if (!ov || !ov.cities) return null;
+      var out = [], seen = {};
+      ov.cities.forEach(function (c) { if (c[4] !== st || seen[c[0]]) return; seen[c[0]] = 1; out.push({ name: c[0], q: c[0] + ', ' + st, pop: c[3], la: c[1], lo: c[2] }); });
+      return out.length ? out.sort(byPop) : null;
+    });
+  }
+  function get(st) {   // -> Promise of [{ name, q, pop, la, lo }], largest first; null when the list could not be loaded
+    st = String(st || '').toUpperCase(); if (!st) return Promise.resolve(null);
+    if (cache[st]) return cache[st];
+    var p = (BOX[st] ? gaz(st) : overlay(st)).then(function (r) { if (!r) delete cache[st]; return r; }, function () { delete cache[st]; return null; });
+    return (cache[st] = p);
+  }
+  return { get: get, note: function (st) { return BOX[st] ? BOX[st].note : 'Cities and towns of 7,500 people or more.'; } };
+})();
 var PLACES = (function () {
-  var el = null, cities = null, citiesP = null;
+  var el = null;
   var STATES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho',
     IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana',
     NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island',
     SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
   var SORTS = [['custom', 'My order'], ['az', 'A to Z'], ['state', 'By state'], ['recent', 'Recently used']];
-  function loadCities() {
-    return citiesP || (citiesP = fetch('/geo/us-overlay.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { cities = j.cities || []; return cities; }).catch(function () { citiesP = null; return null; }));
-  }
   function build() {
     if (el) return el;
     el = document.createElement('div'); el.id = 'placesPanel'; el.className = 'places-wrap'; el.hidden = true;
@@ -17135,10 +17175,13 @@ var PLACES = (function () {
     Object.keys(STATES).sort(function (a, b) { return STATES[a].localeCompare(STATES[b]); }).forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = STATES[k]; st.appendChild(o); });
     st.addEventListener('change', function () {
       ct.innerHTML = '<option value="">City…</option>'; ct.disabled = true; go.disabled = true; if (!st.value) return;
-      loadCities().then(function (list) {
-        if (!list) { el.querySelector('#placesNote').textContent = 'The city list could not be loaded. Type the place in the search box instead.'; return; }
-        var seen = {}, rows = list.filter(function (c) { return c[4] === st.value; }).sort(function (a, b) { return a[0].localeCompare(b[0]); });
-        rows.forEach(function (c) { if (seen[c[0]]) return; seen[c[0]] = 1; var o = document.createElement('option'); o.value = c[0] + ', ' + st.value; o.textContent = c[0]; ct.appendChild(o); });
+      var want = st.value;
+      STATEPLACES.get(want).then(function (list) {   // v3.115.0: Alaska and Hawaii list their towns too
+        if (st.value !== want) return;
+        var note = el.querySelector('#placesNote');
+        if (!list) { note.textContent = 'The city list could not be loaded. Type the place in the search box instead.'; return; }
+        note.textContent = STATEPLACES.note(want) + ' Anywhere else, type it in the search box.';
+        list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (c) { var o = document.createElement('option'); o.value = c.q; o.textContent = c.name; ct.appendChild(o); });
         ct.disabled = false;
       });
     });
@@ -19515,6 +19558,7 @@ var HOME = (function () {
    - The small map is USNOW's own data (USNOW.mini), so the US map opens from it without asking for anything twice. */
 var LAND = (function () {
   var isOn = false, busy = false, intent = '', seedQ = '', seedV = '', mapAt = 0, mapTry = 0, nStorms = 0, warm = false;
+  var named = null, pickSt = '', townSeq = 0;   // v3.115.0: a town picked by its coordinates keeps its name for the message; the state picked
   var sug = { seq: 0, timer: null, items: [], at: -1, open: false };
   var WORD = { forecast: 'Weather', radar: 'Radar', regional: 'Maps', hourly: 'Forecast' };
   var GO = { forecast: 'Show the weather', radar: 'Show the radar', regional: 'Show the maps', hourly: 'Show the forecast' };
@@ -19523,6 +19567,14 @@ var LAND = (function () {
     'Kentucky:KY,Louisiana:LA,Maine:ME,Maryland:MD,Massachusetts:MA,Michigan:MI,Minnesota:MN,Mississippi:MS,Missouri:MO,Montana:MT,Nebraska:NE,Nevada:NV,New Hampshire:NH,New Jersey:NJ,New Mexico:NM,New York:NY,North Carolina:NC,' +
     'North Dakota:ND,Ohio:OH,Oklahoma:OK,Oregon:OR,Pennsylvania:PA,Rhode Island:RI,South Carolina:SC,South Dakota:SD,Tennessee:TN,Texas:TX,Utah:UT,Vermont:VT,Virginia:VA,Washington:WA,West Virginia:WV,Wisconsin:WI,Wyoming:WY')
     .split(',').forEach(function (p) { var kv = p.split(':'); o[kv[0]] = kv[1]; }); return o; })();
+  /* Pick a place (v3.115.0): the states as tiles, each roughly where it lies; [code, row, column] on an 11 by 8 grid. */
+  var TILES = [['AK',0,0],['ME',0,10],['WI',1,5],['VT',1,9],['NH',1,10],
+    ['WA',2,0],['ID',2,1],['MT',2,2],['ND',2,3],['MN',2,4],['IL',2,5],['MI',2,6],['NY',2,8],['MA',2,9],
+    ['OR',3,0],['NV',3,1],['WY',3,2],['SD',3,3],['IA',3,4],['IN',3,5],['OH',3,6],['PA',3,7],['NJ',3,8],['CT',3,9],['RI',3,10],
+    ['CA',4,0],['UT',4,1],['CO',4,2],['NE',4,3],['MO',4,4],['KY',4,5],['WV',4,6],['VA',4,7],['MD',4,8],['DE',4,9],
+    ['AZ',5,1],['NM',5,2],['KS',5,3],['AR',5,4],['TN',5,5],['NC',5,6],['SC',5,7],['DC',5,8],
+    ['OK',6,3],['LA',6,4],['MS',6,5],['AL',6,6],['GA',6,7],['HI',7,0],['TX',7,3],['FL',7,8]];
+  var STNAME = (function () { var o = {}; Object.keys(ABBR).forEach(function (k) { o[ABBR[k]] = k; }); return o; })();
   function el(id) { return document.getElementById(id); }
   function html() { return document.documentElement; }
   function isLatLon(q) { return /^-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$/.test(String(q || '').trim()); }
@@ -19566,15 +19618,15 @@ var LAND = (function () {
   function typed() { var inp = el('ldInput'), v = inp ? inp.value.trim() : ''; return seedQ && v === seedV ? seedQ : v; }
 
   /* ---------- going ---------- */
-  function go(q, fav) {
-    q = String(q || '').trim(); closeList();
+  function go(q, fav, label) {
+    q = String(q || '').trim(); closeList(); named = label ? { q: q, label: label } : null;
     if (!q) { say('Type a town or a ZIP code first.', true); var i0 = el('ldInput'); if (i0) i0.focus(); return; }
     if (fav && typeof favTouch === 'function') { try { favTouch(q); } catch (e) { /* the order of the favorites is a nicety */ } }
     el('locationInput').value = q;
     wait(q);   // said at once: doFetch waits for the server's settings before it does anything
     doFetch(intent ? { section: intent } : {});
   }
-  function wait(loc) { closeList(); setBusy(true); say(isLatLon(loc) ? 'Finding where you are…' : 'Finding ' + loc + '…'); }
+  function wait(loc) { closeList(); setBusy(true); say(named && named.q === loc ? 'Finding ' + named.label + '…' : isLatLon(loc) ? 'Finding where you are…' : 'Finding ' + loc + '…'); }
   function step(t) { if (isOn && busy && !/geocod/i.test(String(t))) say('Found it. Getting the forecast…'); }
   function asking() { say('Asking your browser where you are…'); }
   function fail(msg, loc) {
@@ -19659,6 +19711,46 @@ var LAND = (function () {
     if ((k === 'ArrowDown' || k === 'ArrowUp') && sug.open && sug.items.length) { e.preventDefault(); var nI = sug.at + (k === 'ArrowDown' ? 1 : -1); if (nI >= sug.items.length) nI = 0; if (nI < -1) nI = sug.items.length - 1; mark(nI); }
   }
 
+  /* ---------- Pick a place (v3.115.0) ---------- */
+  function tiles() {
+    var box = el('ldTiles'); if (!box || box.firstChild) return;
+    box.innerHTML = TILES.map(function (t) { var n = STNAME[t[0]] || t[0];
+      return '<button type="button" class="ld-tile" data-st="' + t[0] + '" aria-pressed="false" aria-label="' + esc(n) + '" title="' + esc(n) + '" style="grid-row:' + (t[1] + 1) + ';grid-column:' + (t[2] + 1) + '">' + t[0] + '</button>'; }).join('');
+  }
+  function lastState() {   // the state of the place last opened, when its name carries one
+    var last = lsGet('nws_last', ''), nm = last;
+    if (isLatLon(last)) (typeof getRecents === 'function' ? getRecents() : []).forEach(function (r) { if (r.q === last && r.name) nm = r.name; });
+    var m = /,\s*([A-Za-z]{2})\s*$/.exec(String(nm || '')); return m && STNAME[m[1].toUpperCase()] ? m[1].toUpperCase() : '';
+  }
+  function towns(st, all) {
+    var box = el('ldTowns'); if (!box) return; pickSt = st || '';
+    Array.prototype.forEach.call(document.querySelectorAll('#ldTiles .ld-tile'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-st') === pickSt ? 'true' : 'false'); });
+    var mine = ++townSeq;
+    if (!pickSt) { box.innerHTML = '<p class="ld-towns-hint">Tap a state to see its cities and towns.</p>'; return; }
+    var head = '<h3 class="ld-towns-h">' + esc(STNAME[pickSt] || pickSt);
+    box.innerHTML = head + '</h3><p class="ld-towns-hint">Getting its towns…</p>';
+    STATEPLACES.get(pickSt).then(function (list) {
+      if (mine !== townSeq) return;
+      if (!list) { box.innerHTML = head + '</h3><p class="ld-towns-note">The list of towns did not load. Type the place above instead.</p>'; return; }
+      var TOP = 24, many = list.length > TOP + 6;
+      var shown = all && many ? list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }) : many ? list.slice(0, TOP) : list;
+      box.innerHTML = head + '<span>' + list.length + (list.length === 1 ? ' town' : ' towns') + (many && !all ? ', the largest first' : '') + '</span></h3>' +
+        '<div class="' + (all && many ? 'ld-towns-all' : 'ld-towns-list') + '">' + shown.map(function (c) { return '<button type="button" class="ld-place ld-town" data-q="' + esc(c.q) + '" data-name="' + esc(c.name) + '">' + esc(c.name) + '</button>'; }).join('') + '</div>' +
+        (many ? '<button type="button" class="btn-link ld-towns-more" data-all="' + (all ? '0' : '1') + '">' + (all ? 'Only the largest' : 'All ' + list.length + ', A to Z') + '</button>' : '') +
+        '<p class="ld-towns-note">' + esc(STATEPLACES.note(pickSt)) + ' Anywhere else, type it above.</p>';
+    });
+  }
+  function onPick(e) {
+    var t = e.target.closest ? e.target.closest('.ld-tile,.ld-town,.ld-towns-more') : null; if (!t) return;
+    if (t.classList.contains('ld-tile')) { var st = t.getAttribute('data-st'); towns(st === pickSt && el('ldTowns').querySelector('.ld-town') ? '' : st); return; }
+    if (t.classList.contains('ld-towns-more')) { towns(pickSt, t.getAttribute('data-all') === '1'); return; }
+    if (busy) return;
+    var label = t.getAttribute('data-name') + ', ' + pickSt, inp = el('ldInput');
+    if (inp) { inp.value = label; seedQ = seedV = ''; fit(); }
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) { window.scrollTo(0, 0); }   // the hero says what is happening
+    go(t.getAttribute('data-q'), false, label);
+  }
+
   /* ---------- the country right now ---------- */
   function map() {
     var host = el('ldMap'); if (!host || typeof USNOW === 'undefined' || !USNOW.mini) return;
@@ -19701,7 +19793,7 @@ var LAND = (function () {
     isOn = true; intent = ''; html().classList.add('landing');
     if (!warm) { warm = true; try { var pc = document.createElement('link'); pc.rel = 'preconnect'; pc.href = 'https://geocoding-api.open-meteo.com'; pc.crossOrigin = 'anonymous'; document.head.appendChild(pc); } catch (e) { /* the first list is a little slower */ } }
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ }
-    setBusy(false); say(''); seed(); places(); word(); storms(nStorms); fit(); map();
+    setBusy(false); say(''); seed(); places(); word(); storms(nStorms); fit(); map(); tiles(); towns(pickSt || lastState());
     var v = el('ldVer'); if (v && typeof APP_VERSION !== 'undefined') v.textContent = 'Version ' + APP_VERSION;
     window.scrollTo(0, 0);
     if (window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches) { var inp = el('ldInput'); try { inp.focus({ preventScroll: true }); inp.select(); } catch (e) { /* older browsers */ } }   // a keyboard is at hand: type at once. On a touch screen the keyboard would cover the page.
@@ -19719,6 +19811,7 @@ var LAND = (function () {
     el('ldGo').addEventListener('click', function () { if (!busy) go(typed()); });
     el('ldGeo').addEventListener('click', function (e) { if (!busy) useMyLocation(e); });
     el('ldPlaces').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('.ld-place') : null; if (!b || busy) return; inp.value = b.textContent.replace(/^★/, ''); seedQ = seedV = ''; fit(); go(b.getAttribute('data-q'), b.getAttribute('data-fav') === '1'); });
+    var pk = document.querySelector('.ld-pick'); if (pk) pk.addEventListener('click', onPick);
     el('ldRows').addEventListener('click', function (e) { var r = e.target.closest ? e.target.closest('.ld-row') : null; if (r && !busy) door(r.getAttribute('data-door')); });
     el('ldMapBtn').addEventListener('click', function () { if (typeof HOME !== 'undefined') HOME.open(); });
     el('ldSettings').addEventListener('click', function () { if (typeof openDrawer === 'function') openDrawer(); });

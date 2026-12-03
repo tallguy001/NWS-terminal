@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.114.0">
+<link rel="stylesheet" href="/app.css?v=3.115.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1755,6 +1755,15 @@
           </figure>
         </section>
 
+        <!-- v3.115.0: Pick a place. A tile for every state (Alaska and Hawaii included) and DC; a tap lists that state's towns, largest first, and a tap on a town opens it. Filled by LAND in app.js. -->
+        <section class="ld-pick" aria-labelledby="ldPickH">
+          <h2 id="ldPickH">Pick a place</h2>
+          <div class="ld-pick-body">
+            <div class="ld-tiles" id="ldTiles" role="group" aria-label="States"></div>
+            <div class="ld-towns" id="ldTowns" aria-live="polite"><p class="ld-towns-hint">Tap a state to see its cities and towns.</p></div>
+          </div>
+        </section>
+
         <section class="ld-index" aria-labelledby="ldIndexH">
           <h2 id="ldIndexH">What&rsquo;s inside</h2>
           <ul class="ld-rows" id="ldRows">
@@ -2004,6 +2013,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.114.0" defer></script>
+<script src="/app.js?v=3.115.0" defer></script>
 </body>
 </html>

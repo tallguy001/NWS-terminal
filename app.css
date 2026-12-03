@@ -3365,6 +3365,29 @@ button.brand:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px;
 .ld-foot p { margin: 0; max-width: 86ch; }
 .ld-ver { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* Pick a place (v3.115.0): every state as a tile, roughly where it lies; a tap lists its towns beside it (under it on a narrow screen) */
+.ld-pick { width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box; padding: clamp(8px, 2vh, 24px) var(--ld-pad) clamp(28px, 5vh, 56px); }
+.ld-pick h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text-3); }
+.ld-pick-body { display: grid; grid-template-columns: minmax(0, 540px) minmax(0, 1fr); gap: clamp(22px, 3.4vw, 56px); align-items: start; padding-top: 18px; border-top: 1px solid var(--border-default); }
+.ld-tiles { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+.ld-tile { aspect-ratio: 1; min-width: 0; margin: 0; padding: 0; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-surface); color: var(--text-2);
+  font: inherit; font-size: clamp(11px, 1.2vw, 15px); font-weight: 650; letter-spacing: .02em; line-height: 1; cursor: pointer; transition: background .12s ease, color .12s ease, border-color .12s ease; }
+.ld-tile[aria-pressed="true"] { background: var(--ac); border-color: var(--ac); color: var(--ld-on-ac); }
+@media (hover: hover) { .ld-tile:hover { border-color: var(--ac); color: var(--text-1); } .ld-tile[aria-pressed="true"]:hover { color: var(--ld-on-ac); background: var(--ac-hi); border-color: var(--ac-hi); } }
+.land .ld-tile:focus-visible { outline-offset: 1px; }
+.ld-towns { min-width: 0; }
+.ld-towns-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0 0 8px; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -0.012em; color: var(--text-1); }
+.ld-towns-h span { font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+.ld-towns-hint { margin: 0; font-size: 17px; color: var(--text-3); }
+.ld-towns-list { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-left: -10px; }
+.ld-towns-all { columns: 12em; column-gap: 20px; margin-left: -10px; }
+.ld-towns-all .ld-town { display: block; min-height: 38px; max-width: 100%; text-align: left; break-inside: avoid; overflow-wrap: anywhere; }
+.ld-towns-more { margin: 14px 0 0; min-height: 44px; font: inherit; font-size: 16px; font-weight: 550; background: none; border: 0; cursor: pointer; }
+.ld-towns-note { margin: 8px 0 0; font-size: 15px; color: var(--text-3); }
+@media (max-width: 1099px) { .ld-pick-body { grid-template-columns: minmax(0, 1fr); } .ld-tiles { max-width: 560px; } }
+@media (max-width: 640px) { .ld-towns-all { columns: 2; column-gap: 12px; } .ld-tiles { gap: 3px; } .ld-tile { border-radius: 5px; font-size: 11px; } .ld-towns-h { font-size: 22px; } .ld-towns-hint { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { .ld-tile { transition: none; } }
+
 /* iPad upright and phones: the sentence first, the country under it */
 @media (max-width: 1099px) {
   .ld-hero { grid-template-columns: minmax(0, 1fr); padding-top: clamp(24px, 5vh, 56px); }

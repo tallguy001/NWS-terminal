@@ -326,6 +326,32 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (bad.length) fail('The finder\'s box finds maps', bad.join('; ')); else ok('The finder\'s box finds maps', S.browse + ' to browse, more on request');
   } catch (e) { fail('Find a map', 'the finder did not load: ' + String(e.message || e).slice(0, 100)); }
 
+  /* The start page's Pick a place (v3.115.0): every state tile lists towns, Alaska and Hawaii included (the Places panel listed none
+     for either until v3.115.0, since the city list behind it is the lower 48's), the Places panel lists them too, and a tap on an
+     Alaska town opens it at its own spot. */
+  try {
+    await page.goto(base + '/', { waitUntil: 'domcontentloaded' }); await page.evaluate(() => { try { localStorage.removeItem('nws_last'); } catch (e) {} }); await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#ldTiles .ld-tile', { timeout: 30000 });
+    const P = await page.evaluate(async () => {
+      const tiles = [...document.querySelectorAll('#ldTiles .ld-tile')].map(b => b.dataset.st), empty = [];
+      for (const st of tiles) { const l = await STATEPLACES.get(st); if (!l || !l.length) empty.push(st); }
+      PLACES.open(); const sel = document.getElementById('placesState'), panel = {};
+      for (const k of ['AK', 'HI']) { sel.value = k; sel.dispatchEvent(new Event('change')); for (let i = 0; i < 40 && document.getElementById('placesCity').options.length < 2; i++) await new Promise(z => setTimeout(z, 250)); panel[k] = document.getElementById('placesCity').options.length - 1; }
+      PLACES.close(); return { tiles: tiles.length, empty, panel };
+    });
+    if (P.tiles !== 51) fail('Pick a place has a tile for every state and DC', P.tiles + ' tiles'); else if (P.empty.length) fail('Every state lists its towns', 'none for ' + P.empty.join(', '));
+    else ok('Every state lists its towns', (P.tiles - 1) + ' states and DC');
+    if (P.panel.AK > 20 && P.panel.HI > 20) ok('Places lists Alaska and Hawaii', P.panel.AK + ' and ' + P.panel.HI + ' towns'); else fail('Places lists Alaska and Hawaii', JSON.stringify(P.panel));
+    await page.click('#ldTiles [data-st="AK"]'); await page.waitForSelector('#ldTowns .ld-town', { timeout: 30000 });
+    await page.click('#ldTowns .ld-town[data-name="Juneau"]');
+    const got = await page.waitForFunction(() => !document.documentElement.classList.contains('landing') && typeof currentLat !== 'undefined' && currentLat ? { la: +currentLat, lo: +currentLon, tz: locTimezone } :
+      (/is-bad/.test((document.getElementById('ldMsg') || {}).className) ? { msg: document.getElementById('ldMsg').textContent } : false), null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
+    if (!got) skip('A town tapped on the start page opens', 'Juneau did not load in a minute (the forecast source)');
+    else if (got.msg) notLoaded('A town tapped on the start page opens', got.msg, 'the forecast source');
+    else if (Math.abs(got.la - 58.3) < 0.2 && Math.abs(got.lo + 134.42) < 0.3) ok('A town tapped on the start page opens', 'Juneau, ' + got.tz);
+    else fail('A town tapped on the start page opens', 'Juneau opened at ' + got.la + ', ' + got.lo);
+  } catch (e) { fail('Pick a place', String(e.message || e).slice(0, 120)); }
+
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
