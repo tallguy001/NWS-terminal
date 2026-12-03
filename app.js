@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.113.0';
+var APP_VERSION = '3.114.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10075,7 +10075,18 @@ var CAMS = (function () {
       alt: '\u3010LIVE\u3011 Live Cam Delavan Lake - Wisconsin | SkylineWebcams' },
     { id: 'sky-4312', title: 'Egg Harbor, Green Bay view', town: 'Egg Harbor, WI', lat: 45.04638, lon: -87.29705, eid: 4312,
       page: 'https://www.skylinewebcams.com/en/webcam/united-states/wisconsin/egg-harbor/green-bay.html',
-      alt: '\u3010LIVE\u3011 Webcam Egg Harbor - Wisconsin | SkylineWebcams' }
+      alt: '\u3010LIVE\u3011 Webcam Egg Harbor - Wisconsin | SkylineWebcams' },
+    // v3.114.0. Positions (3 Dec 2026): Venetian Marina and the Empire State Building, OpenStreetMap; "Miami" looks over Sunny Isles
+    // and Aventura, so it is placed at Sunny Isles Beach (Open-Meteo geocoder).
+    { id: 'sky-5615', title: 'Venetian Marina and Biscayne Bay', town: 'Miami, FL', lat: 25.79200, lon: -80.18489, eid: 5615,
+      page: 'https://www.skylinewebcams.com/en/webcam/united-states/florida/miami/venetian-marina-biscayne-bay.html',
+      alt: '\u3010LIVE\u3011 Live Cam Venetian Marina - Miami | SkylineWebcams' },
+    { id: 'sky-6127', title: 'Empire State Building view', town: 'New York, NY', lat: 40.74844, lon: -73.98566, eid: 6127,
+      page: 'https://www.skylinewebcams.com/en/webcam/united-states/new-york/new-york/empire-state-building.html',
+      alt: '\u3010LIVE\u3011 Live Cam New York - Empire State Building | SkylineWebcams' },
+    { id: 'sky-373', title: 'Sunny Isles and Aventura, Miami Beach beyond', town: 'Sunny Isles Beach, FL', lat: 25.95065, lon: -80.12282, eid: 373,
+      page: 'https://www.skylinewebcams.com/en/webcam/united-states/florida/miami/miami.html',
+      alt: '\u3010LIVE\u3011 Webcam Miami | SkylineWebcams' }
   ].map(function (c) { return Object.assign({ src: 'sky', img: 'https://embed.skylinewebcams.com/img/' + c.eid + '.jpg' }, c); });
   function skyJob(o) {
     return Promise.resolve({ ok: true, more: false, list: SKYCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
