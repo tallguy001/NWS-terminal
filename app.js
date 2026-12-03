@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.110.0';
+var APP_VERSION = '3.111.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9697,7 +9697,8 @@ var CAMS = (function () {
   function isWindy(c) { return c.src === 'windy'; }
   function isAvwx(c) { return c.src === 'avwx'; }
   function isWv(c) { return c.src === 'wv'; }   // v3.108.0: a station's live camera in its Weather Vision (wetmet.net) player   // v3.107.0: airport weathercams from AviationWX.org (stills, listed under Webcams)
-  function isStill(c) { return isRoad(c) || isAvwx(c); }   // a still re-read while it is open
+  function isSsec(c) { return c.src === 'ssec'; }   // v3.111.0: UW-Madison SSEC/AOS rooftop cameras (stills)
+  function isStill(c) { return isRoad(c) || isAvwx(c) || isSsec(c); }   // a still re-read while it is open
   function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) || isWv(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
   function kinds() { var k = []; (data || []).forEach(function (c) { var x = kindOf(c); if (k.indexOf(x) < 0) k.push(x); }); return k; }
   function pick() { return kinds().indexOf(srcPick) >= 0 ? srcPick : 'all'; }   // a stored choice with no cameras of its kind here shows them all
@@ -9783,6 +9784,9 @@ var CAMS = (function () {
         'Most print the time on the image. Tap one for the latest image' + (HLS ? ' or, where the agency streams it, live video' : '') + '.</div>' : '') +
       (list.some(function (x) { return isAvwx(x.c); }) ? '<div class="source-note cams-credit">Airport weathercams: Weather data from AviationWX.org. ' +
         'Each still is the airport camera\u2019s latest frame, re-taken about once a minute; tap one to follow it.</div>' : '') +
+      (list.some(function (x) { return isSsec(x.c); }) ? '<div class="source-note cams-credit">Rooftop cameras: UW-Madison SSEC/AOS (the Space Science and Engineering Center ' +
+        'and the Department of Atmospheric and Oceanic Sciences), on the AOSS Building, one per direction. Each still is the newest, taken about every two minutes, ' +
+        'with its time printed on it; tap one to follow it.</div>' : '') +
       (list.some(function (x) { return isWv(x.c); }) ? '<div class="source-note cams-credit">Live cameras: ' +
         esc(list.filter(function (x) { return isWv(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
         ', in the station\u2019s own Weather Vision player. Each camera belongs to its station; the picture is its latest frame. Tap one to play it live.</div>' : '') +
@@ -9809,6 +9813,14 @@ var CAMS = (function () {
                  : '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span>') + '</button>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + lsub + '</div>' +
           '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? (c.unlisted ? ' \u00B7 not confirmed' : ' \u00B7 not checked just now') : '') + '</div></div></article>';
+      }
+      if (isSsec(c)) {   // v3.111.0
+        var ssub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, 'AOSS Building, Madison'].map(esc).join(' \u00B7 ');
+        return '<article class="cam-card">' +
+          '<button type="button" class="cam-shot is-road" data-cam="' + esc(c.id) + '" aria-label="Open rooftop camera: ' + esc(c.title) + '">' +
+            '<img loading="lazy" decoding="async" alt="" src="' + esc(bust(c.thumb, stamp)) + '" onerror="var k=this.closest(\'.cam-card\');if(k)k.classList.add(\'cam-dead\')"></button>' +
+          '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + ssub + '</div>' +
+          '<div class="cam-sub">Rooftop camera \u00B7 UW-Madison SSEC/AOS</div></div></article>';
       }
       if (isAvwx(c)) {   // v3.107.0
         var asub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.airport].filter(Boolean).map(esc).join(' \u00B7 ');
@@ -10031,6 +10043,21 @@ var CAMS = (function () {
   function wvJob(o) {
     return Promise.resolve({ ok: true, more: false, list: WVCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
   }
+  /* v3.111.0: the five rooftop cameras on UW-Madison's Atmospheric, Oceanic and Space Sciences Building (metobs.ssec.wisc.edu/aoss/cameras),
+     free for noncommercial use with the credit "UW-Madison SSEC/AOS". A fixed list: the stills load straight from metobs.ssec.wisc.edu
+     (public, CORS open). Position: the building (OpenStreetMap, 3 Dec 2026). Their live video is plain http, which this https page cannot
+     play, so the viewer offers the still and links to the day's timelapse. */
+  var SSEC_BASE = 'https://metobs.ssec.wisc.edu/pub/cache/aoss/cameras/', SSEC_PAGE = 'https://metobs.ssec.wisc.edu/aoss/cameras/';
+  var SSECCAMS = [['west', 'West'], ['northwest', 'Northwest'], ['north', 'North'], ['east', 'East'], ['south', 'South']].map(function (d) {
+    return { src: 'ssec', id: 'ssec-' + d[0], dirKey: d[0], title: 'UW-Madison rooftop \u00B7 looking ' + d[1].toLowerCase(), lat: 43.07078, lon: -89.40693,
+             thumb: SSEC_BASE + d[0] + '/latest_480.jpg',   // 640x480, about 30 KB
+             img: SSEC_BASE + d[0] + '/latest_768.jpg',     // 1024x768, about 70 KB
+             full: SSEC_BASE + d[0] + '/latest_orig.jpg',   // 2592x1944, up to 2 MB: a link, not loaded
+             lapse: SSEC_BASE + d[0] + '/latest_sunrise_to_sunset_' + d[0] + '_640x480.mp4', refresh: 60000 };
+  });
+  function ssecJob(o) {
+    return Promise.resolve({ ok: true, more: false, list: SSECCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
+  }
   /* v3.100.0: cameras that stream live on YouTube (/api/livecams: the Worker finds the stream each one is on now) */
   function liveJob(o) {
     return netFetch('/api/livecams?lat=' + o.lat.toFixed(4) + '&lon=' + o.lon.toFixed(4) + '&r=' + radius, { cache: 'no-store' })
@@ -10065,13 +10092,14 @@ var CAMS = (function () {
     if (busy && key === dataKey) return;
     if (key !== dataKey || !data) el.innerHTML = '<div class="card state-load">Finding webcams near ' + esc(o.label) + '…</div>';
     var my = ++seq; busy = true; dataKey = key;
-    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o), avwxJob(o), wvJob(o)]).then(function (res) {
+    Promise.all([useW ? windyJob(o) : null, useT ? roadJob(o) : null, useD ? dotJob(o) : null, liveJob(o), avwxJob(o), wvJob(o), ssecJob(o)]).then(function (res) {
       if (my !== seq) return;
       busy = false;
       var y = res[3];   // live streams are looked up everywhere, but where none are near and nothing else covers the place, the old answer stands
       var av = res[4];   // v3.107.0: airport weathercams, looked up everywhere like the live streams
       var wv = res[5]; if (!wv.list.length) res[5] = null;   // v3.108.0: station cameras (a fixed list)
-      if (!useW && !useT && !useD && !(y.ok && y.list.length) && !(av.ok && av.list.length) && !(wv && wv.list.length)) { noSource(); return; }
+      var sc = res[6]; if (!sc.list.length) res[6] = null;   // v3.111.0: UW-Madison rooftop cameras (a fixed list)
+      if (!useW && !useT && !useD && !(y.ok && y.list.length) && !(av.ok && av.list.length) && !(wv && wv.list.length) && !(sc && sc.list.length)) { noSource(); return; }
       if (y.ok && !y.list.length) res[3] = null;   // none near: no note
       if (!av.ok || !av.list.length) res[4] = null;   // none near, or AviationWX down: no note (it covers few places)
       var got = res.filter(function (x) { return x && x.ok; }), bad = res.filter(function (x) { return x && !x.ok; });
@@ -10120,7 +10148,7 @@ var CAMS = (function () {
     stillTimer = setInterval(function () {   // the next still is fetched aside and swapped in whole, so the picture never blanks
       if (openCam !== cam || document.hidden || !im.parentNode) return;
       var n = new Image(); n.onload = function () { if (openCam === cam && im.parentNode) im.src = n.src; }; n.src = bust(cam.img, Date.now());
-    }, ROAD_REFRESH_MS);
+    }, cam.refresh || ROAD_REFRESH_MS);
   }
   function openRoad(c) {
     openCam = c; _opener = document.activeElement;
@@ -10128,6 +10156,14 @@ var CAMS = (function () {
     var kinds = (c.vonly ? [] : [['still', 'Latest image']]).concat(c.video && HLS ? [['video', 'Live video']] : []);
     document.getElementById('camModalTabs').innerHTML = kinds.map(function (k) {
       return '<button type="button" class="cpc-nav-btn" aria-pressed="false" data-p="' + k[0] + '">' + k[1] + '</button>'; }).join('');
+    if (isSsec(c)) {   // v3.111.0
+      document.getElementById('camModalFoot').innerHTML = 'AOSS Building, 1225 W. Dayton St., UW-Madison \u00B7 ' +
+        '<a href="' + esc(c.full) + '" target="_blank" rel="noopener">Full-size image</a> \u00B7 ' +
+        '<a href="' + esc(c.lapse) + '" target="_blank" rel="noopener">Sunrise-to-sunset timelapse</a> (last full day; a large file, about 100 MB) \u00B7 ' +
+        '<a href="' + SSEC_PAGE + '" target="_blank" rel="noopener">All five cameras</a><br>' +
+        'Camera: UW-Madison SSEC/AOS (Space Science and Engineering Center and Department of Atmospheric and Oceanic Sciences), provided as a public service for noncommercial use. ' +
+        'The image is re-read every minute; the camera posts a new one about every two minutes. The time printed on it is Madison local time, though its label reads CDT in winter too.';
+    } else
     if (isAvwx(c)) {   // v3.107.0
       document.getElementById('camModalFoot').innerHTML = esc(c.airport) + (c.heading != null ? ' \u00B7 facing about ' + esc(degToCompass(c.heading)) : '') + '<br>' +
         'Camera: ' + (c.page ? '<a href="' + esc(c.page) + '" target="_blank" rel="noopener">AviationWX.org</a>' : 'AviationWX.org') + (c.operator && c.operator !== 'aviationwx' ? ' (operated by ' + esc(c.operator.toUpperCase()) + ')' : '') +
@@ -10281,7 +10317,7 @@ var CAMS = (function () {
     if (!data) return 'No webcam list is loaded.';
     var o = origin();
     return data.length + ' webcams near ' + o.label + ': ' + data.slice(0, 12).map(function (c) {
-      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
+      return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
   return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
