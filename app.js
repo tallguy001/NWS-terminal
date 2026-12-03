@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.108.0';
+var APP_VERSION = '3.109.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9938,7 +9938,10 @@ var CAMS = (function () {
     { id: 'wv-tmj4-portwash', uid: 'c629b68c433d116df961007198fe5d48', title: 'Port Washington', town: 'Port Washington, WI', lat: 43.38855, lon: -87.86928 },
     { id: 'wv-tmj4-racine', uid: 'f4a161a7c8d232fb3589683a200fc218', title: 'Racine', town: 'Racine, WI', lat: 42.73138, lon: -87.78348 },
     { id: 'wv-tmj4-waukesha', uid: '7a2755179b937562de1579aa0ac83cd9', title: 'Waukesha', town: 'Waukesha, WI', lat: 43.01156, lon: -88.23164 },
-    { id: 'wv-tmj4-westbend', uid: '0afc39327eaa289f4200dec72545c91f', title: 'West Bend', town: 'West Bend, WI', lat: 43.42528, lon: -88.18343 }
+    { id: 'wv-tmj4-westbend', uid: '0afc39327eaa289f4200dec72545c91f', title: 'West Bend', town: 'West Bend, WI', lat: 43.42528, lon: -88.18343 },
+    // v3.109.0: FOX's camera on Avenue of the Americas (at the News Corp. Building, 1211 6th Ave), as FOX 10 Phoenix's webcam page shows it
+    { id: 'wv-fox-nyc', uid: '6bb4df6ffcfeefb8e7ad1f85f6facd53', title: 'Avenue of the Americas', town: 'New York, NY', lat: 40.75867, lon: -73.98238,
+      owner: 'FOX Television Stations', ownerUrl: 'https://www.fox10phoenix.com/webcams-new-york-city' }
   ].map(function (c) { return Object.assign({ src: 'wv', owner: 'TMJ4 Milwaukee', ownerUrl: TMJ4 }, c); });
   function wvJob(o) {
     return Promise.resolve({ ok: true, more: false, list: WVCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
