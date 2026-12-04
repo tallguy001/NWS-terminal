@@ -3473,3 +3473,8 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .ire-chart { width: 100%; height: auto; display: block; margin-top: var(--s3); }
 .ire-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: var(--s3); font-size: var(--fs-micro); color: var(--text-3); }
 .ire-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+/* v3.124.0: history at the place */
+.hist-body { margin-top: var(--s3); }
+.hist-avg th, .hist-avg td { color: var(--text-3); font-style: italic; }
+.hist-list { margin: var(--s2) 0 0; padding-left: 18px; color: var(--text-2); line-height: 1.6; font-size: var(--fs-sm); }

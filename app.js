@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.123.0';
+var APP_VERSION = '3.124.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23459,8 +23459,98 @@ var IEMX = (function () {
     return '<div class="ire-key"><span><i style="background:#F87171"></i>Warmer than normal</span><span><i style="background:#60A5FA"></i>Colder</span><span><i style="background:rgba(148,163,184,0.4)"></i>Normal high to low</span><span><i style="background:#4ADE80"></i>Rain, daily</span></div>' + o.join('');
   }
 
+
+  /* ════ history at the place (v3.124.0) ════
+     Three records from IEM's archive of NWS products, each tested against the place itself:
+       - SPC's Day 1 convective outlook at the spot, the highest risk each day, back to 1987 (json/spcoutlook.py). The
+         Marginal and Enhanced categories began in October 2014, so the years compared start in 2015.
+       - Every storm-based warning whose polygon covered the spot since 2008 (json/sbw_by_point.py): tornado, severe
+         thunderstorm, flash flood, extreme wind, snow squall and the rest, with the wind, hail and tornado tags.
+       - Watches, warnings and advisories for the place's county and its forecast zone in the last 12 months
+         (json/vtec_events_byugc.py): winter, wind, heat and flood products go out by zone, watches by county.
+     Free, no key; kept for the session. */
+  var HIST = { key: '', v: 'spc', d: {}, seq: 0 };
+  var SPC_ORD = ['TSTM', 'MRGL', 'SLGT', 'ENH', 'MDT', 'HIGH'], SPC_NM = { TSTM: 'Thunder', MRGL: 'Marginal', SLGT: 'Slight', ENH: 'Enhanced', MDT: 'Moderate', HIGH: 'High' },
+      SPC_COL = { MRGL: '#66A366', SLGT: '#D6D660', ENH: '#E6C27F', MDT: '#E67F7F', HIGH: '#FF66FF' };
+  function histUgc() {
+    var p = typeof _nwsPoints !== 'undefined' ? _nwsPoints : null, f = function (u) { var m = /\/([A-Z]{2}[CZ]\d{3})$/.exec(String(u || '')); return m ? m[1] : null; };
+    return p ? [f(p.county), f(p.forecastZone)].filter(Boolean) : [];
+  }
+  function histGet(v) {
+    var c = HIST.d[v]; if (c) return c.p;
+    var la = (+currentLat).toFixed(4), lo = (+currentLon).toFixed(4), p;
+    if (v === 'spc') p = getJ(IEMH + '/json/spcoutlook.py?lat=' + la + '&lon=' + lo + '&last=800&day=1&cat=categorical').then(function (j) { return (j && j.outlooks) || []; });
+    else if (v === 'sbw') p = getJ(IEMH + '/json/sbw_by_point.py?lat=' + la + '&lon=' + lo + '&sdate=2008-01-01').then(function (j) { return (j && j.sbws) || []; });
+    else { var ug = histUgc(), e = new Date(), s0 = new Date(Date.now() - 365 * 864e5), d = function (x) { return x.toISOString().slice(0, 10); };
+      p = Promise.all(ug.map(function (u) { return getJ(IEMH + '/json/vtec_events_byugc.py?ugc=' + u + '&sdate=' + d(s0) + '&edate=' + d(e)).then(function (j) { return ((j && j.events) || []).map(function (x) { x._ugc = u; return x; }); }); }))
+        .then(function (res) { var seen = {}, out = []; res.forEach(function (a) { a.forEach(function (x) { var k = x.wfo + x.phenomena + x.significance + x.eventid + String(x.issue).slice(0, 4); if (!seen[k]) { seen[k] = 1; out.push(x); } }); }); return { ugc: ug, ev: out }; }); }
+    HIST.d[v] = { p: p }; p.then(function (x) { HIST.d[v].r = x; }, function () { delete HIST.d[v]; });
+    return p;
+  }
+  function histLoad() {
+    var box = $('histBox'); if (!box) return;
+    if (!locKey()) { box.innerHTML = ''; return; }
+    var k = locKey(); if (HIST.key !== k) { HIST.key = k; HIST.d = {}; }
+    var my = ++HIST.seq, v = HIST.v; histRender(null);
+    histGet(v).then(function (x) { if (my === HIST.seq && HIST.v === v) histRender(x); }).catch(function (e) { if (my === HIST.seq) { HIST.err = (e && e.message) || 'network error'; histRender(null); } });
+  }
+  function histRender(x) {
+    var box = $('histBox'); if (!box) return;
+    var v = HIST.v, nm = placeName(), body;
+    var tabs = '<div class="cpc-nav" role="group" aria-label="History">' + [['spc', 'Storm outlooks'], ['sbw', 'Warnings at this spot'], ['ugc', 'Alerts, last 12 months']].map(function (t) { return chip(t[1], t[0] === v, 'data-hist="' + t[0] + '"'); }).join('') + '</div>';
+    if (!x) body = HIST.err ? '<div class="snd-note">' + esc('This record could not be loaded (' + HIST.err + ').') + ' <button type="button" class="btn-link" data-iemx-retry="hist">Try again</button></div>' : '<div class="snd-note">Loading…</div>';
+    else if (v === 'spc') body = histSpc(x, nm); else if (v === 'sbw') body = histSbw(x, nm); else body = histUgcHtml(x, nm);
+    HIST.err = null;
+    box.innerHTML = '<div class="card"><div class="panel-title">History at ' + esc(nm) + '</div>' + tabs + '<div class="hist-body">' + body + '</div></div>';
+  }
+  function histSpc(list, nm) {
+    var by = {}, yNow = new Date().getFullYear(), lastBig = null;
+    list.forEach(function (o) { var t = utc(o.utc_issue), y = new Date(t).getUTCFullYear(), th = o.threshold; if (!isFinite(t) || !SPC_NM[th]) return;
+      var day = new Date(t - 12 * 3600e3).toISOString().slice(0, 10); (by[y] || (by[y] = {}))[day] = Math.max((by[y] || {})[day] || 0, SPC_ORD.indexOf(th));
+      if ((th === 'MDT' || th === 'HIGH') && (!lastBig || t > lastBig.t)) lastBig = { t: t, th: th }; });
+    var cols = ['MRGL', 'SLGT', 'ENH', 'MDT', 'HIGH'], years = []; for (var y = yNow; y >= 2015; y--) years.push(y);
+    var cnt = function (y, th) { var d = by[y] || {}, i = SPC_ORD.indexOf(th); return Object.keys(d).filter(function (k) { return d[k] === i; }).length; };
+    var avg = {}; cols.forEach(function (c) { var a = 0, n = 0; years.forEach(function (y) { if (y < yNow) { a += cnt(y, c); n++; } }); avg[c] = n ? a / n : 0; });
+    var rows = years.map(function (y) { var tot = cols.reduce(function (a, c) { return a + cnt(y, c); }, 0); return '<tr><th scope="row" class="rg-l">' + y + (y === yNow ? ' so far' : '') + '</th>' + cols.map(function (c) { var n = cnt(y, c); return '<td' + (n ? ' style="color:' + SPC_COL[c] + '"' : '') + '>' + (n || '·') + '</td>'; }).join('') + '<td><b>' + tot + '</b></td></tr>'; });
+    var avgRow = '<tr class="hist-avg"><th scope="row" class="rg-l">Average, 2015–' + (yNow - 1) + '</th>' + cols.map(function (c) { return '<td>' + avg[c].toFixed(1) + '</td>'; }).join('') + '<td><b>' + cols.reduce(function (a, c) { return a + avg[c]; }, 0).toFixed(1) + '</b></td></tr>';
+    return '<p class="mpd-sum">Days SPC’s Day 1 outlook put ' + esc(nm) + ' in each risk, by year (the highest risk of the day).' + (lastBig ? ' The last ' + SPC_NM[lastBig.th] + ' risk here: <b>' + esc(new Date(lastBig.t).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })) + '</b>.' : '') + '</p>' +
+      '<div class="table-scroll"><table class="regmap-grid"><thead><tr><th class="rg-l">Year</th>' + cols.map(function (c) { return '<th>' + SPC_NM[c] + '</th>'; }).join('') + '<th>All</th></tr></thead><tbody>' + avgRow + rows.join('') + '</tbody></table></div>' +
+      '<div class="source-note">SPC’s Day 1 categorical outlooks that covered the spot, from the Iowa Environmental Mesonet’s archive. Marginal and Enhanced began in late 2014, so years before 2015 are not compared.</div>';
+  }
+  var SBW_ORD = ['TO', 'SV', 'EW', 'FF', 'SQ', 'MA', 'DS'];
+  function histSbw(list, nm) {
+    var yNow = new Date().getFullYear(), by = {}, names = {};
+    list.forEach(function (w) { var t = utc(w.issue), y = new Date(t).getUTCFullYear(), k = w.phenomena; if (!isFinite(t)) return; names[k] = (w.ph_name || k).replace(/ Warning$/, ''); ((by[k] || (by[k] = {}))[y] = (by[k][y] || 0) + 1); });
+    var ks = Object.keys(by).sort(function (a, b) { return (SBW_ORD.indexOf(a) + 99) % 99 - (SBW_ORD.indexOf(b) + 99) % 99; });
+    if (!ks.length) return '<div class="snd-note">No storm-based warning has covered this spot since 2008.</div>';
+    var years = []; for (var y = yNow; y >= yNow - 9; y--) years.push(y);
+    var tot = function (k) { return Object.keys(by[k]).reduce(function (a, y) { return a + by[k][y]; }, 0); };
+    var recent = list.map(function (w) { w._t = utc(w.issue); return w; }).filter(function (w) { return isFinite(w._t); }).sort(function (a, b) { return b._t - a._t; }).slice(0, 8);
+    var tag = function (w) { var a = []; if (w.issue_tornadotag) a.push('tornado ' + String(w.issue_tornadotag).toLowerCase()); if (w.issue_windtag) a.push(Math.round(w.issue_windtag) + ' mph wind'); if (w.issue_hailtag) a.push(w.issue_hailtag + ' in hail'); if (w.issue_damagetag) a.push(String(w.issue_damagetag).toLowerCase() + ' damage'); return a.join(', '); };
+    return '<p class="mpd-sum">Warnings whose polygon covered ' + esc(nm) + ' itself, by year. Since 2008: ' + ks.map(function (k) { return '<b>' + tot(k) + '</b> ' + esc(names[k].toLowerCase()); }).join(', ') + '.</p>' +
+      '<div class="table-scroll"><table class="regmap-grid"><thead><tr><th class="rg-l">Warning</th>' + years.map(function (y) { return '<th>' + y + '</th>'; }).join('') + '<th>Since 2008</th></tr></thead><tbody>' +
+      ks.map(function (k) { return '<tr><th scope="row" class="rg-l">' + esc(names[k]) + '</th>' + years.map(function (y) { return '<td>' + (by[k][y] || '·') + '</td>'; }).join('') + '<td><b>' + tot(k) + '</b></td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="snd-sub" style="margin-top:var(--s3)">The most recent</div><ul class="hist-list">' + recent.map(function (w) {
+        return '<li><b>' + esc(w.name || w.ph_name) + '</b> · ' + esc(when(w._t, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) + (tag(w) ? ' · ' + esc(tag(w)) : '') + (w.url ? ' · <a class="btn-link" href="' + esc(IEMH + w.url) + '" target="_blank" rel="noopener">details</a>' : '') + '</li>'; }).join('') + '</ul>' +
+      '<div class="source-note">Storm-based warnings (polygons) from the Iowa Environmental Mesonet’s archive, tested against the spot. Before late 2007 warnings went out by county, so the record starts in 2008.</div>';
+  }
+  function histUgcHtml(x, nm) {
+    var ev = x.ev || [], by = {};
+    if (!x.ugc.length) return '<div class="snd-note">The place’s county and zone are not known yet.</div>';
+    ev.forEach(function (e) { var k = e.name || (e.ph_name + ' ' + e.sig_name); (by[k] || (by[k] = [])).push(e); });
+    var ks = Object.keys(by).sort(function (a, b) { var r = function (s) { return /Warning/.test(s) ? 0 : /Watch/.test(s) ? 1 : 2; }; return r(a) - r(b) || by[b].length - by[a].length; });
+    if (!ks.length) return '<div class="snd-note">No watch, warning or advisory in the last 12 months for ' + esc(x.ugc.join(' or ')) + '.</div>';
+    return '<p class="mpd-sum">Every watch, warning and advisory for ' + esc(nm) + '’s county and forecast zone (' + esc(x.ugc.join(', ')) + ') in the last 12 months: ' + ev.length + ' in all.</p>' +
+      '<div class="table-scroll"><table class="regmap-grid"><thead><tr><th class="rg-l">Product</th><th>Times</th><th class="rg-l">The last one</th></tr></thead><tbody>' +
+      ks.map(function (k) { var l = by[k].map(function (e) { return utc(e.issue); }).filter(isFinite).sort(function (a, b) { return b - a; })[0];
+        return '<tr><th scope="row" class="rg-l">' + esc(k) + '</th><td>' + by[k].length + '</td><td class="rg-l">' + (l ? esc(when(l, { month: 'short', day: 'numeric', year: 'numeric' })) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="source-note">NWS watches, warnings and advisories (VTEC events) for the county and the forecast zone, from the Iowa Environmental Mesonet’s archive. Winter, wind, heat and flood products go out by zone, watches by county; an event that covered both is counted once.</div>';
+  }
+
   function init() {
     var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
+    var hb = $('histBox'); if (hb) hb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
+      if (b.hasAttribute('data-hist')) { HIST.v = b.getAttribute('data-hist'); histLoad(); } else if (b.getAttribute('data-iemx-retry') === 'hist') { delete HIST.d[HIST.v]; histLoad(); } });
     var ib = $('iemreBox'); if (ib) ib.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-iemx-retry="iemre"]')) { IRE.key = ''; ireLoad(); } });
     var fb = $('ffgBox'); if (fb) fb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-iemx-retry="ffg"]')) { FFG.key = ''; ffgLoad(); } });
     var tb = $('tafBox'); if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
@@ -23471,7 +23561,7 @@ var IEMX = (function () {
   /* called each time a section is shown (showSection), with the location it is loaded for */
   function section(name) {
     if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') { tafLoad(); mosLoad(); } }
-    if (name === 'climate') ireLoad();   // v3.123.0
+    if (name === 'climate') { ireLoad(); histLoad(); }   // v3.123.0, v3.124.0
     if (name === 'wpc') { var mp = $('wpc-mpd'), er = $('wpc-ero'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); if (er && !er.classList.contains('hidden')) ffgLoad(); }
   }
   return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, ffg: ffgLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
