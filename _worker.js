@@ -12,7 +12,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.115.0';
+const VERSION = '3.116.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',

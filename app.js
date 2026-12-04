@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.115.0';
+var APP_VERSION = '3.116.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14349,8 +14349,71 @@ var REGMAP = (function () {
     ecmwf: { label: 'ECMWF', prof: 'ifsoper', step: 3, max: 240,
       vars: function () { var o = [['sp', 'sfc_pres'], ['2t', 'sfc_t'], ['2d', 'sfc_td'], ['10u', 'sfc_u'], ['10v', 'sfc_v']].map(function (x) { return { name: x[0], level: 'sfc', alias: x[1] }; });
         EC_LV.forEach(function (p) { [['t', 't'], ['r', 'r'], ['u', 'u'], ['v', 'v'], ['gh', 'z']].forEach(function (x) { o.push({ name: x[0], level: 'pl ' + p, alias: x[1] + p }); }); }); return o; },
-      fix: function (r) { if (r.sfc_hgt == null) r.sfc_hgt = ecZs(r); return r; } } };
-  function sqMax(m) { return (SQM[m] && SQM[m].max) || SQ_MAX; }
+      fix: function (r) { if (r.sfc_hgt == null) r.sfc_hgt = ecZs(r); return r; } },
+    /* v3.116.0: Bufkit. The same models' soundings as the NWS's BUFKIT program reads: written by the model itself at a fixed
+       site, on its own levels (50 for the HRRR and RAP, 65 for the RRFS, 62 for the GFS), every hour of the run. Free, from the
+       Iowa Environmental Mesonet's archive of them (api/1/nws/bufkit.json), which picks the model's nearest site; for
+       Oconomowoc that is KMKX, the Sullivan office. The layers near the ground are 25 to 120 m deep, where GribStream's are
+       25 mb (about 220 m), so a fog-night inversion or a shallow warm or cold layer in a mixed-precipitation event is drawn as
+       the model has it. The site is not the place: the window says which site and how far. No NAM: the archive has none. */
+    bkhrrr: { label: 'Bufkit HRRR', chip: 'HRRR', bk: 'HRRR', gs: 'hrrr', max: 48 }, bkrap: { label: 'Bufkit RAP', chip: 'RAP', bk: 'RAP', gs: 'rap', max: 51 },
+    bkrrfs: { label: 'Bufkit RRFS', chip: 'RRFS', bk: 'RRFS', gs: 'rrfs', max: 84 }, bkgfs: { label: 'Bufkit GFS', chip: 'GFS', bk: 'GFS', gs: 'gfs', max: 180 } };
+  var BK = { url: 'https://mesonet.agron.iastate.edu/api/1/nws/bufkit.json', cache: {}, TTL: 30 * 6e4, RETRY: 2 * 6e4 };
+  function bkKey(m, o) { return m + ':' + (+o.lat).toFixed(2) + ',' + (+o.lon).toFixed(2); }
+  function bkRun(m, o) { var c = BK.cache[bkKey(m, o)]; return c && c.run && Date.now() - c.at < BK.TTL ? c.run : null; }
+  function bkFetch(m, o) {   // one request a run: every hour of the model's latest run at its site nearest the place
+    var k = bkKey(m, o), c = BK.cache[k];
+    if (c && c.run && Date.now() - c.at < BK.TTL) return Promise.resolve(c.run);
+    if (c && c.p) return c.p;
+    if (c && c.none && Date.now() - c.at < BK.RETRY) return Promise.reject(new Error('NODATA'));
+    // exactly these four parameters: since Sep 2026 the service answers 422 to any other (a cache buster, say)
+    var u = BK.url + '?model=' + SQM[m].bk + '&fall=1&lat=' + (+o.lat).toFixed(2) + '&lon=' + (+o.lon).toFixed(2);
+    c = BK.cache[k] = { at: Date.now(), run: null, p: null, none: 0 };
+    c.p = fetch(u).then(function (r) {
+      if (r.status === 422 || r.status === 404) throw new Error('NODATA');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var src = (j && j.source) || {}, pr = (j && j.profiles) || [];
+      if (!pr.length || !isFinite(+j.lat) || !isFinite(+j.lon)) throw new Error('NODATA');
+      var run = { stn: String(src.station || '').toUpperCase(), lat: +j.lat, lon: +j.lon, init: src.run_time, mdl: SQM[m].bk, pr: pr, rows: {},
+                  times: pr.map(function (x) { return Date.parse(x.time); }) };
+      c.run = run; c.p = null; c.at = Date.now(); return run;
+    }, function (e) { c.p = null; c.at = Date.now(); if (e && e.message === 'NODATA') c.none = 1; else delete BK.cache[k]; throw e; });
+    c.p.catch(function () {});
+    return c.p;
+  }
+  function bkPick(run, t) {   // the hour of the run nearest t, within 90 minutes (the GFS steps every 3 hours late in its run)
+    var bi = -1, bd = 1e15; run.times.forEach(function (x, i) { var d = Math.abs(x - t); if (isFinite(x) && d < bd) { bd = d; bi = i; } });
+    if (bi < 0 || bd > 90 * 6e4) return null;
+    if (!(bi in run.rows)) run.rows[bi] = bkRow(run.pr[bi], run);
+    return run.rows[bi];
+  }
+  function bkRow(pr, run) {   // one hour as a profile row, at the model's own levels (the shape the balloon soundings use)
+    var s = (pr && pr.parameters) || {}, n = function (x) { return x == null || x === '' || !isFinite(+x) ? null : +x; };
+    // a dew point left blank aloft (the models send none above about 150 mb) is taken as 30 C under the temperature, as on the balloon soundings
+    var lv = ((pr && pr.levels) || []).filter(function (x) { return n(x.PRES) != null && n(x.TMPC) != null && n(x.HGHT) != null && +x.PRES >= 100 && (n(x.DWPC) != null || +x.PRES < 500); }).map(function (x) {
+      var k = n(x.SKNT) != null && n(x.DRCT) != null ? +x.SKNT / 1.943844 : null, a = (+x.DRCT) * Math.PI / 180, td = n(x.DWPC) != null ? +x.DWPC : +x.TMPC - 30;
+      return { p: +x.PRES, z: +x.HGHT, t: +x.TMPC + 273.15, d: Math.min(td, +x.TMPC) + 273.15, u: k == null ? null : -k * Math.sin(a), v: k == null ? null : -k * Math.cos(a), w: n(x.OMEG) };
+    }).filter(function (x) { return x.u != null; }).sort(function (a, b) { return b.p - a.p; });
+    if (lv.length < 10) return null;
+    var l0 = lv[0], ps = n(s.PRES) || l0.p + 1, t2 = n(s.T2MS), tK = t2 != null ? t2 + 273.15 : l0.t, q = n(s.Q2MS), tdK = l0.d;
+    if (q != null && q > 0) {   // 2 m dew point from the specific humidity; the service labels it kg/kg but sends g/kg
+      var qq = q > 0.5 ? q / 1000 : q, e = qq * ps / (0.622 + 0.378 * qq), le = Math.log(e / 6.112);
+      if (isFinite(le)) tdK = Math.min(tK, 243.5 * le / (17.67 - le) + 273.15);
+    }
+    var u2 = n(s.UWND), v2 = n(s.VWND), zs = l0.z - 29.2716 * ((tK + l0.t) / 2) * Math.log(ps / l0.p);   // the ground's height, by the hypsometric equation from the lowest level
+    return { sfc_pres: ps * 100, sfc_hgt: zs, sfc_t: tK, sfc_td: tdK, sfc_u: u2 != null ? u2 : l0.u, sfc_v: v2 != null ? v2 : l0.v,
+             forecasted_time: pr.time, forecasted_at: run.init, lat: run.lat, lon: run.lon, _lv: lv,
+             f_sn: n(s.WXTS), f_ra: n(s.WXTR), f_fz: n(s.WXTZ), f_pl: n(s.WXTP),
+             _nat: { n: lv.length, stn: run.stn, mdl: run.mdl, lat: run.lat, lon: run.lon } };
+  }
+  function bkGet(m, t, o) { return bkFetch(m, o).then(function (run) { var r = bkPick(run, t); if (!r) throw new Error('NODATA'); return r; }); }
+  function sqSrc(m) { return SQM[m] && SQM[m].bk ? 'bk' : 'gs'; }
+  function sqMax(m) {
+    var M = SQM[m]; if (M && M.bk && SQ.o) { var run = bkRun(m, SQ.o); if (run) { var last = Math.max.apply(null, run.times.filter(isFinite)); return Math.max(0, Math.min(M.max, Math.floor((last - SQ.t0) / HOUR))); } }
+    return (M && M.max) || SQ_MAX;
+  }
   function sqT(m, i) {   // the valid time for slider position i, on the model's own steps
     var t = SQ.t0 + i * HOUR, M = SQM[m]; if (!M || !M.step) return t;
     var st6 = m === 'ecmwf' && t - Date.now() > 138 * HOUR ? 6 : M.step;
@@ -14411,6 +14474,7 @@ var REGMAP = (function () {
            '<span class="regmap-sndnote">' + (named ? '<b>' + esc(o.alt || '') + '</b> · ' : '') + SPM[s.m].label + ' · ' + esc(hrDay(s.t0 + s.i * HOUR)) + '</span></div>';
   }
   function sndHave(m, t, o) {   // a sounding already in hand for this model, hour and station, or null
+    if (SQM[m] && SQM[m].bk) { var run = bkRun(m, o); return run ? bkPick(run, t) : null; }
     var k = sndKey(o), ck = m + ':' + t, w = SP && SP.key.indexOf(D.key + ':') === 0 ? SP.win[ck] : null, x = w && w.st && Date.now() - w.at < HOUR ? w.st.by[k] : null;
     if (x && x.row) return x.row;   // the Storm potential map holds it
     var c = SQC.key === D.key ? SQC.set[ck] : null;
@@ -14418,6 +14482,7 @@ var REGMAP = (function () {
   }
   function sndFetch(m, t, o) {
     var have = sndHave(m, t, o); if (have) return Promise.resolve(have);
+    if (SQM[m] && SQM[m].bk) return bkGet(m, t, o);   // v3.116.0: free, needs no GribStream
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     if (SQC.key !== D.key) SQC = { key: D.key, set: {} };
     var k = sndKey(o), ck = m + ':' + t, c = SQC.set[ck], M = SQM[m];
@@ -14449,8 +14514,12 @@ var REGMAP = (function () {
   function sndIsOpen() { var m = sndEl('sndModal'); return !!(m && m.classList.contains('open')); }
   function sndBar() {
     var bar = sndEl('sndModalBar'); if (!bar) return;
-    bar.innerHTML = '<div class="regmap-row"><span class="regmap-glabel">Model</span><div class="cpc-nav" role="group" aria-label="Model">' +
-        Object.keys(SQM).map(function (k) { return chip(SQM[k].label, k === SQ.m, 'data-sm="' + k + '"'); }).join('') + '</div></div>' +
+    var src = sqSrc(SQ.m);
+    bar.innerHTML = '<div class="regmap-row"><span class="regmap-glabel">Source</span><div class="cpc-nav" role="group" aria-label="Source">' +   // v3.116.0
+        chip('This point', src === 'gs', 'data-ssrc="gs"') + chip('Bufkit site', src === 'bk', 'data-ssrc="bk"') + '</div>' +
+        '<span class="regmap-sndnote">' + (src === 'bk' ? 'The model&#8217;s own levels, at its nearest Bufkit site' : 'At this exact point, on 25 mb levels') + '</span></div>' +
+      '<div class="regmap-row"><span class="regmap-glabel">Model</span><div class="cpc-nav" role="group" aria-label="Model">' +
+        Object.keys(SQM).filter(function (k) { return sqSrc(k) === src; }).map(function (k) { return chip(SQM[k].chip || SQM[k].label, k === SQ.m, 'data-sm="' + k + '"'); }).join('') + '</div></div>' +
       '<div class="regmap-row"><span class="regmap-glabel">Hour</span><label class="regmap-slider regmap-step"><input type="range" id="sndModalHour" min="0" max="' + sqMax(SQ.m) + '" step="' + (SQM[SQ.m].step || 1) + '" value="' + SQ.i + '" aria-label="Hour">' +
         '<output id="sndModalHourOut">' + esc(sndWhen(SQ.i, SQ.t0)) + '</output></label><span class="regmap-stepby"><button type="button" class="cpc-nav-btn" data-sby="-1" aria-label="One hour earlier">‹</button>' +
         '<button type="button" class="cpc-nav-btn" data-sby="1" aria-label="One hour later">›</button></span></div>';
@@ -14472,6 +14541,11 @@ var REGMAP = (function () {
     if (!x) { run.textContent = ''; body.innerHTML = '<div class="state-load">The ' + M.label + ' profile for this hour came back incomplete. Try another hour or model.</div>'; return; }
     var init = Date.parse(r.forecasted_at), valid = Date.parse(r.forecasted_time), fh = isFinite(init) && isFinite(valid) ? Math.round((valid - init) / HOUR) : null;
     if (r._obs) run.textContent = 'Observed · launched for ' + raobWhen(valid) + ' · ' + (+o.lat).toFixed(2) + ', ' + (+o.lon).toFixed(2);
+    else if (r._nat) {   // v3.116.0: say which Bufkit site, and how far it is from the place
+      var nt = r._nat, mi = haversine(+o.lat, +o.lon, nt.lat, nt.lon);
+      run.textContent = 'Bufkit ' + nt.mdl + (fh != null ? ' ' + String(new Date(init).getUTCHours()).padStart(2, '0') + 'z run, hour ' + fh : '') + (isFinite(valid) ? ' · valid ' + hrDay(valid) : '') +
+        ' · site ' + nt.stn + ', ' + (mi < 1 ? 'at this place' : R(mi) + ' mi ' + brgDir(+o.lat, +o.lon, nt.lat, nt.lon) + ' of it') + ' · ' + nt.n + ' model levels up to 100 mb';
+    }
     else run.textContent = (fh != null ? M.label + ' ' + String(new Date(init).getUTCHours()).padStart(2, '0') + 'z run, hour ' + fh + ' · ' : '') + (isFinite(valid) ? 'valid ' + hrDay(valid) + ' · ' : '') + (+o.lat).toFixed(2) + ', ' + (+o.lon).toFixed(2);
     body.innerHTML = '<div class="snd-stage">' + x.stage.replace(/sndClip/g, 'sndClipPop') + '</div><div class="snd-poptables">' + x.tables + '</div>';
     SQ.shownP = x.P;   // v3.70.1: for Ask
@@ -14484,17 +14558,26 @@ var REGMAP = (function () {
     SQ.shownP = null; sndTitle();
     if (have) { sndShow(have); return; }
     if (body.querySelector('.snd-stage')) body.classList.add('is-loading'); else { run.textContent = ''; body.innerHTML = '<div class="state-load">Loading the ' + M.label + ' sounding…</div>'; }
-    sndFetch(m, t, SQ.o).then(function (r) { if (my === SQ.seq) sndShow(r); }).catch(function (e) {
+    sndFetch(m, t, SQ.o).then(function (r) { if (my !== SQ.seq) return; if (M.bk) sndSync(); sndShow(r); }).catch(function (e) {
       if (my !== SQ.seq) return;
       var msg = (e && e.message) || 'network error';
       body.classList.remove('is-loading'); run.textContent = '';
-      body.innerHTML = '<div class="state-load">' + (msg === 'NODATA' ? esc('The ' + M.label + ' has no sounding here for ' + hrDay(t) + '.' + SQ_REACH[m] + ' The place may also be outside the area it covers. Try another hour or model.') :
+      if (M.bk) sndSync();
+      body.innerHTML = '<div class="state-load">' + (msg === 'NODATA' && M.bk ? esc(bkNone(m, t)) : msg === 'NODATA' ? esc('The ' + M.label + ' has no sounding here for ' + hrDay(t) + '.' + SQ_REACH[m] + ' The place may also be outside the area it covers. Try another hour or model.') :
         msg === 'NOGS' ? 'The sounding needs GribStream (the GS_TOKEN secret).' : 'The sounding could not be loaded (' + esc(msg) + '). <button type="button" class="btn-link" data-sretry="1">Try again</button>') + '</div>';
     });
   }
+  function bkNone(m, t) {
+    var run = SQ.o ? bkRun(m, SQ.o) : null, M = SQM[m];
+    if (!run) return 'Bufkit has no ' + M.chip + ' sounding near this place. The model may not cover it, or its latest run is still arriving. Try another model.';
+    var last = Math.max.apply(null, run.times.filter(isFinite));
+    return 'The latest ' + M.chip + ' run at ' + run.stn + ' (' + String(new Date(run.init).getUTCHours()).padStart(2, '0') + 'z) reaches ' + hrDay(last) + ', not ' + hrDay(t) + '. Try an earlier hour, or another model.';
+  }
+  function sndPref(v) { try { if (v) localStorage.setItem('nwsSndSrc', v); else return localStorage.getItem('nwsSndSrc'); } catch (e) {} return null; }   // which source this device last chose
+  function sndSwap(m, to) { return to === 'bk' ? ({ hrrr: 'bkhrrr', rap: 'bkrap', rrfs: 'bkrrfs', gfs: 'bkgfs', ecmwf: 'bkgfs' })[m] || 'bkhrrr' : (SQM[m] && SQM[m].gs) || m; }
   function sndOpen(o, from) {   // from: the button that opened it (a tap does not give a button the focus on an iPad, so it is passed in)
     var m = sndEl('sndModal'); if (!m || !o || !isFinite(+o.lat) || !isFinite(+o.lon) || !gsAvailable()) return;
-    var s = sndStart(); SQ.o = o; SQ.m = s.m; SQ.i = s.i; SQ.t0 = s.t0; SQ.opener = from || document.activeElement;
+    var s = sndStart(); SQ.o = o; SQ.m = sndPref() === 'bk' ? sndSwap(s.m, 'bk') : s.m; SQ.i = Math.min(s.i, SQM[SQ.m].max || SQ_MAX); SQ.t0 = s.t0; SQ.opener = from || document.activeElement;
     sndEl('sndModalBody').innerHTML = ''; sndEl('sndModalBody').classList.remove('is-loading'); sndEl('sndModalRun').textContent = '';
     sndBar(); m.classList.add('open'); document.body.classList.add('snd-open');
     var ab = sndEl('sndModalAsk'); if (ab) ab.hidden = !(typeof chatAvailable === 'function' && chatAvailable());
@@ -14518,6 +14601,7 @@ var REGMAP = (function () {
       else if (b.id === 'sndModalAsk') sndAsk();
       else if (b.hasAttribute('data-rt')) { var ri = +b.getAttribute('data-rt'); if (ri !== SQ.ri) { SQ.ri = ri; raobLoad(); } }
       else if (b.hasAttribute('data-rmodel')) { var ro = SQ.o; sndClose(); sndOpen({ id: ro.id, lat: ro.lat, lon: ro.lon, alt: ro.alt }, b); }
+      else if (b.hasAttribute('data-ssrc')) { var to = b.getAttribute('data-ssrc'); if (to !== sqSrc(SQ.m)) { SQ.m = sndSwap(SQ.m, to); SQ.i = Math.min(SQ.i, sqMax(SQ.m)); sndPref(to); sndBar(); var nb = sndEl('sndModalBar').querySelector('[data-ssrc="' + to + '"]'); if (nb) nb.focus(); sndLoad(); } }   // v3.116.0
       else if (b.hasAttribute('data-sm')) { var k = b.getAttribute('data-sm'); if (SQM[k] && k !== SQ.m) { SQ.m = k; SQ.i = Math.min(SQ.i, SQM[k].max ? sqMax(k) : 48); sndSync(); sndLoad(); } }
       else if (b.hasAttribute('data-sby')) { var v = Math.max(0, Math.min(sqMax(SQ.m), SQ.i + (+b.getAttribute('data-sby')) * (SQM[SQ.m].step || 1))); if (v !== SQ.i) { SQ.i = v; sndSync(); sndLoad(); } }
       else if (b.hasAttribute('data-sretry')) sndLoad();
@@ -14544,7 +14628,7 @@ var REGMAP = (function () {
   function sndDescribe() {
     var title = sndEl('sndModalTitle'), run = sndEl('sndModalRun');
     if (sndIsOpen()) {
-      var head = (SQ.m === 'obs' ? 'AN OBSERVED WEATHER-BALLOON SOUNDING' : 'A MODEL SOUNDING') + ' IS OPEN ON SCREEN, in a window over the map: ' + (title ? title.textContent : '') + (run && run.textContent ? '\n' + run.textContent : '') + '\n';
+      var head = (SQ.m === 'obs' ? 'AN OBSERVED WEATHER-BALLOON SOUNDING' : sqSrc(SQ.m) === 'bk' ? 'A BUFKIT MODEL SOUNDING (the model\'s own levels at its nearest Bufkit site, which the run line names; not the exact place)' : 'A MODEL SOUNDING') + ' IS OPEN ON SCREEN, in a window over the map: ' + (title ? title.textContent : '') + (run && run.textContent ? '\n' + run.textContent : '') + '\n';
       if (!SQ.shownP) return head + 'It is still loading, or it failed to load.\n';
       return head + SND.profileText(SQ.shownP, document.querySelector('#sndModalBody .snd-poptables'));
     }
@@ -17719,10 +17803,10 @@ var SND = (function () {
     if (!(ps > 500) || r.sfc_t == null) return null;
     var add = function (p, z, tK, tdK, u, v, w) { if ([p, z, tK, tdK, u, v].some(function (x) { return x == null || isNaN(x); })) return; var t = tK - 273.15, td = Math.min(t, tdK - 273.15); P.p.push(p); P.z.push(z); P.t.push(t); P.td.push(td); P.u.push(u * KT); P.v.push(v * KT); P.w.push(w == null ? null : w); };
     add(ps, zs, r.sfc_t, r.sfc_td, r.sfc_u, r.sfc_v, null);
-    if (r._lv) r._lv.forEach(function (x) { if (x.p >= ps - 1 || x.p < 100 || !(x.z > zs + 1)) return; add(x.p, x.z, x.t, x.d, x.u, x.v, null); });   // v3.71.0: an observed sounding, at its own levels
+    if (r._lv) r._lv.forEach(function (x) { if (x.p >= ps - 1 || x.p < 100 || !(x.z > zs + 1)) return; add(x.p, x.z, x.t, x.d, x.u, x.v, x.w == null ? null : x.w); });   // v3.71.0: an observed sounding, at its own levels; v3.116.0: a Bufkit sounding at the model's levels, with its vertical motion
     else LEVELS.forEach(function (p) { if (p >= ps - 1 || !(r['z' + p] > zs + 1)) return; add(p, r['z' + p], r['t' + p], r['d' + p], r['u' + p], r['v' + p], r['w' + p]); });
     if (P.p.length < 10) return null;
-    P.n = P.p.length; P.sfcZ = zs; P.valid = r.forecasted_time; P.run = r.forecasted_at;
+    P.n = P.p.length; P.sfcZ = zs; P.valid = r.forecasted_time; P.run = r.forecasted_at; P.nat = r._nat || null;
     P.lat = isFinite(+r.lat) && r.lat !== '' && r.lat != null ? +r.lat : null; P.lon = isFinite(+r.lon) && r.lon !== '' && r.lon != null ? +r.lon : null;
     var fl = { sn: r.f_sn, ra: r.f_ra, fz: r.f_fz, pl: r.f_pl };   // v3.73.0: the model's own call (1 = yes); absent on observed soundings
     P.flags = Object.keys(fl).some(function (k) { return fl[k] != null && fl[k] !== ''; }) ? fl : null;
@@ -18149,14 +18233,15 @@ var SND = (function () {
   }
   function stageHtml(P, A) { return '<div class="snd-skew">' + skewT(P, A) + '</div><div class="snd-side">' + hodo(P, A) + '<div class="snd-legend"><span><i style="background:#F87171"></i>Temperature</span><span><i style="background:#4ADE80"></i>Dew point</span><span><i style="background:#4FC3F7"></i>Wet bulb</span><span><i style="background:#E6EAF2"></i>Parcel</span></div></div>'; }
   /* The chart and tables for a sounding that is already in hand (a row from a profile request), as HTML. */
+  function hasW(r) { return LEVELS.some(function (p) { return r['w' + p] != null; }) || !!(r._lv && r._lv.some(function (x) { return x.w != null; })); }   // vertical motion came with this sounding (v3.116.0: a Bufkit one's at its own levels)
   function parts(r) {   // v3.59.0: the same, in pieces, for a caller with its own layout
     var P = build(fillDew(r)); if (!P) return null;
-    var A = analyse(P); if (A.dgz && !LEVELS.some(function (p) { return r['w' + p] != null; })) A.dgz.omega = null;
+    var A = analyse(P); if (A.dgz && !hasW(r)) A.dgz.omega = null;
     return { P: P, A: A, stage: stageHtml(P, A), tables: tables(P, A) };
   }
   function panel(r, title) {
     var P = build(fillDew(r)); if (!P) return '';
-    var A = analyse(P); if (A.dgz && !LEVELS.some(function (p) { return r['w' + p] != null; })) A.dgz.omega = null;   // no vertical motion came with this sounding
+    var A = analyse(P); if (A.dgz && !hasW(r)) A.dgz.omega = null;   // no vertical motion came with this sounding
     return '<div class="snd-inline"><div class="panel-title">' + title + '</div><div class="snd-stage">' + stageHtml(P, A) + '</div>' + tables(P, A) + '</div>';
   }
   function load() {
@@ -18257,7 +18342,7 @@ var SND = (function () {
       '<dl class="snd-kv"><div><dt>Sounding</dt><dd>' + esc((A.ptype && A.ptype.type) || '–') + '</dd></div>' +
       '<div><dt>Model flag</dt><dd>' + esc(model) + '</dd></div></dl>' +
       '<div class="snd-sub">NBM chance of each type</div><div class="snd-nbm">' + (P.lat == null ? 'no point to ask for' : 'loading…') + '</div>' +
-      '<div class="snd-note">The sounding read is SHARPpy&#8217;s method on the 25 mb levels only, so a shallow warm nose or cold layer between them can be missed; the model&#8217;s flag comes from its own microphysics. NBM figures are percent chances for that hour; they add up to less than 100 when precipitation itself is uncertain.</div></div>';
+      '<div class="snd-note">' + (P.nat ? 'The sounding read is SHARPpy&#8217;s method on the model&#8217;s own ' + P.nat.n + ' levels from Bufkit, so a shallow warm nose or cold layer near the ground is kept' : 'The sounding read is SHARPpy&#8217;s method on the 25 mb levels only, so a shallow warm nose or cold layer between them can be missed') + '; the model&#8217;s flag comes from its own microphysics. NBM figures are percent chances for that hour; they add up to less than 100 when precipitation itself is uncertain.</div></div>';
   }
   function nbmOdds(P, wrap, live) {
     var el = wrap.querySelector('.snd-nbm'); if (!el || P.lat == null || !gsAvailable()) return;

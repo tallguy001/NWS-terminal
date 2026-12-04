@@ -352,6 +352,30 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else fail('A town tapped on the start page opens', 'Juneau opened at ' + got.la + ', ' + got.lo);
   } catch (e) { fail('Pick a place', String(e.message || e).slice(0, 120)); }
 
+  // v3.116.0: the sounding window's Bufkit source, from the Iowa Environmental Mesonet (free, no key). The window opens only
+  // with GribStream, which the test server lacks, so the check says it has a token; Bufkit itself needs none.
+  try {
+    await page.goto(link('regional'), { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#regMapCard', { timeout: 30000 }); await page.waitForTimeout(2500);
+    await page.evaluate(() => { gsServerToken = true; try { localStorage.setItem('nwsSndSrc', 'bk'); } catch (e) {}
+      const b = document.createElement('button'); b.type = 'button'; b.id = 'nwstBk'; b.setAttribute('data-snd', 'home'); b.setAttribute('data-lat', String(currentLat)); b.setAttribute('data-lon', String(currentLon)); b.setAttribute('data-nm', 'test');
+      document.getElementById('regMapCard').appendChild(b); });
+    await page.click('#nwstBk'); await page.waitForSelector('#sndModal.open', { timeout: 10000 });
+    const bk = {};
+    for (const m of ['bkhrrr', 'bkgfs']) {
+      await page.click('#sndModalBar [data-sm="' + m + '"]').catch(() => {});
+      await page.waitForFunction(() => { const b = document.getElementById('sndModalBody'); return b && !b.classList.contains('is-loading') && !/^\s*Loading/.test(b.textContent); }, null, { timeout: 60000 }).catch(() => {});
+      bk[m] = await page.evaluate(() => ({ svg: !!document.querySelector('#sndModalBody .snd-stage svg'), run: document.getElementById('sndModalRun').textContent, body: document.getElementById('sndModalBody').textContent.slice(0, 200),
+        src: (document.querySelector('#sndModalBar [data-ssrc="bk"].active') || {}).textContent || '' }));
+    }
+    await page.evaluate(() => { try { localStorage.removeItem('nwsSndSrc'); } catch (e) {} document.getElementById('sndModalClose').click(); });
+    for (const m of ['bkhrrr', 'bkgfs']) {
+      const r = bk[m], name = 'Bufkit ' + m.slice(2).toUpperCase() + ' sounding draws';
+      if (r.svg && /^Bufkit \w+ \d\dz run, hour \d+ .* site [A-Z0-9]{3,5}, .* \d+ model levels up to 100 mb$/.test(r.run)) ok(name, r.run.replace(/^.*· site /, 'site '));
+      else if (!r.src) fail(name, 'the Source row did not offer Bufkit');
+      else notLoaded(name, r.body, 'the Iowa Environmental Mesonet');
+    }
+  } catch (e) { fail('Bufkit sounding', String(e.message || e).slice(0, 120)); }
+
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
