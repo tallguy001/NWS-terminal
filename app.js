@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.118.0';
+var APP_VERSION = '3.119.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11209,7 +11209,7 @@ var REGMAP = (function () {
       ['Temperature', [['temp', 'Temperature'], ['feels', 'Feels like', 'Wind chill'], ['dew', 'Dew point'], ['chg24', '24-hour change'], ['hilo', 'High and low today']]],
       ['Wind', [['wind', 'Wind'], ['gust', 'Peak gust'], ['pres', 'Pressure'], ['sfcmap', 'Surface map']]],
       ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
-      ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
+      ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['rwis', 'Road sensors', 'State DOTs'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
       ['Storms', [['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
       ['Sky and visibility', [['vis', 'Visibility']]],
       ['Upper air', [['raob', 'Balloon soundings', 'Observed']]],
@@ -12264,6 +12264,50 @@ var REGMAP = (function () {
       .then(function (j) { D[k] = { at: Date.now(), segs: j && Array.isArray(j.segs) ? j.segs : null, err: j && j.error ? String(j.error) : null, t: j && j.at }; },
             function (e) { D[k] = { at: Date.now(), segs: null, err: (e && e.message) || 'network error' }; });
   }
+  /* ════ road weather sensors (v3.119.0) ════
+     Current → Snow and ice → Road sensors. The state DOTs' road weather stations (RWIS): the pavement's own temperature at up
+     to four sensors, its surface state (dry, wet, chemically wet, slush, snow, ice, frost), the temperature below the surface,
+     and the air. 2,200 stations in about 40 states, gathered by the Iowa Environmental Mesonet (api/1/rwis.json, free, no
+     key), asked for once every 5 minutes at most. Not every state sends pavement temperatures: Wisconsin sends only the
+     surface state, Minnesota, Iowa, Ohio and others both. Reports older than three hours are left off. */
+  var RWIS_C = [[/ice|frost|snow|slush|black/i, '#C084FC', 'Ice, snow or frost'], [/chem|treat/i, '#60A5FA', 'Wet, treated'], [/wet|water|damp/i, '#38BDF8', 'Wet'], [/moist/i, '#5EEAD4', 'Moist'],
+                [/watch|warn|alert/i, '#FBBF24', 'Ice watch'], [/dry/i, '#22C55E', 'Dry'], [/./, '#94A3B8', 'Other or no report']];
+  function rwisCat(t) { t = String(t || '').trim(); if (!t || /no report/i.test(t)) return RWIS_C[RWIS_C.length - 1]; for (var i = 0; i < RWIS_C.length; i++) if (RWIS_C[i][0].test(t)) return RWIS_C[i]; return RWIS_C[RWIS_C.length - 1]; }
+  function loadRwis() {
+    if (D.rwis && Date.now() - D.rwis.at < 5 * 6e4) return Promise.resolve();
+    return fetch('https://mesonet.agron.iastate.edu/api/1/rwis.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      var now = Date.now(), n = function (v) { return v == null || v === '' || !isFinite(+v) ? null : +v; };
+      D.rwis = { at: now, list: ((j && j.data) || []).map(function (q) {
+        var t = Date.parse(String(q.utc_valid || '').replace(' ', 'T') + (/Z$/.test(q.utc_valid || '') ? '' : 'Z')); if (!isFinite(+q.lat) || !isFinite(+q.lon) || !isFinite(t) || now - t > 3 * 3600e3) return null;
+        var pv = [q.tfs0, q.tfs1, q.tfs2, q.tfs3].map(n), conds = [q.tfs0_text, q.tfs1_text, q.tfs2_text, q.tfs3_text].map(function (x) { x = x ? String(x).trim() : ''; return /^(na|n\/a|unknown|error|none|-+)$/i.test(x) ? '' : x; });
+        var temps = pv.filter(function (v) { return v != null && v > -60 && v < 160; }), worst = conds.filter(Boolean).sort(function (a, b) { return RWIS_C.indexOf(rwisCat(a)) - RWIS_C.indexOf(rwisCat(b)); })[0] || '';
+        return { id: q.station, name: q.name || q.station, county: q.county, state: q.state, lat: +q.lat, lon: +q.lon, t: t, pv: pv, conds: conds, pave: temps.length ? Math.min.apply(null, temps) : null, cond: worst,
+                 sub: n(q.subf), air: n(q.tmpf), dew: n(q.dwpf), rh: n(q.relh), vis: n(q.vsby), wind: n(q.sknt), dir: n(q.drct), gust: n(q.gust) };
+      }).filter(Boolean), err: null };
+    }, function (e) { D.rwis = { at: Date.now(), list: null, err: (e && e.message) || 'no answer' }; });
+  }
+  function rwisLayer() {
+    var R0 = D.rwis, T = 'Road sensors';
+    if (!R0 || !R0.list) return { title: T, pts: refNames(), subText: 'State DOT road weather stations', empty: 'Road sensors did not load' + (R0 && R0.err ? ': ' + R0.err : '.') };
+    var pj = projector(frame.W, frame.H), inView = R0.list.filter(function (c) { var q = pj(c.lon, c.lat); return q[0] > 8 && q[0] < frame.W - 8 && q[1] > 8 && q[1] < frame.H - 8; });
+    var used = {}, withT = 0, cold = 0, icy = 0, mph = function (kt) { return Math.round(kt * 1.15078); };
+    var syms = inView.map(function (c) {
+      var cat = rwisCat(c.cond), rk = RWIS_C.indexOf(cat); used[cat[2]] = cat; if (c.pave != null) withT++; if (c.pave != null && c.pave <= 32) cold++; if (rk === 0) icy++;
+      var sens = c.pv.map(function (v, i) { return v == null && !c.conds[i] ? null : ['Sensor ' + (i + 1), (v != null ? R(v) + '°F' : '–') + (c.conds[i] ? ', ' + esc(c.conds[i]) : '')]; }).filter(Boolean);
+      var det = '<div class="rg-head"><b>' + esc(c.name) + '</b> <span class="regmap-id">' + esc(c.id) + '</span></div><div class="rg-cap">' + esc((c.county ? c.county + ' County, ' : '') + (c.state || '')) + ' · road weather station · ' + esc(clock(c.t)) + '</div>' +
+        kv([['Pavement', c.pave != null ? '<b>' + R(c.pave) + '°F</b>' + (c.pave <= 32 ? ' (at or below freezing)' : '') : 'no temperature sent'], ['Surface', c.cond ? '<b>' + esc(c.cond) + '</b>' : 'no report']].concat(sens.length > 1 ? sens : [],
+          [c.sub != null ? ['Below the surface', R(c.sub) + '°F'] : null, c.air != null ? ['Air', R(c.air) + '°F' + (c.dew != null ? ', dew point ' + R(c.dew) + '°F' : '')] : null,
+           c.wind != null ? ['Wind', (c.wind < 1 ? 'calm' : DIRS[R((c.dir || 0) / 22.5) % 16] + ' ' + mph(c.wind) + ' mph') + (c.gust ? ', gusts ' + mph(c.gust) : '')] : null, c.vis != null ? ['Visibility', c.vis + ' mi'] : null])) +
+        '<div class="rg-note">From the state DOT\u2019s sensor in the road, gathered by the Iowa Environmental Mesonet. A sensor reads one spot of one lane; bridges and shaded stretches can be colder.</div>';
+      return { lat: c.lat, lon: c.lon, letter: c.pave != null ? String(R(c.pave)) : '', color: cat[1], r: c.pave != null ? 12 : 7, label: '', rank: -rk * 1000 + (c.pave != null ? -c.pave : 0),
+               aria: c.name + ': ' + (c.pave != null ? 'pavement ' + R(c.pave) + ' degrees, ' : '') + (c.cond || 'no report'), detail: det };
+    });
+    var order = RWIS_C.map(function (x) { return x[2]; }), states = {}; inView.forEach(function (c) { if (c.state) states[c.state] = 1; });
+    return { title: T + ', pavement temperature and surface', pts: refNames(), symbols: syms, legendCat: order.filter(function (n) { return used[n]; }).map(function (n) { return [used[n][1], n]; }),
+             subText: 'State DOT road weather stations · ' + (inView.length ? inView.length + ' in view' + (withT ? ', ' + withT + ' with pavement temperatures' + (cold ? ' (' + cold + ' at or below 32°F)' : '') : ', none sending pavement temperatures') + (icy ? ', ' + icy + ' reporting ice, snow or frost' : '') : 'none in view'),
+             sub2: 'each dot is a sensor in the road, coloured by the surface it reports, with the pavement temperature (°F, the coldest of its sensors) where the state sends one. Tap a dot for its report' + (inView.length && !withT ? '. Stations here send the surface state only' : ''),
+             empty: inView.length ? null : 'No road weather stations in this view. ' + (Object.keys(states).length ? '' : 'Not every state shares its stations.') };
+  }
   /* v3.89.0: road cameras, from every state DOT the Webcams screen reads (and WisDOT where the server has its key) */
   function camsKey(b) { return 'cams:' + b.map(function (v) { return v.toFixed(2); }).join(','); }
   function loadCams(W, H) {
@@ -13210,6 +13254,7 @@ var REGMAP = (function () {
     mrain: { label: 'Radar and gauge rain', needs: 'mrain', controls: function () { return [[1, '1 hour', 'mh'], [12, '12 hours', 'mh'], [24, '24 hours', 'mh']]; }, build: function () { return mrainLayer(); } },
     snowgnd: { label: 'Snow on the ground', needs: 'snowgnd', build: function () { return snowGndLayer(); } },
     roads: { label: 'Road conditions', needs: 'roads', build: function () { return roadsLayer(); } },
+    rwis: { label: 'Road sensors', needs: 'rwis', build: function () { return rwisLayer(); } },   // v3.119.0
     cams: { label: 'Road cameras', needs: 'cams', build: function () { return camsLayer(); } },   // v3.89.0
     feels: { label: 'Feels like', slider: true, build: function () {   // v3.71.0: wind chill when it is cold, heat index when it is hot
       var v = obsLayer('Feels like (wind chill or heat index)', function (o, r) {
@@ -13751,7 +13796,7 @@ var REGMAP = (function () {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
     var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
       n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
-      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
+      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : Promise.resolve();
     return Promise.all([p, back]);
