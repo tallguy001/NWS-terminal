@@ -569,8 +569,8 @@ function switchSection(name) {
     }, 150);
   }
   if (name === 'models') {
-    var mOn = document.querySelector('#modelsSubNav .gs-sub-btn.active'), mKey = mOn && mOn.getAttribute('data-mtab'), onCmp = mKey === 'compare' || mKey === 'ecens';
-    if (onCmp && currentLat && currentLon) { if (mKey === 'compare') MODX.compare(); else MODX.ensemble(); }   // v3.96.0: these two come from Open-Meteo and need no token
+    var mOn = document.querySelector('#modelsSubNav .gs-sub-btn.active'), mKey = mOn && mOn.getAttribute('data-mtab'), onCmp = mKey === 'compare' || mKey === 'ecens' || mKey === 'mos';
+    if (onCmp && currentLat && currentLon) { if (mKey === 'compare') MODX.compare(); else if (mKey === 'mos') IEMX.mos(); else MODX.ensemble(); }   // v3.96.0: these two come from Open-Meteo and need no token
     if (onCmp && gsAvailable()) { /* nothing more: the GribStream tabs load when opened */ }
     else if (currentLat && currentLon && gsAvailable()) {
       var mTab = document.querySelector('#modelsSubNav .gs-sub-btn.active');
@@ -587,6 +587,7 @@ function switchSection(name) {
     }
   }
   if (name === 'hourly' && _hourlyPending) { _hourlyPending = false; renderHourlyCharts(_hourlyPeriods); }
+  if (typeof IEMX !== 'undefined') try { IEMX.section(name); } catch (e) {}   // v3.118.0 on: the Iowa Environmental Mesonet's products
   // Each flag holds the location it was loaded for, not just 'done': a tab opened while the next location is still
   // loading fetches the old one, and must load again once the new one is in.
   var _lk = currentLat + ',' + currentLon;
@@ -4849,6 +4850,7 @@ function switchModelsTab(tab, btn) {
   if (panel) panel.classList.remove('hidden');
   if (tab === 'runs' && typeof GSRUNS !== 'undefined') { GSRUNS.show(); return; }   // a reference table: no place or token needed to read it
   if (tab === 'compare') { MODX.compare(); return; }   // v3.96.0: from Open-Meteo, so no GribStream token is needed
+  if (tab === 'mos') { IEMX.mos(); return; }   // v3.118.0: from the Iowa Environmental Mesonet, no token
   if (tab === 'ecens') { MODX.ensemble(); return; }   // v3.96.3: from Open-Meteo too
   if (currentLat && currentLon && gsAvailable() && btn) {
     triggerModelsTabLoad(btn.textContent.trim());
@@ -7387,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.117.0';
+var APP_VERSION = '3.118.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -22989,4 +22991,204 @@ var CAMMAP = (function () {
   function init() { var b = document.getElementById('radarCamsBtn'); if (b) b.addEventListener('click', rToggle); rBtn(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   return { inBox: inBox, detail: detail, open: open, get: function (id) { return reg[id]; }, agencies: agencies, radar: radar, FILL: FILL, EDGE: EDGE };
+})();
+
+/* ══════════════════════════════════════════════════════════════════
+   IEMX (v3.118.0 on): free products from the Iowa Environmental Mesonet (Iowa State University), each asked for from the
+   browser (the service allows any page to read it), with no key. Each part fails on its own and says so.
+   ══════════════════════════════════════════════════════════════════ */
+var IEMX = (function () {
+  var API = 'https://mesonet.agron.iastate.edu/api/1', IEMH = 'https://mesonet.agron.iastate.edu';
+  var CMP16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  function $(id) { return document.getElementById(id); }
+  function locKey() { return currentLat && currentLon ? (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3) : ''; }
+  function placeName() { return (((($('locName') || {}).textContent) || 'this place').split(',')[0]).trim(); }
+  /* IEM answers 404 or 422 when it simply has nothing for the question; that is "none", not a failure */
+  function getJ(url) { return fetch(url).then(function (r) { if (r.status === 404 || r.status === 422) return null; if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+  function utc(s) { s = String(s == null ? '' : s).trim(); if (!s) return NaN; s = s.replace(' ', 'T'); if (/T\d\d:\d\d$/.test(s)) s += ':00'; if (!/(Z|[+-]\d\d:?\d\d)$/.test(s)) s += 'Z'; return Date.parse(s); }
+  function when(ms, o) { o = o || { weekday: 'short', hour: 'numeric' }; if (locTimezone) o.timeZone = locTimezone; return new Date(ms).toLocaleString('en-US', o).replace(',', ''); }
+  function dirOf(d) { return d == null || !isFinite(+d) ? '' : CMP16[Math.round(((+d % 360) + 360) % 360 / 22.5) % 16]; }
+  function mph(kt) { return kt == null || !isFinite(+kt) ? null : Math.round(+kt * 1.15078); }
+  function mi(la, lo) { return haversine(+currentLat, +currentLon, la, lo); }
+  function bearing(la, lo) {
+    var R = Math.PI / 180, la1 = +currentLat * R, la2 = la * R, dl = (lo - +currentLon) * R;
+    return (Math.atan2(Math.sin(dl) * Math.cos(la2), Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl)) / R + 360) % 360;
+  }
+  function away(la, lo) { var m = mi(la, lo); return m < 1 ? 'here' : Math.round(m) + ' mi ' + dirOf(bearing(la, lo)); }
+  function chip(label, on, attrs) { return '<button type="button" class="cpc-nav-btn' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" ' + attrs + '>' + esc(label) + '</button>'; }
+  function busy(el, txt) { if (el) el.innerHTML = '<div class="card state-load">' + esc(txt) + '</div>'; }
+  function fail(el, what, e, retry) { if (el) el.innerHTML = '<div class="card state-load">' + esc(what + ' could not be loaded (' + ((e && e.message) || 'network error') + ').') + (retry ? ' <button type="button" class="btn-link" data-iemx-retry="' + retry + '">Try again</button>' : '') + '</div>'; }
+
+  /* ---- the airports near the place, nearest first: the NWS's list of observation stations for its grid, merged with IEM's
+     list of the state's ASOS airports (the NWS list leaves some out: Watertown, KRYV, is not on Oconomowoc's) ---- */
+  function titleCase(x) { return String(x || '').toLowerCase().replace(/\b([a-z])/g, function (m) { return m.toUpperCase(); }); }
+  function stateAsos() {
+    var st = (_nwsPoints && _nwsPoints.relativeLocation && _nwsPoints.relativeLocation.properties && _nwsPoints.relativeLocation.properties.state) || '';
+    if (!/^[A-Z]{2}$/.test(st)) return Promise.resolve([]);
+    return getJ(IEMH + '/geojson/network/' + st + '_ASOS.geojson').then(function (j) {
+      return ((j && j.features) || []).filter(function (f) { var q = f.properties || {}; return q.online !== false && !q.archive_end && f.geometry; }).map(function (f) {
+        var id = String(f.id || '').toUpperCase(), c = f.geometry.coordinates; if (id.length === 3) id = 'K' + id;
+        return /^(K[A-Z0-9]{3}|P[AHGW][A-Z0-9]{2}|T[JIS][A-Z0-9]{2})$/.test(id) ? { id: id, name: titleCase(String((f.properties || {}).sname || id).split('/')[0]), lat: +c[1], lon: +c[0] } : null;
+      }).filter(Boolean);
+    }).catch(function () { return []; });
+  }
+  var AP = { key: '', p: null, list: null };
+  function airports() {
+    var k = locKey(); if (!k) return Promise.reject(new Error('no location loaded'));
+    if (AP.key === k && AP.list) return Promise.resolve(AP.list);
+    if (AP.key === k && AP.p) return AP.p;
+    AP.key = k; AP.list = null;
+    AP.p = nwsStationsURL(currentLat, currentLon).then(function (u) { return Promise.all([netFetch(u, { headers: { Accept: 'application/geo+json' } }).then(function (r) { if (!r.ok) throw new Error('NWS stations HTTP ' + r.status); return r.json(); }), stateAsos()]); }).then(function (both) {
+      var j = both[0], seen = {};
+      var out = ((j && j.features) || []).map(function (f) {
+        var q = f.properties || {}, c = f.geometry && f.geometry.coordinates, id = String(q.stationIdentifier || '').toUpperCase();
+        if (!c || !/^(K[A-Z0-9]{3}|P[AHGW][A-Z0-9]{2}|T[JIS][A-Z0-9]{2})$/.test(id)) return null;
+        return { id: id, name: String(q.name || id).split(',')[0].replace(/\s+(Municipal|Regional|International|County)?\s*Airport$/i, '').trim(), lat: +c[1], lon: +c[0] };
+      }).filter(Boolean);
+      out.forEach(function (s) { seen[s.id] = 1; }); both[1].forEach(function (s) { if (!seen[s.id]) { seen[s.id] = 1; out.push(s); } });
+      out.forEach(function (s) { s.mi = mi(s.lat, s.lon); }); out.sort(function (a, b) { return a.mi - b.mi; });
+      if (AP.key === k) { AP.list = out; AP.p = null; }
+      return out;
+    }, function (e) { if (AP.key === k) AP.p = null; throw e; });
+    return AP.p;
+  }
+
+  /* ════ MOS (v3.118.0) ════
+     The NWS's statistical station guidance, the numbers behind its airport forecasts: the National Blend of Models' text
+     guidance (NBS, every 1 to 3 hours to 3 days; NBE, to 11 days), the GFS MOS (MAV, to 3 days; MEX, to 8) and LAMP (hourly,
+     to 25 hours). One request a model and station, from IEM's archive of the bulletins (api/1/mos.json), kept 15 minutes.
+     The NWS issues none from the ECMWF or the retired NAM here. The highs and lows are the bulletins' own max/min rows:
+     the max for the daytime ending 00 UTC (7 AM to 7 PM in the central time zone), the min for the night ending 12 UTC. */
+  var MOSM = { NBS: ['NBM', 'NBS', 'every 1 to 3 hours, to 3 days'], NBE: ['NBM extended', 'NBE', 'every 12 hours, to 11 days'], GFS: ['GFS MOS', 'MAV', 'every 3 hours, to 3 days'],
+               MEX: ['GFS extended', 'MEX', 'every 12 hours, to 8 days'], LAV: ['LAMP', 'LAV', 'hourly, to 25 hours'] };
+  var MOS = { key: '', st: null, have: null, m: 'NBS', d: {}, seq: 0, err: null };
+  function mosGet(st, m) {
+    var k = st + ':' + m, c = MOS.d[k];
+    if (c && c.rows && Date.now() - c.at < 15 * 60000) return Promise.resolve(c.rows);
+    if (c && c.p) return c.p;
+    c = MOS.d[k] = { at: Date.now(), rows: null, p: null };
+    c.p = getJ(API + '/mos.json?station=' + st + '&model=' + m).then(function (j) {
+      var rows = ((j && j.data) || []).filter(function (r) { return r.station === st; }).map(function (r) { r._t = utc(r.ftime_utc || r.ftime); r._run = utc(r.runtime_utc || r.runtime); return r; }).filter(function (r) { return isFinite(r._t); }).sort(function (a, b) { return a._t - b._t; });
+      c.rows = rows; c.p = null; c.at = Date.now(); return rows;
+    }, function (e) { delete MOS.d[k]; throw e; });
+    return c.p;
+  }
+  function mosFind() {   // the airports near the place that have MOS: one NBS request for up to six of them
+    return airports().then(function (list) {
+      var six = list.slice(0, 6); if (!six.length) return [];
+      return getJ(API + '/mos.json?' + six.map(function (s) { return 'station=' + s.id; }).join('&') + '&model=NBS').then(function (j) {
+        var by = {}; ((j && j.data) || []).forEach(function (r) { (by[r.station] || (by[r.station] = [])).push(r); });
+        six.forEach(function (s) { if (by[s.id]) MOS.d[s.id + ':NBS'] = { at: Date.now(), p: null, rows: by[s.id].map(function (r) { r._t = utc(r.ftime_utc || r.ftime); r._run = utc(r.runtime_utc || r.runtime); return r; }).filter(function (r) { return isFinite(r._t); }).sort(function (a, b) { return a._t - b._t; }) }; });
+        return six.filter(function (s) { return by[s.id]; });
+      });
+    });
+  }
+  /* the max and min rows: [{t, kind:'hi'|'lo', v}] */
+  function mosHiLo(rows) {
+    var out = []; (rows || []).forEach(function (r) { var v = r.txn != null ? r.txn : r.n_x; if (v == null || !isFinite(+v)) return; var h = new Date(r._t).getUTCHours(); if (h !== 0 && h !== 12) return; out.push({ t: r._t, kind: h === 0 ? 'hi' : 'lo', v: Math.round(+v) }); });
+    return out;
+  }
+  function hiLoLabel(x) { var d = when(x.t - 12 * 3600e3, { weekday: 'short' }); return x.kind === 'hi' ? d + ' high' : d + ' night low'; }
+  var CIG = { 1: 'under 200 ft', 2: '200–400 ft', 3: '500–900 ft', 4: '1,000–1,900 ft', 5: '2,000–3,000 ft', 6: '3,100–6,500 ft', 7: '6,600–12,000 ft', 8: 'over 12,000 ft' };
+  var VIS = { 1: 'under ½ mi', 2: '½–1 mi', 3: '1–2 mi', 4: '2–3 mi', 5: '3–5 mi', 6: '6 mi', 7: 'over 6 mi' };
+  var QCAT = { 0: '0', 1: '0.01–0.09', 2: '0.10–0.24', 3: '0.25–0.49', 4: '0.50–0.99', 5: '1.00–1.99', 6: '2.00+' };
+  var CLD = { CL: 'Clear', FW: 'Few', SC: 'Scattered', BK: 'Broken', OV: 'Overcast' }, TYP = { R: 'Rain', S: 'Snow', Z: 'Freezing' }, OBV = { N: '', BR: 'Mist', FG: 'Fog', HZ: 'Haze', BL: 'Blowing snow' };
+  var SNW = { 0: '0', 1: 'trace–2 in', 2: '2–4 in', 4: '4–6 in', 6: '6–8 in', 8: '8 in+' };
+  function nb(v) { return v == null || v === '' || !isFinite(+v) ? null : +v; }
+  function pct(v) { v = nb(v); return v == null ? '' : Math.round(v) + '%'; }
+  function wind(r) { var s = nb(r.wsp); if (s == null) return ''; return s < 1 ? 'Calm' : dirOf(r.wdr) + ' ' + mph(s); }
+  function types(r) { var a = [['psn', 'Snow'], ['pzr', 'Frz rain'], ['ppl', 'Sleet'], ['pra', 'Rain']].filter(function (x) { return nb(r[x[0]]) >= 15; }).sort(function (x, y) { return r[y[0]] - r[x[0]]; }); return a.map(function (x) { return x[1] + ' ' + Math.round(r[x[0]]); }).join(', '); }
+  /* the columns for each model: [heading, value(row), unit note] */
+  var COLS = {
+    NBS: [['Temp', function (r) { return nb(r.tmp) == null ? '' : r.tmp + '°'; }], ['Dew pt', function (r) { return nb(r.dpt) == null ? '' : r.dpt + '°'; }], ['Max/min', function (r) { return nb(r.txn) == null ? '' : r.txn + '°'; }],
+          ['Wind, mph', wind], ['Gust', function (r) { var g = mph(nb(r.gst)); return g ? g : ''; }], ['Sky', function (r) { return pct(r.sky); }], ['Rain chance 6h', function (r) { return pct(r.p06); }],
+          ['Amount 6h, in', function (r) { var q = nb(r.q06); return q == null ? '' : (q / 100).toFixed(2); }], ['Thunder 3h', function (r) { return pct(r.t03); }], ['Snow 6h, in', function (r) { var q = nb(r.s06); return q == null ? '' : (q / 10).toFixed(1); }],
+          ['Ice 6h, in', function (r) { var q = nb(r.i06); return q == null || !q ? '' : (q / 100).toFixed(2); }], ['Type if any, %', types],
+          ['Ceiling', function (r) { var c = nb(r.cig); return c == null ? '' : c >= 888 || c < 0 ? 'none' : (c * 100).toLocaleString() + ' ft'; }], ['Visibility', function (r) { var v = nb(r.vis); return v == null ? '' : v >= 100 ? '10+ mi' : (v / 10) + ' mi'; }]],
+    NBE: [['Temp', function (r) { return nb(r.tmp) == null ? '' : r.tmp + '°'; }], ['Dew pt', function (r) { return nb(r.dpt) == null ? '' : r.dpt + '°'; }], ['Max/min', function (r) { return nb(r.txn) == null ? '' : r.txn + '°'; }],
+          ['Wind, mph', wind], ['Gust', function (r) { var g = mph(nb(r.gst)); return g ? g : ''; }], ['Sky', function (r) { return pct(r.sky); }], ['Rain chance 12h', function (r) { return pct(r.p12); }],
+          ['Amount 12h, in', function (r) { var q = nb(r.q12); return q == null ? '' : (q / 100).toFixed(2); }], ['Thunder 12h', function (r) { return pct(r.t12); }], ['Snow 12h, in', function (r) { var q = nb(r.s12); return q == null ? '' : (q / 10).toFixed(1); }],
+          ['Type if any, %', types]],
+    GFS: [['Temp', function (r) { return nb(r.tmp) == null ? '' : r.tmp + '°'; }], ['Dew pt', function (r) { return nb(r.dpt) == null ? '' : r.dpt + '°'; }], ['Max/min', function (r) { return nb(r.n_x) == null ? '' : r.n_x + '°'; }],
+          ['Wind, mph', wind], ['Clouds', function (r) { return CLD[String(r.cld || '').trim()] || ''; }], ['Rain chance 6h', function (r) { return pct(r.p06); }], ['Chance 12h', function (r) { return pct(r.p12); }],
+          ['Amount 6h, in', function (r) { var q = nb(r.q06); return q == null ? '' : QCAT[q] || ''; }], ['Thunder/severe 6h', function (r) { var a = nb(r.t06_1), b = nb(r.t06_2); return a == null ? '' : a + '%' + (b != null ? ' / ' + b + '%' : ''); }],
+          ['Type', function (r) { return TYP[String(r.typ || '').trim()] || ''; }], ['Snow 24h', function (r) { var q = nb(r.snw); return q == null ? '' : SNW[q] || ''; }],
+          ['Ceiling', function (r) { return CIG[nb(r.cig)] || ''; }], ['Visibility', function (r) { return VIS[nb(r.vis)] || ''; }], ['Obstruction', function (r) { return OBV[String(r.obv || '').trim()] || ''; }]],
+    MEX: [['Temp', function (r) { return nb(r.tmp) == null ? '' : r.tmp + '°'; }], ['Dew pt', function (r) { return nb(r.dpt) == null ? '' : r.dpt + '°'; }], ['Max/min', function (r) { return nb(r.n_x) == null ? '' : r.n_x + '°'; }],
+          ['Wind, mph', function (r) { var s = mph(nb(r.wsp)); return s == null ? '' : String(s); }], ['Clouds', function (r) { return CLD[String(r.cld || '').trim()] || ''; }], ['Rain chance 12h', function (r) { return pct(r.p12); }], ['Chance 24h', function (r) { return pct(r.p24); }],
+          ['Amount 12h, in', function (r) { var q = nb(r.q12); return q == null ? '' : QCAT[q] || ''; }], ['Thunder/severe 12h', function (r) { var a = nb(r.t12_1), b = nb(r.t12_2); return a == null ? '' : a + '%' + (b != null ? ' / ' + b + '%' : ''); }],
+          ['Snow if any', function (r) { return pct(r.psn); }], ['Snow 24h', function (r) { var q = nb(r.snw); return q == null ? '' : SNW[q] || ''; }]],
+    LAV: [['Temp', function (r) { return nb(r.tmp) == null ? '' : r.tmp + '°'; }], ['Dew pt', function (r) { return nb(r.dpt) == null ? '' : r.dpt + '°'; }], ['Wind, mph', wind], ['Gust', function (r) { var g = mph(nb(r.gst)); return g ? g : ''; }],
+          ['Precip chance', function (r) { return pct(r.ppo); }], ['Type', function (r) { return TYP[String(r.typ || '').trim()] || ''; }], ['Clouds', function (r) { return CLD[String(r.cld || '').trim()] || ''; }],
+          ['Ceiling', function (r) { return CIG[nb(r.cig)] || ''; }], ['Visibility', function (r) { return VIS[nb(r.vis)] || ''; }], ['Obstruction', function (r) { return OBV[String(r.obv || '').trim()] || ''; }], ['Lightning', function (r) { return pct(r.lp1); }]]
+  };
+  function mosTable(m, rows) {
+    var cols = COLS[m].filter(function (c) { return rows.some(function (r) { return c[1](r) !== ''; }); });
+    var now = Date.now() - 3600e3; rows = rows.filter(function (r) { return r._t >= now; });
+    if (!rows.length) return '<div class="snd-note">This run has no hours left from now.</div>';
+    return '<div class="table-scroll"><table class="regmap-grid mos-grid"><thead><tr><th scope="col" class="rg-l">Time</th>' + cols.map(function (c) { return '<th scope="col">' + esc(c[0]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr' + (new Date(r._t).getUTCHours() === 0 ? ' class="mos-day"' : '') + '><th scope="row" class="rg-l">' + esc(when(r._t)) + '</th>' + cols.map(function (c) { return '<td>' + esc(c[1](r)) + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '</tbody></table></div>';
+  }
+  function mosSummary(st) {   // the next highs and lows, side by side from each guidance in hand
+    var by = {}, cols = [], seen = {};
+    ['NBS', 'NBE', 'GFS', 'MEX'].forEach(function (m) { var c = MOS.d[st + ':' + m]; if (!c || !c.rows) return; by[m] = {}; mosHiLo(c.rows).forEach(function (x) { if (x.t < Date.now() - 6 * 3600e3) return; by[m][x.t] = x.v; if (!seen[x.t]) { seen[x.t] = x; cols.push(x); } }); });
+    cols.sort(function (a, b) { return a.t - b.t; }); cols = cols.slice(0, 6);
+    var ms = Object.keys(by); if (!cols.length || !ms.length) return '';
+    return '<div class="table-scroll"><table class="regmap-grid mos-sum"><thead><tr><th scope="col" class="rg-l">Guidance</th>' + cols.map(function (x) { return '<th scope="col">' + esc(hiLoLabel(x)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      ms.map(function (m) { return '<tr><th scope="row" class="rg-l">' + esc(MOSM[m][0]) + ' <span class="dim">' + MOSM[m][1] + '</span></th>' + cols.map(function (x) { var v = by[m][x.t]; return '<td class="' + (x.kind === 'hi' ? 'mos-hi' : 'mos-lo') + '">' + (v == null ? '–' : v + '°') + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '</tbody></table></div>';
+  }
+  function mosRender() {
+    var box = $('mosBox'); if (!box) return;
+    var list = MOS.have || [], st = MOS.st, s = list.filter(function (x) { return x.id === st; })[0], c = MOS.d[st + ':' + MOS.m], rows = c && c.rows;
+    var run = rows && rows.length ? rows[0]._run : NaN;
+    box.innerHTML = '<div class="card">' +
+      '<div class="regmap-row"><span class="regmap-glabel">Station</span><div class="cpc-nav" role="group" aria-label="MOS station">' + list.map(function (x) { return chip(x.id + ' · ' + away(x.lat, x.lon), x.id === st, 'data-mos-st="' + x.id + '" title="' + esc(x.name) + '"'); }).join('') + '</div></div>' +
+      '<div class="regmap-row"><span class="regmap-glabel">Guidance</span><div class="cpc-nav" role="group" aria-label="MOS guidance">' + Object.keys(MOSM).map(function (m) { return chip(MOSM[m][0], m === MOS.m, 'data-mos-m="' + m + '" title="' + esc(MOSM[m][1] + ', ' + MOSM[m][2]) + '"'); }).join('') + '</div></div>' +
+      '<div class="panel-title" style="margin-top:var(--s3)">Highs and lows at ' + esc(st) + (s ? ' <span class="dim">' + esc(s.name) + '</span>' : '') + '</div>' + (mosSummary(st) || '<div class="snd-note">Loading the highs and lows…</div>') +
+      '<div class="panel-title" style="margin-top:var(--s4)">' + esc(MOSM[MOS.m][0] + ' (' + MOSM[MOS.m][1] + ')') + (isFinite(run) ? ' <span class="dim">' + String(new Date(run).getUTCHours()).padStart(2, '0') + 'z run, ' + when(run, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '</span>' : '') + '</div>' +
+      (rows ? (rows.length ? mosTable(MOS.m, rows) : '<div class="snd-note">' + esc(st + ' has no ' + MOSM[MOS.m][0] + ' guidance right now.') + '</div>') : MOS.err ? '<div class="snd-note">' + esc('This guidance could not be loaded (' + MOS.err + ').') + ' <button type="button" class="btn-link" data-iemx-retry="mos">Try again</button></div>' : '<div class="snd-note">Loading…</div>') +
+      '<div class="source-note">Station guidance from the NWS (MOS), as archived by the Iowa Environmental Mesonet. Winds and gusts are converted from knots to mph. Rain chances are for any measurable amount in the period ending at the time shown; ' +
+      'the highs and lows are for the daytime ending around 6 PM and the night ending around 6 AM central time. The GFS MOS gives rain amounts, snow, ceiling and visibility as ranges.</div></div>';
+  }
+  function mosLoad(force) {
+    var box = $('mosBox'); if (!box) return;
+    if (!locKey()) { busy(box, 'Load a location first.'); return; }
+    var k = locKey(), my = ++MOS.seq;
+    if (force) { MOS.d = {}; }
+    if (MOS.key !== k || force || !MOS.have) {
+      MOS.key = k; MOS.have = null; MOS.st = null; if (!force) MOS.d = {};
+      busy(box, 'Finding the nearest airports with station guidance…');
+      mosFind().then(function (have) {
+        if (my !== MOS.seq) return;
+        if (!have.length) { box.innerHTML = '<div class="card state-load">None of the airports nearest ' + esc(placeName()) + ' has NWS station guidance.</div>'; return; }
+        MOS.have = have; var pref = lsGet('iemx_mos_st', ''); MOS.st = have.some(function (x) { return x.id === pref; }) ? pref : have[0].id;
+        mosStation();
+      }).catch(function (e) { if (my === MOS.seq) fail(box, 'The station guidance', e, 'mos'); });
+      return;
+    }
+    mosRender();
+  }
+  function mosStation() {   // every model for the station at once, for the highs and lows table
+    var st = MOS.st, my = MOS.seq; MOS.err = null; mosRender();
+    var models = ['NBS', 'NBE', 'GFS', 'MEX']; if (MOS.m === 'LAV') models.push('LAV');
+    models.forEach(function (m) { mosGet(st, m).then(function () { if (my === MOS.seq && MOS.st === st) mosRender(); }, function (e) { if (my === MOS.seq && MOS.st === st && m === MOS.m) { MOS.err = (e && e.message) || 'network error'; mosRender(); } }); });
+  }
+  function mosClick(e) {
+    var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
+    if (b.hasAttribute('data-mos-st')) { MOS.st = b.getAttribute('data-mos-st'); lsSet('iemx_mos_st', MOS.st); mosStation(); }
+    else if (b.hasAttribute('data-mos-m')) { MOS.m = b.getAttribute('data-mos-m'); MOS.err = null; mosRender(); var st = MOS.st, my = MOS.seq; mosGet(st, MOS.m).then(function () { if (my === MOS.seq && MOS.st === st) mosRender(); }, function (er) { if (my === MOS.seq) { MOS.err = (er && er.message) || 'network error'; mosRender(); } }); }
+    else if (b.getAttribute('data-iemx-retry') === 'mos') mosLoad(true);
+  }
+
+  function init() {
+    var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  /* called each time a section is shown (showSection), with the location it is loaded for */
+  function section(name) {
+    if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') mosLoad(); }
+  }
+  return { section: section, mos: mosLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
 })();

@@ -3446,3 +3446,8 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .ens-grid { max-width: none !important; }
 .ens-rng { color: var(--text-3); font-weight: 400; margin-left: 4px; }
 .mcmp-grid td.rg-day, .mcmp-grid th.rg-l, .ens-grid td.rg-day, .ens-grid th.rg-l { position: sticky; left: 0; z-index: 1; background: var(--bg-surface); }   /* the day stays in view while the table scrolls sideways */
+
+/* v3.118.0: station MOS */
+.mos-grid tr.mos-day th, .mos-grid tr.mos-day td { border-top: 1px solid var(--border-strong); }
+.mos-sum td.mos-hi { color: #FCA5A5; } .mos-sum td.mos-lo { color: #93C5FD; }
+.mos-sum th .dim, .mos-grid .dim { color: var(--text-4); font-weight: 400; }
