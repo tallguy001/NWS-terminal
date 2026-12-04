@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.120.0">
+<link rel="stylesheet" href="/app.css?v=3.121.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -891,7 +891,7 @@
         <h2 class="section-label">Model guidance</h2>
         <div class="gs-sub-nav" id="modelsSubNav">
           <button class="gs-sub-btn" data-mtab="compare" onclick="switchModelsTab('compare', this)">Compare</button>
-          <button class="gs-sub-btn" data-mtab="mos" onclick="switchModelsTab('mos', this)">Station MOS</button>
+          <button class="gs-sub-btn" data-mtab="mos" onclick="switchModelsTab('mos', this)">Airports</button>
           <button class="gs-sub-btn active" data-mtab="hrrr15" onclick="switchModelsTab('hrrr15', this)">HRRR</button>
           <button class="gs-sub-btn" data-mtab="rrfs" onclick="switchModelsTab('rrfs', this)">RRFS</button>
           <button class="gs-sub-btn" data-mtab="rap" onclick="switchModelsTab('rap', this)">RAP</button>
@@ -913,8 +913,8 @@
           <button class="gs-sub-btn" data-mtab="runs" onclick="switchModelsTab('runs', this)">Model runs</button>
         </div>
 
-        <!-- ======== Station MOS (v3.118.0): the NWS's station guidance, from the Iowa Environmental Mesonet; filled by IEMX in app.js ======== -->
-        <div id="gs-panel-mos" class="gs-panel hidden"><div id="mosBox"><div class="card state-load">Load a location first.</div></div></div>
+        <!-- ======== Airports (v3.118.0, v3.121.0): the TAF and the NWS's station guidance (MOS), from the Iowa Environmental Mesonet; filled by IEMX in app.js ======== -->
+        <div id="gs-panel-mos" class="gs-panel hidden"><div id="tafBox" style="margin-bottom:var(--s3)"></div><div id="mosBox"><div class="card state-load">Load a location first.</div></div></div>
 
         <!-- ======== GFS ======== -->
         <div id="gs-panel-gfs" class="gs-panel hidden">
@@ -2020,6 +2020,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.120.0" defer></script>
+<script src="/app.js?v=3.121.0" defer></script>
 </body>
 </html>

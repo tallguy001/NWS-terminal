@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.120.0';
+var APP_VERSION = '3.121.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23277,15 +23277,85 @@ var IEMX = (function () {
       '<div class="source-note">WPC’s Mesoscale Precipitation Discussions, through the Iowa Environmental Mesonet. Each is a short-term note on where heavy rain and flash flooding look likely in the next few hours.</div></div>';
   }
 
+
+  /* ════ TAF (v3.121.0) ════
+     The forecaster's own airport forecast, beside the guidance behind it. IEM's list of every TAF in its database
+     (api/1/nws/taf_overview.json, about 700 airports with their places) gives the three nearest that issue one; the chosen
+     one's latest forecast comes decoded (api/1/nws/taf.json) and as issued (its NWS text). Kept 10 minutes. The flight
+     category is the FAA's: LIFR under 500 ft or 1 mi, IFR under 1,000 ft or 3 mi, MVFR at 3,000 ft or 5 mi and under, else VFR. */
+  var TAF = { at: 0, ov: null, key: '', st: null, d: {}, seq: 0 };
+  var WXW = { MI: 'shallow', BC: 'patches of', PR: 'partial', DR: 'drifting', BL: 'blowing', SH: 'showers of', TS: 'thunderstorms with', FZ: 'freezing', DZ: 'drizzle', RA: 'rain', SN: 'snow', SG: 'snow grains', IC: 'ice crystals', PL: 'sleet', GR: 'hail', GS: 'small hail', UP: 'unknown precipitation', BR: 'mist', FG: 'fog', FU: 'smoke', VA: 'volcanic ash', DU: 'dust', SA: 'sand', HZ: 'haze', PY: 'spray', SQ: 'squalls', FC: 'funnel cloud', SS: 'sandstorm', DS: 'duststorm', PO: 'dust whirls' };
+  function wxWords(c) {
+    c = String(c || '').trim(); if (!c) return ''; if (c === 'NSW') return 'no significant weather';
+    var pre = c[0] === '-' ? 'light ' : c[0] === '+' ? 'heavy ' : '', vc = /^VC/.test(c.replace(/^[-+]/, '')) ? ' nearby' : '', b = c.replace(/^[-+]/, '').replace(/^VC/, ''), out = [];
+    for (var i = 0; i + 1 < b.length + 1 && i < b.length; i += 2) { var w = WXW[b.substr(i, 2)]; if (w) out.push(w); }
+    if (!out.length) return c; if (out[0] === 'thunderstorms with' && out.length === 1) out[0] = 'thunderstorms';
+    return pre + out.join(' ') + vc;
+  }
+  function tafCat(vis, ceil) { if ((ceil != null && ceil < 500) || (vis != null && vis < 1)) return ['LIFR', '#E879F9']; if ((ceil != null && ceil < 1000) || (vis != null && vis < 3)) return ['IFR', '#F87171']; if ((ceil != null && ceil <= 3000) || (vis != null && vis <= 5)) return ['MVFR', '#60A5FA']; return ['VFR', '#4ADE80']; }
+  function tafCeil(g) { var c = null; (g.skyc || []).forEach(function (k, i) { if (/BKN|OVC|VV/.test(k) && (g.skyl || [])[i] != null && (c == null || g.skyl[i] < c)) c = g.skyl[i]; }); return c; }
+  function tafSky(g) { var N = { SKC: 'clear', CLR: 'clear', NSC: 'no significant cloud', FEW: 'few', SCT: 'scattered', BKN: 'broken', OVC: 'overcast', VV: 'sky obscured, vertical visibility' };
+    var a = (g.skyc || []).map(function (k, i) { var l = (g.skyl || [])[i]; return (N[k] || k) + (l != null && !/SKC|CLR|NSC/.test(k) ? ' ' + Number(l).toLocaleString() + ' ft' : ''); }); return a.join(', ') || ''; }
+  function tafList() {
+    if (TAF.ov && Date.now() - TAF.at < 10 * 60000) return Promise.resolve(TAF.ov);
+    return getJ(API + '/nws/taf_overview.json').then(function (j) { TAF.ov = ((j && j.data) || []).filter(function (x) { return isFinite(+x.lat) && isFinite(+x.lon) && x.station; }); TAF.at = Date.now(); return TAF.ov; });
+  }
+  function tafNear() { return tafList().then(function (ov) { return ov.map(function (x) { return { id: x.station, name: titleCase(x.name || x.station), lat: +x.lat, lon: +x.lon, pid: x.product_id, exp: utc(x.utc_expire), mi: mi(+x.lat, +x.lon) }; }).sort(function (a, b) { return a.mi - b.mi; }).slice(0, 3); }); }
+  function tafGet(x) {
+    var c = TAF.d[x.id]; if (c && Date.now() - c.at < 10 * 60000 && c.pid === x.pid) return Promise.resolve(c);
+    return Promise.all([getJ(API + '/nws/taf.json?station=' + x.id), fetch(API + '/nwstext/' + encodeURIComponent(x.pid)).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; })]).then(function (res) {
+      var g = ((res[0] && res[0].data) || []).map(function (r) { r._t = utc(r.utc_valid); r._e = utc(r.utc_end_valid); return r; }).filter(function (r) { return isFinite(r._t); });
+      var raw = String(res[1] || ''), m = /\n(TAF[\s\S]*?=)/.exec(raw); raw = m ? m[1] : raw.replace(/^[\s\S]*?\n(TAF)/, '$1');
+      return (TAF.d[x.id] = { at: Date.now(), pid: x.pid, g: g, raw: raw.trim() });
+    });
+  }
+  function tafLoad() {
+    var box = $('tafBox'); if (!box) return;
+    if (!locKey()) { box.innerHTML = ''; return; }
+    var k = locKey(), my = ++TAF.seq;
+    if (TAF.key !== k || !TAF.near) { TAF.key = k; TAF.near = null; busy(box, 'Finding the nearest airport forecasts…'); }
+    (TAF.near ? Promise.resolve(TAF.near) : tafNear()).then(function (near) {
+      if (my !== TAF.seq) return; TAF.near = near;
+      if (!near.length) { box.innerHTML = '<div class="card state-load">No airport forecasts (TAFs) were found.</div>'; return; }
+      if (!TAF.st || !near.some(function (x) { return x.id === TAF.st; })) TAF.st = near[0].id;
+      var x = near.filter(function (y) { return y.id === TAF.st; })[0];
+      tafRender(null);
+      return tafGet(x).then(function (c) { if (my === TAF.seq && TAF.st === x.id) tafRender(c); });
+    }).catch(function (e) { if (my === TAF.seq) fail(box, 'The airport forecast', e, 'taf'); });
+  }
+  function tafRender(c) {
+    var box = $('tafBox'); if (!box || !TAF.near) return;
+    var near = TAF.near, x = near.filter(function (y) { return y.id === TAF.st; })[0] || near[0];
+    var head = '<div class="regmap-row"><span class="regmap-glabel">Airport</span><div class="cpc-nav" role="group" aria-label="TAF airport">' + near.map(function (y) { return chip(y.id + ' · ' + away(y.lat, y.lon), y.id === x.id, 'data-taf-st="' + y.id + '" title="' + esc(y.name) + '"'); }).join('') + '</div></div>';
+    var body = '<div class="snd-note">Loading…</div>';
+    if (c) {
+      var g = c.g, rows = g.map(function (r, i) {
+        var nx = g.slice(i + 1).filter(function (q) { return !q.is_tempo && !/PROB/.test(q.raw || ''); })[0], end = isFinite(r._e) ? r._e : r.is_tempo ? NaN : nx ? nx._t : x.exp;
+        var ceil = tafCeil(r), cat = tafCat(r.visibility, ceil), kind = r.is_tempo ? 'At times' : /^PROB(\d+)/.test(r.raw || '') ? RegExp.$1 + '% chance' : r.ftype === 'Observation' ? 'From the start' : 'From';
+        var wnd = r.sknt == null ? '' : r.sknt < 1 ? 'Calm' : (r.drct == null || r.drct === 0 && /VRB/.test(r.raw || '') ? 'Variable' : dirOf(r.drct)) + ' ' + mph(r.sknt) + (r.gust ? ', gusts ' + mph(r.gust) : '') + ' mph';
+        var vis = r.visibility == null ? '' : r.visibility > 6 ? 'over 6 mi' : r.visibility + ' mi';
+        return '<tr><th scope="row" class="rg-l">' + esc(kind) + ' ' + esc(when(r._t, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + (isFinite(end) ? '–' + esc(when(end, { hour: 'numeric', minute: '2-digit' })) : '') + '</th>' +
+          '<td><span class="taf-cat" style="background:' + cat[1] + '">' + cat[0] + '</span></td><td class="rg-l">' + esc(wnd) + '</td><td>' + esc(vis) + '</td><td class="rg-l">' + esc((r.presentwx || []).map(wxWords).filter(Boolean).join(', ')) + '</td><td class="rg-l">' + esc(tafSky(r)) + '</td></tr>';
+      });
+      var iss = g.length ? g[0]._t : NaN;
+      body = (g.length ? '<div class="table-scroll"><table class="regmap-grid taf-grid"><thead><tr><th scope="col" class="rg-l">Period</th><th scope="col">Flight</th><th scope="col" class="rg-l">Wind</th><th scope="col">Visibility</th><th scope="col" class="rg-l">Weather</th><th scope="col" class="rg-l">Clouds</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' : '<div class="snd-note">' + esc(x.id + ' has no forecast in effect.') + '</div>') +
+        (c.raw ? '<details class="mpd-full"><summary>As issued</summary><pre class="afd-pre">' + esc(c.raw) + '</pre></details>' : '');
+    }
+    box.innerHTML = '<div class="card"><div class="panel-title">Airport forecast (TAF) <span class="dim">' + esc(x.name) + '</span></div>' + head + body +
+      '<div class="source-note">The NWS forecaster’s Terminal Aerodrome Forecast for the airport, for the 5 miles around it, through the Iowa Environmental Mesonet. Winds converted from knots to mph. Flight categories: VFR, MVFR (ceiling 3,000 ft or visibility 5 mi and under), IFR (under 1,000 ft or 3 mi), LIFR (under 500 ft or 1 mi).</div></div>';
+  }
+
   function init() {
     var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
+    var tb = $('tafBox'); if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
+      if (b.hasAttribute('data-taf-st')) { TAF.st = b.getAttribute('data-taf-st'); tafLoad(); } else if (b.getAttribute('data-iemx-retry') === 'taf') { TAF.near = null; TAF.ov = null; tafLoad(); } });
     var wm = $('wpcMpd'); if (wm) wm.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-iemx-retry="mpd"]') : null; if (b) { MPD.at = 0; mpdLoad(); } });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   /* called each time a section is shown (showSection), with the location it is loaded for */
   function section(name) {
-    if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') mosLoad(); }
+    if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') { tafLoad(); mosLoad(); } }
     if (name === 'wpc') { var mp = $('wpc-mpd'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); }
   }
-  return { section: section, mos: mosLoad, mpd: mpdLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
+  return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
 })();
