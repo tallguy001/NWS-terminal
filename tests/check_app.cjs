@@ -393,7 +393,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   await iem('History at the place', 'climate', null, '#histBox', /Average, 2015/);
   try {   // storm cells: the choice is on the Radar screen, and the layer or its note is there once the frame has drawn
     await page.goto(link('radar'), { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#hrMap-radar .hr-layers', { timeout: 60000 }); await page.waitForTimeout(4000);
-    const c = await page.evaluate(() => ({ chip: !!document.querySelector('#hrMap-radar [data-c]'), note: (document.querySelector('#hrMap-radar .regmap-detail') || {}).textContent || '' }));
+    const c = await page.evaluate(() => ({ chip: document.querySelectorAll('#hrMap-radar [data-cl]').length === 4, note: (document.querySelector('#hrMap-radar .regmap-detail') || {}).textContent || '' }));
     // v3.128.0: a tapped cell is ringed on the map, its pop-up says where it is, and Ask is told which one it is
     const tap = await page.evaluate(() => { const g = document.querySelector('#hrMap-radar .hr-cells .hr-cell'); if (!g) return null; const b = (g.querySelector('circle:nth-of-type(2)') || g.querySelector('circle')).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
     if (tap) {
@@ -402,7 +402,13 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (t.ring && / mi [NSEW]{1,3} of /.test(t.pop) && /THE CELL THE USER TAPPED/.test(t.ask)) ok('A tapped storm cell is marked and named for Ask', (t.ask.match(/TAPPED[^:]*: ([^;]*)/) || [, ''])[1].slice(0, 70));
       else fail('A tapped storm cell is marked and named for Ask', 'ring ' + t.ring + ', place in pop-up ' + / mi [NSEW]{1,3} of /.test(t.pop) + ', Ask told ' + /TAPPED/.test(t.ask));
     }
-    if (!c.chip) fail('Storm cells on the radar', 'no Storm cells choice'); else if (/Storm cells: /.test(c.note)) ok('Storm cells on the radar', c.note.replace(/^.*Storm cells: /, '').slice(0, 60)); else if (/Storm cells did not load/.test(c.note)) skip('Storm cells on the radar', 'the Iowa Environmental Mesonet did not answer'); else fail('Storm cells on the radar', 'no storm-cell note under the map');
+    if (!c.chip) fail('Storm cells on the radar', 'no Storm cells choice (Off, Strongest, Hail or rotation, All)'); else if (/Storm cells \(/.test(c.note)) ok('Storm cells on the radar', c.note.replace(/^.*Storm cells /, '').slice(0, 60)); else if (/Storm cells did not load/.test(c.note)) skip('Storm cells on the radar', 'the Iowa Environmental Mesonet did not answer'); else fail('Storm cells on the radar', 'no storm-cell note under the map');
+    // v3.129.0: each level draws no more cells than the next; Off draws none
+    if (c.chip && /Storm cells \(/.test(c.note)) {
+      const n = {}; for (const lv of ['top', 'some', 'all', 'off']) { await page.evaluate((lv) => document.querySelector('#hrMap-radar [data-cl="' + lv + '"]').click(), lv); await page.waitForTimeout(2500); n[lv] = await page.evaluate(() => document.querySelectorAll('#hrMap-radar .hr-cells .hr-cell').length); }
+      await page.evaluate(() => document.querySelector('#hrMap-radar [data-cl="some"]').click());
+      if (n.top <= n.some && n.some <= n.all && n.off === 0 && n.top <= 15) ok('Storm cells: strongest, hail or rotation, all', n.top + ' / ' + n.some + ' / ' + n.all); else fail('Storm cells: strongest, hail or rotation, all', JSON.stringify(n));
+    }
   } catch (e) { fail('Storm cells on the radar', String(e.message || e).slice(0, 120)); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');

@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.128.0';
+var APP_VERSION = '3.129.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -15932,7 +15932,7 @@ var HRMAP = (function () {
   function zmax(s) { return isSite(s) ? 380 : 700; }
   function clampHalf(s, h) { return Math.max(zmin(s), Math.min(zmax(s), h)); }
   var inst = {}, meta = {};
-  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && lsGet('hr_cells', '1') === '1', cellD: null, cellsDown: false }); }
+  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && cellLvInit() !== 'off', cellLv: k === 'radar' ? cellLvInit() : 'off', cellD: null, cellsDown: false }); }
   function isSite(s) { var b = baseOf(s.base); return !!b[6]; }
   function isL3(s) { return !!baseOf(s.base)[5]; }
   function sitesNear() { var la = +currentLat, lo = +currentLon, c = Math.cos(la * Math.PI / 180); return SITES.map(function (x) { var dy = (x[1] - la) * 69.05, dx = (x[2] - lo) * 69.05 * c; return { id: x[0], lat: x[1], lon: x[2], name: x[3], mi: Math.sqrt(dx * dx + dy * dy) }; }).sort(function (a, b) { return a.mi - b.mi; }).slice(0, 3); }
@@ -16361,7 +16361,7 @@ var HRMAP = (function () {
       if (b.hasAttribute('data-b')) { s.base = b.getAttribute('data-b'); show(k); }
       else if (b.hasAttribute('data-o')) { s.overlay = !s.overlay; show(k); }
       else if (b.hasAttribute('data-l')) { s.ltg = !s.ltg; lsSet('hr_ltg_' + k, s.ltg ? '1' : '0'); show(k); }
-      else if (b.hasAttribute('data-c')) { s.cells = !s.cells; lsSet('hr_cells', s.cells ? '1' : '0'); show(k, true); }   // v3.117.0
+      else if (b.hasAttribute('data-cl')) { s.cellLv = b.getAttribute('data-cl'); s.cells = s.cellLv !== 'off'; lsSet('hr_cells_lv', s.cellLv); show(k, true); }   // v3.129.0: off, strongest, hail or rotation, all
       else if (b.hasAttribute('data-s')) { s.site = +b.getAttribute('data-s'); show(k); }
       else if (b.hasAttribute('data-w')) { s.weak = !s.weak; show(k); }
       else if (b.hasAttribute('data-f')) { s.fast = !s.fast; lsSet('hr_fast', s.fast ? '1' : '0'); show(k); }
@@ -16392,7 +16392,8 @@ var HRMAP = (function () {
   function bar(k) {
     var s = state(k), el = build(k), has = !!(currentLat && currentLon);
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
-      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (k === 'radar' ? chip('Storm cells', s.cells, 'data-c="1" title="Each radar\u2019s storm tracking: hail, rotation and motion of every cell"') : '') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+      (k === 'radar' ? CLV.map(function (v, i) { return chip(v[1], s.cellLv === v[0], 'data-cl="' + v[0] + '"' + (i === 0 ? ' data-head="Storm cells"' : '') + ' title="' + esc(v[2]) + '"'); }).join('') : '') +   // v3.129.0
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
     el.querySelector('.hr-views').innerHTML = VIEWS.map(function (v) { return chip(v[1] + (v[2] ? ', ' + v[2] * 2 + ' mi' : ''), v[2] ? s.V.v !== 'us' && Math.abs(s.V.half - v[2]) < v[2] * 0.04 && !s.off[0] && !s.off[1] : s.V.v === 'us', 'data-v="' + v[0] + '"' + ((v[2] && !has) || (!v[2] && isSite(s)) ? ' disabled' : '')); }).join('') + chip('Every frame', s.fast, 'data-f="1" title="Loop every frame the source publishes' + (baseOf(s.base)[3] || !s.long ? ', over about an hour' : ' in the loop; without it, every other one') + '"') +
       (baseOf(s.base)[3] ? '' : chip('2 hours', s.long, 'data-g="1" title="Loop the last two hours, or as far back as the source keeps. Off: the last hour."'));
@@ -16494,13 +16495,39 @@ var HRMAP = (function () {
         if (!c || !isFinite(+c[0]) || !isFinite(+c[1]) || !isFinite(t) || now - t > CELLS.AGE) return null;
         var tvs = q.tvs && String(q.tvs).toUpperCase() !== 'NONE', meso = q.meso && String(q.meso).toUpperCase() !== 'NONE' ? String(q.meso) : null;
         return { lon: +c[0], lat: +c[1], t: t, rad: String(q.nexrad || ''), id: String(q.storm_id || ''), tvs: tvs, meso: meso, poh: num(q.poh), posh: num(q.posh), size: num(q.max_size),
-                 vil: num(q.vil), dbz: num(q.max_dbz), dbzH: num(q.max_dbz_height), top: num(q.top), drct: num(q.drct), sknt: num(q.sknt) };
+                 vil: num(q.vil), dbz: num(q.max_dbz), dbzH: num(q.max_dbz_height), top: num(q.top), drct: num(q.drct), sknt: num(q.sknt), rng: num(q.range) };
       }).filter(Boolean);
+      /* v3.129.0: neighbouring radars track the same storm, so one storm can come two or three times. One marker per storm:
+         the place, ID and motion from the radar nearest it (the sharpest look), with the most hail, rotation and echo that
+         any of the radars saw in it, and the others named. A cell within 5 miles of a nearer radar's cell is merged into it. */
+      list.sort(function (a, b) { return (a.rng == null ? 999 : a.rng) - (b.rng == null ? 999 : b.rng); });
+      var kept = [], grid = {}, key = function (la, lo) { return Math.floor(la * 10) + ':' + Math.floor(lo * 10); };
+      list.forEach(function (c) {
+        var la0 = Math.floor(c.lat * 10), lo0 = Math.floor(c.lon * 10), into = null;
+        for (var i = -1; i <= 1 && !into; i++) for (var j = -1; j <= 1 && !into; j++) (grid[(la0 + i) + ':' + (lo0 + j)] || []).forEach(function (o) {
+          if (into || o.rad === c.rad) return; var dx = (c.lon - o.lon) * 69 * Math.cos(c.lat * Math.PI / 180), dy = (c.lat - o.lat) * 69; if (dx * dx + dy * dy < 25) into = o; });
+        if (into) {
+          var mx = function (a, b) { return a == null ? b : b == null ? a : Math.max(a, b); };
+          into.poh = mx(into.poh, c.poh); into.posh = mx(into.posh, c.posh); into.size = mx(into.size, c.size); into.vil = mx(into.vil, c.vil); into.top = mx(into.top, c.top);
+          if (c.dbz != null && (into.dbz == null || c.dbz > into.dbz)) { into.dbz = c.dbz; into.dbzH = c.dbzH; }
+          into.tvs = into.tvs || c.tvs; if (c.meso && (!into.meso || +c.meso > +into.meso)) into.meso = c.meso;
+          (into.also || (into.also = [])).push(c.rad.toUpperCase() + ' ' + c.id); return;
+        }
+        kept.push(c); (grid[key(c.lat, c.lon)] || (grid[key(c.lat, c.lon)] = [])).push(c);
+      });
+      list = kept;
       CELLS.d = list; CELLS.at = Date.now(); CELLS.p = null; return list;
     }, function (e) { CELLS.p = null; throw e; });
     return CELLS.p;
   }
   var CDIR = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  /* v3.129.0: how many cells to draw. Strongest: a TVS, severe hail (1 in or more, or a 50% chance of it) or rotation in a
+     deep, strong echo, the 15 with the most of it in view; Hail or rotation: every cell with any; All: every cell tracked.
+     Each cell drawn has its dot, its ID where it has hail or rotation, and its 30-minute track; the others are not drawn. */
+  var CLV = [['off', 'Off', 'No storm cells'], ['top', 'Strongest', 'A TVS, severe hail or deep rotation: the 15 strongest in view'], ['some', 'Hail or rotation', 'Every cell with hail or rotation'], ['all', 'All cells', 'Every cell the radars track, each with its track']];
+  function cellLvInit() { var v = lsGet('hr_cells_lv', ''); if (CLV.some(function (x) { return x[0] === v; })) return v; return lsGet('hr_cells', '1') === '0' ? 'off' : 'some'; }
+  function cellStrong(c) { return c.tvs || c.size >= 1 || c.posh >= 50 || (!!c.meso && !cellShallow(c)); }
+  function cellScore(c) { return (c.tvs ? 1000 : 0) + (c.posh || 0) * 3 + (c.size || 0) * 100 + (c.meso && !cellShallow(c) ? 50 + (+c.meso || 0) * 10 : 0) + (c.dbz || 0); }
   function cellKey(c) { return c.rad + ':' + c.id; }
   function cellShallow(c) { return (c.top != null && c.top < 15) || (c.dbz != null && c.dbz < 40); }   // v3.128.0: the mesocyclone algorithm's false alarms live in low tops and weak echoes
   function cellWhere(c, s) {   // v3.128.0: "12 mi WNW of Oconomowoc · 3 mi S of Watertown"
@@ -16516,14 +16543,21 @@ var HRMAP = (function () {
   function cellColor(c) { return c.tvs ? '#F0ABFC' : (c.size >= 2 || c.posh >= 70) ? '#F87171' : (c.size >= 1 || c.posh >= 50) ? '#FB923C' : (c.poh >= 50 || c.size > 0) ? '#FACC15' : '#E6EAF2'; }
   function cellsSvg(k) {   // the markers, in the frame's units, over the newest frame
     var s = state(k), V = s.V, d = s.cellD; if (!s.cells || !d || !V) return '';
-    var us = V.v === 'us', clip = ltgClip(s), out = [], shown = [];
+    var us = V.v === 'us', clip = ltgClip(s), out = [], shown = [], lv = s.cellLv || 'some', inView = [];
     d.forEach(function (c, i) {
-      var r = cellRank(c); if (us && r < 2) return;
-      var p = V.proj(c.lon, c.lat), x = p[0], y = p[1]; if (x < 4 || x > W - 4 || y < 4 || y > H - 4) return;
+      var p = V.proj(c.lon, c.lat); if (p[0] < 4 || p[0] > W - 4 || p[1] < 4 || p[1] > H - 4) return;
       if (clip) { var qa = albers(c.lon, c.lat); if (Math.hypot(qa[0] - clip.x, qa[1] - clip.y) > clip.r) return; }
+      var sel = s.cellSel === cellKey(c), r = cellRank(c);
+      if (!sel && (lv === 'top' ? !cellStrong(c) : (lv === 'some' || us) ? r < (us ? 2 : 1) : false)) return;   // the national frame never draws every cell
+      inView.push(i);
+    });
+    if (lv === 'top') inView = inView.sort(function (a, b) { return cellScore(d[b]) - cellScore(d[a]); }).filter(function (i, n) { return n < 15 || s.cellSel === cellKey(d[i]); });
+    inView.sort(function (a, b) { return cellRank(d[a]) - cellRank(d[b]); });   // the strongest drawn last, on top
+    inView.forEach(function (i) {
+      var c = d[i], r = cellRank(c), p = V.proj(c.lon, c.lat), x = p[0], y = p[1];
       shown.push(i);
       var col = cellColor(c), g = '<g class="hr-cell" data-ci="' + i + '" tabindex="0" role="button" aria-label="Storm cell ' + esc(c.rad + ' ' + c.id) + '" style="cursor:pointer;pointer-events:auto">';
-      if (c.sknt > 2 && c.drct != null && !us && (r >= 1 || s.cellSel === cellKey(c))) {   // 30 minutes of travel, for the cells that matter (v3.128.0); the radar gives the direction it is moving from
+      if (c.sknt > 2 && c.drct != null && !us) {   // 30 minutes of travel for every cell drawn (v3.129.0: the level picks the cells); the radar gives the direction it is moving from
         var to = (c.drct + 180) % 360, mi = c.sknt * 1.15078 * 0.5, a = albers(c.lon, c.lat), mpm = MI, ex = a[0] + Math.sin(to * D2R) * mi * mpm, ny = a[1] + Math.cos(to * D2R) * mi * mpm;
         var ll = invAlbers(ex, ny), q = V.proj(ll[0], ll[1]);
         g += '<path d="M' + x.toFixed(1) + ',' + y.toFixed(1) + 'L' + q[0].toFixed(1) + ',' + q[1].toFixed(1) + '" style="stroke:rgba(7,11,20,0.85);stroke-width:4;fill:none;stroke-linecap:round"></path>' +
@@ -16563,6 +16597,7 @@ var HRMAP = (function () {
     if (c.dbz != null) rows.push(['Strongest echo', c.dbz + ' dBZ' + (c.dbzH != null ? ' at ' + ft(c.dbzH) : '')]);
     if (c.top != null) rows.push(['Echo top', ft(c.top)]);
     if (c.vil != null) rows.push(['VIL', c.vil + ' kg/m²']);
+    if (c.also && c.also.length) rows.push(['Also tracked as', esc(c.also.join(', ')) + ' (the most any radar saw is shown)']);   // v3.129.0
     if (c.sknt != null && c.drct != null) rows.push(['Moving', c.sknt < 3 ? 'Nearly still' : 'toward the ' + CDIR[Math.round(((c.drct + 180) % 360) / 22.5) % 16] + ' at ' + mph(c.sknt) + ' mph']);
     var age = Math.max(0, Math.round((Date.now() - c.t) / 60000));
     var where = cellWhere(c, state('radar'));
@@ -16579,11 +16614,11 @@ var HRMAP = (function () {
       bits.push(c.tvs ? 'TVS (tornadic vortex signature)' : c.meso ? 'mesocyclone flagged, strength ' + c.meso + (cellShallow(c) ? ' (a shallow, weak echo: the radar\'s algorithm often flags rotation in cells like this that is not real)' : '') : 'no rotation detected');
       if (c.dbz != null) bits.push(c.dbz + ' dBZ'); if (c.top != null) bits.push('top ' + Math.round(c.top * 1000) + ' ft'); if (c.vil != null) bits.push('VIL ' + c.vil);
       if (c.sknt != null && c.drct != null && c.sknt >= 3) bits.push('moving toward the ' + CDIR[Math.round(((c.drct + 180) % 360) / 22.5) % 16] + ' at ' + mph(c.sknt) + ' mph');
-      return c.id + ' (radar ' + c.rad.toUpperCase() + ', scan ' + clock(c.t) + '): ' + cellWhere(c, s) + ' (' + c.lat.toFixed(2) + ', ' + c.lon.toFixed(2) + '); ' + bits.join('; ');
+      return c.id + ' (radar ' + c.rad.toUpperCase() + (c.also && c.also.length ? '; also tracked as ' + c.also.join(', ') + ', the strongest values of any radar given' : '') + ', scan ' + clock(c.t) + '): ' + cellWhere(c, s) + ' (' + c.lat.toFixed(2) + ', ' + c.lon.toFixed(2) + '); ' + bits.join('; ');
     };
     var sel = s.cellSel ? d.filter(function (c) { return cellKey(c) === s.cellSel; })[0] : null;
     var notable = shown.filter(function (c) { return cellRank(c) >= 1 && c !== sel; }).sort(function (a, b) { return cellRank(b) - cellRank(a); }).slice(0, 30);
-    var out = 'STORM CELLS ON THE RADAR (each NWS radar\'s storm tracking; ' + shown.length + ' drawn' + (vis ? ' on the newest frame' : ', hidden because an older or forecast frame is showing') + '. On the map each is a dot: yellow to red for hail, a magenta ring for a mesocyclone, a magenta triangle for a TVS; cells with hail or rotation carry their ID in small text beside the dot.)\n';
+    var out = 'STORM CELLS ON THE RADAR (each NWS radar\'s storm tracking; the user chose to draw ' + ({ top: 'only the strongest (TVS, severe hail or deep rotation, at most 15)', some: 'the cells with hail or rotation', all: 'every cell' })[s.cellLv || 'some'] + '; ' + shown.length + ' drawn' + (vis ? ' on the newest frame' : ', hidden because an older or forecast frame is showing') + '. On the map each is a dot: yellow to red for hail, a magenta ring for a mesocyclone, a magenta triangle for a TVS; cells with hail or rotation carry their ID in small text beside the dot.)\n';
     out += sel ? 'THE CELL THE USER TAPPED (ringed with a dashed white circle and labelled in white on the map): ' + line(sel) + '\n' : 'No cell is selected (none has been tapped).\n';
     if (notable.length) out += 'Other cells in view with hail or rotation:\n' + notable.map(function (c) { return '- ' + line(c); }).join('\n') + '\n';
     var plain = shown.length - notable.length - (sel ? 1 : 0); if (plain > 0) out += plain + ' more cells in view have no hail or rotation.\n';
@@ -16593,7 +16628,8 @@ var HRMAP = (function () {
     var s = state(k); if (k !== 'radar' || !s.cells) return '';
     if (s.cellsDown) return ' Storm cells did not load (the Iowa Environmental Mesonet did not answer).';
     if (!s.cellD) return '';
-    return ' Storm cells: ' + (s.cellShown ? s.cellShown + ' on the newest frame' + (s.V && s.V.v === 'us' ? ' with hail or rotation' : '') + ', from each radar\u2019s storm tracking; tap one for its hail, rotation and motion, the arrow being where it goes in 30 minutes.' : 'none ' + (s.V && s.V.v === 'us' ? 'with hail or rotation ' : '') + 'in view.');
+    var lv = s.cellLv === 'all' && s.V && s.V.v === 'us' ? 'some' : s.cellLv, what = { top: 'the strongest', some: 'with hail or rotation', all: 'all' }[lv] || '';
+    return ' Storm cells (' + what + '): ' + (s.cellShown ? s.cellShown + ' on the newest frame, from each radar\u2019s storm tracking; tap one for its hail, rotation and motion, the line being where it goes in 30 minutes. Imagery \u2192 Storm cells chooses the strongest, those with hail or rotation, or all.' : 'none in view.');
   }
 
   /* the fixed parts: background, boundary lines, labels, title, legend */
