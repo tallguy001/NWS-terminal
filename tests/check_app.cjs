@@ -411,6 +411,21 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     }
   } catch (e) { fail('Storm cells on the radar', String(e.message || e).slice(0, 120)); }
 
+  // v3.130.0: the surface map from the HRRR and the RRFS (GribStream: on the test server, a source that did not answer)
+  for (const m of ['hrrr', 'rrfs']) {
+    const name = m.toUpperCase() + ' surface map draws';
+    try {
+      await page.goto(link('upper'), { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
+      await page.evaluate((m) => { UAMAP.pick('sfc', m); UAMAP.show(); }, m);
+      await page.waitForFunction(() => { const st = document.querySelector('#uaMap .ua-stage'); return st && !st.classList.contains('is-loading') && (st.querySelector('svg') || /could not|has nothing|need/.test(st.textContent)); }, null, { timeout: 90000 }).catch(() => {});
+      const r = await page.evaluate(() => ({ title: ((document.querySelector('#uaMap .ua-stage svg') || { getAttribute: () => '' }).getAttribute('aria-label')) || '', text: (document.querySelector('#uaMap .ua-stage') || {}).textContent || '', max: (document.querySelector('#uaMap .ua-slider') || {}).max, upper: [...document.querySelectorAll('#uaMap [data-ulev]')].filter(b => b.disabled).length }));
+      if (new RegExp('^' + m.toUpperCase() + ' surface pressure').test(r.title) && +r.max === (m === 'hrrr' ? 48 : 60) && r.upper === 4) ok(name, r.title.replace(/^.*rain and snow, /, ''));
+      else if (/need GribStream|could not be loaded|has nothing/.test(r.text)) notLoaded(name, r.text, 'GribStream');
+      else fail(name, JSON.stringify(r).slice(0, 160));
+    } catch (e) { fail(name, String(e.message || e).slice(0, 120)); }
+  }
+  await page.evaluate(() => { UAMAP.pick('500', 'gfs'); });   // leave the map as most visitors find it
+
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));

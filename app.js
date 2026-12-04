@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.129.0';
+var APP_VERSION = '3.130.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11096,7 +11096,9 @@ var MAPFIND = (function () {
     }
     if (typeof UAMAP !== 'undefined' && UAMAP.levels) {
       add('Upper air', 'fc', 'Upper-air maps', 'GFS · ECMWF', '250 500 700 850 mb heights vorticity jet stream pressure levels', 'ua:500');
-      add('Overview', 'fc', 'Surface forecast map', 'Upper air · GFS · ECMWF', 'pressure isobars highs lows mslp storm track rain snow sleet freezing rain precipitation type thickness 540 rain-snow line', 'ua:sfc');   // v3.97.0
+      add('Overview', 'fc', 'Surface forecast map', 'Upper air · GFS · ECMWF · HRRR · RRFS', 'pressure isobars highs lows mslp storm track rain snow sleet freezing rain precipitation type thickness 540 rain-snow line', 'ua:sfc');   // v3.97.0
+      add('Overview', 'fc', 'HRRR surface map', 'Upper air · hourly to 48 h', 'hrrr surface pressure isobars rain snow freezing rain sleet precipitation type hourly short range', 'ua:sfc:hrrr');   // v3.130.0
+      add('Overview', 'fc', 'RRFS surface map', 'Upper air · hourly to 60 h', 'rrfs surface pressure isobars rain snow freezing rain sleet precipitation type hourly short range', 'ua:sfc:rrfs');
       UAMAP.levels().forEach(function (l) { if (l[0] !== 'sfc') add('Upper air', 'fc', l[1], 'Upper air · GFS · ECMWF', l[0] + ' mb millibars', 'ua:' + l[0], 1); });
     }
     add('Tropical', 'fc', 'Tropical storms', 'NHC', 'hurricane tropical storm depression cone track atlantic pacific nhc', 'trop');
@@ -11166,7 +11168,7 @@ var MAPFIND = (function () {
     var a = String(t).split(':'); close(false);
     if (a[0] === 'hr') { HRMAP.pick('radar', a[1] === 'future' ? { future: true } : { base: a[1], ltg: a[2] === 'ltg' }); switchSection('radar'); }
     else if (a[0] === 'ol') { OLMAP.pick(a[1], a[2]); switchSection(a[1]); }
-    else if (a[0] === 'ua') { UAMAP.pick(a[1]); switchSection('upper'); }
+    else if (a[0] === 'ua') { UAMAP.pick(a[1], a[2]); switchSection('upper'); }
     else if (a[0] === 'wy') { MAPS.pick(a[1]); switchSection('maps'); }
     else if (t === 'home') HOME.open();
     else if (t === 'storms') STORMZ.open();
@@ -15333,11 +15335,17 @@ var OLMAP = (function () {
    Nothing is asked for until a frame is shown; each is kept for the session (until the next run is due). Play steps
    through the hours one at a time and waits for each. Tap the map for the values at that spot. */
 var UAMAP = (function () {
-  var W = 1000, H = 640, R = Math.round, D2R = Math.PI / 180, HOUR = 36e5, STEP = 6, NSTEP = 40, cache = {}, order = [];
+  var W = 1000, H = 640, R = Math.round, D2R = Math.PI / 180, HOUR = 36e5, cache = {}, order = [];
   var S = (function () { var o = {}; try { o = JSON.parse(lsGet('nws_uamap', '{}')) || {}; } catch (e) { o = {}; }
-    return { lev: ['sfc', '500', '850', '700', '250'].indexOf(o.lev) >= 0 ? o.lev : '500', m: o.m === 'ecmwf' ? 'ecmwf' : 'gfs', view: o.view === 'us' ? 'us' : 'region', i: 0, seq: 0, play: null, f: null, taps: null }; })();
+    return { lev: ['sfc', '500', '850', '700', '250'].indexOf(o.lev) >= 0 ? o.lev : '500', m: ['ecmwf', 'hrrr', 'rrfs'].indexOf(o.m) >= 0 ? o.m : 'gfs', view: o.view === 'us' ? 'us' : 'region', i: 0, seq: 0, play: null, f: null, taps: null }; })();
   function save() { lsSet('nws_uamap', JSON.stringify({ lev: S.lev, m: S.m, view: S.view })); }
-  var MODELS = { gfs: { label: 'GFS', id: 'gfs' }, ecmwf: { label: 'ECMWF', id: 'ifsoper' } };
+  /* v3.130.0: the HRRR and the RRFS too, for the surface map only, every hour: the HRRR to 48 hours (its 00, 06, 12 and 18 UTC
+     runs; the others reach 18), the RRFS to 60. Both cover the lower 48 states. The RRFS sends its surface fields and its
+     pressure levels as two products, so its frame is two requests (the thickness comes from the second). */
+  var MODELS = { gfs: { label: 'GFS', id: 'gfs', step: 6, n: 40 }, ecmwf: { label: 'ECMWF', id: 'ifsoper', step: 6, n: 40 },
+                 hrrr: { label: 'HRRR', id: 'hrrr', step: 1, n: 48, sfcOnly: true }, rrfs: { label: 'RRFS', id: 'rrfs2dfld', prs: 'rrfsprslev', step: 1, n: 60, sfcOnly: true } };
+  function stepH(m) { return MODELS[m || S.m].step; }
+  function nStep(m) { return MODELS[m || S.m].n; }
   function v(m, lev, ncep, ec, alias) { return m === 'gfs' ? { name: ncep, level: lev + ' mb', alias: alias } : { name: ec, level: 'pl ' + lev, alias: alias }; }
   /* v3.97.0: the surface map. Pressure at sea level every 4 hPa with its highs and lows, what is falling and how hard (the
      model's precipitation rate, coloured by its own precipitation type), and the 1000-500 mb thickness every 6 dam: air
@@ -15345,7 +15353,12 @@ var UAMAP = (function () {
      sends rain, snow, freezing rain and sleet as yes-or-no flags; the ECMWF sends one type code. A frame is never a run's
      first hour (minLeadTime), since a rate is an average over the hours before it and a run's first hour has none. */
   var LV = {
-    'sfc': { label: 'Surface', title: 'surface pressure, rain and snow', ci: 4, sfc: true, vars: function (m) { return m === 'gfs' ?
+    'sfc': { label: 'Surface', title: 'surface pressure, rain and snow', ci: 4, sfc: true, vars: function (m) {
+      var ty = [{ name: 'PRATE', level: 'surface', alias: 'pr' }, { name: 'CRAIN', level: 'surface', alias: 'cr' }, { name: 'CSNOW', level: 'surface', alias: 'cs' }, { name: 'CFRZR', level: 'surface', alias: 'cz' }, { name: 'CICEP', level: 'surface', alias: 'ci' }],
+          th = [{ name: 'HGT', level: '1000 mb', alias: 'z1' }, { name: 'HGT', level: '500 mb', alias: 'z5' }];
+      if (m === 'hrrr') return [{ name: 'MSLMA', level: 'mean sea level', alias: 'p' }].concat(th, ty);   // v3.130.0: the HRRR's sea-level pressure is MSLMA
+      if (m === 'rrfs') return [{ name: 'MSLET', level: 'mean sea level', alias: 'p' }].concat(ty);    // the thickness from rrfsprslev, in load()
+      return m === 'gfs' ?
       [{ name: 'MSLET', level: 'mean sea level', alias: 'p' }, { name: 'HGT', level: '1000 mb', alias: 'z1' }, { name: 'HGT', level: '500 mb', alias: 'z5' }, { name: 'PRATE', level: 'surface', alias: 'pr' },
        { name: 'CRAIN', level: 'surface', alias: 'cr' }, { name: 'CSNOW', level: 'surface', alias: 'cs' }, { name: 'CFRZR', level: 'surface', alias: 'cz' }, { name: 'CICEP', level: 'surface', alias: 'ci' }] :
       [{ name: 'msl', level: 'sfc', alias: 'p' }, { name: 'gh', level: 'pl 1000', alias: 'z1' }, { name: 'gh', level: 'pl 500', alias: 'z5' }, { name: 'tprate', level: 'sfc', alias: 'pr' }, { name: 'ptype', level: 'sfc', alias: 'pt' }]; } },
@@ -15408,8 +15421,8 @@ var UAMAP = (function () {
   }
 
   /* ---- times: every 6 hours from the last synoptic hour ---- */
-  function t0() { return Math.floor(Date.now() / (STEP * HOUR)) * STEP * HOUR; }
-  function tOf(i) { return t0() + i * STEP * HOUR; }
+  function t0(m) { var st = stepH(m); return Math.floor(Date.now() / (st * HOUR)) * st * HOUR; }   // the last synoptic hour (6-hourly models) or the hour (hourly)
+  function tOf(i, m) { return t0(m) + i * stepH(m) * HOUR; }
   function whenOf(t) { var o = { weekday: 'short', hour: 'numeric' }; if (locTimezone) o.timeZone = locTimezone; return new Date(t).toLocaleString('en-US', o).replace(',', ''); }
 
   /* ---- data ---- */
@@ -15421,7 +15434,13 @@ var UAMAP = (function () {
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var body = { timesList: [new Date(t).toISOString().replace('.000Z', 'Z')], grid: { minLatitude: g.lat0, maxLatitude: +(g.lat0 + (g.ny - 1) * step).toFixed(3), minLongitude: g.lon0, maxLongitude: +(g.lon0 + (g.nx - 1) * step).toFixed(3), step: step }, variables: LV[lev].vars(m) }, pr;
     if (LV[lev].sfc) body.minLeadTime = '1h';
-    GSRUN.own = true; try { pr = gsPost(MODELS[m].id, body); } finally { GSRUN.own = false; }
+    GSRUN.own = true; try { pr = gsPost(MODELS[m].id, body);
+      if (MODELS[m].prs && LV[lev].sfc) {   // v3.130.0: the RRFS's heights, from its pressure-level product, joined to its surface rows by grid point
+        var b2 = JSON.parse(JSON.stringify(body)); b2.variables = [{ name: 'HGT', level: '1000 mb', alias: 'z1' }, { name: 'HGT', level: '500 mb', alias: 'z5' }];
+        var p2 = gsPost(MODELS[m].prs, b2).catch(function () { return []; });
+        pr = Promise.all([pr, p2]).then(function (rr) { var by = {}; (rr[1] || []).forEach(function (r) { by[(+r.lat).toFixed(3) + ',' + (+r.lon).toFixed(3)] = r; });
+          return (rr[0] || []).map(function (r) { var q = by[(+r.lat).toFixed(3) + ',' + (+r.lon).toFixed(3)]; if (q) { r.z1 = q.z1; r.z5 = q.z5; } return r; }); });
+      } } finally { GSRUN.own = false; }
     c = cache[key] = { at: Date.now(), f: null, p: null };
     order.push(key); while (order.length > 40) delete cache[order.shift()];
     c.p = pr.then(function (rows) {
@@ -15636,16 +15655,17 @@ var UAMAP = (function () {
     if (!el.querySelector('.ol-stage')) {
       el.innerHTML = '<div class="regmap-layers"><div class="cpc-nav ua-lev" role="group" aria-label="Level"></div><div class="cpc-nav ua-mod" role="group" aria-label="Model"></div><div class="cpc-nav ua-view" role="group" aria-label="Frame"></div></div>' +
         '<div class="regmap-stage ol-stage ua-stage" style="aspect-ratio:' + W + ' / ' + H + '"><div class="state-load">Loading the map…</div></div>' +
-        '<div class="regmap-row ua-time"><button type="button" class="cpc-nav-btn" data-uplay="1" aria-label="Play">Play</button><label class="regmap-slider regmap-step"><input type="range" class="ua-slider" min="0" max="' + NSTEP + '" step="1" value="0" aria-label="Forecast hour"><output class="ua-out"></output></label>' +
+        '<div class="regmap-row ua-time"><button type="button" class="cpc-nav-btn" data-uplay="1" aria-label="Play">Play</button><label class="regmap-slider regmap-step"><input type="range" class="ua-slider" min="0" max="' + nStep() + '" step="1" value="0" aria-label="Forecast hour"><output class="ua-out"></output></label>' +
         '<span class="regmap-stepby"><button type="button" class="cpc-nav-btn" data-uby="-1" aria-label="Six hours earlier">‹</button><button type="button" class="cpc-nav-btn" data-uby="1" aria-label="Six hours later">›</button></span></div>' +
         '<div class="regmap-detail" aria-live="polite"></div>' +
-        '<div class="rg-note ua-note">From GribStream: the GFS or the ECMWF IFS at 0.25°, every 6 hours to 10 days. Each frame is asked for when it is first shown (about 40 to 200 GribStream credits) and kept for the session.</div>';
+        '<div class="rg-note ua-note">From GribStream: the GFS or the ECMWF IFS at 0.25°, every 6 hours to 10 days; for the surface map, the HRRR every hour to 48 hours and the RRFS every hour to 60 (lower 48 states only). Each frame is asked for when it is first shown (about 40 to 200 GribStream credits; the RRFS two requests) and kept for the session.</div>';
       el.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('button') : null;
         if (b && b.hasAttribute('data-ulev')) { S.lev = b.getAttribute('data-ulev'); save(); stopPlay(); show(); return; }
-        if (b && b.hasAttribute('data-umod')) { S.m = b.getAttribute('data-umod'); save(); stopPlay(); show(); return; }
+        if (b && b.hasAttribute('data-umod')) { var nm = b.getAttribute('data-umod'), tv = tOf(S.i);   // v3.130.0: keep the valid time; the HRRR and RRFS draw the surface map only
+          S.i = Math.max(0, Math.min(nStep(nm), Math.round((tv - t0(nm)) / (stepH(nm) * HOUR)))); S.m = nm; if (MODELS[nm].sfcOnly) S.lev = 'sfc'; save(); stopPlay(); show(); return; }
         if (b && b.hasAttribute('data-uview')) { S.view = b.getAttribute('data-uview'); save(); stopPlay(); show(); return; }
-        if (b && b.hasAttribute('data-uby')) { stopPlay(); S.i = Math.max(0, Math.min(NSTEP, S.i + +b.getAttribute('data-uby'))); show(); return; }
+        if (b && b.hasAttribute('data-uby')) { stopPlay(); S.i = Math.max(0, Math.min(nStep(), S.i + +b.getAttribute('data-uby'))); show(); return; }
         if (b && b.hasAttribute('data-uplay')) { if (S.play) stopPlay(); else startPlay(); return; }
         var stg = e.target.closest ? e.target.closest('.ua-stage') : null;
         if (stg && S.f && stg._proj) { var r = stg.getBoundingClientRect(), q = stg._proj.inv((e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height), det = el.querySelector('.regmap-detail');
@@ -15655,16 +15675,19 @@ var UAMAP = (function () {
       sl.addEventListener('input', function () { el.querySelector('.ua-out').textContent = label(+sl.value); });
       sl.addEventListener('change', function () { stopPlay(); S.i = +sl.value; show(); });
     }
-    el.querySelector('.ua-lev').innerHTML = LV_ORDER.map(function (k) { return chip(LV[k].label, k === S.lev, 'data-ulev="' + k + '"'); }).join('');
+    var so = MODELS[S.m].sfcOnly;
+    el.querySelector('.ua-lev').innerHTML = LV_ORDER.map(function (k) { return chip(LV[k].label, k === S.lev, 'data-ulev="' + k + '"' + (so && k !== 'sfc' ? ' disabled title="The ' + MODELS[S.m].label + ' is drawn for the surface map only; choose the GFS or the ECMWF for the levels aloft"' : '')); }).join('');
     el.querySelector('.ua-mod').innerHTML = Object.keys(MODELS).map(function (k) { return chip(MODELS[k].label, k === S.m, 'data-umod="' + k + '"'); }).join('');
     el.querySelector('.ua-view').innerHTML = chip('My region', S.view === 'region', 'data-uview="region"' + (currentLat ? '' : ' disabled')) + chip('National', S.view === 'us', 'data-uview="us"');
-    var sl2 = el.querySelector('.ua-slider'); if (+sl2.value !== S.i) sl2.value = S.i; el.querySelector('.ua-out').textContent = label(S.i);
+    var sl2 = el.querySelector('.ua-slider'); if (+sl2.max !== nStep()) sl2.max = nStep(); if (S.i > nStep()) S.i = nStep(); if (+sl2.value !== S.i) sl2.value = S.i; el.querySelector('.ua-out').textContent = label(S.i);
+    var hw = stepH() === 1 ? 'An hour' : 'Six hours'; el.querySelector('[data-uby="-1"]').setAttribute('aria-label', hw + ' earlier'); el.querySelector('[data-uby="1"]').setAttribute('aria-label', hw + ' later');
     var pb = el.querySelector('[data-uplay]'); pb.textContent = S.play ? 'Pause' : 'Play'; pb.setAttribute('aria-label', S.play ? 'Pause' : 'Play');
   }
-  function label(i) { return whenOf(tOf(i)) + (i ? ' · +' + i * STEP + ' h' : ' · latest'); }
+  function label(i) { return whenOf(tOf(i)) + (i ? ' · +' + i * stepH() + ' h' : ' · latest'); }
   function show() {
     var el = document.getElementById('uaMap'); if (!el) return Promise.resolve();
     if (S.view === 'region' && !currentLat) S.view = 'us';
+    if (MODELS[S.m].sfcOnly && S.lev !== 'sfc') S.lev = 'sfc';   // v3.130.0
     bar();
     var stage = el.querySelector('.ol-stage'), my = ++S.seq, det = el.querySelector('.regmap-detail');
     if (det) det.removeAttribute('data-keep');
@@ -15679,14 +15702,14 @@ var UAMAP = (function () {
     });
   }
   function startPlay() {
-    if (S.i >= NSTEP) S.i = 0;
+    if (S.i >= nStep()) S.i = 0;
     S.play = { on: true }; bar();
     var me = S.play, next = function () { if (S.play !== me || _currentSection !== 'upper' || document.hidden) return stopPlay();
-      if (S.i >= NSTEP) return stopPlay(); S.i++; show().then(function () { if (S.play === me) setTimeout(next, 900); }); };
+      if (S.i >= nStep()) return stopPlay(); S.i++; show().then(function () { if (S.play === me) setTimeout(next, 900); }); };
     setTimeout(next, 300);
   }
   function stopPlay() { if (!S.play) return; S.play = null; bar(); }
-  function pick(lev) { if (LV[lev]) { S.lev = lev; save(); stopPlay(); } }   // v3.94.0: from the map finder
+  function pick(lev, m) { if (LV[lev]) { if (m && MODELS[m]) { S.m = m; S.i = 0; } if (lev !== 'sfc' && MODELS[S.m].sfcOnly) S.m = 'gfs'; S.lev = lev; save(); stopPlay(); } }   // v3.94.0: from the map finder; v3.130.0: with a model
   return { show: show, stop: stopPlay, pick: pick, levels: function () { return LV_ORDER.map(function (k) { return [k, LV[k].title.charAt(0).toUpperCase() + LV[k].title.slice(1)]; }); }, _S: S, _load: load, _proj: projector };
 })();
 
