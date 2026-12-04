@@ -426,6 +426,33 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   }
   await page.evaluate(() => { UAMAP.pick('500', 'gfs'); });   // leave the map as most visitors find it
 
+  // v3.132.0: warning graphics. A copy of the Tallahassee Tornado Warning of 4 December 2026 drawn without radar, then the live feed in the Storm Zone.
+  try {
+    const g = await page.evaluate(async () => {
+      const f = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-85.03, 31.18], [-84.93, 31.28], [-84.8, 31.17], [-84.94, 31.12], [-84.99, 31.13], [-85.03, 31.18]]] },
+        properties: { id: 'test-tor', event: 'Tornado Warning', messageType: 'Update', sent: '2026-12-04T16:20:00-05:00', ends: '2099-12-04T16:45:00-05:00', expires: '2099-12-04T16:45:00-05:00', senderName: 'NWS Tallahassee FL', areaDesc: 'Early, GA; Miller, GA',
+          description: 'At 405 PM EST, a severe thunderstorm capable of producing a tornado was located near Blakely.\n\n* Until 445 PM EST.', references: [{ sent: '2026-12-04T16:05:00-05:00' }],
+          parameters: { VTEC: ['/O.CON.KTAE.TO.W.0057.000000T0000Z-261204T2145Z/'], tornadoDetection: ['RADAR INDICATED'], maxHailSize: ['0.00'], eventMotionDescription: ['2026-12-04T21:05:00-00:00...storm...230DEG...16KT...31.13,-85.0'] } } };
+      const w = WARNG._parse([f])[0], cv = document.createElement('canvas'); cv.width = 1280; cv.height = 960;
+      WARNG._draw(cv, w, await WARNG._base(), null);
+      const px = cv.getContext('2d').getImageData(760, 100, 1, 1).data, url = cv.toDataURL('image/png');
+      return { key: w.key, z: w.z.ab, tags: w.tags.map(t => t[0]).join('|'), mot: w.mot && w.mot.word, red: px[0] > 150 && px[1] < 90, png: url.length };
+    });
+    if (g.key === 'ktae-tow-0057' && g.z === 'EST' && g.tags === 'TORNADO RADAR INDICATED' && g.mot === 'Moving NE at 18 mph' && g.red && g.png > 20000) ok('A warning graphic draws', 'Tornado Warning, Early and Miller GA: ' + g.tags.toLowerCase() + ', ' + g.mot.toLowerCase());
+    else fail('A warning graphic draws', JSON.stringify(g));
+  } catch (e) { fail('A warning graphic draws', String(e.message || e).slice(0, 120)); }
+  try {
+    await page.evaluate(() => { const h = document.createElement('div'); h.id = 'wgTest'; h.style.cssText = 'position:absolute;left:0;top:0;width:900px'; document.body.appendChild(h); WARNG.mount(h); });
+    await page.waitForFunction(() => { const S = WARNG._S, f = document.querySelector('#wgTest .wg-card'); return (S.list && (!S.list.length || (f && f.getAttribute('data-drawn')))) || (!S.list && S.err); }, null, { timeout: 90000 }).catch(() => {});
+    const r = await page.evaluate(() => { const S = WARNG._S, f = document.querySelector('#wgTest .wg-card'); return { n: S.list ? S.list.length : -1, err: S.err, status: document.querySelector('#wgTest .wg-status').textContent, drawn: !!(f && f.getAttribute('data-drawn')), rad: f ? f.querySelector('.wg-rad').textContent : '', cap: f ? f.querySelector('.wg-cap').textContent : '' }; });
+    if (r.n === 0 && /No tornado/.test(r.status)) ok('Warning graphics in the Storm Zone', 'none in force now (the feed answered)');
+    else if (r.n > 0 && r.drawn && /^Radar: /.test(r.rad)) ok('Warning graphics in the Storm Zone', r.n + ' in force; ' + r.cap.slice(0, 70));
+    else if (r.n > 0 && r.drawn) skip('Warning graphics in the Storm Zone', 'drawn without radar: ' + r.rad.slice(0, 80));
+    else if (r.n < 0) notLoaded('Warning graphics in the Storm Zone', r.err || 'no answer', 'the NWS alert feed');
+    else fail('Warning graphics in the Storm Zone', JSON.stringify(r).slice(0, 160));
+    await page.evaluate(() => { const h = document.getElementById('wgTest'); if (h) h.remove(); });
+  } catch (e) { fail('Warning graphics in the Storm Zone', String(e.message || e).slice(0, 120)); }
+
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));

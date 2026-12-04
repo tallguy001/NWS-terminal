@@ -3490,3 +3490,19 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .dm-badge { display: inline-block; padding: 1px 8px; border-radius: 4px; border: 1px solid var(--border-strong); font-weight: 600; font-size: var(--fs-sm); margin-left: 6px; }
 .dm-strip { display: flex; gap: 1px; margin-top: var(--s2); height: 12px; } .dm-strip i { flex: 1; border-radius: 1px; }
 .dm-ends { display: flex; justify-content: space-between; font-size: var(--fs-micro); color: var(--text-4); margin-top: 2px; }
+
+/* v3.132.0: warning graphics in the Storm Zone (WARNG) */
+.wg-box{margin-top:14px}
+.wg-h{display:flex;align-items:baseline;gap:10px;margin:0 0 8px;font-size:1.05rem}
+.wg-filt{flex-wrap:wrap;margin-bottom:6px}
+.wg-filt b{font-variant-numeric:tabular-nums;margin-left:3px}
+.wg-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.wg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px;margin-top:8px}
+.wg-card{margin:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+.wg-cv{display:block;width:100%;height:auto;aspect-ratio:4 / 3;border-radius:8px;background:#161a20;border:1px solid rgba(255,255,255,.08)}
+.wg-card.is-loading .wg-cv{opacity:.55}
+.wg-cap{display:flex;gap:8px;align-items:flex-start;font-size:.86rem;line-height:1.35}
+.wg-cap i{flex:0 0 auto;width:10px;height:10px;border-radius:2px;margin-top:4px}
+.wg-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.wg-txt pre{white-space:pre-wrap;font-size:.8rem;max-height:320px;overflow:auto;margin:6px 0 0}
+.wg-more{margin-top:10px}

@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.131.0';
+var APP_VERSION = '3.132.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17289,7 +17289,7 @@ var HRMAP = (function () {
   }
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
   function pick(k, o) { state(k).want = o; }   // v3.94.0: the map finder's choice, applied when the screen is next shown
-  return { cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -22481,11 +22481,13 @@ var STORMZ = (function () {
     h.push('<p class="sz-lede">' + (n ? '<b>' + plural(n, 'storm') + '</b> with warnings in force. Tap one to follow it.' : 'No storm has warnings across several counties right now.') + '</p>');
     h.push('<div class="card regmap-card"><div class="sz-bar">' + layerBar(false) + '</div><div class="regmap-stage sz-stage is-loading" style="aspect-ratio:1000 / 640"></div><div class="regmap-detail" aria-live="polite">Tap a storm’s area on the map, or a card below. With Road cameras on, a white dot is a camera under a storm’s alerts: tap it for its picture.</div></div>');
     if (n) h.push('<div class="sz-cards">' + S.storms.map(function (st, i) { return card(st, i); }).join('') + '</div>');
+    h.push('<div class="wg-slot"></div>');   // v3.132.0: a picture of each severe warning in force (WARNG)
     (S.sccLeft || []).forEach(function (s) { h.push('<div class="card sz-note"><b>WPC storm summary ' + esc(s.num) + ': ' + esc(s.title) + '</b><div class="rg-note">' + esc(tf(s.at, true)) + '. No alerts of the kinds followed here match it now.</div>' + (s.lead ? '<p>' + esc(s.lead) + '</p>' : '') + '</div>'); });
     if (S.minor.length) h.push('<p class="sz-minor"><b>Smaller alert areas:</b> ' + S.minor.slice(0, 12).map(function (m) { var e = Object.keys(m.ev).sort(function (a, b) { return HZ[b][0] - HZ[a][0]; })[0]; return esc(e) + ' (' + esc(Object.keys(m.states).join(', ')) + ')'; }).join(' · ') + (S.minor.length > 12 ? ' · and ' + (S.minor.length - 12) + ' more' : '') + '.</p>');
     h.push(sources(false) + '</div>');
     r.innerHTML = h.join('');
     var stage = r.querySelector('.sz-stage'); if (stage) drawMap(stage, viewFor(null), null);
+    WARNG.mount(r.querySelector('.wg-slot'));
     if (S.lay.cams) usCams(false);
   }
   function chipsFor(st, max) {
@@ -23776,4 +23778,359 @@ var IEMX = (function () {
     if (name === 'wpc') { var mp = $('wpc-mpd'), er = $('wpc-ero'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); if (er && !er.classList.contains('hidden')) ffgLoad(); }
   }
   return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, ffg: ffgLoad, raobRank: raobRank, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
+})();
+
+
+/* ══════════════════════════════════════════════════════════════════
+   WARNG (v3.132.0): a picture for every severe warning in force, nationwide, in the Storm Zone.
+   Tornado, Extreme Wind, Severe Thunderstorm, Snow Squall and Flash Flood Warnings with their polygons, from the NWS alert feed.
+   Each one is drawn on a canvas: the polygon over the nearest radar's newest scan (reflectivity or velocity; the national
+   mosaic where no radar is close), county and state lines, interstates, towns, the storm's motion from the warning itself,
+   the warning's own tags (tornado radar indicated or observed, hail size, wind gust, damage threat), its end time and who
+   issued it, in the warning's own time zone (read from its text, as "445 PM EST"). Pictures draw as they scroll into view
+   and save or share as PNG. The radar and the alerts come through the same-origin proxy, so the canvas can be exported.
+   ══════════════════════════════════════════════════════════════════ */
+var WARNG = (function () {
+  var API = 'https://api.weather.gov', OPENGEO = 'https://opengeo.ncep.noaa.gov/geoserver/';
+  var MRMS = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
+  /* [event, colour, order, chip] */
+  var EVS = [['Tornado Warning', '#FF2B2B', 0, 'Tornado'], ['Extreme Wind Warning', '#FF8C00', 1, 'Extreme wind'], ['Severe Thunderstorm Warning', '#FFA500', 2, 'Severe thunderstorm'],
+             ['Snow Squall Warning', '#C71585', 3, 'Snow squall'], ['Flash Flood Warning', '#B01E1E', 4, 'Flash flood']];
+  var EV = {}; EVS.forEach(function (e) { EV[e[0]] = e; });
+  var CW = 1280, CH = 960, MT = 112, MB = 800, MH = MB - MT, TTL = 2 * 60000, REDRAW = 4 * 60000, FIRST = 12, R_KM = 230;
+  var FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  var S = { at: 0, list: null, err: '', pend: null, filt: lsGet('wg_filt', 'all'), all: false, prod: {}, node: null, figs: {}, io: null, busy: {} };
+  var TZ = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8, HST: -10, HDT: -9, AST: -4, ADT: -3, CHST: 10, SST: -11 };
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var HAIL = [[4.5, 'grapefruit'], [4, 'softball'], [3, 'teacup'], [2.75, 'baseball'], [2.5, 'tennis ball'], [2, 'hen egg'], [1.75, 'golf ball'], [1.5, 'ping pong ball'], [1.25, 'half dollar'], [1, 'quarter'], [0.88, 'nickel'], [0.75, 'penny']];
+  var CMP = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+
+  function prm(p, k) { var v = p.parameters && p.parameters[k]; return v && v.length ? String(v[0]).trim() : ''; }
+  /* The warning's own zone: its text gives times as "445 PM EST". Failing that, the offset on its sent time. */
+  function zoneOf(p) {
+    var m = String(p.description || '').match(/\b\d{3,4} [AP]M (EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT|HST|HDT|AST|ADT|CHST|SST)\b/i);
+    if (m) { var ab = m[1].toUpperCase(); return { ab: ab === 'CHST' ? 'ChST' : ab, off: TZ[ab] }; }
+    var o = String(p.sent || '').match(/([+-])(\d\d):(\d\d)$/);
+    if (o) { var h = (o[1] === '-' ? -1 : 1) * (+o[2] + o[3] / 60); return { ab: h ? 'UTC' + (h < 0 ? '−' : '+') + Math.abs(h) : 'UTC', off: h }; }
+    return { ab: 'UTC', off: 0 };
+  }
+  function shift(ms, z) { return new Date(ms + z.off * 36e5); }
+  function hm(ms, z) { if (!isFinite(ms)) return ''; var d = shift(ms, z), h = d.getUTCHours(), m = d.getUTCMinutes(); return ((h + 11) % 12 + 1) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'AM' : 'PM') + ' ' + z.ab; }
+  function dayLine(ms, z) { var d = shift(ms, z); return DAYS[d.getUTCDay()] + ', ' + MON[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', ' + d.getUTCFullYear(); }
+  function hailName(v) { for (var i = 0; i < HAIL.length; i++) if (Math.abs(v - HAIL[i][0]) < 0.02) return HAIL[i][1]; return ''; }
+  function mph(s) { return String(s).replace(/\s*MPH/i, ' mph'); }
+
+  /* ---- the feed ---- */
+  function load(force) {
+    if (S.pend) return S.pend;
+    if (!force && S.list && Date.now() - S.at < TTL) return Promise.resolve(S.list);
+    var url = API + '/alerts/active?status=actual&event=' + EVS.map(function (e) { return encodeURIComponent(e[0]); }).join(',');
+    S.pend = netFetch(url, { headers: { Accept: 'application/geo+json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      if (!j || !Array.isArray(j.features)) throw new Error('the alert feed sent no list');
+      S.list = parse(j.features); S.at = Date.now(); S.err = '';
+    }).catch(function (e) { S.err = (e && e.message) || 'error'; }).then(function () { S.pend = null; return S.list; });
+    return S.pend;
+  }
+  function parse(fs) {
+    var by = {}, now = Date.now();
+    fs.forEach(function (f) {
+      var p = f.properties || {}, e = EV[p.event], g = f.geometry; if (!e || !g || p.messageType === 'Cancel') return;
+      var rings = g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : null;
+      if (!rings || !rings[0] || rings[0].length < 3) return;
+      var end = Date.parse(p.ends || '') || Date.parse(p.expires || ''), sent = Date.parse(p.sent || ''); if (end && end < now) return;
+      var vt = prm(p, 'VTEC').match(/\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./), key = vt ? (vt[1] + '-' + vt[2] + vt[3] + '-' + vt[4]).toLowerCase() : String(p.id || '').replace(/\W+/g, '').slice(-24);
+      if (by[key] && by[key].sent >= sent) return;   // the newest message of each warning
+      var b = [180, 90, -180, -90];
+      rings.forEach(function (r) { r.forEach(function (q) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; }); });
+      var issued = sent; (p.references || []).forEach(function (r) { var t = Date.parse(r.sent || ''); if (t && t < issued) issued = t; });
+      var w = { key: key, id: p.id || '', ev: p.event, col: e[1], order: e[2], chip: e[3], rings: rings, b: b, sent: sent, issued: issued, upd: p.messageType === 'Update' && issued < sent,
+                end: end, office: p.senderName || 'NWS', area: p.areaDesc || '', desc: p.description || '', instr: p.instruction || '', z: zoneOf(p), mot: motion(p),
+                tdt: prm(p, 'tornadoDamageThreat').toUpperCase(), fdt: prm(p, 'flashFloodDamageThreat').toUpperCase() };
+      w.tags = tags(p, w); by[key] = w;
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, c) { return a.order - c.order || (c.tags.length && c.tags[0][2] ? 1 : 0) - (a.tags.length && a.tags[0][2] ? 1 : 0) || c.sent - a.sent; });
+  }
+  /* [text, colour, leads] */
+  function tags(p, w) {
+    var t = [], tor = prm(p, 'tornadoDetection').toUpperCase(), hail = parseFloat(prm(p, 'maxHailSize')), gust = prm(p, 'maxWindGust'), sdt = prm(p, 'thunderstormDamageThreat').toUpperCase(),
+        ffd = prm(p, 'flashFloodDetection').toUpperCase(), sqd = prm(p, 'snowSquallDetection').toUpperCase(), sqi = prm(p, 'snowSquallImpact').toUpperCase();
+    if (tor) t.push(['TORNADO ' + tor, '#FF2B2B', /OBSERVED/.test(tor) ? 1 : 0]);
+    if (w.tdt) t.push([(w.tdt === 'CATASTROPHIC' ? 'TORNADO EMERGENCY · ' : w.tdt === 'CONSIDERABLE' ? 'PARTICULARLY DANGEROUS · ' : '') + 'DAMAGE THREAT ' + w.tdt, w.tdt === 'CATASTROPHIC' ? '#FF4FFF' : '#FF2B2B', 1]);
+    if (sdt) t.push(['DAMAGE THREAT ' + sdt, '#FFA500', 1]);
+    if (hail > 0) { var hn = hailName(hail); t.push(['HAIL ' + hail.toFixed(2) + ' IN' + (hn ? ' · ' + hn.toUpperCase() : ''), '#5AB4FF', 0]); }
+    if (gust) t.push(['WIND ' + gust.toUpperCase(), '#E8C547', 0]);
+    if (ffd) t.push(['FLASH FLOOD ' + ffd, '#2FD34F', 0]);
+    if (w.fdt) t.push([(w.fdt === 'CATASTROPHIC' ? 'FLASH FLOOD EMERGENCY · ' : '') + 'DAMAGE THREAT ' + w.fdt, w.fdt === 'CATASTROPHIC' ? '#FF4FFF' : '#2FD34F', 1]);
+    if (sqd) t.push(['SNOW SQUALL ' + sqd, '#E05AB4', 0]);
+    if (sqi) t.push(['IMPACT ' + sqi, '#E05AB4', 0]);
+    t.sort(function (a, c) { return c[2] - a[2]; });
+    return t;
+  }
+  /* "2026-12-04T21:05:00-00:00...storm...230DEG...16KT...31.13,-85.0": where the storm was, the way it comes FROM, and its speed */
+  function motion(p) {
+    var s = prm(p, 'eventMotionDescription'), m = s.match(/\.\.\.(\d{1,3})DEG\.\.\.(\d{1,3})KT\.\.\.(.+)$/); if (!m) return null;
+    var pts = m[3].trim().split(/\s+/).map(function (q) { var a = q.split(','); return [+a[1], +a[0]]; }).filter(function (q) { return isFinite(q[0]) && isFinite(q[1]) && q[1]; });
+    if (!pts.length) return null;
+    var to = (+m[1] + 180) % 360, kt = +m[2];
+    return { to: to, kt: kt, mph: Math.round(kt * 1.15078), pts: pts, at: Date.parse(s.slice(0, s.indexOf('...'))) || null, word: kt ? 'Moving ' + CMP[Math.round(to / 22.5) % 16] + ' at ' + Math.round(kt * 1.15078) + ' mph' : 'Nearly stationary' };
+  }
+  function title(w) {
+    if (w.ev === 'Tornado Warning' && w.tdt === 'CATASTROPHIC') return 'TORNADO EMERGENCY';
+    if (w.ev === 'Flash Flood Warning' && w.fdt === 'CATASTROPHIC') return 'FLASH FLOOD EMERGENCY';
+    return w.ev.toUpperCase();
+  }
+
+  /* ---- the map: web Mercator, the warning and a margin, at least about 70 km across ---- */
+  var RM = 20037508.34;
+  function merc(lon, lat) { return [lon * RM / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * RM / Math.PI]; }
+  function unmerc(x, y) { return [x * 180 / RM, Math.atan(Math.exp(y * Math.PI / RM)) * 360 / Math.PI - 90]; }
+  function view(w) {
+    var a = merc(w.b[0], w.b[1]), c = merc(w.b[2], w.b[3]), cx = (a[0] + c[0]) / 2, cy = (a[1] + c[1]) / 2, k = Math.cos((w.b[1] + w.b[3]) / 2 * Math.PI / 180);
+    var wd = Math.max((c[0] - a[0]) * 1.9, 70000 / k), ht = Math.max((c[1] - a[1]) * 1.9, 70000 / k * MH / CW);
+    if (wd / ht > CW / MH) ht = wd * MH / CW; else wd = ht * CW / MH;
+    var V = { x0: cx - wd / 2, x1: cx + wd / 2, y0: cy - ht / 2, y1: cy + ht / 2, sx: CW / wd };
+    var sw = unmerc(V.x0, V.y0), ne = unmerc(V.x1, V.y1); V.ll = [sw[0], sw[1], ne[0], ne[1]];
+    V.lat = (w.b[1] + w.b[3]) / 2; V.lon = (w.b[0] + w.b[2]) / 2;
+    return V;
+  }
+  function P(V, lon, lat) { var m = merc(lon, lat); return [(m[0] - V.x0) * V.sx, MT + (V.y1 - m[1]) * V.sx]; }
+  function km(la1, lo1, la2, lo2) { var r = Math.PI / 180, a = Math.sin((la2 - la1) * r / 2), b = Math.sin((lo2 - lo1) * r / 2), h = a * a + Math.cos(la1 * r) * Math.cos(la2 * r) * b * b; return 12742 * Math.asin(Math.min(1, Math.sqrt(h))); }
+  function site(V) {
+    var best = null; (HRMAP._sites() || []).forEach(function (s) { var d = km(V.lat, V.lon, s[1], s[2]); if (d < R_KM && (!best || d < best.d)) best = { id: s[0], lat: s[1], lon: s[2], name: s[3], d: d }; });
+    return best;
+  }
+  function bbox(V) { return [V.x0, V.y0, V.x1, V.y1].map(Math.round).join(','); }
+  function img(url) { return new Promise(function (res, rej) { var i = new Image(); i.onload = function () { res(i); }; i.onerror = function () { rej(new Error('the radar picture did not load')); }; i.src = url; }); }
+  /* the newest scan (or mosaic frame), then its picture */
+  function radar(w, V, prod) {
+    var st = site(V);
+    if (st && prod !== 'mrms') {
+      var lay = prod === 'vel' ? 'sr_bvel' : 'sr_bref';
+      return HRMAP._siteTimes(st.id, lay).then(function (v) {
+        var t = v[v.length - 1];
+        return img(px(OPENGEO + st.id + '/ows?service=WMS&version=1.1.1&request=GetMap&layers=' + st.id + '_' + lay + '&styles=&srs=EPSG:3857&bbox=' + bbox(V) + '&width=' + CW + '&height=' + MH + '&format=image/png&transparent=true&time=' + encodeURIComponent(new Date(t).toISOString())))
+          .then(function (im) { return { im: im, t: t, st: st, what: prod === 'vel' ? 'velocity' : 'reflectivity' }; });
+      });
+    }
+    return HRMAP._mosaicTimes(V.lat, V.lon).then(function (v) {
+      var t = v[v.length - 1];
+      return img(px(MRMS + '/exportImage?bbox=' + bbox(V) + '&bboxSR=3857&imageSR=3857&size=' + CW + ',' + MH + '&format=png32&transparent=true&time=' + t + '&f=image'))
+        .then(function (im) { return { im: im, t: t, st: st, what: 'mosaic' }; });
+    });
+  }
+  function prodOf(w) { return S.prod[w.key] || (w.ev === 'Tornado Warning' ? 'vel' : 'ref'); }
+
+  /* ---- drawing ---- */
+  function ringPath(cx, V, geo, ring) {
+    var first = true;
+    ring.forEach(function (ai) {
+      var a = geo.arcs[ai < 0 ? ~ai : ai].pts, n = a.length / 2;
+      for (var i = 0; i < n; i++) { var j = ai < 0 ? n - 1 - i : i, q = P(V, a[j * 2], a[j * 2 + 1]); if (first) { cx.moveTo(q[0], q[1]); first = false; } else cx.lineTo(q[0], q[1]); }
+    });
+    cx.closePath();
+  }
+  function hit(b, ll) { return !(b[2] < ll[0] || b[0] > ll[2] || b[3] < ll[1] || b[1] > ll[3]); }
+  function shadowText(cx, t, x, y, col) { cx.lineWidth = 5; cx.strokeStyle = 'rgba(0,0,0,0.85)'; cx.lineJoin = 'round'; cx.strokeText(t, x, y); cx.fillStyle = col || '#fff'; cx.fillText(t, x, y); }
+  function fit(cx, t, max) { if (cx.measureText(t).width <= max) return t; while (t.length > 4 && cx.measureText(t + '…').width > max) t = t.slice(0, -1); return t.replace(/[;,\s]+$/, '') + '…'; }
+  function rrect(cx, x, y, w, h, r) { cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); }
+  function draw(cv, w, base, rad) {
+    var cx = cv.getContext('2d'), V = view(w), geo = base[0], ov = base[1], z = w.z, towns = (base[2] && base[2].places) || (ov && ov.cities);
+    cx.clearRect(0, 0, CW, CH);
+    /* map */
+    cx.save(); cx.beginPath(); cx.rect(0, MT, CW, MH); cx.clip();
+    cx.fillStyle = '#161a20'; cx.fillRect(0, MT, CW, MH);
+    if (rad && rad.im) cx.drawImage(rad.im, 0, MT, CW, MH);
+    if (geo) {
+      cx.beginPath(); geo.counties.forEach(function (c) { if (hit(c.b, V.ll)) c.rings.forEach(function (r) { ringPath(cx, V, geo, r); }); });
+      cx.lineWidth = 1.6; cx.strokeStyle = 'rgba(225,232,242,0.55)'; cx.stroke();
+      cx.beginPath(); geo.states.forEach(function (c) { if (hit(c.b, V.ll)) c.rings.forEach(function (r) { ringPath(cx, V, geo, r); }); });
+      cx.lineWidth = 2.6; cx.strokeStyle = 'rgba(240,244,250,0.85)'; cx.stroke();
+    }
+    if (ov && ov.roads) {
+      cx.beginPath();
+      ov.roads.forEach(function (r) {
+        var p = r[2], on = false; for (var i = 0; i < p.length; i += 2) { var lo = p[i] / 1000, la = p[i + 1] / 1000;
+          if (lo < V.ll[0] - 1 || lo > V.ll[2] + 1 || la < V.ll[1] - 1 || la > V.ll[3] + 1) { on = false; continue; }
+          var q = P(V, lo, la); if (on) cx.lineTo(q[0], q[1]); else { cx.moveTo(q[0], q[1]); on = true; } }
+      });
+      cx.lineWidth = 2; cx.strokeStyle = 'rgba(120,170,230,0.55)'; cx.stroke();
+    }
+    /* the warning */
+    cx.beginPath(); w.rings.forEach(function (r) { r.forEach(function (q, i) { var s = P(V, q[0], q[1]); if (i) cx.lineTo(s[0], s[1]); else cx.moveTo(s[0], s[1]); }); cx.closePath(); });
+    cx.globalAlpha = 0.13; cx.fillStyle = w.col; cx.fill(); cx.globalAlpha = 1;
+    cx.lineJoin = 'round'; cx.lineWidth = 9; cx.strokeStyle = '#000'; cx.stroke(); cx.lineWidth = 5; cx.strokeStyle = w.col; cx.stroke();
+    /* towns: the biggest first, up to twelve, none on top of another */
+    if (towns) {   // every populated place in the gazetteer (us-places.json); the overlay's cities if it did not load
+      var boxes = [], n = 0;
+      cx.font = '600 22px ' + FONT; cx.textBaseline = 'middle';
+      towns.filter(function (c) { return c[1] > V.ll[1] && c[1] < V.ll[3] && c[2] > V.ll[0] && c[2] < V.ll[2] && !(c[3] < 0.4); }).sort(function (a, b) { return b[3] - a[3]; }).forEach(function (c) {
+        if (n >= 12) return;
+        var q = P(V, c[2], c[1]), tw = cx.measureText(c[0]).width, bx = [q[0] - 6, q[1] - 14, q[0] + tw + 16, q[1] + 14];
+        if (q[0] < 12 || q[0] + tw + 16 > CW - 8 || q[1] < MT + 20 || q[1] > MB - 20) return;
+        if (boxes.some(function (o) { return !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]); })) return;
+        boxes.push(bx); n++;
+        cx.beginPath(); cx.arc(q[0], q[1], 5, 0, 2 * Math.PI); cx.fillStyle = '#fff'; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = '#000'; cx.stroke();
+        shadowText(cx, c[0], q[0] + 10, q[1]);
+      });
+    }
+    /* the radar itself, when it is in the picture */
+    if (rad && rad.st) {
+      var rq = P(V, rad.st.lon, rad.st.lat);
+      if (rq[0] > 10 && rq[0] < CW - 10 && rq[1] > MT + 10 && rq[1] < MB - 10) { cx.fillStyle = '#fff'; cx.strokeStyle = '#000'; cx.lineWidth = 2; cx.fillRect(rq[0] - 6, rq[1] - 6, 12, 12); cx.strokeRect(rq[0] - 6, rq[1] - 6, 12, 12); cx.font = '700 20px ' + FONT; shadowText(cx, rad.st.id.toUpperCase(), rq[0] + 12, rq[1] - 14); }
+    }
+    /* where the storm is and where it is going */
+    if (w.mot) {
+      var b = w.mot.to * Math.PI / 180, len = w.mot.kt ? 74 : 0;
+      w.mot.pts.forEach(function (pt) {
+        var q = P(V, pt[0], pt[1]), ex = q[0] + Math.sin(b) * len, ey = q[1] - Math.cos(b) * len;
+        if (len) {
+          [['#000', 8], ['#fff', 4]].forEach(function (s) {
+            cx.strokeStyle = s[0]; cx.fillStyle = s[0]; cx.lineWidth = s[1]; cx.beginPath(); cx.moveTo(q[0], q[1]); cx.lineTo(ex, ey); cx.stroke();
+            var hs = s[1] > 5 ? 19 : 15; cx.beginPath(); cx.moveTo(ex + Math.sin(b) * hs * 0.6, ey - Math.cos(b) * hs * 0.6); cx.lineTo(ex + Math.sin(b + 2.5) * hs, ey - Math.cos(b + 2.5) * hs); cx.lineTo(ex + Math.sin(b - 2.5) * hs, ey - Math.cos(b - 2.5) * hs); cx.closePath(); cx.fill();
+          });
+        }
+        cx.beginPath(); cx.arc(q[0], q[1], 8, 0, 2 * Math.PI); cx.fillStyle = w.col; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.stroke();
+      });
+    }
+    /* the warning's tags, top left */
+    var ty = MT + 18; cx.textBaseline = 'middle';
+    var tl = w.tags.slice(); if (w.mot) tl.push([w.mot.word.toUpperCase(), '#cfd8e3', 0]);
+    tl.forEach(function (t) {
+      cx.font = '800 25px ' + FONT; var tw = Math.min(cx.measureText(t[0]).width, CW - 120);
+      rrect(cx, 18, ty, tw + 40, 44, 8); cx.fillStyle = 'rgba(8,10,14,0.84)'; cx.fill();
+      cx.fillStyle = t[1]; cx.fillRect(18, ty, 9, 44);
+      cx.fillStyle = '#fff'; cx.fillText(fit(cx, t[0], CW - 120), 40, ty + 23); ty += 52;
+    });
+    /* radar key, bottom right */
+    var key = !rad ? 'Radar picture unavailable' : rad.what === 'velocity' ? 'Velocity, ' + rad.st.id.toUpperCase() + ': green toward the radar, red away' : rad.what === 'reflectivity' ? 'Reflectivity, ' + rad.st.id.toUpperCase() + ' radar' : 'Reflectivity, national mosaic';
+    if (rad) key += ' · ' + hm(rad.t, z);
+    cx.font = '600 20px ' + FONT; var kw = cx.measureText(key).width;
+    rrect(cx, CW - kw - 40, MB - 48, kw + 24, 34, 7); cx.fillStyle = 'rgba(8,10,14,0.8)'; cx.fill(); cx.fillStyle = '#e6edf5'; cx.fillText(key, CW - kw - 28, MB - 30);
+    cx.restore();
+    /* header */
+    var g = cx.createLinearGradient(0, 0, CW, 0); g.addColorStop(0, w.col); g.addColorStop(1, shade(w.col));
+    cx.fillStyle = g; cx.fillRect(0, 0, CW, MT); cx.fillStyle = 'rgba(0,0,0,0.45)'; cx.fillRect(0, MT - 4, CW, 4);
+    cx.textBaseline = 'middle'; cx.font = '700 24px ' + FONT; var off = w.office.toUpperCase(), ow = cx.measureText(off).width;
+    cx.fillStyle = '#fff'; cx.fillText(off, CW - ow - 28, w.upd ? MT / 2 - 14 : MT / 2);
+    if (w.upd) { cx.font = '600 20px ' + FONT; var ut = 'UPDATED ' + hm(w.sent, z); cx.fillText(ut, CW - cx.measureText(ut).width - 28, MT / 2 + 18); }
+    var tt = title(w), fs = 64; cx.font = '900 64px ' + FONT; while (fs > 38 && cx.measureText(tt).width > CW - ow - 80) { fs -= 2; cx.font = '900 ' + fs + 'px ' + FONT; }   // the whole name, smaller if it must be
+    cx.shadowColor = 'rgba(0,0,0,0.55)'; cx.shadowBlur = 6; cx.shadowOffsetY = 2;
+    cx.fillText(fit(cx, tt, CW - ow - 80), 28, MT / 2 + 3); cx.shadowColor = 'transparent'; cx.shadowBlur = 0; cx.shadowOffsetY = 0;
+    /* footer */
+    cx.fillStyle = '#0d1117'; cx.fillRect(0, MB, CW, CH - MB); cx.fillStyle = w.col; cx.fillRect(0, MB, CW, 4);
+    cx.textBaseline = 'alphabetic'; cx.font = '900 50px ' + FONT; cx.fillStyle = w.col; cx.fillText('UNTIL', 28, MB + 64);
+    var uw = cx.measureText('UNTIL ').width; cx.fillStyle = '#fff'; cx.fillText(w.end ? hm(w.end, z) : 'FURTHER NOTICE', 28 + uw, MB + 64);
+    cx.font = '600 24px ' + FONT; cx.fillStyle = '#d6dde6'; cx.fillText(fit(cx, 'Issued ' + hm(w.issued, z) + ' by ' + w.office + ' · ' + dayLine(w.issued, z).toUpperCase(), CW - 56), 28, MB + 104);
+    cx.font = '500 21px ' + FONT; cx.fillStyle = '#9aa7b6'; cx.fillText(fit(cx, w.area, CW - 260), 28, MB + 140);
+    cx.font = '700 18px ' + FONT; cx.fillStyle = '#6f7d8c'; var brand = 'NWS TERMINAL'; cx.fillText(brand, CW - cx.measureText(brand).width - 28, MB + 140);
+  }
+  function shade(hex) { var n = parseInt(hex.slice(1), 16), f = 0.42; return 'rgb(' + Math.round((n >> 16) * f) + ',' + Math.round(((n >> 8) & 255) * f) + ',' + Math.round((n & 255) * f) + ')'; }
+
+  var baseP = null;
+  function base() { return baseP || (baseP = Promise.all([REGMAP.geo(), HRMAP._geom.overlay(), usPlaces()]).catch(function () { baseP = null; return [null, null, null]; })); }
+  function paint(fig, w) {
+    var cv = fig.querySelector('canvas'); if (!cv || S.busy[w.key]) return;
+    S.busy[w.key] = 1; fig.classList.add('is-loading');
+    var prod = prodOf(w), V = view(w);
+    Promise.all([base(), radar(w, V, prod).catch(function () { return null; })]).then(function (r) {
+      draw(cv, w, r[0], r[1]);
+      fig.setAttribute('data-drawn', String(Date.now())); fig.setAttribute('data-sent', String(w.sent)); fig.setAttribute('data-prod', prod);
+      var note = fig.querySelector('.wg-rad'); if (note) note.textContent = r[1] ? (r[1].what === 'mosaic' ? 'Radar: national mosaic, ' : 'Radar: ' + r[1].st.id.toUpperCase() + ' ' + r[1].what + ', ' + Math.round(r[1].st.d) + ' km away, scan ') + hm(r[1].t, w.z) + '.' : 'The radar picture could not be read; the map draws without it.';
+    }).catch(function () {}).then(function () { delete S.busy[w.key]; fig.classList.remove('is-loading'); });
+  }
+
+  /* ---- the Storm Zone section ---- */
+  function caption(w) {
+    return w.ev + ' for ' + w.area + (w.end ? ' until ' + hm(w.end, w.z) : '') + '. ' + w.tags.map(function (t) { return t[0].charAt(0) + t[0].slice(1).toLowerCase(); }).join('. ') + (w.tags.length ? '. ' : '') +
+      (w.mot ? w.mot.word + '. ' : '') + 'Issued ' + hm(w.issued, w.z) + ' by ' + w.office + (w.upd ? ', updated ' + hm(w.sent, w.z) : '') + '.';
+  }
+  function figure(w) {
+    var f = document.createElement('figure'), site0 = site(view(w)), prod = prodOf(w);
+    f.className = 'wg-card'; f.setAttribute('data-wg', w.key);
+    f.innerHTML = '<canvas class="wg-cv" width="' + CW + '" height="' + CH + '" role="img" aria-label="' + esc(caption(w)) + '"></canvas>' +
+      '<figcaption class="wg-cap"><i style="background:' + w.col + '"></i><span>' + esc(caption(w)) + '</span></figcaption>' +
+      '<div class="wg-btns"><span class="cpc-nav" role="group" aria-label="Radar">' +
+        (site0 ? '<button type="button" class="cpc-nav-btn' + (prod === 'ref' ? ' active' : '') + '" data-wgr="ref" aria-pressed="' + (prod === 'ref') + '">Reflectivity</button><button type="button" class="cpc-nav-btn' + (prod === 'vel' ? ' active' : '') + '" data-wgr="vel" aria-pressed="' + (prod === 'vel') + '">Velocity</button>' : '<span class="rg-note">National mosaic (no radar within ' + R_KM + ' km)</span>') +
+      '</span><button type="button" class="gs-refresh-btn" data-wgs="1">Save image</button></div>' +
+      '<div class="rg-note wg-rad"></div>' +
+      '<details class="wg-txt"><summary>Warning text</summary><pre>' + esc((w.desc + (w.instr ? '\n\n' + w.instr : '')).trim()) + '</pre></details>';
+    if (!site0) S.prod[w.key] = 'mrms';
+    return f;
+  }
+  function shown() { return (S.list || []).filter(function (w) { return S.filt === 'all' || w.ev === S.filt; }); }
+  function chips() {
+    var n = {}; (S.list || []).forEach(function (w) { n[w.ev] = (n[w.ev] || 0) + 1; });
+    return '<button type="button" class="cpc-nav-btn' + (S.filt === 'all' ? ' active' : '') + '" data-wgf="all" aria-pressed="' + (S.filt === 'all') + '">All <b>' + (S.list || []).length + '</b></button>' +
+      EVS.filter(function (e) { return n[e[0]]; }).map(function (e) { return '<button type="button" class="cpc-nav-btn' + (S.filt === e[0] ? ' active' : '') + '" data-wgf="' + esc(e[0]) + '" aria-pressed="' + (S.filt === e[0]) + '"><i class="wg-sw" style="background:' + e[1] + '"></i>' + esc(e[3]) + ' <b>' + n[e[0]] + '</b></button>'; }).join('');
+  }
+  function shell() {
+    var d = document.createElement('section'); d.className = 'card wg-box'; d.id = 'wgBox';
+    d.innerHTML = '<h3 class="wg-h">Warning graphics, nationwide<span class="sec-age" id="wgAge"></span></h3><div class="wg-filt cpc-nav" role="group" aria-label="Warning type"></div><div class="wg-status rg-note" role="status"></div><div class="wg-grid"></div><div class="wg-more"></div>';
+    d.addEventListener('click', onClick); return d;
+  }
+  function render() {
+    var d = S.node; if (!d) return;
+    if (S.filt !== 'all' && !(S.list || []).some(function (w) { return w.ev === S.filt; })) S.filt = 'all';
+    var list = shown(), grid = d.querySelector('.wg-grid'), keep = {};
+    d.querySelector('.wg-filt').innerHTML = S.list && S.list.length ? chips() : '';
+    var age = d.querySelector('#wgAge'); if (age) age.textContent = S.at ? 'read ' + new Date(S.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
+    d.querySelector('.wg-status').textContent = !S.list ? (S.err ? 'The warning list could not be read (' + S.err + ').' : 'Reading the warnings in force…')
+      : (S.err ? 'The warning list could not be refreshed (' + S.err + '); these are from the last good read. ' : '') + (S.list.length ? '' : 'No tornado, extreme wind, severe thunderstorm, snow squall or flash flood warnings are in force right now.');
+    var cut = S.all ? list.length : Math.min(list.length, FIRST);
+    list.slice(0, cut).forEach(function (w, i) {
+      var f = S.figs[w.key];
+      if (!f || +f.getAttribute('data-sent') !== w.sent && f.getAttribute('data-drawn')) { if (f) f.remove(); f = S.figs[w.key] = figure(w); }
+      f._w = w; keep[w.key] = 1;
+      if (grid.children[i] !== f) grid.insertBefore(f, grid.children[i] || null);
+      if (S.io) S.io.observe(f); else if (!f.getAttribute('data-drawn')) paint(f, w);
+    });
+    Object.keys(S.figs).forEach(function (k) { if (!keep[k]) { if (S.io) S.io.unobserve(S.figs[k]); S.figs[k].remove(); if (!(S.list || []).some(function (w) { return w.key === k; })) delete S.figs[k]; } });
+    d.querySelector('.wg-more').innerHTML = list.length > cut ? '<button type="button" class="gs-refresh-btn" data-wgm="1">Show all ' + list.length + '</button>' : '';
+  }
+  function visible(f) { var r = f.getBoundingClientRect(); return r.bottom > -200 && r.top < (window.innerHeight || 800) + 200 && r.width > 0; }
+  function onClick(e) {
+    var t = e.target, b, f = t.closest('[data-wg]'), w = f && f._w;
+    if ((b = t.closest('[data-wgf]'))) { S.filt = b.getAttribute('data-wgf'); lsSet('wg_filt', S.filt); S.all = false; render(); return; }
+    if ((b = t.closest('[data-wgm]'))) { S.all = true; render(); return; }
+    if ((b = t.closest('[data-wgr]')) && w) {
+      S.prod[w.key] = b.getAttribute('data-wgr');
+      f.querySelectorAll('[data-wgr]').forEach(function (x) { var on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', String(on)); });
+      paint(f, w); return;
+    }
+    if ((b = t.closest('[data-wgs]')) && w) save(f, w);
+  }
+  function save(f, w) {
+    var cv = f.querySelector('canvas'); if (!cv || !f.getAttribute('data-drawn')) return;
+    try {
+      cv.toBlob(function (blob) {
+        if (!blob) return;
+        var d = shift(w.issued, w.z), name = w.ev.toLowerCase().replace(/\s+/g, '-') + '-' + w.key + '-' + d.getUTCFullYear() + ('0' + (d.getUTCMonth() + 1)).slice(-2) + ('0' + d.getUTCDate()).slice(-2) + '.png', file = null;
+        try { file = new File([blob], name, { type: 'image/png' }); } catch (e) { file = null; }
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(function () {}); return; }
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      }, 'image/png');
+    } catch (e) { var n = f.querySelector('.wg-rad'); if (n) n.textContent = 'The image could not be saved on this browser (' + ((e && e.message) || 'error') + ').'; }
+  }
+  /* Called by the Storm Zone each time it draws its list of storms: the section is kept between draws, so its pictures are too. */
+  function mount(slot) {
+    if (!slot) return;
+    if (!S.node) {
+      S.node = shell();
+      if (typeof IntersectionObserver !== 'undefined') S.io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { var f = e.target, w = f._w; if (!e.isIntersecting || !w) return; var at = +f.getAttribute('data-drawn') || 0; if (!at || Date.now() - at > REDRAW) paint(f, w); });
+      }, { rootMargin: '300px 0px' });
+    }
+    slot.appendChild(S.node);
+    render();
+    load(false).then(function () {
+      render();
+      Object.keys(S.figs).forEach(function (k) { var f = S.figs[k], at = +f.getAttribute('data-drawn') || 0; if (at && Date.now() - at > REDRAW && f.isConnected && visible(f)) paint(f, f._w); });
+    });
+  }
+  function describe() {
+    if (!S.list) return '';
+    return S.list.length ? S.list.length + ' severe warning' + (S.list.length > 1 ? 's' : '') + ' in force nationwide: ' + S.list.slice(0, 20).map(caption).join(' ') : 'No tornado, extreme wind, severe thunderstorm, snow squall or flash flood warnings are in force.';
+  }
+  return { mount: mount, load: load, describe: describe, _S: S, _parse: parse, _view: view, _draw: draw, _base: base };
 })();
