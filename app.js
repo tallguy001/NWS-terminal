@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.125.0';
+var APP_VERSION = '3.126.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23416,14 +23416,30 @@ var IEMX = (function () {
     if (!locKey()) { box.innerHTML = ''; return; }
     var k = locKey(), my = ++IRE.seq;
     if (IRE.key === k && IRE.d && Date.now() - IRE.at < 3600e3) { ireRender(); return; }
-    IRE.key = k; IRE.d = null; busy(box, 'Loading the last 90 days…');
+    IRE.key = k; IRE.d = null; IRE.dm = null; busy(box, 'Loading the last 90 days…');
     ireGet(90).then(function (rows) { if (my !== IRE.seq) return; IRE.d = rows; IRE.at = Date.now(); ireRender(); }).catch(function (e) { if (my === IRE.seq) fail(box, 'The last 90 days', e, 'iemre'); });
+    /* v3.126.0: the US Drought Monitor at the point, weekly for the last year (api/1/usdm_bypoint.json). null is no drought,
+       0 to 4 are D0 (abnormally dry) to D4 (exceptional drought). */
+    var e = new Date(), s0 = new Date(Date.now() - 371 * 864e5), d = function (x) { return x.toISOString().slice(0, 10); };
+    getJ(API + '/usdm_bypoint.json?lat=' + (+currentLat).toFixed(3) + '&lon=' + (+currentLon).toFixed(3) + '&sdate=' + d(s0) + '&edate=' + d(e)).then(function (j) {
+      if (my !== IRE.seq) return; IRE.dm = ((j && j.data) || []).map(function (r) { return { t: Date.parse(r.valid + 'T12:00:00Z'), c: r.category == null ? -1 : +r.category }; }).filter(function (r) { return isFinite(r.t); }).sort(function (a, b) { return a.t - b.t; }); ireRender();
+    }).catch(function () { if (my === IRE.seq) { IRE.dm = []; ireRender(); } });
   }
   function ireSum(rows, f) { var a = 0, n = 0; rows.forEach(function (r) { var v = f(r); if (v != null && isFinite(v)) { a += v; n++; } }); return n ? { s: a, n: n } : null; }
   function ireRain(rows) { var p = ireSum(rows, function (r) { return r.p; }), np = ireSum(rows, function (r) { return r.np; }); return p && np ? { p: p.s, np: np.s, n: p.n } : null; }
   function ireTemp(rows) { var h = ireSum(rows, function (r) { return r.hi; }), l = ireSum(rows, function (r) { return r.lo; }), nh = ireSum(rows, function (r) { return r.hi != null ? r.nhi : null; }), nl = ireSum(rows, function (r) { return r.lo != null ? r.nlo : null; });
     return h && l && nh && nl ? { hi: h.s / h.n, lo: l.s / l.n, dhi: h.s / h.n - nh.s / nh.n, dlo: l.s / l.n - nl.s / nl.n } : null; }
   function sgn(v) { var r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '±') + Math.abs(r) + '°'; }
+  var DM = [['None', 'transparent'], ['D0 Abnormally dry', '#FFFF00'], ['D1 Moderate drought', '#FCD37F'], ['D2 Severe drought', '#FFAA00'], ['D3 Extreme drought', '#E60000'], ['D4 Exceptional drought', '#730000']];
+  function dmHtml() {   // v3.126.0
+    var w = IRE.dm; if (!w) return '<div class="dm-row"><span class="snd-sub">US Drought Monitor</span> <span class="dim">loading…</span></div>'; if (!w.length) return '';
+    var now = w[w.length - 1], cat = DM[now.c + 1], since = now.t; for (var i = w.length - 1; i >= 0 && w[i].c === now.c; i--) since = w[i].t;
+    var wk = Math.round((now.t - since) / (7 * 864e5)), max = Math.max.apply(null, w.map(function (x) { return x.c; }));
+    var strip = w.map(function (x) { var c = DM[x.c + 1]; return '<i title="' + esc(new Date(x.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) + ': ' + c[0]) + '" style="background:' + (x.c < 0 ? 'rgba(255,255,255,0.08)' : c[1]) + '"></i>'; }).join('');
+    return '<div class="dm-row"><span class="snd-sub">US Drought Monitor</span> <span class="dm-badge" style="' + (now.c < 0 ? '' : 'background:' + cat[1] + ';color:' + (now.c >= 3 ? '#fff' : '#111') + ';') + '">' + esc(now.c < 0 ? 'No drought' : cat[0]) + '</span>' +
+      ' <span class="dim">' + (wk ? 'for ' + wk + ' week' + (wk > 1 ? 's' : '') : 'new this week') + ', map of ' + esc(new Date(now.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + (max > now.c ? '; worst in the last year: ' + esc(DM[max + 1][0]) : '') + '</span>' +
+      '<div class="dm-strip" role="img" aria-label="Drought category each week for the last year">' + strip + '</div><div class="dm-ends"><span>' + esc(new Date(w[0].t).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })) + '</span><span>now</span></div></div>';
+  }
   function ireRender() {
     var box = $('iemreBox'), rows = IRE.d; if (!box || !rows) return;
     if (!rows.length) { box.innerHTML = '<div class="card state-load">The reanalysis has no days for this place. It covers the lower 48 states.</div>'; return; }
@@ -23437,8 +23453,8 @@ var IEMX = (function () {
         rainRow(mname + ' so far', month) + rainRow('Last 30 days', span(30)) + rainRow('Last 60 days', span(60)) + rainRow('Last 90 days', span(90)) + '</tbody></table></div>' +
       '<div><div class="snd-sub">Average high and low, and against normal</div><table class="regmap-grid"><thead><tr><th class="rg-l"></th><th>High</th><th>Low</th></tr></thead><tbody>' +
         tempRow(mname + ' so far', month) + tempRow('Last 7 days', span(7)) + tempRow('Last 30 days', span(30)) + tempRow('Last 90 days', span(90)) + '</tbody></table></div></div>' +
-      ireChart(rows) +
-      '<div class="source-note">An estimate for the place itself, not a station reading: the Iowa Environmental Mesonet’s daily reanalysis (IEMRE, about 8 km squares), with rain from MRMS radar and gauges, against 1991–2020 normals for the same square. Days run 24 hours to midnight; yesterday is the latest.</div></div>';
+      ireChart(rows) + dmHtml() +
+      '<div class="source-note">An estimate for the place itself, not a station reading: the Iowa Environmental Mesonet’s daily reanalysis (IEMRE, about 8 km squares), with rain from MRMS radar and gauges, against 1991–2020 normals for the same square. Days run 24 hours to midnight; yesterday is the latest. Drought: the weekly US Drought Monitor at the point.</div></div>';
   }
   function ireChart(rows) {   // 90 days: highs and lows as a bar for each day over the normal band, rain as bars below
     var W = 900, H = 230, pl = 34, pr = 8, top = 10, th = 140, rb = 188, rh = 34, n = rows.length, bw = (W - pl - pr) / n;
