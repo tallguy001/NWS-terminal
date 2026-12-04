@@ -7387,7 +7387,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.116.0';
+var APP_VERSION = '3.117.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -15834,7 +15834,7 @@ var HRMAP = (function () {
   function zmax(s) { return isSite(s) ? 380 : 700; }
   function clampHalf(s, h) { return Math.max(zmin(s), Math.min(zmax(s), h)); }
   var inst = {}, meta = {};
-  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '' }); }
+  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && lsGet('hr_cells', '1') === '1', cellD: null, cellsDown: false }); }
   function isSite(s) { var b = baseOf(s.base); return !!b[6]; }
   function isL3(s) { return !!baseOf(s.base)[5]; }
   function sitesNear() { var la = +currentLat, lo = +currentLon, c = Math.cos(la * Math.PI / 180); return SITES.map(function (x) { var dy = (x[1] - la) * 69.05, dx = (x[2] - lo) * 69.05 * c; return { id: x[0], lat: x[1], lon: x[2], name: x[3], mi: Math.sqrt(dx * dx + dy * dy) }; }).sort(function (a, b) { return a.mi - b.mi; }).slice(0, 3); }
@@ -16263,6 +16263,7 @@ var HRMAP = (function () {
       if (b.hasAttribute('data-b')) { s.base = b.getAttribute('data-b'); show(k); }
       else if (b.hasAttribute('data-o')) { s.overlay = !s.overlay; show(k); }
       else if (b.hasAttribute('data-l')) { s.ltg = !s.ltg; lsSet('hr_ltg_' + k, s.ltg ? '1' : '0'); show(k); }
+      else if (b.hasAttribute('data-c')) { s.cells = !s.cells; lsSet('hr_cells', s.cells ? '1' : '0'); show(k, true); }   // v3.117.0
       else if (b.hasAttribute('data-s')) { s.site = +b.getAttribute('data-s'); show(k); }
       else if (b.hasAttribute('data-w')) { s.weak = !s.weak; show(k); }
       else if (b.hasAttribute('data-f')) { s.fast = !s.fast; lsSet('hr_fast', s.fast ? '1' : '0'); show(k); }
@@ -16270,10 +16271,18 @@ var HRMAP = (function () {
       else if (b.hasAttribute('data-v')) { var nv = b.getAttribute('data-v'); if (nv === 'us') s.view = 'us'; else { s.view = 'loc'; s.half = HALF[nv]; } s.off = [0, 0]; show(k, true); }
       else if (b.hasAttribute('data-z')) { var z = b.getAttribute('data-z'); if (z === 'home') { s.off = [0, 0]; show(k, true); } else zoomStep(k, z === 'in' ? 1 : -1); }
       else if (b.hasAttribute('data-play')) { if (s.timer || s.loading) stop(k, true); else play(k); }
-      else if (b.hasAttribute('data-refresh')) { meta = {}; liveBox = null; show(k); }
+      else if (b.hasAttribute('data-refresh')) { meta = {}; liveBox = null; CELLS.at = 0; show(k); }
       else if (b.hasAttribute('data-save')) saveImage(k);
       else if (b.hasAttribute('data-fplay')) futPlay(k);
     });
+    var cellPop = function (g, cx, cy) {   // v3.117.0: a storm cell's numbers in the map's pop-up
+      var s = state(k), c = s.cellD && s.cellD[+g.getAttribute('data-ci')], stage = el.querySelector('.hr-stage'); if (!c || !stage) return;
+      var tmp = document.createElement('div'); tmp.innerHTML = cellText(c);
+      if (!cx && !cy) { var bb = g.getBoundingClientRect(); cx = bb.left + bb.width / 2; cy = bb.top + bb.height / 2; }
+      setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0);   // after the page-wide handler has closed any other
+    };
+    el.addEventListener('click', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g) cellPop(g, e.clientX, e.clientY); });
+    el.addEventListener('keydown', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cellPop(g, 0, 0); } });
     el.querySelector('.hr-slider').addEventListener('input', function () { var s = state(k); stop(k, false); futClear(k); s.idx = +this.value; still(k); });
     var fs = el.querySelector('.hr-fut');
     if (fs) fs.addEventListener('input', function () { var s = state(k); stop(k, false); futStop(k); s.fut = +this.value; if (s.fut) futShow(k); else { futClear(k); still(k); } });
@@ -16283,7 +16292,7 @@ var HRMAP = (function () {
   function bar(k) {
     var s = state(k), el = build(k), has = !!(currentLat && currentLon);
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
-      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (k === 'radar' ? chip('Storm cells', s.cells, 'data-c="1" title="Each radar\u2019s storm tracking: hail, rotation and motion of every cell"') : '') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
     el.querySelector('.hr-views').innerHTML = VIEWS.map(function (v) { return chip(v[1] + (v[2] ? ', ' + v[2] * 2 + ' mi' : ''), v[2] ? s.V.v !== 'us' && Math.abs(s.V.half - v[2]) < v[2] * 0.04 && !s.off[0] && !s.off[1] : s.V.v === 'us', 'data-v="' + v[0] + '"' + ((v[2] && !has) || (!v[2] && isSite(s)) ? ' disabled' : '')); }).join('') + chip('Every frame', s.fast, 'data-f="1" title="Loop every frame the source publishes' + (baseOf(s.base)[3] || !s.long ? ', over about an hour' : ' in the loop; without it, every other one') + '"') +
       (baseOf(s.base)[3] ? '' : chip('2 hours', s.long, 'data-g="1" title="Loop the last two hours, or as far back as the source keeps. Off: the last hour."'));
@@ -16345,13 +16354,15 @@ var HRMAP = (function () {
     if (keep) { stage.classList.remove('is-loading'); preview(stage, keep.V, s.V); } else if (stage.querySelector('svg')) stage.classList.add('is-loading');
     s.liveErr = '';
     Promise.all([frameTimes(s), REGMAP.geo(), overlay(), BASEMAP.load(), s.ltg ? ltgTimes().catch(function () { return null; }) : null,
-                 s.ltg && liveOn(s.V) ? liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }) : null]).then(function (res) {
+                 s.ltg && liveOn(s.V) ? liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }) : null,
+                 k === 'radar' && s.cells ? cellsGet().catch(function () { return null; }) : null]).then(function (res) {
       if (my !== s.seq) return;
       var loopOn = !!(keep && keep.loop && s.timer);   // the loop in hand keeps its own frames until their sharper copies are in
       if (!loopOn) { s.frames = res[0]; s.idx = s.frames.length - 1; if (keep && keep.at != null) s.frames.forEach(function (f, i) { if (f.at === keep.at) s.idx = i; }); }
       s.ltgDown = s.ltg && !res[4]; s.frames.forEach(function (f) { f.ltg = s.ltg && res[4] ? ltgFor(res[4], f.at) : null; });
       s.live = res[5] || null; liveSlots(s.frames, s.live);
-      frame(k, res[1], res[2], keep);
+      s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
+      frame(k, res[1], res[2], keep); cellsPlace(k);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
       if (s.wantFut) { s.wantFut = false; futPlay(k); }   // v3.94.0: Future radar, from the map finder
@@ -16361,6 +16372,91 @@ var HRMAP = (function () {
       stage.innerHTML = '<div class="state-load">' + esc(!navigator.onLine ? 'The imagery needs a connection. This device is offline.' : 'The imagery could not be loaded (' + ((e && e.message) || 'network error') + ').') +
         ' <button type="button" class="btn-link" onclick="HRMAP.show(\'' + k + '\')">Try again</button></div>';
     });
+  }
+
+  /* ════ storm cells (v3.117.0) ════
+     Each NWS radar's own storm tracking (SCIT) finds the storm cells in its scan and measures them: the chance of hail and of
+     severe hail (1 in or more), the largest hail likely, rotation (a mesocyclone or a tornadic vortex signature), the
+     strongest echo and how high it sits, the echo top, VIL, and the way the cell is moving. The Iowa Environmental Mesonet
+     gathers every radar's latest table into one free file (geojson/nexrad_attr.geojson, refreshed every few minutes).
+     Drawn on the newest frame only, since the table describes the latest scan: a dot for each cell, larger and coloured
+     for hail, ringed for rotation, a magenta triangle for a TVS, with a short arrow showing where it goes in 30 minutes.
+     The national frame shows only the cells with hail, rotation or a TVS. A tap opens the cell's numbers. */
+  var CELLS = { url: 'https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson', d: null, at: 0, p: null, TTL: 2 * 60000, AGE: 25 * 60000 };
+  function cellsGet() {
+    if (CELLS.d && Date.now() - CELLS.at < CELLS.TTL) return Promise.resolve(CELLS.d);
+    if (CELLS.p) return CELLS.p;
+    CELLS.p = fetch(CELLS.url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      var now = Date.now(), num = function (v) { return v == null || v === '' || !isFinite(+v) ? null : +v; };
+      var list = ((j && j.features) || []).map(function (f) {
+        var q = f.properties || {}, c = f.geometry && f.geometry.coordinates, t = Date.parse(q.valid);
+        if (!c || !isFinite(+c[0]) || !isFinite(+c[1]) || !isFinite(t) || now - t > CELLS.AGE) return null;
+        var tvs = q.tvs && String(q.tvs).toUpperCase() !== 'NONE', meso = q.meso && String(q.meso).toUpperCase() !== 'NONE' ? String(q.meso) : null;
+        return { lon: +c[0], lat: +c[1], t: t, rad: String(q.nexrad || ''), id: String(q.storm_id || ''), tvs: tvs, meso: meso, poh: num(q.poh), posh: num(q.posh), size: num(q.max_size),
+                 vil: num(q.vil), dbz: num(q.max_dbz), dbzH: num(q.max_dbz_height), top: num(q.top), drct: num(q.drct), sknt: num(q.sknt) };
+      }).filter(Boolean);
+      CELLS.d = list; CELLS.at = Date.now(); CELLS.p = null; return list;
+    }, function (e) { CELLS.p = null; throw e; });
+    return CELLS.p;
+  }
+  var CDIR = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  function cellRank(c) { return c.tvs ? 4 : (c.size >= 1 || c.posh >= 50) ? 3 : c.meso ? 2 : (c.poh >= 50 || c.size > 0) ? 1 : 0; }
+  function cellColor(c) { return c.tvs ? '#F0ABFC' : (c.size >= 2 || c.posh >= 70) ? '#F87171' : (c.size >= 1 || c.posh >= 50) ? '#FB923C' : (c.poh >= 50 || c.size > 0) ? '#FACC15' : '#E6EAF2'; }
+  function cellsSvg(k) {   // the markers, in the frame's units, over the newest frame
+    var s = state(k), V = s.V, d = s.cellD; if (!s.cells || !d || !V) return '';
+    var us = V.v === 'us', clip = ltgClip(s), out = [], shown = [];
+    d.forEach(function (c, i) {
+      var r = cellRank(c); if (us && r < 2) return;
+      var p = V.proj(c.lon, c.lat), x = p[0], y = p[1]; if (x < 4 || x > W - 4 || y < 4 || y > H - 4) return;
+      if (clip) { var qa = albers(c.lon, c.lat); if (Math.hypot(qa[0] - clip.x, qa[1] - clip.y) > clip.r) return; }
+      shown.push(i);
+      var col = cellColor(c), g = '<g class="hr-cell" data-ci="' + i + '" tabindex="0" role="button" aria-label="Storm cell ' + esc(c.rad + ' ' + c.id) + '" style="cursor:pointer;pointer-events:auto">';
+      if (c.sknt > 2 && c.drct != null && !us) {   // 30 minutes of travel; the radar gives the direction it is moving from
+        var to = (c.drct + 180) % 360, mi = c.sknt * 1.15078 * 0.5, a = albers(c.lon, c.lat), mpm = MI, ex = a[0] + Math.sin(to * D2R) * mi * mpm, ny = a[1] + Math.cos(to * D2R) * mi * mpm;
+        var ll = invAlbers(ex, ny), q = V.proj(ll[0], ll[1]);
+        g += '<path d="M' + x.toFixed(1) + ',' + y.toFixed(1) + 'L' + q[0].toFixed(1) + ',' + q[1].toFixed(1) + '" style="stroke:rgba(7,11,20,0.85);stroke-width:4;fill:none;stroke-linecap:round"></path>' +
+             '<path d="M' + x.toFixed(1) + ',' + y.toFixed(1) + 'L' + q[0].toFixed(1) + ',' + q[1].toFixed(1) + '" style="stroke:' + col + ';stroke-width:1.6;fill:none;stroke-linecap:round"></path>';
+      }
+      var rr = r >= 3 ? 6.5 : r >= 1 ? 5 : 3.6;
+      g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="14" style="fill:transparent"></circle>';   // a thumb-sized target
+      if (c.tvs) g += '<path d="M' + x.toFixed(1) + ',' + (y - 9).toFixed(1) + 'L' + (x + 8).toFixed(1) + ',' + (y + 5.5).toFixed(1) + 'L' + (x - 8).toFixed(1) + ',' + (y + 5.5).toFixed(1) + 'Z" style="fill:' + col + ';stroke:#070B14;stroke-width:1.4"></path>';
+      else g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + rr + '" style="fill:' + col + ';stroke:#070B14;stroke-width:1.3"></circle>';
+      if (c.meso && !c.tvs) g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (rr + 4) + '" style="fill:none;stroke:#F0ABFC;stroke-width:2"></circle>';
+      out.push(g + '</g>');
+    });
+    s.cellShown = shown.length;
+    return out.length ? '<svg class="regmap-svg hr-cells" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="pointer-events:none">' + out.join('') + '</svg>' : '';
+  }
+  function cellsPlace(k) {   // (re)draw the markers into the stage, after the overlay and under the zoom buttons
+    var el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'); if (!stage) return;
+    var old = stage.querySelector('.hr-cells'); if (old) old.remove();
+    var html = cellsSvg(k); if (!html) return;
+    var z = stage.querySelector('.hr-zoom'), tmp = document.createElement('div'); tmp.innerHTML = html;
+    stage.insertBefore(tmp.firstChild, z || null);
+    cellsVis(k);
+  }
+  function cellsVis(k) {   // the table is the latest scan: on older frames and forecast frames the markers are hidden
+    var s = state(k), el = document.getElementById('hrMap-' + k), g = el && el.querySelector('.hr-stage .hr-cells'); if (!g) return;
+    g.style.visibility = s.idx === s.frames.length - 1 && !s.fut && !s.timer ? 'visible' : 'hidden';
+  }
+  function cellText(c) {
+    var mph = function (kt) { return Math.round(kt * 1.15078); }, ft = function (kft) { return Math.round(kft * 1000).toLocaleString() + ' ft'; };
+    var rows = [];
+    if (c.poh != null || c.size != null) rows.push(['Hail', !c.poh && !c.posh && !c.size ? 'None expected' : (c.poh != null ? c.poh + '% chance' : '') + (c.posh != null ? ', ' + c.posh + '% severe (1 in+)' : '') + (c.size ? ', up to ' + c.size.toFixed(2).replace(/0$/, '') + ' in' : '')]);
+    rows.push(['Rotation', c.tvs ? 'Tornadic vortex signature (TVS)' + (c.meso ? ' with a mesocyclone' : '') : c.meso ? 'Mesocyclone (strength ' + esc(c.meso) + ')' : 'None detected']);
+    if (c.dbz != null) rows.push(['Strongest echo', c.dbz + ' dBZ' + (c.dbzH != null ? ' at ' + ft(c.dbzH) : '')]);
+    if (c.top != null) rows.push(['Echo top', ft(c.top)]);
+    if (c.vil != null) rows.push(['VIL', c.vil + ' kg/m²']);
+    if (c.sknt != null && c.drct != null) rows.push(['Moving', c.sknt < 3 ? 'Nearly still' : 'toward the ' + CDIR[Math.round(((c.drct + 180) % 360) / 22.5) % 16] + ' at ' + mph(c.sknt) + ' mph']);
+    var age = Math.max(0, Math.round((Date.now() - c.t) / 60000));
+    return '<div class="rg-head"><b>Storm cell ' + esc(c.id) + '</b> <span class="regmap-id">' + esc(c.rad.toUpperCase()) + '</span></div><div class="rg-cap">From the radar\u2019s storm tracking, scan of ' + esc(clock(c.t)) + ' (' + age + ' min ago)</div>' +
+      '<dl class="regmap-kv">' + rows.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>';
+  }
+  function cellsNote(k) {
+    var s = state(k); if (k !== 'radar' || !s.cells) return '';
+    if (s.cellsDown) return ' Storm cells did not load (the Iowa Environmental Mesonet did not answer).';
+    if (!s.cellD) return '';
+    return ' Storm cells: ' + (s.cellShown ? s.cellShown + ' on the newest frame' + (s.V && s.V.v === 'us' ? ' with hail or rotation' : '') + ', from each radar\u2019s storm tracking; tap one for its hail, rotation and motion, the arrow being where it goes in 30 minutes.' : 'none ' + (s.V && s.V.v === 'us' ? 'with hail or rotation ' : '') + 'in view.');
   }
 
   /* the fixed parts: background, boundary lines, labels, title, legend */
@@ -16696,13 +16792,14 @@ var HRMAP = (function () {
     el.querySelector('.hr-time').textContent = clock(f.at);
     el.querySelector('.hr-slider').value = String(s.idx);
     var lt = el.querySelector('.hr-ltg-txt'); if (lt) { lt.textContent = ltgText(s); lt.style.fill = f.live ? '#FFFFFF' : '#FFE95C'; }
+    cellsVis(k);
     var det = el.querySelector('.regmap-detail'), dark = false;
     try { dark = s.base === 'vis' && currentLat && ASTRO.sunPosition(f.at, +currentLat, +currentLon).trueElev < -2; } catch (e) { dark = false; }
     det.textContent = dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
       b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
-      (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '');
+      (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k);
   }
   function still(k, quiet) {   // one frame at full resolution; quiet when it follows a zoom or a move (v3.64.0)
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-layers'), f = s.frames[s.idx]; if (!box || !f) return;
@@ -16767,13 +16864,15 @@ var HRMAP = (function () {
   function saveImage(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), svgs = el ? el.querySelectorAll('.hr-stage svg') : [], det = el && el.querySelector('.regmap-detail'); if (svgs.length < 2) return;
     if (el.querySelector('.hr-carry')) { if (det) det.textContent = 'The sharper picture for this frame is still loading. Save the image again in a moment.'; return; }
-    Promise.all([svgImage(svgs[0]), svgImage(svgs[1])]).then(function (v) {
+    var cellSvg = el.querySelector('.hr-stage .hr-cells'), cellOn = cellSvg && cellSvg.style.visibility !== 'hidden' && !el.querySelector('.hr-stage.is-future');
+    Promise.all([svgImage(svgs[0]), svgImage(svgs[1]), cellOn ? svgImage(cellSvg).catch(function () { return null; }) : null]).then(function (v) {
       var cv = document.createElement('canvas'), sc = 2; cv.width = W * sc; cv.height = H * sc; var cx = cv.getContext('2d');
       cx.drawImage(v[0], 0, 0, cv.width, cv.height);
       var fc = el.querySelector('.hr-stage.is-future .hr-fut-img');   // v3.83.2: a forecast frame saves as shown
       if (fc) cx.drawImage(fc, 0, 0, cv.width, cv.height); else
       (s.cur || []).forEach(function (im) { if (!(im.naturalWidth || im.width)) return; cx.globalAlpha = /hr-over/.test(im.className) ? 0.85 : 1; var dw = cv.width * s.V.fx, dh = cv.height * s.V.fy; cx.save(); cx.translate(cv.width / 2, cv.height / 2); cx.rotate(s.V.rot); cx.drawImage(im, -dw / 2, -dh / 2, dw, dh); cx.restore(); });
       cx.globalAlpha = 1; cx.drawImage(v[1], 0, 0, cv.width, cv.height);
+      if (v[2]) cx.drawImage(v[2], 0, 0, cv.width, cv.height);   // v3.117.0: storm cells, as shown
       var lg = el.querySelector('.hr-legend'); if (lg && lg.naturalWidth) cx.drawImage(lg, 12 * sc, (H - 27) * sc, 250 * sc, 15 * sc);
       HRMAP._lastExport = cv;
       cv.toBlob(function (blob) {
@@ -19042,7 +19141,7 @@ var MAPPOP = (function () {
     if (e.key === 'Escape') { close(); return; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.regmap-stn')) from(e, true);
   });
-  return { close: close };
+  return { close: close, open: open };
 })();
 
 /* ══════════════════════════════════════════════════════════════════
