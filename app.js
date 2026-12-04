@@ -6959,6 +6959,7 @@ function toggleStationDetail(card) {
 
 // ---- APP STATE: last location, recents, deep links, geolocation ----
 var _lastLoc = null;                 // query string of the location on screen
+var _lastName = null;                // v3.132.1: the name the header shows for it
 var _currentSection = 'forecast';
 var SECTIONS = ['forecast','hourly','afd','radar','satellite','maps','cams','regional','upper','alerts','cpc','spc','wpc','tropical','astro','aqi','models','climate','kalshi'];
 
@@ -7361,7 +7362,7 @@ async function doFetch(opts) {
     if (typeof LAND !== 'undefined') LAND.off();
     show('resultsEl');
     switchSection(targetSection);
-    _lastLoc = loc;
+    _lastLoc = loc; _lastName = displayName;
     rememberLocation(loc, displayName);
     updateFavButton();
 
@@ -7389,7 +7390,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.132.0';
+var APP_VERSION = '3.132.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -18998,11 +18999,13 @@ var NOWX = (function () {
   }
   function status() {
     var el = document.getElementById('nwStatus'); if (!el) return;
+    /* v3.132.1: a spot opened from a map is a pair of coordinates, not a town: "No alerts at this spot near Dothan", not "No alerts for 31.156" */
+    var spot = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/.test(_lastLoc || ''), near = String(_lastName || '').split(',')[0];
     var city = (_lastLoc || '').split(',')[0] || 'this place', items = [], n6 = next6();
     if (n6) items.push(['next6', n6]);   // not 'clock': that class is the header clock's (no wrapping)
     if (S.alerts) {
       if (S.alerts.length) items.push(['warn', '<button type="button" class="nw-link" onclick="switchSection(\'alerts\')">' + S.alerts.length + ' active ' + (S.alerts.length === 1 ? 'alert' : 'alerts') + ': ' + esc(S.alerts[0].event) + '</button>']);
-      else items.push(['ok', 'No alerts for ' + esc(city)]);
+      else items.push(['ok', spot ? 'No alerts at this spot' + (near && !/^-?\d/.test(near) ? ' near ' + esc(near) : '') : 'No alerts for ' + esc(city)]);
     }
     var np = nextPrecip(); if (np) items.push(['drop', esc(np)]);
     var hn = document.getElementById('hrNote');   // v3.70.0: the Radar screen says what is coming and offers the forecast frames
@@ -21691,6 +21694,18 @@ var STORMZ = (function () {
   }
 
   /* ---------- sources ---------- */
+  /* v3.132.1: a storm-based warning (tornado, severe thunderstorm, flash flood, extreme wind, snow squall) comes with the area NWS drew
+     for it, and that area is the warning: the counties it names are only the ones it touches. Alerts issued for whole zones or
+     counties have no area of their own (geometry null), so they keep the county fill. */
+  function polyOf(g) {
+    var r = !g ? null : g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : null;
+    return r && r[0] && r[0].length > 2 ? r : null;
+  }
+  function inPoly(poly, lon, lat) {
+    var In = false;
+    poly.forEach(function (ring) { for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) { var a = ring[i], b = ring[j]; if ((a[1] > lat) !== (b[1] > lat) && lon < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0]) In = !In; } });
+    return In;
+  }
   function loadAlerts() {
     return getJ(API + '/alerts/active?status=actual', 'application/geo+json').then(function (j) {
       if (!j || !Array.isArray(j.features)) throw new Error('the alert feed sent no list');
@@ -21699,7 +21714,7 @@ var STORMZ = (function () {
         var p = f.properties || {}, ev = p.event || '', same = (p.geocode && p.geocode.SAME) || [], ugc = (p.geocode && p.geocode.UGC) || [];
         if (!HZ[ev] && !MARINE[ev]) return null;
         var id = p.id || f.id || ''; if (seen[id]) return null; seen[id] = 1;
-        return { id: id, ev: ev, w: HZ[ev] ? HZ[ev][0] : 0, fam: HZ[ev] ? HZ[ev][1] : 'marine', head: p.headline || '', nws: (p.parameters && p.parameters.NWSheadline && p.parameters.NWSheadline[0]) || '',
+        return { id: id, poly: polyOf(f.geometry), ev: ev, w: HZ[ev] ? HZ[ev][0] : 0, fam: HZ[ev] ? HZ[ev][1] : 'marine', head: p.headline || '', nws: (p.parameters && p.parameters.NWSheadline && p.parameters.NWSheadline[0]) || '',
                  desc: p.description || '', instr: p.instruction || '', area: p.areaDesc || '', sender: p.senderName || '', sev: p.severity || '',
                  on: Date.parse(p.onset || p.effective || p.sent || '') || null, end: Date.parse(p.ends || '') || Date.parse(p.expires || '') || null, open: !p.ends,
                  sent: Date.parse(p.sent || '') || null, wfo: String((p.parameters && p.parameters.AWIPSidentifier && p.parameters.AWIPSidentifier[0]) || '').slice(-3).toUpperCase(), fips: same.map(function (s) { return String(s).slice(1); }), ugc: ugc, marine: !!MARINE[ev] };
@@ -22015,6 +22030,8 @@ var STORMZ = (function () {
     return hit;
   }
   function countyAt(storm, lo, la) { for (var i = 0; i < storm.counties.length; i++) if (inCounty(storm.counties[i], lo, la)) return storm.counties[i]; return null; }
+  /* v3.132.1: under one of the storm's alerts: in a county with an alert for the whole county, or inside a warning's own area */
+  function underAlert(storm, lo, la) { var f = countyAt(storm, lo, la), r = f && S.byC[f]; return !!r && r.al.some(function (a) { return !a.poly || inPoly(a.poly, lo, la); }); }
   function bigCityNear(la, lo, minPop) {   // [name, st, miles, bearing from the city to the point]
     var ov = S.base && S.base.ov; if (!ov || !ov.cities) return null; var best = null, bd = 1e9;
     ov.cities.forEach(function (c) { if (c[3] < (minPop || 100)) return; var d = miles(c[1], c[2], la, lo); if (d < bd) { bd = d; best = c; } });
@@ -22120,6 +22137,14 @@ var STORMZ = (function () {
     return { proj: function (lon, lat) { var q = G.albers(lon, lat); return [W / 2 + (q[0] - cx) / mpp, H / 2 - (q[1] - cy) / mpp]; }, bbox: bbox, ll: ll, mpp: mpp };
   }
   function inLL(b, ll) { return !(b[2] < ll[0] || b[0] > ll[2] || b[3] < ll[1] || b[1] > ll[3]); }
+  function ringsD(poly, proj) { var d = ''; poly.forEach(function (ring) { ring.forEach(function (pt, i) { var q = proj(pt[0], pt[1]); d += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); }); d += 'Z'; }); return d; }
+  /* v3.132.1: where on the map a tap landed, in longitude and latitude (the frame's corners are V.bbox in Albers metres) */
+  function tapLL(e, node) {
+    var V = S.mapV, svg = node && node.ownerSVGElement; if (!V || !svg || !isFinite(e.clientX) || (!e.clientX && !e.clientY)) return null;
+    var r = svg.getBoundingClientRect(); if (!r.width) return null;
+    var x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    return HRMAP._geom.invAlbers(V.bbox[0] + x * (V.bbox[2] - V.bbox[0]), V.bbox[3] - y * (V.bbox[3] - V.bbox[1]));
+  }
   function radarHref(V, at) { var t = at || S.d.radar; return t ? px(RADAR + '/exportImage?bbox=' + V.bbox.join(',') + '&bboxSR=5070&imageSR=5070&size=' + (V.us ? '1600,1024' : '1400,896') + '&format=png32&transparent=true&time=' + t + '&f=image') : ''; }
   function drawMap(stage, V, st) {
     var B = S.base, geo = B.geo, proj = V.proj, cssW = stage.clientWidth || 900, u = Math.max(1, Math.min(2.6, 1000 / cssW)), NP = ';pointer-events:none';
@@ -22130,15 +22155,24 @@ var STORMZ = (function () {
     o.push('<path d="' + OLMAP.path(geo, geo.states, proj, inView) + '" style="fill:#18222F;stroke:none' + NP + '"></path>' + (bm ? BASEMAP.top(bm) : ''));
     var Z = st ? S.z[st.key] : null, ovd = st && S.ov !== 'none' && Z ? Z.d['ov_' + S.ov] : null, ovOn = !!(ovd && ovd.items.length);
     /* alerts by county: the strongest alert's colour; on the national map each storm in its own colour */
+    var polyEdges = [];
+    S.mapV = V;
     if (S.lay.alerts) {
-      var groups = {}, list = st ? st.counties : [];
+      var groups = {}, list = st ? st.counties : [], seenP = {}, polys = [];
       if (!st) S.storms.forEach(function (s2, n) { s2.counties.forEach(function (f) { list.push(f); }); });
       list.forEach(function (f) {
         var c = S.cty[f], r = S.byC[f]; if (!c || !r || !inView(c.sh)) return;
-        var a = topAlert(r.al), fill = colOf(a.ev), op = (a.w >= 3 ? 0.62 : a.w === 2 ? 0.48 : 0.34) * (ovOn ? 0.35 : 1), k = fill + '|' + op.toFixed(2);
+        r.al.forEach(function (x) { if (x.poly && !seenP[x.id]) { seenP[x.id] = 1; polys.push(x); } });
+        var a = topAlert(r.al.filter(function (x) { return !x.poly; })); if (!a) return;   // v3.132.1: only the alerts for the whole county fill it
+        var fill = colOf(a.ev), op = (a.w >= 3 ? 0.62 : a.w === 2 ? 0.48 : 0.34) * (ovOn ? 0.35 : 1), k = fill + '|' + op.toFixed(2);
         (groups[k] || (groups[k] = [])).push(c.sh);
       });
       Object.keys(groups).forEach(function (k) { var p = k.split('|'); o.push('<path d="' + OLMAP.path(geo, groups[k], proj) + '" style="fill:' + p[0] + ';fill-opacity:' + p[1] + ';stroke:none' + NP + '"></path>'); });
+      polys.sort(function (a, b) { return a.w - b.w; }).forEach(function (a) {   // the warnings' own areas, the strongest on top
+        var d = ringsD(a.poly, proj), op = (a.w >= 3 ? 0.62 : a.w === 2 ? 0.48 : 0.34) * (ovOn ? 0.35 : 1);
+        o.push('<path class="sz-wpoly" d="' + d + '" style="fill:' + colOf(a.ev) + ';fill-opacity:' + op.toFixed(2) + ';stroke:none' + NP + '"></path>');
+        polyEdges.push('<path d="' + d + '" style="fill:none;stroke:' + colOf(a.ev) + ';stroke-width:' + (1.8 * u).toFixed(2) + ';stroke-linejoin:round' + NP + '"></path>');
+      });
     }
     /* the forecast layer, under the radar (v3.85.0) */
     if (ovOn) {
@@ -22153,6 +22187,7 @@ var STORMZ = (function () {
     } else if (radarOk) o.push('<image href="' + esc(radarHref(V)) + '" x="0" y="0" width="' + W + '" height="' + H + '" preserveAspectRatio="none" style="opacity:0.85' + NP + '"></image>');
     if (st && V.mpp < 2600) o.push('<path d="' + OLMAP.path(geo, geo.counties, proj, inView) + '" style="fill:none;stroke:rgba(255,255,255,0.13);stroke-width:' + (0.5 * u).toFixed(2) + NP + '"></path>');
     o.push('<path d="' + OLMAP.path(geo, geo.states, proj, inView) + '" style="fill:none;stroke:rgba(255,255,255,0.55);stroke-width:' + (0.9 * u).toFixed(2) + ';stroke-linejoin:round' + NP + '"></path>');
+    o.push(polyEdges.join(''));   // the warnings' edges, over the radar
     /* a storm's counties tap through to their alerts (under the report dots, which tap through to the report) */
     if (st && S.lay.alerts) st.counties.forEach(function (f) {
       var c = S.cty[f]; if (!inView(c.sh)) return; taps.push({ county: f });
@@ -22236,12 +22271,15 @@ var STORMZ = (function () {
     var mag = r.magnitude !== '' && r.magnitude != null && isFinite(+r.magnitude) ? ' <b>' + esc(r.magnitude) + (r.unit ? ' ' + esc(String(r.unit).toLowerCase().replace(/^inch$/, 'in').replace(/^mph$/, 'mph')) : '') + '</b>' : '';
     return { html: '<b>' + esc(r.k[4]) + '</b> · ' + esc(String(r.typetext || '').toLowerCase()) + mag + '<div class="rg-note">' + esc([r.city, r.county ? r.county + ' County' : '', r.st].filter(Boolean).join(', ')) + ' · ' + esc(tf(r.t, true)) + ' (' + esc(ago(r.t)) + ')' + (r.source ? ' · ' + esc(r.source) : '') + '</div>' + (r.remark ? '<div class="rg-note">' + esc(r.remark) + '</div>' : '') };
   }
-  function countyDetail(st, f) {
+  function countyDetail(st, f, ll) {
     var c = S.cty[f], r = S.byC[f]; if (!c || !r) return '';
+    var part = function (a) { if (!a.poly) return ''; var inn = ll ? inPoly(a.poly, ll[0], ll[1]) : null;
+      return '<div class="rg-note sz-part">' + (inn === true ? 'The spot you tapped is inside this warning.' : inn === false ? 'The spot you tapped is outside this warning. It covers only the outlined part of the county.' : 'It covers only the outlined part of the county.') + '</div>'; };
+    var at = ll ? ll[1].toFixed(3) + ', ' + ll[0].toFixed(3) : c.la.toFixed(3) + ', ' + c.lo.toFixed(3);
     var al = r.al.slice().sort(function (a, b) { return b.w - a.w; });
     return '<b>' + esc(c.name) + (/^(AK|LA|DC)$/.test(c.st) ? '' : ' County') + ', ' + esc(c.st) + '</b>' + al.map(function (a) {
-      return '<div class="sz-al"><i style="background:' + colOf(a.ev) + '"></i><div><b>' + esc(a.ev) + '</b>' + (a.end ? ' until ' + esc(tf(a.end, true)) : '') + (a.nws ? '<div class="rg-note">' + esc(a.nws) + '</div>' : '') + '<div class="rg-note">' + esc(a.sender) + '</div></div></div>';
-    }).join('') + '<div class="rg-note"><button type="button" class="btn-link" data-open="' + c.la.toFixed(3) + ', ' + c.lo.toFixed(3) + '">Open the forecast here</button></div>';
+      return '<div class="sz-al"><i style="background:' + colOf(a.ev) + '"></i><div><b>' + esc(a.ev) + '</b>' + (a.end ? ' until ' + esc(tf(a.end, true)) : '') + part(a) + (a.nws ? '<div class="rg-note">' + esc(a.nws) + '</div>' : '') + '<div class="rg-note">' + esc(a.sender) + '</div></div></div>';
+    }).join('') + '<div class="rg-note"><button type="button" class="btn-link" data-open="' + at + '">Open the forecast ' + (ll ? 'at this spot' : 'for the middle of the county') + '</button></div>';
   }
 
   /* ---------- one storm's data ---------- */
@@ -22294,8 +22332,8 @@ var STORMZ = (function () {
     var cand = ov.cities.filter(function (c) { return c[3] >= 20 && inStormBox(st, c[1], c[2], 0); }).sort(function (a, b) { return b[3] - a[3]; }), out = [];
     for (var i = 0; i < cand.length && out.length < 10; i++) {
       var c = cand[i]; if (out.some(function (o) { return miles(o.la, o.lo, c[1], c[2]) < 20; })) continue;
-      var f = countyAt(st, c[2], c[1]); if (!f) continue;
-      out.push({ name: c[0], st: c[4], la: c[1], lo: c[2], pop: c[3], f: f, al: S.byC[f].al.slice().sort(function (a, b) { return b.w - a.w; }) });
+      var f = countyAt(st, c[2], c[1]); if (!f || !underAlert(st, c[2], c[1])) continue;
+      out.push({ name: c[0], st: c[4], la: c[1], lo: c[2], pop: c[3], f: f, al: S.byC[f].al.filter(function (a) { return !a.poly || inPoly(a.poly, c[2], c[1]); }).sort(function (a, b) { return b.w - a.w; }) });
     }
     return out;
   }
@@ -22401,7 +22439,7 @@ var STORMZ = (function () {
       if (i >= storms.length) return Promise.resolve();
       var st = storms[i++];
       return CAMMAP.inBox([st.b[0] - 0.05, st.b[1] - 0.05, st.b[2] + 0.05, st.b[3] + 0.05]).then(function (r) {
-        r.list.forEach(function (c) { if (countyAt(st, c.lon, c.lat)) out.push(c); }); hidden += r.hidden || 0; notes = notes.concat(r.notes);
+        r.list.forEach(function (c) { if (underAlert(st, c.lon, c.lat)) out.push(c); }); hidden += r.hidden || 0; notes = notes.concat(r.notes);
       }, function () {}).then(next);
     };
     next().then(function () {
@@ -22415,7 +22453,7 @@ var STORMZ = (function () {
     var key = st.key + '|' + S.at.alerts; if (!force && Z.cams && Z.camsKey === key && Date.now() - Z.camsAt < 30 * MIN) return;
     Z.camsBusy = true;
     CAMMAP.inBox(viewFor(st).ll).then(function (r) {
-      var list = r.list.filter(function (c) { return !!countyAt(st, c.lon, c.lat); });
+      var list = r.list.filter(function (c) { return underAlert(st, c.lon, c.lat); });
       Z.cams = { list: list, notes: r.notes, hidden: r.list.length ? r.hidden : 0 }; Z.camsKey = key; Z.camsAt = Date.now();
     }, function (e) { Z.cams = { list: [], notes: ['Road cameras could not be loaded (' + ((e && e.message) || 'no answer') + ').'], hidden: 0 }; Z.camsAt = Date.now(); })
       .then(function () { Z.camsBusy = false; if (S.on && S.key === st.key) schedule(st, true); });
@@ -22849,7 +22887,7 @@ var STORMZ = (function () {
       var tap = S.taps[+b.getAttribute('data-t')]; if (!tap) return;
       if (tap.storm) { select(tap.storm); return; }
       var st2 = stormBy(S.key), det = el('szDetail') || root().querySelector('.regmap-detail'); if (!det) return;
-      det.innerHTML = tap.county ? countyDetail(st2, tap.county) : tap.cam ? CAMMAP.detail(CAMMAP.get(tap.cam)) : tap.html || '';
+      det.innerHTML = tap.county ? countyDetail(st2, tap.county, tapLL(e, b)) : tap.cam ? CAMMAP.detail(CAMMAP.get(tap.cam)) : tap.html || '';
       return;
     }
   }
@@ -22878,7 +22916,7 @@ var STORMZ = (function () {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   function bootKey() { var h = location.hash; return /^#storms(=|$)/.test(h) ? decodeURIComponent(h.slice(8).replace(/^=/, '')) : null; }
-  return { open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  return { _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 
 /* ══════════════════════════════════════════════════════════════════

@@ -426,6 +426,22 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   }
   await page.evaluate(() => { UAMAP.pick('500', 'gfs'); });   // leave the map as most visitors find it
 
+  // v3.132.1: a storm-based warning is its own area, not its counties. The Houston County, Alabama Tornado Warning of 4 December 2026 covered
+  // the county's southeast (Cottonwood), not Dothan; the Storm Zone filled the whole county and the Now page then looked wrong.
+  try {
+    const h = await page.evaluate(() => {
+      const poly = STORMZ._poly.of({ type: 'Polygon', coordinates: [[[-85.32, 31.01], [-85.33, 31.09], [-85.11, 31.19], [-85.1, 31.18], [-85.1, 31.17], [-85.09, 31.16], [-85.08, 31.16], [-85.06, 31.14], [-85.06, 31.13], [-85.04, 31.11], [-85.03, 31.08], [-85.03, 31.07], [-85.01, 31.05], [-85.01, 31.03], [-85.25, 31.01], [-85.32, 31.01]]] });
+      const inn = (lo, la) => STORMZ._poly.inside(poly, lo, la);
+      const keep = [_lastLoc, _lastName]; _lastLoc = '31.156, -85.300'; _lastName = 'Dothan, AL';
+      NOWX.setAlerts([]); const st = (document.getElementById('nwStatus') || {}).textContent || '';
+      _lastLoc = keep[0]; _lastName = keep[1];
+      return { cottonwood: inn(-85.30, 31.05), dothan: inn(-85.39, 31.223), middle: inn(-85.30, 31.156), zoneOnly: STORMZ._poly.of(null), status: st };
+    });
+    const label = !h.status || (/No alerts at this spot near Dothan/.test(h.status) && !/31\.156/.test(h.status));
+    if (h.cottonwood === true && h.dothan === false && h.middle === false && h.zoneOnly === null && label) ok('A warning covers its own area, not its whole county', 'Houston County AL: Cottonwood in, Dothan out');
+    else fail('A warning covers its own area, not its whole county', JSON.stringify(h).slice(0, 200));
+  } catch (e) { fail('A warning covers its own area, not its whole county', String(e.message || e).slice(0, 120)); }
+
   // v3.132.0: warning graphics. A copy of the Tallahassee Tornado Warning of 4 December 2026 drawn without radar, then the live feed in the Storm Zone.
   try {
     const g = await page.evaluate(async () => {
