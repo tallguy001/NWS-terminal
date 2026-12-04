@@ -3463,3 +3463,6 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 /* v3.121.0: TAF */
 .taf-cat { display: inline-block; min-width: 42px; padding: 1px 6px; border-radius: 4px; color: #070B14; font-weight: 700; font-size: var(--fs-micro); text-align: center; }
 .taf-grid td.rg-l { text-align: left; white-space: normal; min-width: 90px; }
+
+/* v3.122.0: flash flood guidance */
+.ffg-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2) var(--s4); }

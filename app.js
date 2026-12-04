@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.121.0';
+var APP_VERSION = '3.122.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -8615,6 +8615,7 @@ function setPlayBtn(id, playing) {
 
 function switchWPC(panel, btn) {
   if (panel === 'mpd' && typeof IEMX !== 'undefined') IEMX.mpd();   // v3.120.0
+  if (panel === 'ero' && typeof IEMX !== 'undefined') IEMX.ffg();   // v3.122.0
   ['qpf', 'ero', 'winter', 'charts', 'hazards', 'mpd'].forEach(function (p) {
     var el = document.getElementById('wpc-' + p);
     if (el) el.classList.toggle('hidden', p !== panel);
@@ -23345,8 +23346,53 @@ var IEMX = (function () {
       '<div class="source-note">The NWS forecaster’s Terminal Aerodrome Forecast for the airport, for the 5 miles around it, through the Iowa Environmental Mesonet. Winds converted from knots to mph. Flight categories: VFR, MVFR (ceiling 3,000 ft or visibility 5 mi and under), IFR (under 1,000 ft or 3 mi), LIFR (under 500 ft or 1 mi).</div></div>';
   }
 
+
+  /* ════ flash flood guidance (v3.122.0) ════
+     How much rain it would take, in 1, 3 or 6 hours, to start flash flooding at the place: the River Forecast Centers'
+     Flash Flood Guidance, read at the point from IEM's copy of the national grid (api/1/ffg_bypoint.json, 5 km, issued a
+     few times a day; lower after rain has wet the ground). Set against the NWS forecast's wettest 6 hours in the next three
+     days, the same length of time as the 6-hour guidance. Lower 48 only. */
+  var FFG = { key: '', d: null, at: 0, seq: 0 };
+  function ffgQpf() {   // the NWS gridpoint forecast's rain in 6-hour blocks: [{a, b, v (inches)}], as HOURLY holds it
+    var g = typeof HOURLY !== 'undefined' && HOURLY.state && HOURLY.state.grid;
+    if (g && g.qpf) return Promise.resolve(g.qpf);
+    var p = typeof _nwsPoints !== 'undefined' ? _nwsPoints : null; if (!p || !p.forecastGridData) return Promise.resolve(null);
+    return nws(p.forecastGridData).then(function (d) {
+      var v = d && d.properties && d.properties.quantitativePrecipitation && d.properties.quantitativePrecipitation.values || [];
+      return v.map(function (x) { var pr = String(x.validTime).split('/'), a = Date.parse(pr[0]), m = /PT?(\d+)H/.exec(pr[1] || ''), dd = /P(\d+)D/.exec(pr[1] || ''), h = (m ? +m[1] : 0) + (dd ? 24 * dd[1] : 0); return { a: a, b: a + h * 3600e3, v: +x.value / 25.4 }; }).filter(function (x) { return isFinite(x.a) && x.v > 0; });
+    }).catch(function () { return null; });
+  }
+  function ffgLoad() {
+    var box = $('ffgBox'); if (!box) return;
+    if (!locKey()) { box.innerHTML = ''; return; }
+    var k = locKey(), my = ++FFG.seq;
+    if (FFG.key === k && FFG.d && Date.now() - FFG.at < 30 * 60000) { ffgRender(); return; }
+    FFG.key = k; FFG.d = null; busy(box, 'Loading the flash flood guidance…');
+    Promise.all([getJ(API + '/ffg_bypoint.json?lat=' + (+currentLat).toFixed(3) + '&lon=' + (+currentLon).toFixed(3)), ffgQpf()]).then(function (res) {
+      if (my !== FFG.seq) return; FFG.d = { ffg: res[0], qpf: res[1] }; FFG.at = Date.now(); ffgRender();
+    }).catch(function (e) { if (my === FFG.seq) fail(box, 'The flash flood guidance', e, 'ffg'); });
+  }
+  function ffgRender() {
+    var box = $('ffgBox'); if (!box || !FFG.d) return;
+    var f = FFG.d.ffg, list = (f && f.ffg) || [], by = {}; list.forEach(function (x) { if (x.ffg_mm != null && x.ffg_mm > 0) by[x.hour] = x.ffg_mm / 25.4; });
+    var nm = placeName(), hrs = [1, 3, 6, 12, 24].filter(function (h) { return by[h] != null; });
+    if (!hrs.length) { box.innerHTML = '<div class="card"><div class="panel-title">Flash flood guidance at ' + esc(nm) + '</div><div class="snd-note">No flash flood guidance covers this place. It is issued for the lower 48 states.</div></div>'; return; }
+    var now = Date.now(), q = (FFG.d.qpf || []).filter(function (x) { return x.b > now && x.a < now + 72 * 3600e3 && x.b - x.a <= 6 * 3600e3 + 1; }).sort(function (a, b) { return b.v - a.v; })[0];
+    var q6 = q ? q.v : 0, g6 = by[6], share = g6 && q ? q6 / g6 : null;
+    var line = !FFG.d.qpf ? 'The NWS rain forecast did not load, so there is nothing to set the guidance against.' :
+      !q ? 'The NWS forecast has no rain here in the next three days.' :
+      'The NWS forecast’s wettest 6 hours in the next three days: <b>' + q6.toFixed(2) + ' in</b>, ' + esc(when(q.a, { weekday: 'short', hour: 'numeric' })) + ' to ' + esc(when(q.b, { hour: 'numeric' })) +
+      (share != null ? ', ' + Math.round(share * 100) + '% of the 6-hour guidance' + (share >= 1 ? ': <b>enough to cause flash flooding</b>' : share >= 0.6 ? ': close to it, and storms can drop more on one spot than the area’s forecast' : '') : '') + '.';
+    var issued = f && f.forecast_initial_time ? utc(f.forecast_initial_time) : NaN;
+    box.innerHTML = '<div class="card"><div class="panel-title">Flash flood guidance at ' + esc(nm) + (isFinite(issued) ? ' <span class="dim">issued ' + esc(when(issued, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + '</span>' : '') + '</div>' +
+      '<dl class="snd-kv ffg-kv">' + hrs.map(function (h) { return '<div><dt>In ' + h + ' hour' + (h > 1 ? 's' : '') + '</dt><dd>' + by[h].toFixed(2) + ' in</dd></div>'; }).join('') + '</dl>' +
+      '<p class="mpd-sum">' + line + '</p>' +
+      '<div class="source-note">The rain it would take to start flash flooding here, from the NWS River Forecast Centers’ Flash Flood Guidance (a 5 km grid, through the Iowa Environmental Mesonet). It drops after heavy rain has soaked the ground. Rain forecast: the NWS gridpoint forecast in 6-hour blocks.</div></div>';
+  }
+
   function init() {
     var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
+    var fb = $('ffgBox'); if (fb) fb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-iemx-retry="ffg"]')) { FFG.key = ''; ffgLoad(); } });
     var tb = $('tafBox'); if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
       if (b.hasAttribute('data-taf-st')) { TAF.st = b.getAttribute('data-taf-st'); tafLoad(); } else if (b.getAttribute('data-iemx-retry') === 'taf') { TAF.near = null; TAF.ov = null; tafLoad(); } });
     var wm = $('wpcMpd'); if (wm) wm.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-iemx-retry="mpd"]') : null; if (b) { MPD.at = 0; mpdLoad(); } });
@@ -23355,7 +23401,7 @@ var IEMX = (function () {
   /* called each time a section is shown (showSection), with the location it is loaded for */
   function section(name) {
     if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') { tafLoad(); mosLoad(); } }
-    if (name === 'wpc') { var mp = $('wpc-mpd'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); }
+    if (name === 'wpc') { var mp = $('wpc-mpd'), er = $('wpc-ero'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); if (er && !er.classList.contains('hidden')) ffgLoad(); }
   }
-  return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
+  return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, ffg: ffgLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
 })();
