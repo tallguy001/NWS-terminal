@@ -3478,3 +3478,8 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .hist-body { margin-top: var(--s3); }
 .hist-avg th, .hist-avg td { color: var(--text-3); font-style: italic; }
 .hist-list { margin: var(--s2) 0 0; padding-left: 18px; color: var(--text-2); line-height: 1.6; font-size: var(--fs-sm); }
+
+/* v3.125.0: balloon launch percentiles */
+.snd-rank .cpc-nav-btn { margin-top: var(--s2); }
+.rr-bar { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+.rr-bar i { display: block; height: 100%; background: #7DD3FC; }

@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.124.0';
+var APP_VERSION = '3.125.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14599,6 +14599,7 @@ var REGMAP = (function () {
     body.innerHTML = '<div class="snd-stage">' + x.stage.replace(/sndClip/g, 'sndClipPop') + '</div><div class="snd-poptables">' + x.tables + '</div>';
     SQ.shownP = x.P;   // v3.70.1: for Ask
     if (SND.extras) { try { SND.extras(x.P, x.A, body.querySelector('.snd-poptables'), function () { return my === SQ.seq && sndIsOpen(); }); } catch (e) {} }
+    if (r._obs && o && o.id && typeof IEMX !== 'undefined') { try { IEMX.raobRank(o.id, valid, body.querySelector('.snd-poptables'), function () { return my === SQ.seq && sndIsOpen(); }); } catch (e) {} }   // v3.125.0
   }
   function sndLoad() {
     var body = sndEl('sndModalBody'), run = sndEl('sndModalRun'); if (!body || !run || !SQ.o) return;
@@ -23547,6 +23548,49 @@ var IEMX = (function () {
       '<div class="source-note">NWS watches, warnings and advisories (VTEC events) for the county and the forecast zone, from the Iowa Environmental Mesonet’s archive. Winter, wind, heat and flood products go out by zone, watches by county; an event that covered both is counted once.</div>';
   }
 
+
+  /* ════ how unusual is a balloon launch (v3.125.0) ════
+     In the balloon sounding window: this launch's values set against every launch from the same site within 30 days of the
+     same date in this year and the three before it. The values are IEM's own computed ones (api/1/raobs_by_year.json, one
+     file a year, about 700 KB each), so the launch and the launches it is compared with are measured the same way. Asked
+     for only when the button is pressed; kept for the session. */
+  var RR = { d: {} };
+  var RR_F = [['pwater_mm', 'Precipitable water', function (v) { return (v / 25.4).toFixed(2) + ' in'; }], ['mucape_jkg', 'Most-unstable CAPE', function (v) { return Math.round(v) + ' J/kg'; }],
+              ['mlcape_jkg', 'Mixed-layer CAPE', function (v) { return Math.round(v) + ' J/kg'; }], ['shear_sfc_6km_smps', '0–6 km shear', function (v) { return Math.round(v * 1.943844) + ' kt'; }],
+              ['srh_sfc_1km_total', '0–1 km helicity', function (v) { return Math.round(v) + ' m²/s²'; }], ['srh_sfc_3km_total', '0–3 km helicity', function (v) { return Math.round(v) + ' m²/s²'; }],
+              ['lcl_agl_m', 'Cloud base (LCL)', function (v) { return Math.round(v * 3.28084).toLocaleString() + ' ft'; }], ['total_totals', 'Total totals', function (v) { return Math.round(v); }]];
+  function rrYear(st, y) { var k = st + ':' + y; if (!RR.d[k]) { RR.d[k] = getJ(API + '/raobs_by_year.json?station=' + st + '&year=' + y).then(function (j) { return (j && j.data) || []; }); RR.d[k].catch(function () { delete RR.d[k]; }); } return RR.d[k]; }
+  function raobRank(st, t, host, live) {
+    if (!host || !isFinite(t)) return;
+    var el = document.createElement('div'); el.className = 'card snd-card snd-rank';
+    el.innerHTML = '<div class="panel-title">How unusual is this launch?</div><div class="snd-note">Set this launch against every launch from ' + esc(st) + ' within 30 days of the date in the last four years. It reads about 3 MB.</div><button type="button" class="cpc-nav-btn" data-rr="1">Compare</button>';
+    host.appendChild(el);
+    el.addEventListener('click', function (e) {
+      if (!(e.target.closest && e.target.closest('[data-rr]'))) return;
+      el.innerHTML = '<div class="panel-title">How unusual is this launch?</div><div class="snd-note">Loading four years of launches…</div>';
+      var y = new Date(t).getUTCFullYear();
+      Promise.all([y, y - 1, y - 2, y - 3].map(function (yy) { return rrYear(st, yy).catch(function () { return []; }); })).then(function (res) {
+        if (!live()) return;
+        var all = [].concat.apply([], res).map(function (r) { r._t = utc(r.valid); return r; }).filter(function (r) { return isFinite(r._t); });
+        var me = all.filter(function (r) { return Math.abs(r._t - t) < 30 * 60000; })[0];
+        var doy = function (ms) { var d = new Date(ms); return (Date.UTC(2001, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(2001, 0, 1)) / 864e5; };
+        var d0 = doy(t), near = all.filter(function (r) { var dd = Math.abs(doy(r._t) - d0); dd = Math.min(dd, 365 - dd); return dd <= 30 && r !== me; });
+        if (!me) { el.innerHTML = '<div class="panel-title">How unusual is this launch?</div><div class="snd-note">IEM has not computed this launch’s values yet; they usually follow within a few hours.</div>'; return; }
+        var rows = RR_F.map(function (f) {
+          var v = me[f[0]]; if (v == null || !isFinite(v)) return '';
+          var vals = near.map(function (r) { return r[f[0]]; }).filter(function (x) { return x != null && isFinite(x); }); if (vals.length < 20) return '';
+          var below = vals.filter(function (x) { return x < v; }).length, eq = vals.filter(function (x) { return x === v; }).length, pc = Math.round((below + eq / 2) / vals.length * 100);
+          if (v === 0 && eq / vals.length >= 0.2) return '<tr><th scope="row" class="rg-l">' + f[1] + '</th><td>' + esc(f[2](v)) + '</td><td>\u2013</td><td class="rg-l dim">none, as on ' + Math.round(eq / vals.length * 100) + '% of these launches</td></tr>';   // a percentile among many ties says little
+          var word = pc >= 99 ? 'higher than almost every launch' : pc >= 90 ? 'unusually high' : pc <= 1 ? 'lower than almost every launch' : pc <= 10 ? 'unusually low' : '';
+          return '<tr><th scope="row" class="rg-l">' + f[1] + '</th><td>' + esc(f[2](v)) + '</td><td><span class="rr-bar"><i style="width:' + pc + '%"></i></span> ' + pc + '</td><td class="rg-l dim">' + word + '</td></tr>';
+        }).join('');
+        el.innerHTML = '<div class="panel-title">How unusual is this launch? <span class="dim">' + near.length + ' launches from ' + esc(st) + ' within 30 days of the date, ' + (y - 3) + '–' + y + '</span></div>' +
+          (rows ? '<div class="table-scroll"><table class="regmap-grid"><thead><tr><th class="rg-l"></th><th>This launch</th><th>Percentile</th><th class="rg-l"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="snd-note">Too few launches to compare with.</div>') +
+          '<div class="source-note">Values as the Iowa Environmental Mesonet computes them for every launch, which can differ a little from the numbers above. A percentile of 90 means higher than 90% of the launches compared.</div>';
+      });
+    });
+  }
+
   function init() {
     var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
     var hb = $('histBox'); if (hb) hb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
@@ -23564,5 +23608,5 @@ var IEMX = (function () {
     if (name === 'climate') { ireLoad(); histLoad(); }   // v3.123.0, v3.124.0
     if (name === 'wpc') { var mp = $('wpc-mpd'), er = $('wpc-ero'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); if (er && !er.classList.contains('hidden')) ffgLoad(); }
   }
-  return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, ffg: ffgLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
+  return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, ffg: ffgLoad, raobRank: raobRank, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
 })();
