@@ -3451,3 +3451,11 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .mos-grid tr.mos-day th, .mos-grid tr.mos-day td { border-top: 1px solid var(--border-strong); }
 .mos-sum td.mos-hi { color: #FCA5A5; } .mos-sum td.mos-lo { color: #93C5FD; }
 .mos-sum th .dim, .mos-grid .dim { color: var(--text-4); font-weight: 400; }
+
+/* v3.120.0: WPC heavy-rain discussions */
+.mpd-item { padding: var(--s3) 0; border-bottom: 1px solid var(--border-subtle); } .mpd-item:last-of-type { border-bottom: 0; }
+.mpd-head { color: var(--text-1); } .mpd-head .dim { color: var(--text-3); }
+.mpd-flag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: rgba(56,189,248,0.16); color: #7DD3FC; font-size: var(--fs-micro); font-weight: 600; }
+.mpd-here { box-shadow: inset 3px 0 0 #38BDF8; padding-left: var(--s3); }
+.mpd-sum { margin: var(--s2) 0; color: var(--text-2); line-height: 1.55; }
+.mpd-full summary { cursor: pointer; color: var(--accent); font-size: var(--fs-sm); margin: var(--s1) 0; }

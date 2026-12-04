@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.119.0';
+var APP_VERSION = '3.120.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -8614,7 +8614,8 @@ function setPlayBtn(id, playing) {
 }
 
 function switchWPC(panel, btn) {
-  ['qpf', 'ero', 'winter', 'charts', 'hazards'].forEach(function (p) {
+  if (panel === 'mpd' && typeof IEMX !== 'undefined') IEMX.mpd();   // v3.120.0
+  ['qpf', 'ero', 'winter', 'charts', 'hazards', 'mpd'].forEach(function (p) {
     var el = document.getElementById('wpc-' + p);
     if (el) el.classList.toggle('hidden', p !== panel);
   });
@@ -23227,13 +23228,64 @@ var IEMX = (function () {
     else if (b.getAttribute('data-iemx-retry') === 'mos') mosLoad(true);
   }
 
+
+  /* ════ WPC heavy-rain discussions (v3.120.0) ════
+     WPC's Mesoscale Precipitation Discussions: short-fuse notes on where heavy rain and flash flooding are likely in the next
+     few hours, the rain-side counterpart of SPC's mesoscale discussions. The active ones and their outlines from IEM
+     (api/1/nws/wpc_mpd.geojson), each one's text from IEM's NWS text service (api/1/nwstext). The place is tested against
+     each outline; the nearest edge is measured to the outline's corners. Kept 5 minutes. */
+  var MPD = { at: 0, list: null, p: null, txt: {}, seq: 0 };
+  function inRing(lo, la, ring) { var c = false; for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) { var a = ring[i], b = ring[j]; if (((a[1] > la) !== (b[1] > la)) && (lo < (b[0] - a[0]) * (la - a[1]) / (b[1] - a[1]) + a[0])) c = !c; } return c; }
+  function polyHas(g, lo, la) { if (!g) return false; var P = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; return P.some(function (pl) { return pl[0] && inRing(lo, la, pl[0]); }); }
+  function polyNear(g) { var P = g && (g.type === 'Polygon' ? [g.coordinates] : g.coordinates) || [], best = 1e9; P.forEach(function (pl) { (pl[0] || []).forEach(function (c) { var d = mi(c[1], c[0]); if (d < best) best = d; }); }); return best; }
+  function mpdText(id) {
+    if (MPD.txt[id]) return Promise.resolve(MPD.txt[id]);
+    return fetch(API + '/nwstext/' + encodeURIComponent(id)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (t) { MPD.txt[id] = t; return t; });
+  }
+  function mpdPart(t, name) { var m = new RegExp(name + '\\.\\.\\.([\\s\\S]*?)(?:\\n\\s*\\n|$)', 'i').exec(t || ''); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; }
+  function mpdLoad() {
+    var box = $('wpcMpd'); if (!box) return;
+    var my = ++MPD.seq;
+    if (MPD.list && Date.now() - MPD.at < 5 * 60000) { mpdRender(); return; }
+    busy(box, 'Loading WPC’s heavy-rain discussions…');
+    getJ(API + '/nws/wpc_mpd.geojson').then(function (j) {
+      if (my !== MPD.seq) return;
+      MPD.list = ((j && j.features) || []).map(function (f) { var q = f.properties || {}; return { id: q.product_id, num: q.num, issue: utc(q.issue), expire: utc(q.expire), concern: q.concerning || '', g: f.geometry }; })
+        .filter(function (x) { return x.id && x.expire > Date.now(); }).sort(function (a, b) { return b.issue - a.issue; });
+      MPD.at = Date.now(); mpdRender();
+      MPD.list.forEach(function (x) { mpdText(x.id).then(function () { if (my === MPD.seq) mpdRender(); }, function () {}); });
+    }).catch(function (e) { if (my === MPD.seq) fail(box, 'The heavy-rain discussions', e, 'mpd'); });
+  }
+  function cap(s) { s = String(s || '').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function mpdRender() {
+    var box = $('wpcMpd'); if (!box || !MPD.list) return;
+    var has = !!locKey(), lo = +currentLon, la = +currentLat, nm = placeName();
+    if (!MPD.list.length) { box.innerHTML = '<div class="card"><div class="panel-title">Heavy-rain discussions</div><div class="snd-note">WPC has no mesoscale precipitation discussion in effect right now. They are issued when heavy rain and flash flooding look likely within the next few hours.</div></div>'; return; }
+    var rows = MPD.list.map(function (x) {
+      var inside = has && polyHas(x.g, lo, la), far = has && !inside ? polyNear(x.g) : null, t = MPD.txt[x.id];
+      var area = mpdPart(t, 'Areas affected'), sum = mpdPart(t, 'Summary');
+      var body = t ? t.replace(/^[\s\S]*?(Mesoscale Precipitation Discussion)/i, '$1').replace(/\n\s*(ATTN|LAT\.\.\.LON|\$\$)[\s\S]*$/i, '').trim() : '';
+      return '<div class="mpd-item' + (inside ? ' mpd-here' : '') + '"><div class="mpd-head"><b>MPD ' + esc(x.num) + '</b> · ' + esc(cap(x.concern)) +
+        (inside ? ' <span class="mpd-flag">Covers ' + esc(nm) + '</span>' : far != null ? ' <span class="dim">· nearest edge about ' + Math.round(far) + ' mi from ' + esc(nm) + '</span>' : '') + '</div>' +
+        '<div class="rg-cap">Issued ' + esc(when(x.issue, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + ', in effect until ' + esc(when(x.expire, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + (area ? ' · ' + esc(area) : '') + '</div>' +
+        (sum ? '<p class="mpd-sum">' + esc(sum) + '</p>' : t ? '' : '<div class="snd-note">Loading the text…</div>') +
+        (body ? '<details class="mpd-full"><summary>Full discussion</summary><pre class="afd-pre">' + esc(body) + '</pre></details>' : '') +
+        '<a class="btn-link" href="https://www.wpc.ncep.noaa.gov/metwatch/metwatch_mpd_multi.php?md=' + esc(x.num) + '&yr=' + new Date(x.issue).getUTCFullYear() + '" target="_blank" rel="noopener">On WPC’s site</a></div>';
+    });
+    var here = MPD.list.filter(function (x) { return has && polyHas(x.g, lo, la); }).length;
+    box.innerHTML = '<div class="card"><div class="panel-title">Heavy-rain discussions <span class="dim">' + MPD.list.length + ' in effect' + (has ? (here ? ', ' + here + ' covering ' + esc(nm) : ', none covering ' + esc(nm)) : '') + '</span></div>' + rows.join('') +
+      '<div class="source-note">WPC’s Mesoscale Precipitation Discussions, through the Iowa Environmental Mesonet. Each is a short-term note on where heavy rain and flash flooding look likely in the next few hours.</div></div>';
+  }
+
   function init() {
     var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
+    var wm = $('wpcMpd'); if (wm) wm.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-iemx-retry="mpd"]') : null; if (b) { MPD.at = 0; mpdLoad(); } });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   /* called each time a section is shown (showSection), with the location it is loaded for */
   function section(name) {
     if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') mosLoad(); }
+    if (name === 'wpc') { var mp = $('wpc-mpd'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); }
   }
-  return { section: section, mos: mosLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
+  return { section: section, mos: mosLoad, mpd: mpdLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
 })();

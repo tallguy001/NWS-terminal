@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.119.0">
+<link rel="stylesheet" href="/app.css?v=3.120.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -566,6 +566,7 @@
           <button type="button" class="cpc-nav-btn" onclick="switchWPC('winter', this)">Snow and ice</button>
           <button type="button" class="cpc-nav-btn" onclick="switchWPC('charts', this)">Forecast charts</button>
           <button type="button" class="cpc-nav-btn" onclick="switchWPC('hazards', this)">Days 3 to 7</button>
+          <button type="button" class="cpc-nav-btn" onclick="switchWPC('mpd', this)">Heavy-rain discussions</button>
         </div>
         <div class="wpc-panel" id="wpc-qpf">
           <div class="cpc-row" style="margin-bottom:12px;">
@@ -589,6 +590,8 @@
             </div>
           </div>
         </div>
+        <!-- v3.120.0: WPC's mesoscale precipitation discussions, filled by IEMX in app.js -->
+        <div class="wpc-panel hidden" id="wpc-mpd"><div id="wpcMpd"><div class="card state-load">Loading…</div></div></div>
         <div class="wpc-panel hidden" id="wpc-ero">
           <div class="cpc-row" style="margin-bottom:12px;">
             <div class="cpc-map-wrap">
@@ -2017,6 +2020,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.119.0" defer></script>
+<script src="/app.js?v=3.120.0" defer></script>
 </body>
 </html>
