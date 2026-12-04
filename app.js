@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.127.0';
+var APP_VERSION = '3.128.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16375,6 +16375,8 @@ var HRMAP = (function () {
     });
     var cellPop = function (g, cx, cy) {   // v3.117.0: a storm cell's numbers in the map's pop-up
       var s = state(k), c = s.cellD && s.cellD[+g.getAttribute('data-ci')], stage = el.querySelector('.hr-stage'); if (!c || !stage) return;
+      s.cellSel = cellKey(c); cellsPlace(k);   // v3.128.0: mark it on the map (the picture Ask sees, too)
+      var ng = stage.querySelector('.hr-cell[data-ci="' + g.getAttribute('data-ci') + '"]'); if (ng && !cx && !cy) g = ng;
       var tmp = document.createElement('div'); tmp.innerHTML = cellText(c);
       if (!cx && !cy) { var bb = g.getBoundingClientRect(); cx = bb.left + bb.width / 2; cy = bb.top + bb.height / 2; }
       setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0);   // after the page-wide handler has closed any other
@@ -16460,6 +16462,7 @@ var HRMAP = (function () {
       s.ltgDown = s.ltg && !res[4]; s.frames.forEach(function (f) { f.ltg = s.ltg && res[4] ? ltgFor(res[4], f.at) : null; });
       s.live = res[5] || null; liveSlots(s.frames, s.live);
       s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
+      s.ovD = res[2] || s.ovD || null;   // v3.128.0: the towns, to say where a storm cell is
       frame(k, res[1], res[2], keep); cellsPlace(k);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
@@ -16498,6 +16501,17 @@ var HRMAP = (function () {
     return CELLS.p;
   }
   var CDIR = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  function cellKey(c) { return c.rad + ':' + c.id; }
+  function cellShallow(c) { return (c.top != null && c.top < 15) || (c.dbz != null && c.dbz < 40); }   // v3.128.0: the mesocyclone algorithm's false alarms live in low tops and weak echoes
+  function cellWhere(c, s) {   // v3.128.0: "12 mi WNW of Oconomowoc · 3 mi S of Watertown"
+    var R2 = Math.PI / 180, dist = function (a, b, c2, d) { var x = (d - b) * R2 * Math.cos((a + c2) / 2 * R2), y = (c2 - a) * R2; return Math.sqrt(x * x + y * y) * 3958.8; };
+    var dirTo = function (a, b, c2, d) { var x = (d - b) * Math.cos((a + c2) / 2 * R2), y = c2 - a; return CDIR[Math.round(((Math.atan2(x, y) / R2) + 360) % 360 / 22.5) % 16]; };
+    var out = [], here = (((document.getElementById('locName') || {}).textContent) || '').split(',')[0].trim();
+    if (currentLat && currentLon) { var m = dist(+currentLat, +currentLon, c.lat, c.lon); out.push(m < 2 ? 'over ' + (here || 'this place') : Math.round(m) + ' mi ' + dirTo(+currentLat, +currentLon, c.lat, c.lon) + ' of ' + (here || 'this place')); }
+    var best = null, bd = 1e9; ((s && s.ovD && s.ovD.cities) || []).forEach(function (t) { if (!(t[3] >= 5)) return; var d = dist(t[1], t[2], c.lat, c.lon); if (d < bd) { bd = d; best = t; } });
+    if (best && bd < 40 && (!here || best[0] !== here)) out.push(bd < 3 ? 'at ' + best[0] : Math.round(bd) + ' mi ' + dirTo(best[1], best[2], c.lat, c.lon) + ' of ' + best[0]);
+    return out.join(' · ');
+  }
   function cellRank(c) { return c.tvs ? 4 : (c.size >= 1 || c.posh >= 50) ? 3 : c.meso ? 2 : (c.poh >= 50 || c.size > 0) ? 1 : 0; }
   function cellColor(c) { return c.tvs ? '#F0ABFC' : (c.size >= 2 || c.posh >= 70) ? '#F87171' : (c.size >= 1 || c.posh >= 50) ? '#FB923C' : (c.poh >= 50 || c.size > 0) ? '#FACC15' : '#E6EAF2'; }
   function cellsSvg(k) {   // the markers, in the frame's units, over the newest frame
@@ -16509,7 +16523,7 @@ var HRMAP = (function () {
       if (clip) { var qa = albers(c.lon, c.lat); if (Math.hypot(qa[0] - clip.x, qa[1] - clip.y) > clip.r) return; }
       shown.push(i);
       var col = cellColor(c), g = '<g class="hr-cell" data-ci="' + i + '" tabindex="0" role="button" aria-label="Storm cell ' + esc(c.rad + ' ' + c.id) + '" style="cursor:pointer;pointer-events:auto">';
-      if (c.sknt > 2 && c.drct != null && !us) {   // 30 minutes of travel; the radar gives the direction it is moving from
+      if (c.sknt > 2 && c.drct != null && !us && (r >= 1 || s.cellSel === cellKey(c))) {   // 30 minutes of travel, for the cells that matter (v3.128.0); the radar gives the direction it is moving from
         var to = (c.drct + 180) % 360, mi = c.sknt * 1.15078 * 0.5, a = albers(c.lon, c.lat), mpm = MI, ex = a[0] + Math.sin(to * D2R) * mi * mpm, ny = a[1] + Math.cos(to * D2R) * mi * mpm;
         var ll = invAlbers(ex, ny), q = V.proj(ll[0], ll[1]);
         g += '<path d="M' + x.toFixed(1) + ',' + y.toFixed(1) + 'L' + q[0].toFixed(1) + ',' + q[1].toFixed(1) + '" style="stroke:rgba(7,11,20,0.85);stroke-width:4;fill:none;stroke-linecap:round"></path>' +
@@ -16520,10 +16534,14 @@ var HRMAP = (function () {
       if (c.tvs) g += '<path d="M' + x.toFixed(1) + ',' + (y - 9).toFixed(1) + 'L' + (x + 8).toFixed(1) + ',' + (y + 5.5).toFixed(1) + 'L' + (x - 8).toFixed(1) + ',' + (y + 5.5).toFixed(1) + 'Z" style="fill:' + col + ';stroke:#070B14;stroke-width:1.4"></path>';
       else g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + rr + '" style="fill:' + col + ';stroke:#070B14;stroke-width:1.3"></circle>';
       if (c.meso && !c.tvs) g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (rr + 4) + '" style="fill:none;stroke:#F0ABFC;stroke-width:2"></circle>';
+      var sel = s.cellSel === cellKey(c);   // v3.128.0: the tapped cell, and the ID of every cell with hail or rotation, so the picture can be matched to its numbers
+      if (sel) g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (rr + 9) + '" style="fill:none;stroke:#FFFFFF;stroke-width:2.2;stroke-dasharray:4 3"></circle>';
+      if (!us && (r >= 2 || sel)) { var lx = (x + rr + (sel ? 12 : 6)).toFixed(1), ly = (y + 4).toFixed(1), lt = esc(c.id);
+        g += '<text x="' + lx + '" y="' + ly + '" style="font:700 ' + (sel ? 12.5 : 10.5) + 'px Inter,system-ui,sans-serif;fill:none;stroke:#070B14;stroke-width:3;stroke-linejoin:round">' + lt + '</text><text x="' + lx + '" y="' + ly + '" style="font:700 ' + (sel ? 12.5 : 10.5) + 'px Inter,system-ui,sans-serif;fill:' + (sel ? '#FFFFFF' : col) + '">' + lt + '</text>'; }
       out.push(g + '</g>');
     });
     s.cellShown = shown.length;
-    return out.length ? '<svg class="regmap-svg hr-cells" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="pointer-events:none">' + out.join('') + '</svg>' : '';
+    return out.length ? '<svg class="hr-cells" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="pointer-events:none">' + out.join('') + '</svg>' : '';
   }
   function cellsPlace(k) {   // (re)draw the markers into the stage, after the overlay and under the zoom buttons
     var el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'); if (!stage) return;
@@ -16541,14 +16559,35 @@ var HRMAP = (function () {
     var mph = function (kt) { return Math.round(kt * 1.15078); }, ft = function (kft) { return Math.round(kft * 1000).toLocaleString() + ' ft'; };
     var rows = [];
     if (c.poh != null || c.size != null) rows.push(['Hail', !c.poh && !c.posh && !c.size ? 'None expected' : (c.poh != null ? c.poh + '% chance' : '') + (c.posh != null ? ', ' + c.posh + '% severe (1 in+)' : '') + (c.size ? ', up to ' + c.size.toFixed(2).replace(/0$/, '') + ' in' : '')]);
-    rows.push(['Rotation', c.tvs ? 'Tornadic vortex signature (TVS)' + (c.meso ? ' with a mesocyclone' : '') : c.meso ? 'Mesocyclone (strength ' + esc(c.meso) + ')' : 'None detected']);
+    rows.push(['Rotation', c.tvs ? 'Tornadic vortex signature (TVS)' + (c.meso ? ' with a mesocyclone' : '') : c.meso ? 'Mesocyclone (strength ' + esc(c.meso) + ')' + (cellShallow(c) ? '; a shallow, weak echo, where the radar often finds rotation that is not there' : '') : 'None detected']);
     if (c.dbz != null) rows.push(['Strongest echo', c.dbz + ' dBZ' + (c.dbzH != null ? ' at ' + ft(c.dbzH) : '')]);
     if (c.top != null) rows.push(['Echo top', ft(c.top)]);
     if (c.vil != null) rows.push(['VIL', c.vil + ' kg/m²']);
     if (c.sknt != null && c.drct != null) rows.push(['Moving', c.sknt < 3 ? 'Nearly still' : 'toward the ' + CDIR[Math.round(((c.drct + 180) % 360) / 22.5) % 16] + ' at ' + mph(c.sknt) + ' mph']);
     var age = Math.max(0, Math.round((Date.now() - c.t) / 60000));
-    return '<div class="rg-head"><b>Storm cell ' + esc(c.id) + '</b> <span class="regmap-id">' + esc(c.rad.toUpperCase()) + '</span></div><div class="rg-cap">From the radar\u2019s storm tracking, scan of ' + esc(clock(c.t)) + ' (' + age + ' min ago)</div>' +
+    var where = cellWhere(c, state('radar'));
+    return '<div class="rg-head"><b>Storm cell ' + esc(c.id) + '</b> <span class="regmap-id">' + esc(c.rad.toUpperCase()) + '</span></div>' + (where ? '<div class="rg-cap">' + where.split(' · ').map(function (w) { return '<b>' + esc(w) + '</b>'; }).join(' · ') + '</div>' : '') + '<div class="rg-cap" style="white-space:normal">From the radar\u2019s storm tracking, scan of ' + esc(clock(c.t)) + ' (' + age + ' min ago); ringed with a dashed white circle on the map</div>' +
       '<dl class="regmap-kv">' + rows.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>';
+  }
+  function cellsDescribe() {   // v3.128.0: for Ask, the storm cells on the Radar screen, the tapped one first
+    var s = state('radar'), d = s.cellD; if (!s.cells || !d || !s.V) return '';
+    var el = document.getElementById('hrMap-radar'), g = el && el.querySelector('.hr-stage .hr-cells'), vis = g && g.style.visibility !== 'hidden';
+    var shown = Array.prototype.map.call(el ? el.querySelectorAll('.hr-stage .hr-cell') : [], function (x) { return d[+x.getAttribute('data-ci')]; }).filter(Boolean);
+    var line = function (c) {
+      var bits = [], mph = function (kt) { return Math.round(kt * 1.15078); };
+      if (c.poh != null || c.size) bits.push('hail ' + (c.poh || 0) + '% chance, ' + (c.posh || 0) + '% severe' + (c.size ? ', up to ' + c.size + ' in' : ''));
+      bits.push(c.tvs ? 'TVS (tornadic vortex signature)' : c.meso ? 'mesocyclone flagged, strength ' + c.meso + (cellShallow(c) ? ' (a shallow, weak echo: the radar\'s algorithm often flags rotation in cells like this that is not real)' : '') : 'no rotation detected');
+      if (c.dbz != null) bits.push(c.dbz + ' dBZ'); if (c.top != null) bits.push('top ' + Math.round(c.top * 1000) + ' ft'); if (c.vil != null) bits.push('VIL ' + c.vil);
+      if (c.sknt != null && c.drct != null && c.sknt >= 3) bits.push('moving toward the ' + CDIR[Math.round(((c.drct + 180) % 360) / 22.5) % 16] + ' at ' + mph(c.sknt) + ' mph');
+      return c.id + ' (radar ' + c.rad.toUpperCase() + ', scan ' + clock(c.t) + '): ' + cellWhere(c, s) + ' (' + c.lat.toFixed(2) + ', ' + c.lon.toFixed(2) + '); ' + bits.join('; ');
+    };
+    var sel = s.cellSel ? d.filter(function (c) { return cellKey(c) === s.cellSel; })[0] : null;
+    var notable = shown.filter(function (c) { return cellRank(c) >= 1 && c !== sel; }).sort(function (a, b) { return cellRank(b) - cellRank(a); }).slice(0, 30);
+    var out = 'STORM CELLS ON THE RADAR (each NWS radar\'s storm tracking; ' + shown.length + ' drawn' + (vis ? ' on the newest frame' : ', hidden because an older or forecast frame is showing') + '. On the map each is a dot: yellow to red for hail, a magenta ring for a mesocyclone, a magenta triangle for a TVS; cells with hail or rotation carry their ID in small text beside the dot.)\n';
+    out += sel ? 'THE CELL THE USER TAPPED (ringed with a dashed white circle and labelled in white on the map): ' + line(sel) + '\n' : 'No cell is selected (none has been tapped).\n';
+    if (notable.length) out += 'Other cells in view with hail or rotation:\n' + notable.map(function (c) { return '- ' + line(c); }).join('\n') + '\n';
+    var plain = shown.length - notable.length - (sel ? 1 : 0); if (plain > 0) out += plain + ' more cells in view have no hail or rotation.\n';
+    return out;
   }
   function cellsNote(k) {
     var s = state(k); if (k !== 'radar' || !s.cells) return '';
@@ -17187,7 +17226,7 @@ var HRMAP = (function () {
   }
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
   function pick(k, o) { state(k).want = o; }   // v3.94.0: the map finder's choice, applied when the screen is next shown
-  return { show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -18732,6 +18771,7 @@ var SCREEN = (function () {
         if (R.name === 'models' && window.SND && SND.describe) { var ap = R.el.querySelector('.gs-panel:not(.hidden)'); if (ap && ap.id === 'gs-panel-sounding') ctx += '\n' + SND.describe(); }
         if (R.name === 'maps' && window.MAPS && MAPS.describe) ctx += '\nThe map on this tab is an embedded Windy map showing ' + MAPS.describe() + '.\n';
         if (R.name === 'cams' && window.CAMS && CAMS.describe) ctx += '\n' + CAMS.describe() + '\n';
+        if (R.name === 'radar' && typeof HRMAP !== 'undefined' && HRMAP.cellsDescribe) { var cd = HRMAP.cellsDescribe(); if (cd) ctx += '\n' + cd; }   // v3.128.0
       }
     } catch (e) { ctx += '(Error reading the tab: ' + e.message + ')'; }
     if (sd && !sOpen) ctx += '\n' + sd;

@@ -73,7 +73,7 @@ function inPage(width) {
        under: every name or shield with more than a unit of its ink under the colour key. A name's ink ends at its baseline,
        or a quarter of its size lower when it has a descender; a shield's at its lower edge. */
     read: function (stage) {
-      var svgs = stage.querySelectorAll('svg.regmap-svg'), svg = svgs[svgs.length - 1]; if (!svg) return null;
+      var svgs = stage.querySelectorAll('svg.regmap-svg:not(.hr-cells)'), svg = svgs[svgs.length - 1]; if (!svg) return null;
       var vb = svg.viewBox.baseVal, kids = svg.children, key = null, i;
       for (i = 0; i < kids.length; i++) { var r = kids[i]; if (r.tagName.toLowerCase() === 'rect' && r.getAttribute('rx') === '4' && +r.getAttribute('x') === 12 && +r.getAttribute('y') > vb.height / 2) key = r; }
       var img = stage.querySelector('img.hr-legend'), box = svg.getBoundingClientRect(), sc = box.width / vb.width, K = null;
@@ -122,7 +122,7 @@ function inPage(width) {
       var s = OLMAP._state(k); s.g = g; s.p = p; s.view = view; OLMAP.show(k);
       for (var n = 0; n < 400; n++) {
         await wait(50); st = document.querySelector('#olMap-' + k + ' .ol-stage');
-        if (st && st.querySelector('svg.regmap-svg')) return T.read(st);
+        if (st && st.querySelector('svg.regmap-svg:not(.hr-cells)')) return T.read(st);
         if (st && /could not be loaded/.test(st.textContent)) return { failed: st.textContent.trim().slice(0, 160) };
       }
       return { failed: 'timeout' };
@@ -135,12 +135,12 @@ function inPage(width) {
       var s = HRMAP._state('radar'); s.city = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);   // so a new city's defaults are not put back over the frame asked for
       s.base = base; s.view = view; if (half) s.half = half; s.off = [0, 0]; s.ltg = false; s.overlay = false;
       // the stage is kept from frame to frame and only its drawings are replaced, so the ones in hand are marked as old
-      Array.prototype.forEach.call(document.querySelectorAll('#hrMap-radar .hr-stage svg.regmap-svg'), function (e) { e.setAttribute('data-old', '1'); });
+      Array.prototype.forEach.call(document.querySelectorAll('#hrMap-radar .hr-stage svg.regmap-svg:not(.hr-cells)'), function (e) { e.setAttribute('data-old', '1'); });
       HRMAP.show('radar');
       for (var n = 0; n < 500; n++) {
         await wait(50); var st = document.querySelector('#hrMap-radar .hr-stage'); if (!st) continue;
-        if (st.querySelectorAll('svg.regmap-svg:not([data-old])').length >= 2) { var im = st.querySelector('img.hr-legend'); if (im && !im.complete && n < 300) continue; return T.read(st); }
-        if (!st.querySelector('svg.regmap-svg') && /could not be loaded|needs a connection/.test(st.textContent)) return { failed: st.textContent.trim().slice(0, 160) };
+        if (st.querySelectorAll('svg.regmap-svg:not(.hr-cells):not([data-old])').length >= 2) { var im = st.querySelector('img.hr-legend'); if (im && !im.complete && n < 300) continue; return T.read(st); }
+        if (!st.querySelector('svg.regmap-svg:not(.hr-cells)') && /could not be loaded|needs a connection/.test(st.textContent)) return { failed: st.textContent.trim().slice(0, 160) };
       }
       return { failed: 'timeout' };
     }

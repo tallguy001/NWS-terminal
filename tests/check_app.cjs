@@ -34,11 +34,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   const open = async (sec) => { await page.goto(link(sec), { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' }); };
   const stageReady = (sel) => page.waitForFunction((sel) => {
     var st = document.querySelector(sel); if (!st || st.classList.contains('is-loading')) return false;
-    if (!st.querySelector('svg.regmap-svg') && /could not be loaded|needs a connection/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160);
+    if (!st.querySelector('svg.regmap-svg:not(.hr-cells)') && /could not be loaded|needs a connection/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160);
     var box = st.querySelector('.hr-layers');
-    return st.querySelectorAll('svg.regmap-svg').length >= 2 && box && box.children.length > 0 && Array.prototype.every.call(box.querySelectorAll('img'), function (im) { return im.complete && im.naturalWidth > 0; });
+    return st.querySelectorAll('svg.regmap-svg:not(.hr-cells)').length >= 2 && box && box.children.length > 0 && Array.prototype.every.call(box.querySelectorAll('img'), function (im) { return im.complete && im.naturalWidth > 0; });
   }, sel, { timeout: 120000 }).then(h => h.jsonValue());
-  const marks = (sel) => page.evaluate((sel) => { var svgs = document.querySelectorAll(sel + ' svg.regmap-svg'), top = svgs[svgs.length - 1]; if (!top) return null; var h = top.outerHTML;
+  const marks = (sel) => page.evaluate((sel) => { var svgs = document.querySelectorAll(sel + ' svg.regmap-svg:not(.hr-cells)'), top = svgs[svgs.length - 1]; if (!top) return null; var h = top.outerHTML;
     return { shields: (h.match(/fill:#1C4FA1/g) || []).length, oldTags: (h.match(/>(I-|US )[0-9A-Z]+<\/text>/g) || []).length, orange: /#F0915A/i.test(h), yellow: /#FFE28A/i.test(h) }; }, sel);
   const saved = (mod, sel) => page.evaluate((a) => new Promise(function (res) {
     var M = window[a[0]]; M._lastExport = null; var b = document.querySelector(a[1] + ' [data-save]'); if (!b) return res('no Save image button'); b.click();
@@ -107,7 +107,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   catch (e) { const t = await page.evaluate(() => ((document.getElementById('regMapStage') || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 100)); if (/could not|unavailable|no data|offline/i.test(t)) notLoaded('Regional maps draw', t, 'the observations source'); else fail('Regional maps draw', 'no map with shields after two minutes: ' + t); }
 
   // 5. the outlook sections
-  const olReady = (k) => page.waitForFunction((k) => { var st = document.querySelector('#olMap-' + k + ' .ol-stage'); if (!st || st.classList.contains('is-loading')) return false; if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160); return !!st.querySelector('svg.regmap-svg'); }, k, { timeout: 120000 }).then(h => h.jsonValue());
+  const olReady = (k) => page.waitForFunction((k) => { var st = document.querySelector('#olMap-' + k + ' .ol-stage'); if (!st || st.classList.contains('is-loading')) return false; if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160); return !!st.querySelector('svg.regmap-svg:not(.hr-cells)'); }, k, { timeout: 120000 }).then(h => h.jsonValue());
   for (const k of ['spc', 'wpc', 'cpc']) {
     const name = k.toUpperCase() + ' outlooks draw';
     try {
@@ -117,7 +117,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const m = await marks('#olMap-' + k + ' .ol-stage');
       if (m && m.shields && !m.oldTags && !m.orange) ok(name, m.shields + ' interstate shields on My region'); else fail(name, JSON.stringify(m));
       // a shield must not swallow a tap meant for the outlook area under it
-      const through = await page.evaluate((k) => { var svg = document.querySelector('#olMap-' + k + ' .ol-stage svg.regmap-svg'), g = null; Array.prototype.forEach.call(svg.children, function (x) { var r = x.tagName.toLowerCase() === 'g' ? x.querySelector('rect') : null; if (!g && r && x.querySelector('text') && /fill:#(1C4FA1|F8FAFC)/i.test(r.getAttribute('style') || '')) g = x; });
+      const through = await page.evaluate((k) => { var svg = document.querySelector('#olMap-' + k + ' .ol-stage svg.regmap-svg:not(.hr-cells)'), g = null; Array.prototype.forEach.call(svg.children, function (x) { var r = x.tagName.toLowerCase() === 'g' ? x.querySelector('rect') : null; if (!g && r && x.querySelector('text') && /fill:#(1C4FA1|F8FAFC)/i.test(r.getAttribute('style') || '')) g = x; });
         if (!g) return 'no shield'; var b = g.getBoundingClientRect(); g.scrollIntoView({ block: 'center' }); b = g.getBoundingClientRect(); var hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return hit && g.contains(hit) ? 'the shield takes the tap' : ''; }, k);
       if (through) fail('A tap passes through a shield (' + k.toUpperCase() + ')', through); else ok('A tap passes through a shield (' + k.toUpperCase() + ')');
       if (k === 'wpc') { const s = await saved('OLMAP', '#olMap-wpc'); if (s) fail('Save image on an outlook map', s); else ok('Save image on an outlook map'); }
@@ -228,15 +228,15 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   phone.on('pageerror', e => errors.push('on a phone: ' + String(e && e.message || e)));
   const phoneReady = () => phone.waitForFunction(() => {
     var st = document.querySelector('#hrMap-radar .hr-stage'); if (!st || st.classList.contains('is-loading')) return false;
-    if (!st.querySelector('svg.regmap-svg') && /could not be loaded|needs a connection/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160);
-    return st.querySelectorAll('svg.regmap-svg').length >= 2;
+    if (!st.querySelector('svg.regmap-svg:not(.hr-cells)') && /could not be loaded|needs a connection/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160);
+    return st.querySelectorAll('svg.regmap-svg:not(.hr-cells)').length >= 2;
   }, null, { timeout: 120000 }).then(h => h.jsonValue());
   try {
     await phone.goto(link('radar'), { waitUntil: 'domcontentloaded' });
     const pr = await phoneReady();
     if (isDown(pr)) notLoaded('Radar on a phone', pr, 'the radar imagery source');
     else {
-      const shape = () => phone.evaluate(() => { var st = document.querySelector('#hrMap-radar .hr-stage'), sv = st.querySelectorAll('svg.regmap-svg'), r = st.getBoundingClientRect(); return { box: sv[sv.length - 1].getAttribute('viewBox'), w: Math.round(r.width), h: Math.round(r.height), half: HRMAP._state('radar').half }; });
+      const shape = () => phone.evaluate(() => { var st = document.querySelector('#hrMap-radar .hr-stage'), sv = st.querySelectorAll('svg.regmap-svg:not(.hr-cells)'), r = st.getBoundingClientRect(); return { box: sv[sv.length - 1].getAttribute('viewBox'), w: Math.round(r.width), h: Math.round(r.height), half: HRMAP._state('radar').half }; });
       const f0 = await shape();
       if (f0.box === '0 0 620 600' && f0.h > f0.w * 0.9) ok('Radar on a phone', 'the narrow frame, ' + f0.w + ' by ' + f0.h + ' px'); else fail('Radar on a phone', 'not the narrow frame: ' + JSON.stringify(f0));
       await phone.evaluate(() => { var b = document.querySelector('#hrMap-radar .hr-zoom [data-z="in"]'); if (b) b.click(); });
@@ -251,7 +251,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   // 9. on a phone: an outlook map opens in the narrow frame and saves a picture of that shape (v3.93.1)
   try {
     await phone.goto(link('wpc'), { waitUntil: 'domcontentloaded' }); await phone.reload({ waitUntil: 'domcontentloaded' });
-    const od = await phone.waitForFunction(() => { var st = document.querySelector('#olMap-wpc .ol-stage'); if (!st || st.classList.contains('is-loading')) return false; if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160); return !!st.querySelector('svg.regmap-svg'); }, null, { timeout: 120000 }).then(h => h.jsonValue());
+    const od = await phone.waitForFunction(() => { var st = document.querySelector('#olMap-wpc .ol-stage'); if (!st || st.classList.contains('is-loading')) return false; if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160); return !!st.querySelector('svg.regmap-svg:not(.hr-cells)'); }, null, { timeout: 120000 }).then(h => h.jsonValue());
     if (isDown(od)) notLoaded('Outlook map on a phone', od, 'the outlook source');
     else {
       const f = await phone.evaluate(() => { var st = document.querySelector('#olMap-wpc .ol-stage'), r = st.getBoundingClientRect(); return { box: st.querySelector('svg').getAttribute('viewBox'), w: Math.round(r.width), h: Math.round(r.height) }; });
@@ -375,6 +375,35 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       else notLoaded(name, r.body, 'the Iowa Environmental Mesonet');
     }
   } catch (e) { fail('Bufkit sounding', String(e.message || e).slice(0, 120)); }
+
+  // v3.117.0 to v3.127.0: the Iowa Environmental Mesonet's products. Each needs IEM; an answer that says it could not load is a skip.
+  const iem = async (name, sec, prep, sel, readyRe, badRe) => {
+    try {
+      await page.goto(link(sec), { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
+      if (prep) await page.evaluate(prep);
+      await page.waitForFunction(([s2, r]) => { const el = document.querySelector(s2); return el && new RegExp(r).test(el.innerText); }, [sel, readyRe.source], { timeout: 60000 }).catch(() => {});
+      const txt = await page.evaluate((s2) => { const el = document.querySelector(s2); return el ? el.innerText.replace(/\s+/g, ' ') : ''; }, sel);
+      if (readyRe.test(txt)) ok(name, txt.slice(0, 70)); else if (/could not be loaded|did not load/.test(txt)) notLoaded(name, txt, 'the Iowa Environmental Mesonet'); else fail(name, (txt || 'nothing drawn').slice(0, 120));
+    } catch (e) { fail(name, String(e.message || e).slice(0, 120)); }
+  };
+  await iem('Airports: TAF and station MOS', 'models', () => switchModelsTab('mos'), '#gs-panel-mos', /Airport forecast \(TAF\)[\s\S]*Highs and lows at/);
+  await iem('WPC heavy-rain discussions', 'wpc', () => { const b = [...document.querySelectorAll('#wpcNav button')].find(x => /Heavy-rain/.test(x.textContent)); if (b) b.click(); }, '#wpcMpd', /in effect|no mesoscale precipitation discussion/);
+  await iem('Flash flood guidance', 'wpc', () => { const b = [...document.querySelectorAll('#wpcNav button')].find(x => /Flood risk/.test(x.textContent)); if (b) b.click(); }, '#ffgBox', /In 1 hour|No flash flood guidance/);
+  await iem('Rain and temperature against normal, with the drought monitor', 'climate', null, '#iemreBox', /Last 30 days[\s\S]*US Drought Monitor/);
+  await iem('History at the place', 'climate', null, '#histBox', /Average, 2015/);
+  try {   // storm cells: the choice is on the Radar screen, and the layer or its note is there once the frame has drawn
+    await page.goto(link('radar'), { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#hrMap-radar .hr-layers', { timeout: 60000 }); await page.waitForTimeout(4000);
+    const c = await page.evaluate(() => ({ chip: !!document.querySelector('#hrMap-radar [data-c]'), note: (document.querySelector('#hrMap-radar .regmap-detail') || {}).textContent || '' }));
+    // v3.128.0: a tapped cell is ringed on the map, its pop-up says where it is, and Ask is told which one it is
+    const tap = await page.evaluate(() => { const g = document.querySelector('#hrMap-radar .hr-cells .hr-cell'); if (!g) return null; const b = (g.querySelector('circle:nth-of-type(2)') || g.querySelector('circle')).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+    if (tap) {
+      await page.mouse.click(tap[0], tap[1]); await page.waitForTimeout(800);
+      const t = await page.evaluate(() => ({ ring: [...document.querySelectorAll('#hrMap-radar .hr-cells circle')].some(x => /dasharray/.test(x.getAttribute('style') || '')), pop: ((document.querySelector('#hrMap-radar .map-pop') || {}).innerText || ''), ask: typeof HRMAP !== 'undefined' && HRMAP.cellsDescribe ? HRMAP.cellsDescribe() : '' }));
+      if (t.ring && / mi [NSEW]{1,3} of /.test(t.pop) && /THE CELL THE USER TAPPED/.test(t.ask)) ok('A tapped storm cell is marked and named for Ask', (t.ask.match(/TAPPED[^:]*: ([^;]*)/) || [, ''])[1].slice(0, 70));
+      else fail('A tapped storm cell is marked and named for Ask', 'ring ' + t.ring + ', place in pop-up ' + / mi [NSEW]{1,3} of /.test(t.pop) + ', Ask told ' + /TAPPED/.test(t.ask));
+    }
+    if (!c.chip) fail('Storm cells on the radar', 'no Storm cells choice'); else if (/Storm cells: /.test(c.note)) ok('Storm cells on the radar', c.note.replace(/^.*Storm cells: /, '').slice(0, 60)); else if (/Storm cells did not load/.test(c.note)) skip('Storm cells on the radar', 'the Iowa Environmental Mesonet did not answer'); else fail('Storm cells on the radar', 'no storm-cell note under the map');
+  } catch (e) { fail('Storm cells on the radar', String(e.message || e).slice(0, 120)); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
