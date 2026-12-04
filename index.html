@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.122.0">
+<link rel="stylesheet" href="/app.css?v=3.123.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1660,6 +1660,8 @@
         <div id="cliContainer">
           <div class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Loading CLI product...</div>
         </div>
+        <h2 class="section-label" style="margin-top:24px;">This place against normal</h2>
+        <div id="iemreBox"></div><!-- v3.123.0: filled by IEMX in app.js -->
         <h2 class="section-label" style="margin-top:24px;">Yesterday in detail</h2>
         <div id="climateContainer">
           <div class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Loading climate data...</div>
@@ -2021,6 +2023,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.122.0" defer></script>
+<script src="/app.js?v=3.123.0" defer></script>
 </body>
 </html>

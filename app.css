@@ -3466,3 +3466,10 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 
 /* v3.122.0: flash flood guidance */
 .ffg-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2) var(--s4); }
+
+/* v3.123.0: rain and temperature against normal */
+.ire-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s3) var(--s5); }
+.ire-dry { color: #FBBF24; } .ire-wet { color: #4ADE80; } .ire-warm { color: #FCA5A5; } .ire-cool { color: #93C5FD; }
+.ire-chart { width: 100%; height: auto; display: block; margin-top: var(--s3); }
+.ire-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: var(--s3); font-size: var(--fs-micro); color: var(--text-3); }
+.ire-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }

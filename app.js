@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.122.0';
+var APP_VERSION = '3.123.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23390,8 +23390,78 @@ var IEMX = (function () {
       '<div class="source-note">The rain it would take to start flash flooding here, from the NWS River Forecast Centers’ Flash Flood Guidance (a 5 km grid, through the Iowa Environmental Mesonet). It drops after heavy rain has soaked the ground. Rain forecast: the NWS gridpoint forecast in 6-hour blocks.</div></div>';
   }
 
+
+  /* ════ rain and temperature against normal (v3.123.0) ════
+     The last 90 days at the place itself, not at a station: IEM's daily reanalysis (IEMRE, api/1/iemre/multiday.json), a
+     gridded estimate at about 8 km built from the stations and radar, with rain from MRMS (radar and gauges) where it has it
+     and the 1991-2020 daily normals for the same grid square. It answers one calendar year at a time, so a span across New
+     Year is asked for in two parts. Kept an hour. */
+  var IRE = { key: '', d: null, at: 0, seq: 0 };
+  function ymd(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); }
+  function ireGet(days) {
+    // the place's own yesterday, the last day that is over there
+    var today = new Date().toLocaleDateString('en-CA', locTimezone ? { timeZone: locTimezone } : {}), end = Date.parse(today + 'T12:00:00Z') - 864e5;
+    var la = (+currentLat).toFixed(3), lo = (+currentLon).toFixed(3), start = end - (days - 1) * 864e5, parts = [];
+    var y0 = new Date(start).getUTCFullYear(), y1 = new Date(end).getUTCFullYear();
+    for (var y = y0; y <= y1; y++) parts.push([y === y0 ? ymd(start) : y + '-01-01', y === y1 ? ymd(end) : y + '-12-31']);
+    return Promise.all(parts.map(function (pr) { return getJ(API + '/iemre/multiday.json?lat=' + la + '&lon=' + lo + '&sdate=' + pr[0] + '&edate=' + pr[1]); })).then(function (res) {
+      var out = []; res.forEach(function (j) { ((j && j.data) || []).forEach(function (r) { out.push(r); }); });
+      return out.map(function (r) { var p = r.mrms_precip_in != null ? r.mrms_precip_in : r.daily_precip_in; return { d: r.date, t: Date.parse(r.date + 'T12:00:00Z'), hi: r.daily_high_f, lo: r.daily_low_f, nhi: r.climate_daily_high_f, nlo: r.climate_daily_low_f, p: p, np: r.climate_daily_precip_in }; })
+        .filter(function (r) { return isFinite(r.t); }).sort(function (a, b) { return a.t - b.t; });
+    });
+  }
+  function ireLoad() {
+    var box = $('iemreBox'); if (!box) return;
+    if (!locKey()) { box.innerHTML = ''; return; }
+    var k = locKey(), my = ++IRE.seq;
+    if (IRE.key === k && IRE.d && Date.now() - IRE.at < 3600e3) { ireRender(); return; }
+    IRE.key = k; IRE.d = null; busy(box, 'Loading the last 90 days…');
+    ireGet(90).then(function (rows) { if (my !== IRE.seq) return; IRE.d = rows; IRE.at = Date.now(); ireRender(); }).catch(function (e) { if (my === IRE.seq) fail(box, 'The last 90 days', e, 'iemre'); });
+  }
+  function ireSum(rows, f) { var a = 0, n = 0; rows.forEach(function (r) { var v = f(r); if (v != null && isFinite(v)) { a += v; n++; } }); return n ? { s: a, n: n } : null; }
+  function ireRain(rows) { var p = ireSum(rows, function (r) { return r.p; }), np = ireSum(rows, function (r) { return r.np; }); return p && np ? { p: p.s, np: np.s, n: p.n } : null; }
+  function ireTemp(rows) { var h = ireSum(rows, function (r) { return r.hi; }), l = ireSum(rows, function (r) { return r.lo; }), nh = ireSum(rows, function (r) { return r.hi != null ? r.nhi : null; }), nl = ireSum(rows, function (r) { return r.lo != null ? r.nlo : null; });
+    return h && l && nh && nl ? { hi: h.s / h.n, lo: l.s / l.n, dhi: h.s / h.n - nh.s / nh.n, dlo: l.s / l.n - nl.s / nl.n } : null; }
+  function sgn(v) { var r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '±') + Math.abs(r) + '°'; }
+  function ireRender() {
+    var box = $('iemreBox'), rows = IRE.d; if (!box || !rows) return;
+    if (!rows.length) { box.innerHTML = '<div class="card state-load">The reanalysis has no days for this place. It covers the lower 48 states.</div>'; return; }
+    var last = rows[rows.length - 1], mStart = last.d.slice(0, 8) + '01', month = rows.filter(function (r) { return r.d >= mStart; });
+    var span = function (n) { return rows.slice(-n); }, mname = new Date(last.t).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+    var rainRow = function (lab, rr) { var x = ireRain(rr); if (!x) return ''; var pc = x.np > 0 ? Math.round(x.p / x.np * 100) : null;
+      return '<tr><th scope="row" class="rg-l">' + esc(lab) + '</th><td>' + x.p.toFixed(2) + ' in</td><td>' + x.np.toFixed(2) + ' in</td><td class="' + (pc == null ? '' : pc < 70 ? 'ire-dry' : pc > 130 ? 'ire-wet' : '') + '">' + (pc == null ? '–' : pc + '%') + '</td></tr>'; };
+    var tempRow = function (lab, rr) { var x = ireTemp(rr); if (!x) return ''; return '<tr><th scope="row" class="rg-l">' + esc(lab) + '</th><td>' + Math.round(x.hi) + '° <span class="' + (x.dhi > 0 ? 'ire-warm' : 'ire-cool') + '">' + sgn(x.dhi) + '</span></td><td>' + Math.round(x.lo) + '° <span class="' + (x.dlo > 0 ? 'ire-warm' : 'ire-cool') + '">' + sgn(x.dlo) + '</span></td></tr>'; };
+    box.innerHTML = '<div class="card"><div class="panel-title">Rain and temperature against normal <span class="dim">· ' + esc(placeName()) + ', through ' + esc(new Date(last.t).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</span></div>' +
+      '<div class="ire-cols"><div><div class="snd-sub">Rain and melted snow</div><table class="regmap-grid"><thead><tr><th class="rg-l"></th><th>Fell</th><th>Normal</th><th>Of normal</th></tr></thead><tbody>' +
+        rainRow(mname + ' so far', month) + rainRow('Last 30 days', span(30)) + rainRow('Last 60 days', span(60)) + rainRow('Last 90 days', span(90)) + '</tbody></table></div>' +
+      '<div><div class="snd-sub">Average high and low, and against normal</div><table class="regmap-grid"><thead><tr><th class="rg-l"></th><th>High</th><th>Low</th></tr></thead><tbody>' +
+        tempRow(mname + ' so far', month) + tempRow('Last 7 days', span(7)) + tempRow('Last 30 days', span(30)) + tempRow('Last 90 days', span(90)) + '</tbody></table></div></div>' +
+      ireChart(rows) +
+      '<div class="source-note">An estimate for the place itself, not a station reading: the Iowa Environmental Mesonet’s daily reanalysis (IEMRE, about 8 km squares), with rain from MRMS radar and gauges, against 1991–2020 normals for the same square. Days run 24 hours to midnight; yesterday is the latest.</div></div>';
+  }
+  function ireChart(rows) {   // 90 days: highs and lows as a bar for each day over the normal band, rain as bars below
+    var W = 900, H = 230, pl = 34, pr = 8, top = 10, th = 140, rb = 188, rh = 34, n = rows.length, bw = (W - pl - pr) / n;
+    var ts = []; rows.forEach(function (r) { [r.hi, r.lo, r.nhi, r.nlo].forEach(function (v) { if (v != null && isFinite(v)) ts.push(v); }); });
+    if (ts.length < 4) return '';
+    var t0 = Math.floor(Math.min.apply(null, ts) / 10) * 10, t1 = Math.ceil(Math.max.apply(null, ts) / 10) * 10, y = function (v) { return top + (t1 - v) / (t1 - t0) * th; };
+    var pmax = Math.max(0.5, Math.max.apply(null, rows.map(function (r) { return r.p || 0; }))), o = [];
+    o.push('<svg class="ire-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Daily highs and lows against normal, and daily rain, for the last ' + n + ' days">');
+    for (var g = t0; g <= t1; g += 10) o.push('<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(g).toFixed(1) + '" y2="' + y(g).toFixed(1) + '" style="stroke:rgba(255,255,255,0.07)"></line><text x="' + (pl - 6) + '" y="' + (y(g) + 4).toFixed(1) + '" style="fill:#7C8597;font:500 10px Inter,system-ui,sans-serif;text-anchor:end">' + g + '°</text>');
+    var band = 'M' + rows.map(function (r, i) { return (pl + (i + 0.5) * bw).toFixed(1) + ',' + y(r.nhi).toFixed(1); }).join('L') + 'L' + rows.slice().reverse().map(function (r, i) { return (pl + (n - i - 0.5) * bw).toFixed(1) + ',' + y(r.nlo).toFixed(1); }).join('L') + 'Z';
+    if (rows.every(function (r) { return r.nhi != null && r.nlo != null; })) o.push('<path d="' + band + '" style="fill:rgba(148,163,184,0.16)"></path>');
+    rows.forEach(function (r, i) {
+      var x = pl + i * bw + bw * 0.18, w = Math.max(1, bw * 0.64);
+      if (r.hi != null && r.lo != null) { var warm = r.nhi != null && (r.hi + r.lo) / 2 > (r.nhi + r.nlo) / 2; o.push('<rect x="' + x.toFixed(1) + '" y="' + y(r.hi).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(1, y(r.lo) - y(r.hi)).toFixed(1) + '" rx="1" style="fill:' + (warm ? '#F87171' : '#60A5FA') + ';fill-opacity:0.85"></rect>'); }
+      if (r.p > 0.004) { var hgt = Math.max(1.5, r.p / pmax * rh); o.push('<rect x="' + x.toFixed(1) + '" y="' + (rb + rh - hgt).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + hgt.toFixed(1) + '" style="fill:#4ADE80"><title>' + esc(r.d + ': ' + r.p.toFixed(2) + ' in') + '</title></rect>'); }
+      if (r.d.slice(8) === '01') o.push('<line x1="' + (pl + i * bw).toFixed(1) + '" x2="' + (pl + i * bw).toFixed(1) + '" y1="' + top + '" y2="' + (rb + rh) + '" style="stroke:rgba(255,255,255,0.18);stroke-dasharray:2 3"></line><text x="' + (pl + i * bw + 3).toFixed(1) + '" y="' + (top + th + 14) + '" style="fill:#A9B2C3;font:600 10.5px Inter,system-ui,sans-serif">' + new Date(r.t).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }) + '</text>');
+    });
+    o.push('<text x="' + (pl - 6) + '" y="' + (rb + 10) + '" style="fill:#7C8597;font:500 10px Inter,system-ui,sans-serif;text-anchor:end">' + pmax.toFixed(1) + '"</text><line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + (rb + rh) + '" y2="' + (rb + rh) + '" style="stroke:rgba(255,255,255,0.18)"></line></svg>');
+    return '<div class="ire-key"><span><i style="background:#F87171"></i>Warmer than normal</span><span><i style="background:#60A5FA"></i>Colder</span><span><i style="background:rgba(148,163,184,0.4)"></i>Normal high to low</span><span><i style="background:#4ADE80"></i>Rain, daily</span></div>' + o.join('');
+  }
+
   function init() {
     var mb = $('mosBox'); if (mb) mb.addEventListener('click', mosClick);
+    var ib = $('iemreBox'); if (ib) ib.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-iemx-retry="iemre"]')) { IRE.key = ''; ireLoad(); } });
     var fb = $('ffgBox'); if (fb) fb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-iemx-retry="ffg"]')) { FFG.key = ''; ffgLoad(); } });
     var tb = $('tafBox'); if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
       if (b.hasAttribute('data-taf-st')) { TAF.st = b.getAttribute('data-taf-st'); tafLoad(); } else if (b.getAttribute('data-iemx-retry') === 'taf') { TAF.near = null; TAF.ov = null; tafLoad(); } });
@@ -23401,6 +23471,7 @@ var IEMX = (function () {
   /* called each time a section is shown (showSection), with the location it is loaded for */
   function section(name) {
     if (name === 'models') { var on = document.querySelector('#modelsSubNav .gs-sub-btn.active'); if (on && on.getAttribute('data-mtab') === 'mos') { tafLoad(); mosLoad(); } }
+    if (name === 'climate') ireLoad();   // v3.123.0
     if (name === 'wpc') { var mp = $('wpc-mpd'), er = $('wpc-ero'); if (mp && !mp.classList.contains('hidden')) mpdLoad(); if (er && !er.classList.contains('hidden')) ffgLoad(); }
   }
   return { section: section, mos: function (f) { tafLoad(); mosLoad(f); }, mpd: mpdLoad, ffg: ffgLoad, airports: airports, getJ: getJ, utc: utc, when: when, away: away, dirOf: dirOf };
