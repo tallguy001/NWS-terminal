@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.130.0';
+var APP_VERSION = '3.131.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10080,6 +10080,10 @@ var CAMS = (function () {
     { id: 'sky-4312', title: 'Egg Harbor, Green Bay view', town: 'Egg Harbor, WI', lat: 45.04638, lon: -87.29705, eid: 4312,
       page: 'https://www.skylinewebcams.com/en/webcam/united-states/wisconsin/egg-harbor/green-bay.html',
       alt: '\u3010LIVE\u3011 Webcam Egg Harbor - Wisconsin | SkylineWebcams' },
+    // v3.131.0: "View over the Lake of Ephraim", the village's harbour on Green Bay, Door County. Position: Ephraim, WI (Open-Meteo geocoder, 4 Dec 2026).
+    { id: 'sky-4610', title: 'Ephraim, Green Bay harbor view', town: 'Ephraim, WI', lat: 45.15638, lon: -87.16817, eid: 4610,
+      page: 'https://www.skylinewebcams.com/en/webcam/united-states/wisconsin/ephraim/ephraim.html',
+      alt: '\u3010LIVE\u3011 Webcam Ephraim - Wisconsin | SkylineWebcams' },
     // v3.114.0. Positions (3 Dec 2026): Venetian Marina and the Empire State Building, OpenStreetMap; "Miami" looks over Sunny Isles
     // and Aventura, so it is placed at Sunny Isles Beach (Open-Meteo geocoder).
     { id: 'sky-5615', title: 'Venetian Marina and Biscayne Bay', town: 'Miami, FL', lat: 25.79200, lon: -80.18489, eid: 5615,
