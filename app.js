@@ -7389,7 +7389,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.126.0';
+var APP_VERSION = '3.127.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11208,7 +11208,7 @@ var REGMAP = (function () {
      matters for telling it from its neighbour, it rides along as a short tag: [id, name, tag]. */
   var MODES = [
     { id: 'now', label: 'Current', note: 'Observed now and over the last day', tag: 'Observed', color: '#A5D4F4', groups: [
-      ['Temperature', [['temp', 'Temperature'], ['feels', 'Feels like', 'Wind chill'], ['dew', 'Dew point'], ['chg24', '24-hour change'], ['hilo', 'High and low today']]],
+      ['Temperature', [['temp', 'Temperature'], ['allobs', 'Every station', 'All networks'], ['feels', 'Feels like', 'Wind chill'], ['dew', 'Dew point'], ['chg24', '24-hour change'], ['hilo', 'High and low today']]],
       ['Wind', [['wind', 'Wind'], ['gust', 'Peak gust'], ['pres', 'Pressure'], ['sfcmap', 'Surface map']]],
       ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
       ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['rwis', 'Road sensors', 'State DOTs'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
@@ -12310,6 +12310,53 @@ var REGMAP = (function () {
              sub2: 'each dot is a sensor in the road, coloured by the surface it reports, with the pavement temperature (°F, the coldest of its sensors) where the state sends one. Tap a dot for its report' + (inView.length && !withT ? '. Stations here send the surface state only' : ''),
              empty: inView.length ? null : 'No road weather stations in this view. ' + (Object.keys(states).length ? '' : 'Not every state shares its stations.') };
   }
+
+  /* ════ every station (v3.127.0) ════
+     Current → Temperature → Every station: the temperature at every station the Iowa Environmental Mesonet collects for the
+     states in view, not just the airports: state and agency automated networks (DCP), road weather stations, the soil
+     climate (SCAN) and climate reference (USCRN) networks, state mesonets and the airports (api/1/currents.geojson, one
+     request a state, free, no key, kept 10 minutes; at most the six states nearest the middle of the frame). Reports older
+     than two hours are left off. Dots are coloured by network; a tap opens the station's report, with soil temperatures where
+     the station has them. */
+  var NETS = [[/_ASOS$|^AWOS$|_AWOS$/, 'Airport (ASOS/AWOS)', '#E6EAF2'], [/_RWIS$/, 'Road weather station', '#FB923C'], [/_DCP$/, 'Agency automated (DCP)', '#4ADE80'], [/^SCAN$|ISUSM|_SM$/, 'Soil climate', '#C084FC'],
+              [/^USCRN$/, 'Climate reference (USCRN)', '#F472B6'], [/COOP/, 'Cooperative observer', '#FACC15'], [/./, 'Mesonet and other', '#7DD3FC']];
+  function netOf(n) { n = String(n || ''); for (var i = 0; i < NETS.length; i++) if (NETS[i][0].test(n)) return NETS[i]; return NETS[NETS.length - 1]; }
+  function loadAllObs(W, H) {
+    var b = projector(W, H).bbox, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, states = [];
+    geo.states.forEach(function (s) { if (inBox(s, b) && FIPS[s.id]) states.push({ st: FIPS[s.id], d: Math.hypot((s.b[0] + s.b[2]) / 2 - cx, (s.b[1] + s.b[3]) / 2 - cy) }); });
+    states.sort(function (a, c) { return a.d - c.d; }); var want = states.slice(0, 6).map(function (x) { return x.st; });
+    D.allobsWant = { states: want, skipped: Math.max(0, states.length - 6) };
+    D.allobs = D.allobs || {};
+    return Promise.all(want.map(function (st) {
+      var c = D.allobs[st]; if (c && Date.now() - c.at < 10 * 6e4) return null;
+      return fetch('https://mesonet.agron.iastate.edu/api/1/currents.geojson?state=' + st + '&minutes=120').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+        D.allobs[st] = { at: Date.now(), list: ((j && j.features) || []).map(function (f) { var q = f.properties || {}, g = f.geometry && f.geometry.coordinates; return g && q.tmpf != null && isFinite(+q.tmpf) ? { q: q, lon: +g[0], lat: +g[1] } : null; }).filter(Boolean) };
+      }, function (e) { D.allobs[st] = { at: Date.now() - 9 * 6e4, list: null, err: (e && e.message) || 'no answer' }; });
+    }));
+  }
+  function allObsLayer() {
+    var T = 'Temperature, every station', W0 = D.allobsWant || { states: [] }, all = [], miss = [];
+    W0.states.forEach(function (st) { var c = D.allobs && D.allobs[st]; if (c && c.list) all = all.concat(c.list); else miss.push(st); });
+    if (!all.length) return { title: T, pts: refNames(), subText: 'Every network the Iowa Environmental Mesonet collects', empty: miss.length ? 'The stations did not load (' + miss.join(', ') + ').' : 'No stations in view.' };
+    var pj = projector(frame.W, frame.H), now = Date.now(), used = {}, cnt = {}, mph = function (kt) { return Math.round(kt * 1.15078); };
+    var inView = all.filter(function (c) { var q = pj(c.lon, c.lat), t = Date.parse(String(c.q.utc_valid || '').replace(' ', 'T') + (/Z$/.test(c.q.utc_valid || '') ? '' : 'Z')); c.t = t; return q[0] > 8 && q[0] < frame.W - 8 && q[1] > 8 && q[1] < frame.H - 8 && isFinite(t) && now - t < 2 * 3600e3; });
+    var syms = inView.map(function (c) {
+      var q = c.q, net = netOf(q.network), soil = [[q.c1tmpf, '2 in'], [q.c2tmpf, '4 in'], [q.c3tmpf, '8 in'], [q.c4tmpf, '20 in'], [q.c5tmpf, '40 in']].filter(function (x) { return x[0] != null && isFinite(+x[0]); });
+      used[net[1]] = net; cnt[net[1]] = (cnt[net[1]] || 0) + 1;
+      var det = '<div class="rg-head"><b>' + esc(titleish(q.name || q.station)) + '</b> <span class="regmap-id">' + esc(q.station) + '</span></div><div class="rg-cap">' + esc(net[1]) + ' · ' + esc((q.county ? q.county + ' County, ' : '') + (q.state || '')) + ' · ' + esc(clock(c.t)) + '</div>' +
+        kv([['Temperature', '<b>' + R(q.tmpf) + '°F</b>'], q.dwpf != null ? ['Dew point', R(q.dwpf) + '°F'] : null, q.max_tmpf != null && q.min_tmpf != null ? ['High and low today', R(q.max_tmpf) + '° / ' + R(q.min_tmpf) + '°'] : null,
+            q.sknt != null ? ['Wind', (q.sknt < 1 ? 'calm' : DIRS[R((q.drct || 0) / 22.5) % 16] + ' ' + mph(q.sknt) + ' mph') + (q.gust ? ', gusts ' + mph(q.gust) : '')] : null,
+            q.snowd != null ? ['Snow depth', q.snowd + ' in'] : null].concat(soil.length ? [['Soil', soil.map(function (x) { return R(x[0]) + '° at ' + x[1]; }).join(', ')]] : [])) +
+        '<div class="rg-note">From the ' + esc(q.network) + ' network, as collected by the Iowa Environmental Mesonet. Networks other than the airports are sited and checked to their own standards.</div>';
+      return { lat: c.lat, lon: c.lon, letter: String(R(q.tmpf)), color: net[2], r: 12, label: '', rank: NETS.indexOf(net) === 0 ? 1 : 0, aria: titleish(q.name || q.station) + ': ' + R(q.tmpf) + ' degrees, ' + net[1], detail: det };
+    });
+    var order = NETS.map(function (x) { return x[1]; });
+    return { title: T, pts: refNames(), symbols: syms, legendCat: order.filter(function (n) { return used[n]; }).map(function (n) { return [used[n][2], n]; }),
+             subText: 'Every network IEM collects · ' + inView.length + ' stations in view' + (cnt['Airport (ASOS/AWOS)'] ? ', ' + (inView.length - cnt['Airport (ASOS/AWOS)']) + ' of them not airports' : '') + (miss.length ? ' · did not load: ' + miss.join(', ') : '') + (W0.skipped ? ' · ' + W0.skipped + ' more states in view not asked for' : ''),
+             sub2: 'the latest temperature (°F) at every station reporting in the last two hours, coloured by network. Tap a dot for its report',
+             empty: inView.length ? null : 'No station has reported in the last two hours in this view.' };
+  }
+  function titleish(s) { s = String(s || ''); return s === s.toUpperCase() ? s.toLowerCase().replace(/\b([a-z])/g, function (m) { return m.toUpperCase(); }).replace(/\b(Dnr|Wi|Us|Sh|Ih|Cth|Usgs|Nws)\b/g, function (m) { return m.toUpperCase(); }) : s; }
   /* v3.89.0: road cameras, from every state DOT the Webcams screen reads (and WisDOT where the server has its key) */
   function camsKey(b) { return 'cams:' + b.map(function (v) { return v.toFixed(2); }).join(','); }
   function loadCams(W, H) {
@@ -13257,6 +13304,7 @@ var REGMAP = (function () {
     snowgnd: { label: 'Snow on the ground', needs: 'snowgnd', build: function () { return snowGndLayer(); } },
     roads: { label: 'Road conditions', needs: 'roads', build: function () { return roadsLayer(); } },
     rwis: { label: 'Road sensors', needs: 'rwis', build: function () { return rwisLayer(); } },   // v3.119.0
+    allobs: { label: 'Every station', needs: 'allobs', build: function () { return allObsLayer(); } },   // v3.127.0
     cams: { label: 'Road cameras', needs: 'cams', build: function () { return camsLayer(); } },   // v3.89.0
     feels: { label: 'Feels like', slider: true, build: function () {   // v3.71.0: wind chill when it is cold, heat index when it is hot
       var v = obsLayer('Feels like (wind chill or heat index)', function (o, r) {
@@ -13798,7 +13846,7 @@ var REGMAP = (function () {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
     var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
       n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
-      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
+      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : Promise.resolve();
     return Promise.all([p, back]);
