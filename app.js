@@ -7390,7 +7390,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.132.1';
+var APP_VERSION = '3.133.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23837,7 +23837,7 @@ var WARNG = (function () {
   var EV = {}; EVS.forEach(function (e) { EV[e[0]] = e; });
   var CW = 1280, CH = 960, MT = 112, MB = 800, MH = MB - MT, TTL = 2 * 60000, REDRAW = 4 * 60000, FIRST = 12, R_KM = 230;
   var FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-  var S = { at: 0, list: null, err: '', pend: null, filt: lsGet('wg_filt', 'all'), all: false, prod: {}, node: null, figs: {}, io: null, busy: {} };
+  var S = { at: 0, list: null, err: '', pend: null, filt: lsGet('wg_filt', 'all'), all: false, prod: {}, node: null, figs: {}, io: null, busy: {}, spot: {} };
   var TZ = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8, HST: -10, HDT: -9, AST: -4, ADT: -3, CHST: 10, SST: -11 };
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -24078,6 +24078,58 @@ var WARNG = (function () {
     }).catch(function () {}).then(function () { delete S.busy[w.key]; fig.classList.remove('is-loading'); });
   }
 
+  /* ---- v3.133.0: the place a warning opens. The biggest town inside the warning (the gazetteer, by population); else where the
+     warning puts the storm, if that is inside it; else the spot inside the area nearest its middle. It loads by its coordinates,
+     as the start page loads its towns, so the page is a point the warning covers and shows the warning in its alerts. ---- */
+  function inRing(r, lo, la) { var c = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var a = r[i], b = r[j]; if ((a[1] > la) !== (b[1] > la) && lo < (b[0] - a[0]) * (la - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  function inside(w, lo, la) { return w.rings.some(function (r) { return inRing(r, lo, la); }); }
+  /* The town's state: the warning's own, when it covers one state; else that of the warned county the town sits in. */
+  function stateOf(w, geo, lo, la) {
+    var areas = String(w.area).split(/;\s*/).map(function (x) { var m = x.match(/^(.+),\s*([A-Z]{2})$/); return m ? [m[1].trim().toLowerCase(), m[2]] : null; }).filter(Boolean), sts = {};
+    areas.forEach(function (a) { sts[a[1]] = 1; });
+    var k = Object.keys(sts); if (k.length === 1) return k[0]; if (!geo || !k.length) return '';
+    var c = geo.counties.filter(function (c) {
+      if (lo < c.b[0] || lo > c.b[2] || la < c.b[1] || la > c.b[3]) return false;
+      var n = false; c.rings.forEach(function (ring) { var pts = []; ring.forEach(function (ai) { var a = geo.arcs[ai < 0 ? ~ai : ai].pts, m = a.length / 2; for (var i = 0; i < m; i++) { var j = ai < 0 ? m - 1 - i : i; pts.push([a[j * 2], a[j * 2 + 1]]); } }); if (inRing(pts, lo, la)) n = !n; });
+      return n;
+    })[0];
+    var hit = c ? areas.filter(function (a) { return a[0] === c.name.toLowerCase(); }) : [];
+    return hit.length === 1 ? hit[0][1] : '';
+  }
+  function spot(w, g, geo) {
+    var best = null, q = function (la, lo) { return la.toFixed(3) + ', ' + lo.toFixed(3); };
+    ((g && g.places) || []).forEach(function (c) {
+      if (c[1] < w.b[1] || c[1] > w.b[3] || c[2] < w.b[0] || c[2] > w.b[2] || /\/| - /.test(c[0]) || (best && !(c[3] > best[3]))) return;
+      if (inside(w, c[2], c[1])) best = c;
+    });
+    if (best) { var st = stateOf(w, geo, best[2], best[1]); return { q: q(best[1], best[2]), label: best[0] + (st ? ', ' + st : ''), town: true }; }
+    var pt = w.mot ? w.mot.pts.filter(function (m) { return inside(w, m[0], m[1]); })[0] : null, what = 'where the storm is';
+    if (!pt) {
+      what = 'the middle of the warning';
+      var cx = (w.b[0] + w.b[2]) / 2, cy = (w.b[1] + w.b[3]) / 2, d0 = Infinity;
+      for (var i = 0; i <= 16; i++) for (var j = 0; j <= 16; j++) {
+        var lo = w.b[0] + (w.b[2] - w.b[0]) * i / 16, la = w.b[1] + (w.b[3] - w.b[1]) * j / 16, d = (lo - cx) * (lo - cx) + (la - cy) * (la - cy);
+        if (d < d0 && inside(w, lo, la)) { d0 = d; pt = [lo, la]; }
+      }
+      if (!pt) pt = [cx, cy];
+    }
+    var near = null, dn = 30;   // no town inside: the nearest one within 30 km says where the spot is
+    ((g && g.places) || []).forEach(function (c) { if (Math.abs(c[1] - pt[1]) > 0.4 || Math.abs(c[2] - pt[0]) > 0.5 || /\/| - /.test(c[0]) || !(c[3] >= 0.4)) return; var d = km(pt[1], pt[0], c[1], c[2]); if (d < dn) { dn = d; near = c; } });
+    if (near) { var ns = stateOf(w, geo, near[2], near[1]); what += ', near ' + near[0] + (ns ? ', ' + ns : ''); }
+    return { q: q(pt[1], pt[0]), label: what, town: false };
+  }
+  function where(w) {
+    var k = w.key + '@' + w.sent; if (S.spot[k]) return Promise.resolve(S.spot[k]);
+    return base().then(function (b) { return (S.spot[k] = spot(w, b[2], b[0])); }, function () { return spot(w, null, null); });
+  }
+  function openLabel(p) { return 'Open ' + p.label; }
+  function openPlace(w) {
+    where(w).then(function (p) {
+      var inp = document.getElementById('locationInput'); if (!inp || typeof doFetch !== 'function') return;
+      inp.value = p.q; if (typeof STORMZ !== 'undefined') STORMZ.off(); doFetch();
+    });
+  }
+
   /* ---- the Storm Zone section ---- */
   function caption(w) {
     return w.ev + ' for ' + w.area + (w.end ? ' until ' + hm(w.end, w.z) : '') + '. ' + w.tags.map(function (t) { return t[0].charAt(0) + t[0].slice(1).toLowerCase(); }).join('. ') + (w.tags.length ? '. ' : '') +
@@ -24090,10 +24142,15 @@ var WARNG = (function () {
       '<figcaption class="wg-cap"><i style="background:' + w.col + '"></i><span>' + esc(caption(w)) + '</span></figcaption>' +
       '<div class="wg-btns"><span class="cpc-nav" role="group" aria-label="Radar">' +
         (site0 ? '<button type="button" class="cpc-nav-btn' + (prod === 'ref' ? ' active' : '') + '" data-wgr="ref" aria-pressed="' + (prod === 'ref') + '">Reflectivity</button><button type="button" class="cpc-nav-btn' + (prod === 'vel' ? ' active' : '') + '" data-wgr="vel" aria-pressed="' + (prod === 'vel') + '">Velocity</button>' : '<span class="rg-note">National mosaic (no radar within ' + R_KM + ' km)</span>') +
-      '</span><button type="button" class="gs-refresh-btn" data-wgs="1">Save image</button></div>' +
+      '</span><span class="wg-acts"><button type="button" class="gs-refresh-btn wg-open" data-wgo="1">Open this area</button><button type="button" class="gs-refresh-btn" data-wgs="1">Save image</button></span></div>' +
       '<div class="rg-note wg-rad"></div>' +
       '<details class="wg-txt"><summary>Warning text</summary><pre>' + esc((w.desc + (w.instr ? '\n\n' + w.instr : '')).trim()) + '</pre></details>';
     if (!site0) S.prod[w.key] = 'mrms';
+    where(w).then(function (p) {   // the button and the picture say where a tap goes
+      var b = f.querySelector('[data-wgo]'), cv = f.querySelector('canvas'), t = openLabel(p);
+      if (b) { b.textContent = t + ' \u2192'; b.title = t + ' (' + p.q + ')'; }
+      if (cv) cv.title = 'Tap to ' + t.charAt(0).toLowerCase() + t.slice(1);
+    });
     return f;
   }
   function shown() { return (S.list || []).filter(function (w) { return S.filt === 'all' || w.ev === S.filt; }); }
@@ -24136,7 +24193,8 @@ var WARNG = (function () {
       f.querySelectorAll('[data-wgr]').forEach(function (x) { var on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', String(on)); });
       paint(f, w); return;
     }
-    if ((b = t.closest('[data-wgs]')) && w) save(f, w);
+    if ((b = t.closest('[data-wgs]')) && w) { save(f, w); return; }
+    if (w && (t.closest('[data-wgo]') || t.closest('canvas.wg-cv'))) openPlace(w);   // v3.133.0: the button, or the picture itself
   }
   function save(f, w) {
     var cv = f.querySelector('canvas'); if (!cv || !f.getAttribute('data-drawn')) return;
@@ -24170,5 +24228,5 @@ var WARNG = (function () {
     if (!S.list) return '';
     return S.list.length ? S.list.length + ' severe warning' + (S.list.length > 1 ? 's' : '') + ' in force nationwide: ' + S.list.slice(0, 20).map(caption).join(' ') : 'No tornado, extreme wind, severe thunderstorm, snow squall or flash flood warnings are in force.';
   }
-  return { mount: mount, load: load, describe: describe, _S: S, _parse: parse, _view: view, _draw: draw, _base: base };
+  return { mount: mount, load: load, describe: describe, _S: S, _parse: parse, _view: view, _draw: draw, _base: base, _spot: spot, _where: where, _inside: inside };
 })();

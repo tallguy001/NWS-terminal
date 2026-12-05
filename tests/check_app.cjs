@@ -469,6 +469,40 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.evaluate(() => { const h = document.getElementById('wgTest'); if (h) h.remove(); });
   } catch (e) { fail('Warning graphics in the Storm Zone', String(e.message || e).slice(0, 120)); }
 
+  // v3.133.0: a warning opens its area's page: the biggest town inside it, else a spot inside it, loaded by its coordinates.
+  try {
+    const W = await page.evaluate(async () => {
+      const mk = (id, ring, area, vtec, mot) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] },
+        properties: { id, event: 'Tornado Warning', messageType: 'Alert', sent: '2026-12-04T16:20:00-05:00', ends: '2099-12-04T16:45:00-05:00', senderName: 'NWS Test', areaDesc: area,
+          description: 'At 405 PM EST, a test.', parameters: { VTEC: [vtec], tornadoDetection: ['RADAR INDICATED'], eventMotionDescription: mot ? [mot] : [] } } });
+      const g = await usPlaces();
+      const hou = WARNG._parse([mk('t-hou', [[-85.32, 31.01], [-85.33, 31.09], [-85.11, 31.19], [-85.1, 31.18], [-85.06, 31.14], [-85.03, 31.08], [-85.01, 31.03], [-85.25, 31.01], [-85.32, 31.01]], 'Houston, AL', '/O.NEW.KTAE.TO.W.0901.000000T0000Z-261204T2145Z/')])[0];
+      const tae = WARNG._parse([mk('t-tae', [[-85.03, 31.18], [-84.93, 31.28], [-84.8, 31.17], [-84.94, 31.12], [-84.99, 31.13], [-85.03, 31.18]], 'Early, GA; Miller, GA', '/O.NEW.KTAE.TO.W.0902.000000T0000Z-261204T2145Z/', '2026-12-04T21:05:00-00:00...storm...230DEG...16KT...31.20,-84.95')])[0];
+      const red = WARNG._parse([mk('t-red', [[-99.9, 34.2], [-99.6, 34.2], [-99.6, 34.65], [-99.9, 34.65], [-99.9, 34.2]], 'Harmon, OK; Hardeman, TX', '/O.NEW.KOUN.SV.W.0904.000000T0000Z-261204T2145Z/')])[0];
+      const geo = (await WARNG._base())[0], a = WARNG._spot(hou, g, geo), b = WARNG._spot(tae, g, geo), c = WARNG._spot(red, g, geo), ll = q => q.split(',').map(Number);
+      const inA = WARNG._inside(hou, ll(a.q)[1], ll(a.q)[0]), inB = WARNG._inside(tae, ll(b.q)[1], ll(b.q)[0]);
+      const bigger = g.places.filter(c => WARNG._inside(hou, c[2], c[1]) && c[3] > (g.places.find(x => x[0] + ', AL' === a.label && x[1].toFixed(3) + ', ' + x[2].toFixed(3) === a.q) || [0, 0, 0, Infinity])[3]).map(c => c[0]);
+      return { a, b, c: c.label, inA, inB, bigger };
+    });
+    if (W.a.town && W.a.label === 'Cottonwood, AL' && W.inA && !W.bigger.length && !W.b.town && /^where the storm is(, near |$)/.test(W.b.label) && W.inB && W.c === 'Quanah, TX') ok('A warning opens its own area', 'Houston County AL: ' + W.a.label + '; Early and Miller GA (no town inside): ' + W.b.label + '; across the Red River: ' + W.c);
+    else fail('A warning opens its own area', JSON.stringify(W).slice(0, 220));
+    await page.evaluate(() => {
+      const f = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-85.32, 31.01], [-85.33, 31.09], [-85.11, 31.19], [-85.1, 31.18], [-85.06, 31.14], [-85.03, 31.08], [-85.01, 31.03], [-85.25, 31.01], [-85.32, 31.01]]] },
+        properties: { id: 't-open', event: 'Tornado Warning', messageType: 'Alert', sent: '2026-12-04T16:20:00-05:00', ends: '2099-12-04T16:45:00-05:00', senderName: 'NWS Test', areaDesc: 'Houston, AL', description: 'Test.',
+          parameters: { VTEC: ['/O.NEW.KTAE.TO.W.0903.000000T0000Z-261204T2145Z/'] } } };
+      const S = WARNG._S; S.keep = [S.list, S.at, S.filt]; S.list = WARNG._parse([f]); S.at = Date.now(); S.filt = 'all';
+      const h = document.createElement('div'); h.id = 'wgOpen'; h.style.cssText = 'position:absolute;left:0;top:0;width:900px;z-index:99999'; document.body.appendChild(h); WARNG.mount(h);
+      if (typeof currentLat !== 'undefined') currentLat = null;
+    });
+    await page.waitForFunction(() => /^Open Cottonwood, AL/.test((document.querySelector('#wgOpen [data-wg="ktae-tow-0903"] [data-wgo]') || {}).textContent || ''), null, { timeout: 30000 });
+    await page.click('#wgOpen [data-wg="ktae-tow-0903"] [data-wgo]');
+    const got = await page.waitForFunction(() => typeof currentLat !== 'undefined' && currentLat ? { la: +currentLat, lo: +currentLon } : false, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
+    await page.evaluate(() => { const S = WARNG._S; if (S.keep) { S.list = S.keep[0]; S.at = S.keep[1]; S.filt = S.keep[2]; delete S.keep; } const h = document.getElementById('wgOpen'); if (h) h.remove(); });
+    if (!got) skip('Tapping a warning opens its area', 'Cottonwood did not load in a minute (the forecast source)');
+    else if (Math.abs(got.la - 31.05) < 0.05 && Math.abs(got.lo + 85.3) < 0.05) ok('Tapping a warning opens its area', 'Cottonwood, AL at ' + got.la.toFixed(3) + ', ' + got.lo.toFixed(3));
+    else fail('Tapping a warning opens its area', 'opened at ' + got.la + ', ' + got.lo);
+  } catch (e) { fail('A warning opens its area', String(e.message || e).slice(0, 120)); }
+
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
