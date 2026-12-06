@@ -99,7 +99,7 @@ async function proxy(kind, rest, request) {
       !/^vector\/rest\/services\/(outlooks|precip|hazards)\/[A-Za-z0-9_]+\/MapServer\/\d+\/query$/.test(rest) &&
       !/^vector\/rest\/services\/(outlooks\/wpc_wssi|outlooks\/wpc_wssi_p|precip\/wpc_prob_winter_precip)\/MapServer\/(export|legend|identify)$/.test(rest) &&
       !/^eventdriven\/rest\/services\/water\/riv_gauges\/MapServer\/(0|15)\/query$/.test(rest) &&
-      !/^eventdriven\/rest\/services\/WWA\/watch_warn_adv\/MapServer\/0\/query$/.test(rest) &&
+      !/^eventdriven\/rest\/services\/WWA\/watch_warn_adv\/MapServer\/[01]\/query$/.test(rest) &&   // layer 1, the watches by county: Severe live (v3.136.0)
       !/^raster\/rest\/services\/air_quality\/ndgd_smoke_sfc_1hr_avg_time\/ImageServer\/(exportImage|legend)$/.test(rest) &&
       !/^experimental\/rest\/services\/NWS_HeatRisk\/ImageServer\/(exportImage|legend)$/.test(rest) &&
       !/^raster\/rest\/services\/snow\/NOHRSC_Snow_Analysis\/MapServer\/(export|legend)$/.test(rest) &&
