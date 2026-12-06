@@ -432,6 +432,12 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const t = await page.evaluate(() => ({ ring: [...document.querySelectorAll('#hrMap-radar .hr-cells circle')].some(x => /dasharray/.test(x.getAttribute('style') || '')), pop: ((document.querySelector('#hrMap-radar .map-pop') || {}).innerText || ''), ask: typeof HRMAP !== 'undefined' && HRMAP.cellsDescribe ? HRMAP.cellsDescribe() : '' }));
       if (t.ring && / mi [NSEW]{1,3} of /.test(t.pop) && /THE CELL THE USER TAPPED/.test(t.ask)) ok('A tapped storm cell is marked and named for Ask', (t.ask.match(/TAPPED[^:]*: ([^;]*)/) || [, ''])[1].slice(0, 70));
       else fail('A tapped storm cell is marked and named for Ask', 'ring ' + t.ring + ', place in pop-up ' + / mi [NSEW]{1,3} of /.test(t.pop) + ', Ask told ' + /TAPPED/.test(t.ask));
+      // v3.133.2: the pop-up's rows each sit on one line of the grid; wrapped in a div, the Rotation row was squeezed to a letter a line (5 December)
+      const k = await page.evaluate(() => { const dl = document.querySelector('#hrMap-radar .map-pop .regmap-kv'); if (!dl) return null;
+        const dd = [...dl.querySelectorAll('dd')].map(x => x.getBoundingClientRect()), dt = [...dl.querySelectorAll('dt')].map(x => x.getBoundingClientRect());
+        return { n: dd.length, wrapped: dl.querySelectorAll(':scope > div').length, narrow: dd.filter(r => r.width < 90).length, left: new Set(dt.map(r => Math.round(r.left))).size }; });
+      if (k && k.n >= 2 && !k.wrapped && !k.narrow && k.left === 1) ok('The storm cell pop-up lays out its rows', k.n + ' rows, every value at least 90 px wide');
+      else fail('The storm cell pop-up lays out its rows', JSON.stringify(k));
     }
     if (!c.chip) fail('Storm cells on the radar', 'no Storm cells choice (Off, Strongest, Hail or rotation, All)'); else if (/Storm cells \(/.test(c.note)) ok('Storm cells on the radar', c.note.replace(/^.*Storm cells /, '').slice(0, 60)); else if (/Storm cells did not load/.test(c.note)) skip('Storm cells on the radar', 'the Iowa Environmental Mesonet did not answer'); else fail('Storm cells on the radar', 'no storm-cell note under the map');
     // v3.129.0: each level draws no more cells than the next; Off draws none
@@ -449,8 +455,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       await page.goto(link('upper'), { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(2500);
       await page.evaluate((m) => { UAMAP.pick('sfc', m); UAMAP.show(); }, m);
       await page.waitForFunction(() => { const st = document.querySelector('#uaMap .ua-stage'); return st && !st.classList.contains('is-loading') && (st.querySelector('svg') || /could not|has nothing|need/.test(st.textContent)); }, null, { timeout: 90000 }).catch(() => {});
-      const r = await page.evaluate(() => ({ title: ((document.querySelector('#uaMap .ua-stage svg') || { getAttribute: () => '' }).getAttribute('aria-label')) || '', text: (document.querySelector('#uaMap .ua-stage') || {}).textContent || '', max: (document.querySelector('#uaMap .ua-slider') || {}).max, upper: [...document.querySelectorAll('#uaMap [data-ulev]')].filter(b => b.disabled).length }));
-      if (new RegExp('^' + m.toUpperCase() + ' surface pressure').test(r.title) && +r.max === (m === 'hrrr' ? 48 : 60) && r.upper === 4) ok(name, r.title.replace(/^.*rain and snow, /, ''));
+      const r = await page.evaluate((m) => ({ title: ((document.querySelector('#uaMap .ua-stage svg') || { getAttribute: () => '' }).getAttribute('aria-label')) || '', text: (document.querySelector('#uaMap .ua-stage') || {}).textContent || '', max: (document.querySelector('#uaMap .ua-slider') || {}).max, want: GSFRESH.steps(m === 'hrrr' ? 'hrrr' : 'rrfs2dfld', Math.floor(Date.now() / 36e5) * 36e5, m === 'hrrr' ? 48 : 60), upper: [...document.querySelectorAll('#uaMap [data-ulev]')].filter(b => b.disabled).length }), m);
+      if (new RegExp('^' + m.toUpperCase() + ' surface pressure').test(r.title) && +r.max === r.want && r.want >= 10 && r.upper === 4) ok(name, r.title.replace(/^.*rain and snow, /, ''));
       else if (/need GribStream|could not be loaded|has nothing/.test(r.text)) notLoaded(name, r.text, 'GribStream');
       else fail(name, JSON.stringify(r).slice(0, 160));
     } catch (e) { fail(name, String(e.message || e).slice(0, 120)); }

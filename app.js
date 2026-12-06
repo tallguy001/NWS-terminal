@@ -7390,7 +7390,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.133.1';
+var APP_VERSION = '3.133.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -15698,13 +15698,13 @@ var UAMAP = (function () {
   function label(i) { return whenOf(tOf(i)) + (i ? ' · +' + i * stepH() + ' h' : ' · latest'); }
   function show() {
     var el = document.getElementById('uaMap'); if (!el) return Promise.resolve();
-    if (GSFRESH.need(MODELS[S.m].id)) return GSFRESH.load(MODELS[S.m].id).then(function () { if (S.i > nStep()) S.i = nStep(); return show(); });
     if (S.view === 'region' && !currentLat) S.view = 'us';
     if (MODELS[S.m].sfcOnly && S.lev !== 'sfc') S.lev = 'sfc';   // v3.130.0
     bar();
     var stage = el.querySelector('.ol-stage'), my = ++S.seq, det = el.querySelector('.regmap-detail');
     if (det) det.removeAttribute('data-keep');
     if (stage.querySelector('svg')) stage.classList.add('is-loading');
+    if (GSFRESH.need(MODELS[S.m].id)) return GSFRESH.load(MODELS[S.m].id).then(function () { if (my !== S.seq) return; if (S.i > nStep()) S.i = nStep(); return show(); });   // v3.133.2: marked loading while the reach is read
     return Promise.all([load(S.m, S.lev, S.view, tOf(S.i)), REGMAP.geo(), BASEMAP.load()]).then(function (res) {
       if (my !== S.seq) return; S.f = res[0]; draw(res[0], res[1]);
     }).catch(function (e) {
@@ -16638,7 +16638,7 @@ var HRMAP = (function () {
     var age = Math.max(0, Math.round((Date.now() - c.t) / 60000));
     var where = cellWhere(c, state('radar'));
     return '<div class="rg-head"><b>Storm cell ' + esc(c.id) + '</b> <span class="regmap-id">' + esc(c.rad.toUpperCase()) + '</span></div>' + (where ? '<div class="rg-cap">' + where.split(' · ').map(function (w) { return '<b>' + esc(w) + '</b>'; }).join(' · ') + '</div>' : '') + '<div class="rg-cap" style="white-space:normal">From the radar\u2019s storm tracking, scan of ' + esc(clock(c.t)) + ' (' + age + ' min ago); ringed with a dashed white circle on the map</div>' +
-      '<dl class="regmap-kv">' + rows.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>';
+      '<dl class="regmap-kv">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>';   // v3.133.2: dt and dd straight in the grid; wrapped in a div each pair took one cell and squeezed the next to a letter a line
   }
   function cellsDescribe() {   // v3.128.0: for Ask, the storm cells on the Radar screen, the tapped one first
     var s = state('radar'), d = s.cellD; if (!s.cells || !d || !s.V) return '';
