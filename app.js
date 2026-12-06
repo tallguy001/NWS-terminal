@@ -516,6 +516,7 @@ function switchSection(name) {
     if (on) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
   });
   _currentSection = name;
+  if (typeof BACK !== 'undefined') setTimeout(BACK.render, 0);   // v3.138.0: the trail names the screen you are on
   if (typeof SECTABS !== 'undefined') SECTABS.note(name);
   var _re = document.getElementById('resultsEl'); if (_re) _re.setAttribute('data-sec', name);
   if (name === 'astro' && _astroArgs) renderAstro();
@@ -7058,6 +7059,7 @@ async function doFetch(opts) {
   if (!opts || opts instanceof Event) opts = {};
   var loc = document.getElementById('locationInput').value.trim();
   if (!loc) { if (typeof PLACESW !== 'undefined') PLACESW.open(); return; }
+  if (typeof BACK !== 'undefined' && ((typeof HOME !== 'undefined' && HOME.on()) || (typeof STORMZ !== 'undefined' && STORMZ.on()) || (_lastLoc && loc.toLowerCase() !== _lastLoc.toLowerCase() && !document.getElementById('resultsEl').classList.contains('hidden')))) BACK.leaving();   // v3.138.0
   if (typeof PLACESW !== 'undefined') PLACESW.close(false);
 
   var mySeq = ++_fetchSeq;          // stale-response guard
@@ -7364,6 +7366,7 @@ async function doFetch(opts) {
     show('resultsEl');
     switchSection(targetSection);
     _lastLoc = loc; _lastName = displayName;
+    if (typeof BACK !== 'undefined') BACK.render();   // v3.138.0
     rememberLocation(loc, displayName);
     updateFavButton();
 
@@ -7391,7 +7394,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.137.0';
+var APP_VERSION = '3.138.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20213,6 +20216,7 @@ var HOME = (function () {
     if (v) Array.prototype.forEach.call(document.querySelectorAll('.nav-item[data-section]'), function (x) { x.classList.remove('active'); x.removeAttribute('aria-current'); }); }
   function open(m) {
     m = m === 'severe' ? 'severe' : 'us';   // v3.136.0: Severe live is the same map in its own mode, at #severe
+    if (typeof BACK !== 'undefined' && (!isOn || (typeof USNOW !== 'undefined' && USNOW._state.mode !== m))) BACK.leaving();   // v3.138.0
     if (typeof STORMZ !== 'undefined') STORMZ.off();   // v3.84.0
     if (typeof LAND !== 'undefined') LAND.off();   // v3.92.0
     isOn = true; _fetchSeq++;   // a place still loading no longer owns the screen
@@ -20223,6 +20227,7 @@ var HOME = (function () {
     USNOW.mode(m); USNOW.show(); window.scrollTo(0, 0);
     if (m === 'severe') { if (typeof SEVL !== 'undefined') SEVL.start(); }
     else { if (typeof SEVL !== 'undefined') SEVL.stop(); if (typeof EVENTS !== 'undefined') EVENTS.show(); }   // v3.135.0
+    if (typeof BACK !== 'undefined') BACK.render();
   }
   function off() { if (!isOn) return; isOn = false; hide('homeEl'); hide('homePick'); navMark(false); USNOW.leave(); if (typeof SEVL !== 'undefined') SEVL.stop(); }
   /* A section was asked for while the map is up. With a place already loaded, show it. With none (the app has just opened), open the
@@ -22882,6 +22887,7 @@ var STORMZ = (function () {
     if (v) Array.prototype.forEach.call(document.querySelectorAll('.nav-item[data-section]'), function (x) { x.classList.remove('active'); x.removeAttribute('aria-current'); });
   }
   function open(key) {
+    if (typeof BACK !== 'undefined' && (!S.on || (typeof key === 'string' && key !== S.key))) BACK.leaving();   // v3.138.0
     if (typeof HOME !== 'undefined' && HOME.on()) HOME.off();
     if (typeof LAND !== 'undefined') LAND.off();   // v3.92.0
     S.on = true; if (typeof key === 'string') { S.key = key; S.prevCounties = null; }
@@ -22890,7 +22896,7 @@ var STORMZ = (function () {
     ['resultsEl', 'loadingEl', 'errorEl', 'emptyEl', 'homeEl', 'homePick'].forEach(function (id) { var x = el(id); if (x) x.classList.add('hidden'); });
     root().classList.remove('hidden'); navMark(true);
     var sb = el('sidebar'); if (sb) sb.classList.remove('open');
-    setHash(); render(true); window.scrollTo(0, 0); refresh(false);
+    setHash(); render(true); window.scrollTo(0, 0); refresh(false); if (typeof BACK !== 'undefined') BACK.render();
     if (!S.timer) S.timer = setInterval(function () { if (S.on && !document.hidden) refresh(false); }, 60000);
   }
   function loopStop() { if (S.loop.timer) clearInterval(S.loop.timer); S.loop.timer = null; S.loop.on = false; }
@@ -23548,6 +23554,7 @@ var EVENTS = (function () {
   function step(d) { var n = S.list.length; if (!n) return; var i = S.sel ? S.list.indexOf(byId(S.sel)) : -1; i = i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n; pick(S.list[i].id); }
   function all() { S.sel = ''; paint(); if (typeof USNOW !== 'undefined') { USNOW.select(null); USNOW.setZ({ z: 1, ox: 0, oy: 0 }, true); } }
   function radarAt(e) {
+    if (typeof BACK !== 'undefined') BACK.leaving();
     var dmi = Math.max(60, Math.min(380, km(e.b[1], e.b[0], e.b[3], e.b[2]) * 0.621 * 0.6));
     if (typeof HRMAP !== 'undefined') HRMAP.pick('radar', { focus: { la: e.la, lo: e.lo, half: dmi } });
     if (currentLat && currentLon && _lastLoc) { if (typeof HOME !== 'undefined') HOME.off(); switchSection('radar'); return; }
@@ -23575,7 +23582,7 @@ var EVENTS = (function () {
   function mapDrawn() { /* the map redrew (a new window or fresh data): keep the outline of the pick */ }
   function init() { document.addEventListener('click', click); document.addEventListener('keydown', keys); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  return { show: show, load: load, list: function () { return S.list; }, pick: pick, step: step, all: all, mapDrawn: mapDrawn, _groups: groups };
+  return { sel: function () { return S.sel; }, show: show, load: load, list: function () { return S.list; }, pick: pick, step: step, all: all, mapDrawn: mapDrawn, _groups: groups };
 })();
 /* ══════════════════════════════════════════════════════════════════
    SEVERE LIVE (v3.136.0): severe weather as it happens, on the US map (#severe).
@@ -23782,7 +23789,7 @@ var SEVL = (function () {
     var w = byKey(k); if (!w) return; S.follow = { key: k }; S.sel = k; S.note = w.mot && w.mot.kt ? '' : 'this warning gives no storm motion, so the map stays on the warning'; track(true); rail();
   }
   function radarAt(k) {
-    var w = byKey(k); if (!w) return; var p = stormNow(w) || [(w.b[0] + w.b[2]) / 2, (w.b[1] + w.b[3]) / 2];
+    var w = byKey(k); if (!w) return; if (typeof BACK !== 'undefined') BACK.leaving(); var p = stormNow(w) || [(w.b[0] + w.b[2]) / 2, (w.b[1] + w.b[3]) / 2];
     if (typeof HRMAP !== 'undefined') HRMAP.pick('radar', { focus: { la: p[1], lo: p[0], half: 35 }, base: w.ev === 'Tornado Warning' ? 'vel' : null, near: { la: p[1], lo: p[0] } });
     if (currentLat && currentLon && _lastLoc) { if (typeof HOME !== 'undefined') HOME.off(); switchSection('radar'); return; }
     var c = typeof USNOW !== 'undefined' && USNOW.nearCity ? USNOW.nearCity(p[1], p[0]) : null; if (!c) return; document.getElementById('locationInput').value = c.q; doFetch({ section: 'radar' });
@@ -23810,6 +23817,76 @@ var SEVL = (function () {
   function init() { document.addEventListener('click', click); document.addEventListener('keydown', keys); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   return { start: start, stop: stop, on: function () { return S.on; }, svg: svg, chips: chips, status: status, rail: rail, pick: pick, follow: follow, _S: S, _rank: rankOf, _stormNow: stormNow };
+})();
+/* ══════════════════════════════════════════════════════════════════
+   BACK (v3.138.0): the way back to where you were. Leaving the US map, Severe live, a Storm Zone storm or a place's screen for
+   somewhere else (a town's forecast from a warning, the radar on a storm, Severe live from a warning on the radar) leaves a
+   breadcrumb: a bar at the top of the page names where you came from, with a Back button that puts you back as you were (the
+   map's zoom and the warning or event you had picked, the storm, the place and its screen). The browser's back (a swipe on an
+   iPad) does the same. Up to eight steps are kept; the cross clears them.
+   ══════════════════════════════════════════════════════════════════ */
+var BACK = (function () {
+  var stack = [], seq = 0, restoring = false;
+  var SEC = { now: 'Now', radar: 'Radar', satellite: 'Satellite', alerts: 'Alerts', forecast: 'Forecast', hourly: 'Hourly', maps: 'Maps', models: 'Models', cams: 'Webcams', discussion: 'Discussion', severe: 'Severe', winter: 'Winter', soundings: 'Soundings' };
+  function el(id) { return document.getElementById(id); }
+  function vis(id) { var x = el(id); return !!(x && !x.classList.contains('hidden')); }
+  function secName(s) { if (!s) return ''; if (SEC[s]) return SEC[s]; var b = document.querySelector('[data-section="' + s + '"]'); var t = b ? (b.getAttribute('aria-label') || b.textContent || '').trim() : ''; return t || s.charAt(0).toUpperCase() + s.slice(1); }
+  function placeName() { return (typeof _lastName !== 'undefined' && _lastName) || _lastLoc || ''; }
+  /* where you are now, and how to come back to it */
+  function snap() {
+    if (typeof HOME !== 'undefined' && HOME.on() && typeof USNOW !== 'undefined') {
+      var z = { z: USNOW._state.z.z, ox: USNOW._state.z.ox, oy: USNOW._state.z.oy };
+      if (USNOW._state.mode === 'severe') return { key: 'severe', label: 'Severe weather, live', restore: function () { HOME.open('severe'); USNOW.setZ(z, false); } };
+      var es = typeof EVENTS !== 'undefined' ? EVENTS.sel() : '';
+      return { key: 'us', label: 'US map', restore: function () { HOME.open('us'); USNOW.setZ(z, false); if (es) EVENTS.pick(es, false); } };
+    }
+    if (typeof STORMZ !== 'undefined' && STORMZ.on()) {
+      var k = STORMZ._S.key || '', st = null; (STORMZ._S.storms || []).forEach(function (x) { if (x.key === k) st = x; });
+      return { key: 'storm:' + k, label: st ? st.name : 'Storm Zone', restore: function () { STORMZ.open(k); } };
+    }
+    if (vis('resultsEl') && _lastLoc) {
+      var loc = _lastLoc, nm = placeName(), sec = _currentSection;
+      return { key: 'place:' + loc + ':' + sec, label: nm + (sec ? ' · ' + secName(sec) : ''), restore: function () {
+        if (_lastLoc && _lastLoc.toLowerCase() === loc.toLowerCase()) {
+          if (typeof HOME !== 'undefined') HOME.off(); if (typeof STORMZ !== 'undefined') STORMZ.off(); if (typeof LAND !== 'undefined') LAND.off();
+          ['loadingEl', 'errorEl'].forEach(function (id) { var x = el(id); if (x) x.classList.add('hidden'); });
+          var r = el('resultsEl'); if (r) r.classList.remove('hidden'); switchSection(sec || 'now'); window.scrollTo(0, 0);
+        } else { el('locationInput').value = loc; doFetch({ section: sec || undefined }); }
+      } };
+    }
+    return null;
+  }
+  /* called just before the screen changes: a map, a storm or a place being left leaves its breadcrumb */
+  function leaving() {
+    if (restoring) return; var s = snap(); if (!s) return;
+    var top = stack[stack.length - 1]; if (top && top.key === s.key) { top.label = s.label; top.restore = s.restore; return; }
+    s.id = ++seq; stack.push(s); if (stack.length > 8) stack.shift();
+    try { history.pushState({ nwsb: s.id }, '', location.href); s.pushed = true; } catch (e) { /* the bar still works */ }
+    setTimeout(render, 0);
+  }
+  function restore(viaHistory) {
+    var s = stack.pop(); if (!s) { render(); return; }
+    restoring = true; try { s.restore(); } catch (e) { console.warn('[back] ' + (e && e.message)); } restoring = false;
+    render();
+  }
+  function back() { var top = stack[stack.length - 1]; if (!top) return; if (top.pushed) history.back(); else restore(); }
+  function clear() { stack = []; render(); }
+  function render() {
+    var bar = el('backTrail'); if (!bar) return; if (!stack.length) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+    var top = stack[stack.length - 1], cur = snap(), trail = stack.slice(-3).map(function (s) { return esc(s.label); });
+    if (cur && cur.key !== top.key) trail.push('<b>' + esc(cur.label) + '</b>');
+    bar.innerHTML = '<button type="button" class="bt-back" data-bt="back"><span aria-hidden="true">‹</span> Back to ' + esc(top.label) + '</button>' +
+      '<span class="bt-trail" aria-label="Where you have been">' + (stack.length > 3 ? '… › ' : '') + trail.join(' <span aria-hidden="true">›</span> ') + '</span>' +
+      '<button type="button" class="bt-x" data-bt="clear" aria-label="Clear the way back" title="Clear">×</button>';
+    bar.classList.remove('hidden');
+  }
+  function init() {
+    /* the Back button goes through the browser's history, so its own back (a swipe on an iPad) stays in step with the bar */
+    document.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-bt]') : null; if (!b) return; if (b.getAttribute('data-bt') === 'back') { var top = stack[stack.length - 1]; if (top && top.pushed) history.back(); else restore(); } else clear(); });
+    window.addEventListener('popstate', function () { if (stack.length) restore(true); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  return { leaving: leaving, render: render, back: back, clear: clear, _stack: function () { return stack; } };
 })();
 
 /* ══════════════════════════════════════════════════════════════════

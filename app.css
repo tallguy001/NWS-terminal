@@ -673,6 +673,7 @@ tbody tr:hover td { background: var(--bg-raised); }
   font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text-3);
   padding: var(--s2) 0; border-top: 1px solid var(--border-subtle); margin-bottom: var(--s3);
 }
+.alert-full-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; }   /* v3.138.0: each item apart, not run together */
 .alert-full-desc {
   font-size: var(--fs-base); color: var(--text-2); line-height: 1.7;
   white-space: pre-wrap; max-width: 76ch;
@@ -3577,3 +3578,12 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .hr-zoom [data-uz="loop"] svg path { fill: currentColor; stroke: none; }
 .hr-zoom [data-uz="loop"].on { color: #FCA5A5; }
 .ev-rail-map .sv-card { gap: 4px; }
+
+/* v3.138.0: the way back */
+.bt-bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 8px 12px; border-radius: var(--r-md); background: rgba(14,22,38,.94); border: 1px solid var(--border-strong); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.bt-back { flex: 0 0 auto; font: 600 14px/1.2 var(--font-ui); color: #7DD3FC; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.45); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.bt-back:hover { background: rgba(56,189,248,.2); }
+.bt-trail { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-trail b { color: var(--text-1); font-weight: 600; }
+.bt-x { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border-default); background: transparent; color: var(--text-2); font-size: 18px; line-height: 1; cursor: pointer; }
+@media (max-width: 560px) { .bt-trail { display: none; } }

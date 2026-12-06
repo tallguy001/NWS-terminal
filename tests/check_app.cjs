@@ -452,8 +452,15 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!wn.chip) fail('Radar: warnings overlay', 'no Warnings choice'); else if (wn.svg && wn.pos !== 'absolute') fail('Radar: warnings overlay', 'the layer is not over the map (position ' + wn.pos + ')');
     else ok('Radar: warnings overlay', wn.on ? (wn.svg ? wn.n + ' warning shapes in view' : wn.list < 0 ? 'on; the alert feed had not answered yet' : 'on; none in view (' + wn.list + ' in force)') : 'offered, switched off');
     // v3.128.0: a tapped cell is ringed on the map, its pop-up says where it is, and Ask is told which one it is
-    const tap = await page.evaluate(() => { const g = document.querySelector('#hrMap-radar .hr-cells .hr-cell'); if (!g) return null; const b = (g.querySelector('circle:nth-of-type(2)') || g.querySelector('circle')).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
-    if (tap) {
+    /* v3.138.0: the map in view first, and a cell that a tap can reach (on screen and not under another cell or the map's controls):
+       the first cell had been taken even when it sat at the edge of the frame or below the window, and the tap missed it */
+    await page.evaluate(() => { const st = document.querySelector('#hrMap-radar .hr-stage'); if (st) st.scrollIntoView({ block: 'center' }); }); await page.waitForTimeout(400);
+    const tap = await page.evaluate(() => { const cs = document.querySelectorAll('#hrMap-radar .hr-cells .hr-cell'); let any = null;
+      for (const g of cs) { const b = (g.querySelector('circle:nth-of-type(2)') || g.querySelector('circle')).getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2; if (!any) any = [x, y];
+        if (x < 4 || y < 4 || x > innerWidth - 4 || y > innerHeight - 4) continue; const e = document.elementFromPoint(x, y); if (e && e.closest && e.closest('.hr-cell') === g) return [x, y]; }
+      return cs.length ? 'unreachable' : null; });
+    if (tap === 'unreachable') skip('A tapped storm cell is marked and named for Ask', 'no storm cell in view can be tapped');
+    if (Array.isArray(tap)) {
       await page.mouse.click(tap[0], tap[1]); await page.waitForTimeout(800);
       const t = await page.evaluate(() => ({ ring: [...document.querySelectorAll('#hrMap-radar .hr-cells circle')].some(x => /dasharray/.test(x.getAttribute('style') || '')), pop: ((document.querySelector('#hrMap-radar .map-pop') || {}).innerText || ''), ask: typeof HRMAP !== 'undefined' && HRMAP.cellsDescribe ? HRMAP.cellsDescribe() : '' }));
       if (t.ring && / mi [NSEW]{1,3} of /.test(t.pop) && /THE CELL THE USER TAPPED/.test(t.ask)) ok('A tapped storm cell is marked and named for Ask', (t.ask.match(/TAPPED[^:]*: ([^;]*)/) || [, ''])[1].slice(0, 70));
@@ -603,6 +610,19 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const sv = await page.waitForFunction(() => { const r = document.getElementById('usnEvents'); if (!r || !/Severe weather, live/.test(r.textContent)) return false;
       if (r.querySelector('.sv-card')) return 'cards ' + r.querySelectorAll('.sv-card').length; if (r.querySelector('.sv-none') && /No tornado/.test(r.textContent)) return 'none'; if (/alerts did not load/.test(r.textContent)) return 'down: the alert feed'; return false; }, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
     if (!sv) fail('Severe live lists the warnings', 'nothing after a minute'); else if (isDown(sv)) notLoaded('Severe live lists the warnings', sv, 'The NWS alert feed'); else ok('Severe live lists the warnings', sv);
+    /* v3.138.0: leaving Severe live for a town leaves a way back: the bar names Severe live and its Back button returns there */
+    if (sv && /^cards/.test(sv)) {
+      await page.click('#usnEvents .sv-card'); await page.waitForTimeout(1500);
+      const town = await page.$('#usnEvents [data-sv-open]');
+      if (!town) skip('Back from a town to Severe live', 'the first warning has no town near it');
+      else {
+        await town.click();
+        const bar = await page.waitForFunction(() => { const b = document.getElementById('backTrail'); return b && !b.classList.contains('hidden') && /Back to Severe weather, live/.test(b.textContent) ? b.textContent : false; }, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
+        if (!bar) fail('Back from a town to Severe live', 'no way back shown');
+        else { await page.click('#backTrail [data-bt="back"]'); await page.waitForTimeout(2500); const h = await page.evaluate(() => [location.hash, HOME.on(), document.getElementById('backTrail').classList.contains('hidden')]);
+          if (h[0] === '#severe' && h[1] && h[2]) ok('Back from a town to Severe live'); else fail('Back from a town to Severe live', JSON.stringify(h)); }
+      }
+    } else skip('Back from a town to Severe live', 'no warnings in force');
   } catch (e) { fail('Severe live lists the warnings', String(e.message || e).slice(0, 120)); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
