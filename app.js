@@ -7391,7 +7391,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.136.1';
+var APP_VERSION = '3.137.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -15969,7 +15969,7 @@ var HRMAP = (function () {
   function zmax(s) { return isSite(s) ? 380 : 700; }
   function clampHalf(s, h) { return Math.max(zmin(s), Math.min(zmax(s), h)); }
   var inst = {}, meta = {};
-  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && cellLvInit() !== 'off', cellLv: k === 'radar' ? cellLvInit() : 'off', cellD: null, cellsDown: false }); }
+  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && cellLvInit() !== 'off', cellLv: k === 'radar' ? cellLvInit() : 'off', cellD: null, cellsDown: false, warn: lsGet('hr_warn_' + k, '1') === '1' }); }
   function isSite(s) { var b = baseOf(s.base); return !!b[6]; }
   function isL3(s) { return !!baseOf(s.base)[5]; }
   var siteFocus = null;   // v3.136.0: a storm followed from Severe live: the radars nearest it, not the place loaded
@@ -16399,6 +16399,7 @@ var HRMAP = (function () {
       if (b.hasAttribute('data-b')) { s.base = b.getAttribute('data-b'); show(k); }
       else if (b.hasAttribute('data-o')) { s.overlay = !s.overlay; show(k); }
       else if (b.hasAttribute('data-l')) { s.ltg = !s.ltg; lsSet('hr_ltg_' + k, s.ltg ? '1' : '0'); show(k); }
+      else if (b.hasAttribute('data-wn')) { s.warn = !s.warn; lsSet('hr_warn_' + k, s.warn ? '1' : '0'); bar(k); warnPlace(k); }   // v3.137.0
       else if (b.hasAttribute('data-cl')) { s.cellLv = b.getAttribute('data-cl'); s.cells = s.cellLv !== 'off'; lsSet('hr_cells_lv', s.cellLv); show(k, true); }   // v3.129.0: off, strongest, hail or rotation, all
       else if (b.hasAttribute('data-s')) { s.site = +b.getAttribute('data-s'); show(k); }
       else if (b.hasAttribute('data-w')) { s.weak = !s.weak; show(k); }
@@ -16419,7 +16420,9 @@ var HRMAP = (function () {
       if (!cx && !cy) { var bb = g.getBoundingClientRect(); cx = bb.left + bb.width / 2; cy = bb.top + bb.height / 2; }
       setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0);   // after the page-wide handler has closed any other
     };
-    el.addEventListener('click', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g) cellPop(g, e.clientX, e.clientY); });
+    el.addEventListener('click', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g) { cellPop(g, e.clientX, e.clientY); return; }
+      var wp = e.target.closest ? e.target.closest('.hr-wpoly') : null, stage = el.querySelector('.hr-stage');   // v3.137.0: a warning's details
+      if (wp && stage) { var w = warnBy(wp.getAttribute('data-wk')); if (!w) return; var tmp = document.createElement('div'); tmp.innerHTML = warnText(w); var cx = e.clientX, cy = e.clientY; setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0); } });
     el.addEventListener('keydown', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cellPop(g, 0, 0); } });
     el.querySelector('.hr-slider').addEventListener('input', function () { var s = state(k); stop(k, false); futClear(k); s.idx = +this.value; still(k); });
     var fs = el.querySelector('.hr-fut');
@@ -16432,6 +16435,7 @@ var HRMAP = (function () {
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
       (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
       (k === 'radar' ? CLV.map(function (v, i) { return chip(v[1], s.cellLv === v[0], 'data-cl="' + v[0] + '"' + (i === 0 ? ' data-head="Storm cells"' : '') + ' title="' + esc(v[2]) + '"'); }).join('') : '') +   // v3.129.0
+      chip('Warnings', s.warn, 'data-wn="1" data-head="Overlay" title="Tornado, severe thunderstorm, flash flood, snow squall and extreme wind warnings in force, with where each storm is heading"') +   // v3.137.0
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
     el.querySelector('.hr-views').innerHTML = VIEWS.map(function (v) { return chip(v[1] + (v[2] ? ', ' + v[2] * 2 + ' mi' : ''), v[2] ? s.V.v !== 'us' && Math.abs(s.V.half - v[2]) < v[2] * 0.04 && !s.off[0] && !s.off[1] : s.V.v === 'us', 'data-v="' + v[0] + '"' + ((v[2] && !has) || (!v[2] && isSite(s)) ? ' disabled' : '')); }).join('') + chip('Every frame', s.fast, 'data-f="1" title="Loop every frame the source publishes' + (baseOf(s.base)[3] || !s.long ? ', over about an hour' : ' in the loop; without it, every other one') + '"') +
       (baseOf(s.base)[3] ? '' : chip('2 hours', s.long, 'data-g="1" title="Loop the last two hours, or as far back as the source keeps. Off: the last hour."'));
@@ -16505,7 +16509,7 @@ var HRMAP = (function () {
       s.live = res[5] || null; liveSlots(s.frames, s.live);
       s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
       s.ovD = res[2] || s.ovD || null;   // v3.128.0: the towns, to say where a storm cell is
-      frame(k, res[1], res[2], keep); cellsPlace(k);
+      frame(k, res[1], res[2], keep); cellsPlace(k); warnPlace(k);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
       if (s.wantFut) { s.wantFut = false; futPlay(k); }   // v3.94.0: Future radar, from the map finder
@@ -16626,6 +16630,49 @@ var HRMAP = (function () {
     stage.insertBefore(tmp.firstChild, z || null);
     cellsVis(k);
   }
+  /* Warnings on the radar and satellite (v3.137.0): the storm-based warnings in force (tornado, extreme wind, severe thunderstorm,
+     flash flood, snow squall, dust storm) from the NWS alert feed, the same list as Severe live (WARNG, kept two minutes): each
+     shape in its colour, a tornado emergency or particularly dangerous one outlined in white, and each warned storm's motion as a
+     dashed arrow to the warning's end. A tap gives the warning's tags, time left, motion and counties, and opens it in Severe live.
+     The shapes are the warnings in force now and stay on every frame of the loop. */
+  function warnBy(key) { var l = (typeof WARNG !== 'undefined' && WARNG._S.list) || []; for (var i = 0; i < l.length; i++) if (l[i].key === key) return l[i]; return null; }
+  function warnLeft(w) { var m = Math.round((w.end - Date.now()) / 60000); return m <= 0 ? 'ending' : m < 60 ? m + ' min left' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min left'; }
+  function warnText(w) {
+    var tg = (w.tags || []).map(function (t) { return '<div style="color:' + t[1] + ';font-weight:700;font-size:12px">' + esc(t[0]) + '</div>'; }).join('');
+    var t = function (ms) { return new Date(ms).toLocaleTimeString('en-US', locTimezone ? { hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: locTimezone } : { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }); };
+    return '<div class="rg-head"><b style="color:' + w.col + '">' + esc(w.ev) + '</b> \u00B7 ' + esc(warnLeft(w)) + '</div>' + tg +
+      '<div class="rg-note">' + esc(w.office) + ', issued ' + esc(t(w.issued)) + (w.upd ? ', updated ' + esc(t(w.sent)) : '') + ', until ' + esc(t(w.end)) + '.' + (w.mot ? ' ' + esc(w.mot.word) + '.' : '') + '</div>' +
+      '<div class="rg-note">' + esc(w.area) + '</div>' + (typeof SEVL !== 'undefined' ? '<div class="usn-go"><button type="button" class="btn" data-sv-open-key="' + esc(w.key) + '">Open in Severe live</button></div>' : '');
+  }
+  function warnSvg(k) {
+    var s = state(k), V = s.V, l = (typeof WARNG !== 'undefined' && WARNG._S.list) || []; if (!s.warn || !V || !l.length) return '';
+    var proj = V.proj, o = [], m = 40, inF = function (q) { return q[0] > -m && q[0] < W + m && q[1] > -m && q[1] < H + m; }, D2 = Math.PI / 180;
+    var rank = function (w) { return typeof SEVL !== 'undefined' ? SEVL._rank(w) : (w.ev === 'Tornado Warning' ? 75 : 30); };
+    l.slice().sort(function (a, b) { return rank(a) - rank(b); }).forEach(function (w) {   // the most dangerous last, on top
+      var d = '', any = false; w.rings.forEach(function (r) { r.forEach(function (p, i) { var q = proj(p[0], p[1]); if (inF(q)) any = true; d += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); }); d += 'Z'; }); if (!any) return;
+      var big = rank(w) >= 92 || w.fdt === 'CATASTROPHIC';
+      o.push((big ? '<path d="' + d + '" style="fill:none;stroke:' + (w.tdt === 'CATASTROPHIC' || w.fdt === 'CATASTROPHIC' ? '#FF4FFF' : '#fff') + ';stroke-width:5;stroke-linejoin:round;pointer-events:none"></path>' : '') +
+        '<path class="hr-wpoly" data-wk="' + esc(w.key) + '" tabindex="0" role="button" aria-label="' + esc(w.ev) + '" d="' + d + '" style="fill:' + w.col + ';fill-opacity:0.16;stroke:' + w.col + ';stroke-width:' + (big ? 2.8 : 2.2) + ';stroke-linejoin:round;pointer-events:visiblePainted;cursor:pointer"></path>');
+      var mt = w.mot; if (!mt || !mt.kt || !mt.pts.length || V.v === 'us') return;
+      var now = Date.now(), dtH = Math.max(0, (now - (mt.at || w.sent)) / 36e5), stp = function (la, lo, km) { return [lo + km * Math.sin(mt.to * D2) / (111.2 * Math.cos(la * D2)), la + km * Math.cos(mt.to * D2) / 111.2]; };
+      var p0 = stp(mt.pts[0][1], mt.pts[0][0], mt.kt * 1.852 * dtH), mins = Math.max(15, Math.min(90, (w.end - now) / 60000)), pe = stp(p0[1], p0[0], mt.kt * 1.852 * mins / 60), a = proj(p0[0], p0[1]), b = proj(pe[0], pe[1]);
+      if (!inF(a)) return; var ang = Math.atan2(b[1] - a[1], b[0] - a[0]), ah = 9;
+      o.push('<g style="pointer-events:none"><path d="M' + a[0].toFixed(1) + ',' + a[1].toFixed(1) + 'L' + b[0].toFixed(1) + ',' + b[1].toFixed(1) + '" style="stroke:rgba(7,11,20,.85);stroke-width:4.5"></path>' +
+        '<path d="M' + a[0].toFixed(1) + ',' + a[1].toFixed(1) + 'L' + b[0].toFixed(1) + ',' + b[1].toFixed(1) + '" style="stroke:#fff;stroke-width:1.8;stroke-dasharray:6 4"></path>' +
+        '<path d="M' + b[0].toFixed(1) + ',' + b[1].toFixed(1) + 'L' + (b[0] - ah * Math.cos(ang - 0.45)).toFixed(1) + ',' + (b[1] - ah * Math.sin(ang - 0.45)).toFixed(1) + 'L' + (b[0] - ah * Math.cos(ang + 0.45)).toFixed(1) + ',' + (b[1] - ah * Math.sin(ang + 0.45)).toFixed(1) + 'Z" style="fill:#fff"></path>' +
+        '<circle cx="' + a[0].toFixed(1) + '" cy="' + a[1].toFixed(1) + '" r="4.5" style="fill:' + w.col + ';stroke:#fff;stroke-width:1.4"></circle></g>');
+    });
+    return o.length ? '<svg class="hr-warn" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" style="pointer-events:none">' + o.join('') + '</svg>' : '';
+  }
+  function warnPlace(k) {
+    var s = state(k), el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'); if (!stage) return;
+    var old = stage.querySelector('.hr-warn'); if (old) old.remove(); if (!s.warn || typeof WARNG === 'undefined') return;
+    var S2 = WARNG._S; if (!S2.list || Date.now() - S2.at > 120000) { if (!s.warnAsk) { s.warnAsk = true; WARNG.load(false).then(function () { s.warnAsk = false; var e2 = document.getElementById('hrMap-' + k); if (e2 && e2.offsetParent) warnPlace(k); }, function () { s.warnAsk = false; }); } if (!S2.list) return; }
+    var html = warnSvg(k); if (!html) return;
+    var anchor = stage.querySelector('.hr-cells') || stage.querySelector('.hr-zoom'), tmp = document.createElement('div'); tmp.innerHTML = html;
+    stage.insertBefore(tmp.firstChild, anchor || null);
+  }
+  setInterval(function () { Object.keys(inst).forEach(function (k) { var e = document.getElementById('hrMap-' + k); if (e && e.offsetParent && !document.hidden && inst[k].warn) warnPlace(k); }); }, 60000);   // fresh warnings every minute while shown
   function cellsVis(k) {   // the table is the latest scan: on older frames and forecast frames the markers are hidden
     var s = state(k), el = document.getElementById('hrMap-' + k), g = el && el.querySelector('.hr-stage .hr-cells'); if (!g) return;
     g.style.visibility = s.idx === s.frames.length - 1 && !s.fut && !s.timer ? 'visible' : 'hidden';
@@ -23715,7 +23762,7 @@ var SEVL = (function () {
     if (typeof USNOW !== 'undefined') { if (fly) USNOW.flyTo([p[0] - 0.9, p[1] - 0.6, p[0] + 0.9, p[1] + 0.6], { max: 7, pad: 0 }); else USNOW.center(p[0], p[1]); }
   }
   /* ---------- running it ---------- */
-  function changed() { S.list = list(); if (S.follow) track(false); rail(); if (typeof USNOW !== 'undefined') USNOW.redraw(); }
+  function changed() { S.list = list(); if (S.follow) track(false); rail(); if (typeof USNOW !== 'undefined') USNOW.redraw(); if (S.wantPick && byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } }
   function reload(force) {
     need('warn', 55000, function () { return loadWarn(force); }, force);
     if (on.watch) need('watch', 2 * MIN, loadWatch, force);
@@ -23741,7 +23788,8 @@ var SEVL = (function () {
     var c = typeof USNOW !== 'undefined' && USNOW.nearCity ? USNOW.nearCity(p[1], p[0]) : null; if (!c) return; document.getElementById('locationInput').value = c.q; doFetch({ section: 'radar' });
   }
   function click(ev) {
-    var b = ev.target.closest ? ev.target.closest('[data-sv],[data-sv-step],[data-sv-exit],[data-sv-follow],[data-sv-unfollow],[data-sv-radar],[data-sv-open],[data-sv-pick],[data-sly]') : null; if (!b) return;
+    var b = ev.target.closest ? ev.target.closest('[data-sv],[data-sv-step],[data-sv-exit],[data-sv-follow],[data-sv-unfollow],[data-sv-radar],[data-sv-open],[data-sv-pick],[data-sly],[data-sv-open-key]') : null; if (!b) return;
+    if (b.hasAttribute('data-sv-open-key')) { S.wantPick = b.getAttribute('data-sv-open-key'); if (typeof HOME !== 'undefined') HOME.open('severe'); if (byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } return; }   // v3.137.0: from a warning on the radar
     if (b.hasAttribute('data-sv')) pick(b.getAttribute('data-sv'));
     else if (b.hasAttribute('data-sv-pick')) pick(b.getAttribute('data-sv-pick'));
     else if (b.hasAttribute('data-sv-step')) stepTo(+b.getAttribute('data-sv-step'));

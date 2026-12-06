@@ -447,6 +447,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   try {   // storm cells: the choice is on the Radar screen, and the layer or its note is there once the frame has drawn
     await page.goto(link('radar'), { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#hrMap-radar .hr-layers', { timeout: 60000 }); await page.waitForTimeout(4000);
     const c = await page.evaluate(() => ({ chip: document.querySelectorAll('#hrMap-radar [data-cl]').length === 4, note: (document.querySelector('#hrMap-radar .regmap-detail') || {}).textContent || '' }));
+    /* v3.137.0: the radar offers the warnings in force as an overlay, drawn over the map, not in the page's flow */
+    const wn = await page.evaluate(() => { const ch = document.querySelector('#hrMap-radar [data-wn]'), w = document.querySelector('#hrMap-radar .hr-warn'); return { chip: !!ch, on: ch && ch.getAttribute('aria-pressed') === 'true', svg: !!w, pos: w ? getComputedStyle(w).position : '', n: w ? w.querySelectorAll('.hr-wpoly').length : 0, list: typeof WARNG !== 'undefined' && WARNG._S.list ? WARNG._S.list.length : -1 }; });
+    if (!wn.chip) fail('Radar: warnings overlay', 'no Warnings choice'); else if (wn.svg && wn.pos !== 'absolute') fail('Radar: warnings overlay', 'the layer is not over the map (position ' + wn.pos + ')');
+    else ok('Radar: warnings overlay', wn.on ? (wn.svg ? wn.n + ' warning shapes in view' : wn.list < 0 ? 'on; the alert feed had not answered yet' : 'on; none in view (' + wn.list + ' in force)') : 'offered, switched off');
     // v3.128.0: a tapped cell is ringed on the map, its pop-up says where it is, and Ask is told which one it is
     const tap = await page.evaluate(() => { const g = document.querySelector('#hrMap-radar .hr-cells .hr-cell'); if (!g) return null; const b = (g.querySelector('circle:nth-of-type(2)') || g.querySelector('circle')).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
     if (tap) {

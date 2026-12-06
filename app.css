@@ -2939,7 +2939,8 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
 .hr-fut { width: 100%; accent-color: var(--text-3); }
 .hr-stage.is-future { outline: 2px dashed var(--text-3); outline-offset: 3px; }
 .hr-stage.is-future .hr-layers, .hr-stage.is-future .hr-carry, .hr-stage.is-future .hr-cells { visibility: hidden; }
-.hr-cells { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }   /* v3.128.0: its own class, so the map's overlay stays the last regmap-svg */
+.hr-cells, .hr-warn { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hr-warn .hr-wpoly:focus-visible { outline: none; stroke: #fff; }   /* v3.137.0 */   /* v3.128.0: its own class, so the map's overlay stays the last regmap-svg */
 .hr-cell:focus { outline: none; } .hr-cell:focus-visible circle:nth-of-type(1) { stroke: #A5D4F4; stroke-width: 2; }   /* v3.117.0 */
 .hr-fut-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .hr-fut-banner { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100% - 140px); box-sizing: border-box; padding: 9px 14px; border-radius: 10px; background: var(--bg-base); border: 1.5px dashed var(--text-3); color: var(--text-1); font-size: 14px; line-height: 1.35; text-align: center; z-index: 6; }
