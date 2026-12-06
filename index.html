@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.134.0">
+<link rel="stylesheet" href="/app.css?v=3.136.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1767,6 +1767,9 @@
           </figure>
         </section>
 
+        <!-- v3.135.0: what is happening in the country now; a card opens the US map at it. Filled by EVENTS in app.js. -->
+        <section class="ld-events" aria-label="Happening now"><div id="ldEvents" class="ev-rail"></div></section>
+
         <!-- v3.115.0: Pick a place. A tile for every state (Alaska and Hawaii included) and DC; a tap lists that state's towns, largest first, and a tap on a town opens it. Filled by LAND in app.js. -->
         <section class="ld-pick" aria-labelledby="ldPickH">
           <h2 id="ldPickH">Pick a place</h2>
@@ -1809,8 +1812,11 @@
               <button type="button" class="gs-refresh-btn" data-usn-refresh="1" title="Fetch the newest of everything on the map">Refresh</button>
               <button type="button" class="mf-open" data-find="1" aria-haspopup="dialog" aria-label="Find a map" title="Find a map (/)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><span>Find a map</span></button>
             </div>
-            <div class="regmap-stage usn-stage is-loading" style="aspect-ratio:1000 / 640"><div class="usn-bg"></div><canvas class="usn-temp" width="500" height="320" aria-hidden="true"></canvas><div class="usn-radar" aria-hidden="true"></div><div class="usn-top"></div></div>
-            <div class="regmap-detail" aria-live="polite">Tap a star to open a saved place (the Favorites button shows or hides them). Tap a station, a warning or anywhere else on the map for the report there and a button to open its forecast.</div>
+            <div class="usn-split">
+              <div class="regmap-stage usn-stage is-loading" style="aspect-ratio:1000 / 640"><div class="usn-bg"></div><canvas class="usn-temp" width="500" height="320" aria-hidden="true"></canvas><div class="usn-radar" aria-hidden="true"></div><div class="usn-top"></div></div>
+              <div id="usnEvents" class="ev-rail ev-rail-map"></div>
+            </div>
+            <div class="regmap-detail" aria-live="polite">Tap an event in Happening now to fly there, or step through them with Previous and Next. Pinch with two fingers (or use + and &minus;) to zoom and move the map. Tap a star to open a saved place, and a station, a warning or anywhere else for the report there and a button to open its forecast.</div>
             <div class="usn-key" aria-label="Key"></div>
             <div class="usn-status" role="status"></div>
           </div>
@@ -2025,6 +2031,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.134.0" defer></script>
+<script src="/app.js?v=3.136.0" defer></script>
 </body>
 </html>

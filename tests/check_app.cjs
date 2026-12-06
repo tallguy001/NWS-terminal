@@ -580,6 +580,27 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else fail('Tapping a warning opens its area', 'opened at ' + got.la + ', ' + got.lo);
   } catch (e) { fail('A warning opens its area', String(e.message || e).slice(0, 120)); }
 
+  /* v3.135.0. The US map pans and zooms: + doubles it and the house button brings back the whole country, with the frame's
+     window following (its viewBox). Happening now lists what is going on, or says nothing is, beside or above it. */
+  try {
+    await page.goto(base + '/#us', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof USNOW !== 'undefined' && USNOW._state.base && document.querySelector('#homeEl .usn-top svg'), null, { timeout: 60000 });
+    const vb = () => page.evaluate(() => { const s = document.querySelector('#homeEl .usn-top svg'); return [USNOW._state.z.z, s ? s.getAttribute('viewBox') : ''] });
+    await page.click('#homeEl [data-uz="in"]'); await page.waitForTimeout(900); const a1 = await vb();
+    await page.click('#homeEl [data-uz="home"]'); await page.waitForTimeout(900); const a2 = await vb();
+    if (Math.abs(a1[0] - 2) < 0.01 && /^\S+ \S+ 500\.00 320\.00$/.test(a1[1]) && a2[0] === 1 && a2[1] === '0.00 0.00 1000.00 640.00') ok('US map: zooms in and back to the whole country', a1[1]);
+    else fail('US map: zooms in and back to the whole country', JSON.stringify([a1, a2]));
+    const ev = await page.waitForFunction(() => { const h = document.querySelector('#usnEvents .ev-head'); return h && !/Looking/.test(h.textContent) ? h.textContent : false; }, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
+    if (!ev) fail('US map: Happening now lists the events', 'nothing after a minute'); else ok('US map: Happening now lists the events', ev.replace(/\s+/g, ' ').slice(0, 80));
+  } catch (e) { fail('US map: zooms and lists events', String(e.message || e).slice(0, 120)); }
+  /* v3.136.0. Severe live (#severe) lists the warnings in force, ranked, or says there are none, from the NWS alert feed. */
+  try {
+    await page.goto(base + '/#severe', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+    const sv = await page.waitForFunction(() => { const r = document.getElementById('usnEvents'); if (!r || !/Severe weather, live/.test(r.textContent)) return false;
+      if (r.querySelector('.sv-card')) return 'cards ' + r.querySelectorAll('.sv-card').length; if (r.querySelector('.sv-none') && /No tornado/.test(r.textContent)) return 'none'; if (/alerts did not load/.test(r.textContent)) return 'down: the alert feed'; return false; }, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
+    if (!sv) fail('Severe live lists the warnings', 'nothing after a minute'); else if (isDown(sv)) notLoaded('Severe live lists the warnings', sv, 'The NWS alert feed'); else ok('Severe live lists the warnings', sv);
+  } catch (e) { fail('Severe live lists the warnings', String(e.message || e).slice(0, 120)); }
+
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));

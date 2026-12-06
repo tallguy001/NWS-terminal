@@ -2230,6 +2230,12 @@ td { padding: 10px var(--s3); }
 .usn-stage > .usn-temp { opacity: 0.42; pointer-events: none; }
 .usn-stage > .usn-radar { pointer-events: none; }
 .usn-radar img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0.9; }
+/* v3.135.0: the US map pans and zooms */
+.usn-radar .usn-rz { position: absolute; inset: 0; transform-origin: 0 0; }
+.usn-stage.usn-zoomed .usn-bg path { vector-effect: non-scaling-stroke; }
+.usn-stage.usn-zoomed .usn-bg text { display: none; }
+.usn-stage.is-moving { cursor: grabbing; }
+.usn-stage.usn-zoomed { cursor: grab; }
 .usn-stage .usn-fav { cursor: pointer; }
 .usn-stage .usn-fav:hover .usn-plate, .usn-stage .usn-fav:focus-visible .usn-plate { fill: rgba(251, 191, 36, 0.28) !important; }
 .usn-bar .gs-refresh-btn { min-height: 32px; }
@@ -3508,3 +3514,65 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .wg-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .wg-txt pre{white-space:pre-wrap;font-size:.8rem;max-height:320px;overflow:auto;margin:6px 0 0}
 .wg-more{margin-top:10px}
+
+/* v3.135.0: Happening now, the events list (US map and start page) */
+.ev-rail { margin: 0 0 10px; }
+.ev-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; }
+.ev-title { font: 600 15px/1.2 var(--font-ui); color: var(--text-1); }
+.ev-count { font-size: 13px; color: var(--text-3); }
+.ev-nav { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.ev-pos { font-size: 13px; color: var(--text-2); min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
+.ev-list { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.ev-card { flex: 0 0 auto; width: 250px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 9px 11px; border-radius: var(--r-md); border: 1px solid var(--border-default); background: var(--bg-raised, rgba(255,255,255,.03)); color: var(--text-1); cursor: pointer; font: inherit; }
+.ev-card:hover { border-color: var(--border-strong); }
+.ev-card.on { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac) inset; }
+.ev-card.hot { border-color: rgba(255, 45, 45, .55); }
+.ev-card.hot.on { border-color: #FF2D2D; box-shadow: 0 0 0 1px #FF2D2D inset; }
+.ev-name { font: 600 14px/1.25 var(--font-ui); display: flex; align-items: baseline; gap: 7px; }
+.ev-dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; display: inline-block; transform: translateY(-1px); }
+.ev-sub { font-size: 12.5px; color: var(--text-2); line-height: 1.3; }
+.ev-where { font-size: 12px; color: var(--text-3); }
+.ev-detail { margin-top: 2px; font-size: 14px; }
+.ev-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ev-detail:empty { display: none; }
+.ev-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.ld-events { width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box; padding: clamp(4px, 1vh, 12px) var(--ld-pad) 0; }
+.ld-events .ev-card { width: 270px; }
+@media (max-width: 560px) { .ev-card { width: 215px; } .ev-nav { margin-left: 0; } }
+
+/* the US map with its events: side by side on a wide screen, the list above the map on a narrow one */
+.usn-split { display: flex; flex-direction: column; }
+.usn-split > .ev-rail-map { order: -1; }
+@media (min-width: 980px) {
+  .usn-split { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 12px; align-items: start; }
+  .usn-split > .ev-rail-map { order: 0; margin: 0; display: flex; flex-direction: column; max-height: var(--usn-h, 640px); min-height: 0; }
+  .ev-rail-map .ev-head { flex-direction: column; align-items: stretch; gap: 6px; margin-top: 0; }
+  .ev-rail-map .ev-nav { margin-left: 0; flex-wrap: wrap; }
+  .ev-rail-map .ev-list { flex-direction: column; overflow-x: hidden; overflow-y: auto; min-height: 0; flex: 1 1 auto; padding: 2px 4px 2px 2px; scroll-snap-type: y proximity; }
+  .ev-rail-map .ev-card { width: auto; }
+  .ev-rail-map .ev-detail { padding: 8px 10px; border-radius: var(--r-md); background: rgba(56,189,248,.06); border: 1px solid var(--border-default); margin-bottom: 8px; }
+  .ev-rail-map .ev-acts .btn { padding: 6px 10px; font-size: 13px; }
+}
+
+/* v3.136.0: Severe live */
+.usn-chipsep { display: inline-block; width: 1px; align-self: stretch; margin: 2px 6px; background: var(--border-strong); }
+.sv-card .ev-name { flex-wrap: wrap; }
+.sv-left { margin-left: auto; font: 500 12px/1.3 var(--font-ui); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sv-new, .sv-upd { font: 800 10px/1 var(--font-ui); letter-spacing: .04em; padding: 2px 5px; border-radius: 4px; transform: translateY(-1px); }
+.sv-new { background: #FF2D2D; color: #fff; }
+.sv-upd { background: rgba(56,189,248,.2); color: #7DD3FC; }
+.sv-tags { display: flex; flex-wrap: wrap; gap: 3px 8px; }
+.sv-tag { font: 700 11px/1.3 var(--font-ui); letter-spacing: .02em; }
+.sv-path { font-size: 12.5px; color: #FDE68A; line-height: 1.3; }
+.sv-follow { margin: 0 0 8px; padding: 7px 10px; border-radius: var(--r-md); background: rgba(255,45,45,.1); border: 1px solid rgba(255,45,45,.45); font-size: 13.5px; }
+.btn.sv-on { background: #FF2D2D; color: #fff; }
+.sv-go { border-color: rgba(255,45,45,.55) !important; color: #FCA5A5 !important; }
+.sv-err { color: var(--danger, #F87171); font-weight: 600; }
+.sv-none { padding: 8px 2px; }
+.usn-loopt { position: absolute; left: 12px; bottom: 12px; z-index: 5; padding: 4px 9px; border-radius: 6px; background: rgba(9,14,26,.88); border: 1px solid rgba(255,255,255,.16); font: 600 13px/1.2 var(--font-ui); color: #E5E7EB; font-variant-numeric: tabular-nums; pointer-events: none; }
+.hr-zoom [data-uz="loop"] .uz-stop { display: none; }
+.hr-zoom [data-uz="loop"].on .uz-play { display: none; }
+.hr-zoom [data-uz="loop"].on .uz-stop { display: inline; }
+.hr-zoom [data-uz="loop"] svg path { fill: currentColor; stroke: none; }
+.hr-zoom [data-uz="loop"].on { color: #FCA5A5; }
+.ev-rail-map .sv-card { gap: 4px; }
