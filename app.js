@@ -7391,7 +7391,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.136.0';
+var APP_VERSION = '3.136.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20014,6 +20014,15 @@ var USNOW = (function () {
       o.push('<g style="pointer-events:none">' + fs.join('') + '</g>'); }
     cen.forEach(function (c) { o.push('<text x="' + c[1].toFixed(1) + '" y="' + (c[2] + 6 * u).toFixed(1) + '" style="font:800 ' + (24 * u).toFixed(0) + 'px ' + FONT + ';fill:' + c[4] + ';text-anchor:middle' + HALO + NP + '">' + c[0] + '</text><text x="' + c[1].toFixed(1) + '" y="' + (c[2] + 16.5 * u).toFixed(1) +
       '" style="font:600 ' + (9.5 * u).toFixed(1) + 'px ' + MONO + ';fill:#E5E7EB;text-anchor:middle' + HALO + NP + '">' + c[3] + '</text>'); });
+    // city names for bearings (v3.136.1: larger and brighter on a dark plate, so they read over the radar; zoomed in, placed before
+    // the station plots so the big towns always find room)
+    var cities = function (most) { if (B.ov && B.ov.cities) { var named = 0; for (var ci = 0; ci < B.ov.cities.length && named < most; ci++) { var c = B.ov.cities[ci]; if (c[3] < 250 / Math.pow(Z.z, 1.7)) break; if (oddCity(c)) continue;
+      var cq = proj(c[2], c[1]), fs = 11.5 * u, cw2 = c[0].length * fs * 0.56 + 10 * u, cb = [cq[0] - 4 * u, cq[1] - 8.5 * u, cq[0] + cw2, cq[1] + 8.5 * u];
+      if (!inFrame(cq[0], cq[1], 8 / Z.z) || cb[2] > X0 + VW - 4 / Z.z || hit(cb)) continue; boxes.push(cb); named++;
+      o.push('<rect x="' + (cq[0] + 3 * u).toFixed(2) + '" y="' + (cq[1] - 7 * u).toFixed(2) + '" width="' + (cw2 - 6 * u).toFixed(2) + '" height="' + (14 * u).toFixed(2) + '" rx="' + (3 * u).toFixed(2) + '" style="fill:rgba(9,14,26,0.66)' + NP + '"></rect>' +
+             '<circle cx="' + cq[0].toFixed(2) + '" cy="' + cq[1].toFixed(2) + '" r="' + (2.1 * u).toFixed(2) + '" style="fill:#F1F5F9;stroke:rgba(7,11,20,0.9);stroke-width:' + (0.9 * u).toFixed(2) + NP + '"></circle>' +
+             '<text x="' + (cq[0] + 6 * u).toFixed(2) + '" y="' + (cq[1] + 4 * u).toFixed(2) + '" style="font:600 ' + fs.toFixed(2) + 'px ' + FONT + ';fill:#F1F5F9' + HALO + NP + '">' + esc(c[0]) + '</text>'); } } };
+    cities(Z.z >= 1.5 ? 26 + 6 * Z.z : 12);   // zoomed in, the towns come first; the whole country names its dozen largest first, then its station plots
     // station plots, the main airports first, as many as fit
     var shown = 0;
     var obsAll = S.d.obs || []; if (Z.z >= 2.4 && S.zobs && S.zobs.list.length) { var have = {}; obsAll.forEach(function (x) { have[x.id] = 1; }); obsAll = obsAll.concat(S.zobs.list.filter(function (x) { return !have[x.id]; })); }
@@ -20026,10 +20035,7 @@ var USNOW = (function () {
     // isobar labels where there is room
     labs.forEach(function (L) { for (var k = 0; k < 3; k++) { var q = L.pts[Math.floor(L.pts.length * (0.3 + 0.2 * k))]; if (!q || !inFrame(q[0], q[1], 16 * u)) continue; var bx = [q[0] - 13 * u, q[1] - 6 * u, q[0] + 13 * u, q[1] + 6 * u]; if (hit(bx)) continue; boxes.push(bx);
       o.push('<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 3 * u).toFixed(1) + '" style="font:600 ' + (9 * u).toFixed(1) + 'px ' + MONO + ';fill:#E2E8F0;text-anchor:middle' + HALO + NP + '">' + L.lev + '</text>'); break; } });
-    // a few city names for bearings
-    if (B.ov && B.ov.cities) { var named = 0; for (var ci = 0; ci < B.ov.cities.length && named < 26 + 6 * Z.z; ci++) { var c = B.ov.cities[ci]; if (c[3] < 250 / Math.pow(Z.z, 1.7)) break; if (oddCity(c)) continue; var cq = proj(c[2], c[1]), cw2 = c[0].length * 5.4 * u + 8 * u, cb = [cq[0] - 4 * u, cq[1] - 7 * u, cq[0] + cw2, cq[1] + 7 * u];
-      if (!inFrame(cq[0], cq[1], 8) || cb[2] > W - 4 || hit(cb)) continue; boxes.push(cb); named++;
-      o.push('<circle cx="' + cq[0].toFixed(1) + '" cy="' + cq[1].toFixed(1) + '" r="' + (1.5 * u).toFixed(1) + '" style="fill:#AEB8C8' + NP + '"></circle><text x="' + (cq[0] + 4.5 * u).toFixed(1) + '" y="' + (cq[1] + 3.2 * u).toFixed(1) + '" style="font:500 ' + (9.5 * u).toFixed(1) + 'px ' + FONT + ';fill:#AEB8C8' + HALO + NP + '">' + esc(c[0]) + '</text>'); } }
+    if (Z.z < 1.5) cities(14);
     // saved places
     favs.forEach(function (f) {
       var x = f.x, y = f.y, rs = 7.5 * u, star = ''; for (var k = 0; k < 10; k++) { var a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? rs * 0.45 : rs; star += (k ? 'L' : 'M') + (x + rr * Math.cos(a)).toFixed(1) + ',' + (y + rr * Math.sin(a)).toFixed(1); }
