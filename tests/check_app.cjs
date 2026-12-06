@@ -209,6 +209,37 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     }
   } catch (e) { fail('GFS rain total draws', 'nothing after a minute and a half'); }
 
+  /* 7d2. v3.133.1: HRRR and RRFS maps keep to the freshest run. The rule first, on the runs GribStream gave at 7:27 PM CST on
+     5 December 2026 (it needs no network); then, with GribStream, the RRFS rain total asked for 60 hours out stops where
+     the freshest run stops and shows a run no more than 3 hours older than the freshest (it had shown the noon run at 7 PM). */
+  try {
+    const w = await page.evaluate(() => {
+      const H = 36e5, z = (d, h) => Date.UTC(2026, 11, d, h), a = z(6, 2), mk = g => { const by = {}; g.forEach(([r, f, t]) => { for (let x = f; x <= t; x += H) by[x] = r; }); return by; }, iso = t => new Date(t).toISOString().slice(5, 13);
+      return [GSFRESH._walk(mk([[z(6, 0), z(6, 2), z(6, 13)], [z(5, 23), z(6, 14), z(6, 14)], [z(6, 0), z(6, 15), z(6, 20)], [z(5, 18), z(6, 21), z(6, 21)], [z(6, 0), z(6, 22), z(6, 22)], [z(5, 18), z(6, 23), z(7, 18)]]), a),
+              GSFRESH._walk(mk([[z(5, 21), z(6, 2), z(6, 15)], [z(5, 18), z(6, 16), z(8, 14)]]), a), GSFRESH._walk(mk([[z(6, 0), z(6, 2), z(8, 0)]]), a),
+              GSFRESH._walk(mk([[z(6, 1), z(6, 2), z(6, 5)], [z(6, 0), z(6, 6), z(6, 18)], [z(5, 18), z(6, 19), z(7, 18)]]), a)].map(r => iso(r.end)).join(' ');
+    });
+    if (w === '12-06T20 12-06T15 12-08T00 12-06T18') ok('The freshest-run reach rule', 'HRRR long run arriving: to 20Z; RRFS 21Z run: to 15Z, not the noon run; a finished 00Z long run: 48 hours; a run arriving hands on to the one before');
+    else fail('The freshest-run reach rule', w);
+  } catch (e) { fail('The freshest-run reach rule', String(e.message || e).slice(0, 120)); }
+  try {
+    await page.evaluate(() => { var F = REGMAP._fams().fcrainF, i = F.members.findIndex(m => m[0] === 'mqpf' && m[1] === 'RRFS'); REGMAP._st.ml = 60; REGMAP.pick(null, 'fcrainF', i); REGMAP.load(); });
+    const rt = await page.waitForFunction(() => { var v = REGMAP._view(), sg = document.getElementById('regMapStage'); if (!sg) return false;
+      if (v && /^RRFS rain and melted snow/.test(v.title || '') && !sg.classList.contains('is-loading')) return v.empty ? 'down: ' + v.empty : 'ok';
+      var t = sg.textContent || ''; if (/could not|need|did not load|returned no/i.test(t) && !sg.querySelector('.regmap-svg')) return 'down: ' + t.replace(/Try again|Open Settings.*/, '').trim(); return false; }, null, { timeout: 90000 }).then(h => h.jsonValue());
+    if (isDown(rt)) notLoaded('The RRFS rain total keeps to the freshest run', rt, 'GribStream');
+    else {
+      const m = await page.evaluate(() => {
+        var c = GSFRESH._C.rrfs2dfld || {}, H = 36e5, o = { hour: 'numeric', minute: '2-digit' }; if (locTimezone) o.timeZone = locTimezone;
+        var ok = [0, 1, 2, 3].map(k => new Date(c.run - k * H).toLocaleTimeString('en-US', o)), v = REGMAP._view(), sl = document.querySelector('#regMapSub .regmap-stepin[data-key="ml"]');
+        var t0 = Math.ceil(Date.now() / H) * H, max = sl ? +sl.max : -1;
+        return { title: v.title, max, reach: GSFRESH.steps('rrfs2dfld', t0, 60), endOk: !c.end || t0 + max * H <= c.end, runOk: ok.some(x => v.title.indexOf(x + ' run') >= 0), fresh: ok[0] };
+      });
+      if (m.max === m.reach && m.endOk && m.runOk) ok('The RRFS rain total keeps to the freshest run', 'slider to +' + m.max + ' h; freshest run ' + m.fresh + '; ' + m.title.replace(/^RRFS rain and melted snow, /, ''));
+      else fail('The RRFS rain total keeps to the freshest run', JSON.stringify(m));
+    }
+  } catch (e) { fail('The RRFS rain total keeps to the freshest run', 'nothing after a minute and a half'); }
+
   /* 7e. Wind chill and freezing rain (v3.99.0): Weather maps › Wind chill from the HRRR draws at the stations, and Freezing
      rain from the GFS draws a total for them (zero is a total). GribStream again: on the test server, a source that did not answer. */
   for (const [lay, mod, name, rx] of [['wchill', 'hrrr', 'HRRR wind chill draws', /^HRRR wind chill, /], ['mice', 'gfs', 'GFS freezing rain draws', /^GFS freezing rain, /]]) {
@@ -425,6 +456,24 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     } catch (e) { fail(name, String(e.message || e).slice(0, 120)); }
   }
   await page.evaluate(() => { UAMAP.pick('500', 'gfs'); });   // leave the map as most visitors find it
+
+  // v3.133.1: country names stay off the United States. On the national map "CANADA" sat on the 49th parallel, "MEXICO" ran across
+  // the Rio Grande into Texas and "BAHAMAS" across the tip of Florida. Each name's box, with a margin, must hold no point of the lower 48.
+  try {
+    const c = await page.evaluate(async () => {
+      const G = HRMAP._geom, V = G.usView(), W = 1000, H = 640, geo = await REGMAP.geo(); await BASEMAP.load();
+      const b = BASEMAP.build(V.proj, W, H), rings = [];
+      geo.states.filter(s => +s.id < 57 && s.id !== '02' && s.id !== '15').forEach(s => s.rings.forEach(r => { const pts = [];
+        r.forEach(ai => { const a = geo.arcs[ai < 0 ? ~ai : ai].pts, n = a.length / 2; for (let i = 0; i < n; i++) { const j = ai < 0 ? n - 1 - i : i; pts.push(V.proj(a[j * 2], a[j * 2 + 1])); } }); rings.push(pts); }));
+      const inUS = (x, y) => { let k = false; rings.forEach(p => { for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) k = !k; }); return k; };
+      return b.labels.filter(l => l.k === 'land').map(l => { const w = l.t.length * 13 * 0.86 + 8; let hit = 0;
+        for (let j = 0; j <= 2; j++) for (let i = 0; i <= 4; i++) if (inUS(l.x - w / 2 - 8 + i * (w + 16) / 4, l.y - 21 + j * 21)) hit++;
+        return { t: l.t, hit }; });
+    });
+    const bad = c.filter(l => l.hit), names = c.map(l => l.t);
+    if (!bad.length && names.indexOf('CANADA') >= 0) ok('Country names stay off the United States', names.join(', ') + ' on the national map');
+    else fail('Country names stay off the United States', JSON.stringify(c));
+  } catch (e) { fail('Country names stay off the United States', String(e.message || e).slice(0, 120)); }
 
   // v3.132.1: a storm-based warning is its own area, not its counties. The Houston County, Alabama Tornado Warning of 4 December 2026 covered
   // the county's southeast (Cottonwood), not Dothan; the Storm Zone filled the whole county and the Now page then looked wrong.

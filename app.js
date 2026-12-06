@@ -7390,7 +7390,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.133.0';
+var APP_VERSION = '3.133.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11716,11 +11716,12 @@ var REGMAP = (function () {
     nbm:   { label: 'NBM',   id: 'nbm',     vars: [{ name: 'TMP', level: '2 m above ground', alias: 'temp' }, { name: 'WIND', level: '10 m above ground', alias: 'wind_speed' }] }
   };
   var LEAD_MAX = 48;
-  function leadNow() { var v = Math.round(+st.lead); return isFinite(v) ? Math.max(1, Math.min(LEAD_MAX, v)) : 6; }
+  function leadMax() { var M = st.layer === 'model' && MODELS[st.model]; return M ? Math.max(1, GSFRESH.steps(M.id, Math.ceil(Date.now() / HOUR) * HOUR, LEAD_MAX)) : LEAD_MAX; }   // v3.133.1: the freshest HRRR or RRFS run's reach
+  function leadNow() { var v = Math.round(+st.lead); return isFinite(v) ? Math.max(1, Math.min(leadMax(), v)) : Math.min(6, leadMax()); }
   function validTime() { return Math.ceil(Date.now() / HOUR) * HOUR + leadNow() * HOUR; }
   function leadStep(spread) {
     var t0 = Math.ceil(Date.now() / HOUR) * HOUR;
-    return { key: 'lead', name: 'Hour', min: 1, max: LEAD_MAX, value: leadNow(), label: function (v) { return hrDay(t0 + v * HOUR) + ' \u00B7 +' + v + ' h'; },
+    return { key: 'lead', name: 'Hour', min: 1, max: spread ? LEAD_MAX : leadMax(), value: leadNow(), label: function (v) { return hrDay(t0 + v * HOUR) + ' \u00B7 +' + v + ' h'; },
              liveAt: function (v) { var V = t0 + v * HOUR; return spread ? !!(D.spreadAt && D.spreadAt[V]) : !!D.model[st.model + ':' + V]; } };
   }
   function offHour(by, V) { for (var id in by) return Math.abs(by[id].vt - V) >= 30 * 6e4 ? by[id].vt : 0; return 0; }   // the model's own step, when it has none on the hour asked
@@ -11733,6 +11734,7 @@ var REGMAP = (function () {
     });
   }
   function loadModel(key) {
+    if (MODELS[key] && GSFRESH.need(MODELS[key].id)) return GSFRESH.load(MODELS[key].id).then(function () { return loadModel(key); });
     var V = validTime(), ck = key + ':' + V, d = D;
     if (d.model[ck]) return Promise.resolve();
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
@@ -12773,12 +12775,13 @@ var REGMAP = (function () {
               h: { label: 'HRRR hourly', short: 'HRRR', model: 'hrrr', step: HOUR, n: 36, level: '1000 m above ground', every: 'One frame an hour', reach: 'Its hourly runs reach 18 hours and the 00, 06, 12 and 18 UTC runs 48.' },
               r: { label: 'RRFS hourly', short: 'RRFS', model: 'rrfs2dfld', step: HOUR, n: 60, level: '1000 m above ground', every: 'One frame an hour', reach: 'It runs every three hours.' } };
   function frSrc() { return FRS[st.fs] ? st.fs : 'q'; }
-  function frBlockNo() { return Math.max(0, Math.min(FRS[frSrc()].n / 12 - 1, Math.round(+st.fb || 0))); }
+  function frMax() { var S = FRS[frSrc()]; return GSFRESH.steps(S.model, Math.ceil(Date.now() / S.step) * S.step, S.n - 1); }   // v3.133.1: the last frame the freshest run reaches
+  function frBlockNo() { return Math.max(0, Math.min(Math.floor(frMax() / 12), Math.round(+st.fb || 0))); }
   function frTimes(fb) { var S = FRS[frSrc()], t0 = Math.ceil(Date.now() / S.step) * S.step + (fb == null ? frBlockNo() : fb) * 12 * S.step, a = []; for (var i = 0; i < 12; i++) a.push(t0 + i * S.step); return a; }
   function frBlock(fb) { return FR && FR.src === frSrc() ? FR.blk[fb == null ? frBlockNo() : fb] : null; }
   function frStep() {
     var S = FRS[frSrc()], cur = frBlockNo() * 12 + Math.max(0, Math.min(11, +st.ff || 0));
-    return { key: 'fi', name: 'Time', min: 0, max: S.n - 1, value: cur, play: true,
+    return { key: 'fi', name: 'Time', min: 0, max: frMax(), value: Math.min(cur, frMax()), play: true,
              label: function (v) { var fb = Math.floor(v / 12), c = frBlock(fb), t = (c && c.frames ? c.times : frTimes(fb))[v % 12], lead = Math.round((t - Math.floor(Date.now() / HOUR) * HOUR) / HOUR); return hrDay(t) + (S.step === HOUR && lead >= 1 ? ' \u00B7 +' + lead + ' h' : ''); },
              liveAt: function (v) { var c = frBlock(Math.floor(v / 12)); return !!(c && c.frames); }, same: function (v) { return v === cur; }, apply: function (v) { st.fb = Math.floor(v / 12); st.ff = v % 12; } };
   }
@@ -12789,12 +12792,13 @@ var REGMAP = (function () {
     var b = document.getElementById('regMapPlay'); if (b) { b.textContent = 'Pause'; b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
     frTimer = setInterval(function () {
       var lay = L[st.layer]; if (!lay || !lay.play || _currentSection !== 'regional' || document.hidden || !document.getElementById('regMapPlay')) return frStop();
-      st.ff = ((+st.ff || 0) + 1) % 12; var sp = frStep(); stepPaint('fi', sp.value, sp);   // loops through the twelve frames of the block in view
+      st.ff = ((+st.ff || 0) + 1) % Math.max(1, Math.min(12, frMax() - frBlockNo() * 12 + 1)); var sp = frStep();   // v3.133.1: not past the freshest run's reach stepPaint('fi', sp.value, sp);   // loops through the twelve frames of the block in view
       if (D.stn && geo) draw();
     }, 700);
   }
   function loadFradar(W, H) {
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
+    if (GSFRESH.need(FRS[frSrc()].model)) return GSFRESH.load(FRS[frSrc()].model).then(function () { return loadFradar(W, H); });
     var src = frSrc(), S = FRS[src], key = D.key + ':' + W + ':' + src; if (!FR || FR.key !== key) FR = { key: key, src: src, blk: {} };
     var fb = frBlockNo(), c = FR.blk[fb], times = frTimes();
     if (c && c.p) return c.p;
@@ -13484,9 +13488,11 @@ var REGMAP = (function () {
     rrfs: { label: 'RRFS', id: 'rrfs2dfld', own: true, cloud: 'entire atmosphere (considered as a single layer)', max: 60, reach: 'it runs every three hours and its longer leads are still experimental' }
   };
   function mfModel() { return MFM[st.mm] ? st.mm : 'hrrr'; }
-  function mfLead() { var mx = MFM[mfModel()].max, v = Math.round(+st.ml); return isFinite(v) && v >= 1 ? Math.min(mx, v) : 6; }   // any hour from 1 to the model's reach (v3.52.0)
+  function mfMax() { var M = MFM[mfModel()]; return Math.max(1, GSFRESH.steps(M.id, Math.ceil(Date.now() / HOUR) * HOUR, M.max)); }   // v3.133.1: no further than the freshest run reaches
+  function mfLead() { var mx = mfMax(), v = Math.round(+st.ml); return isFinite(v) && v >= 1 ? Math.min(mx, v) : Math.min(6, mx); }   // any hour from 1 to the model's reach (v3.52.0)
   function mfTime() { return Math.ceil(Date.now() / HOUR) * HOUR + mfLead() * HOUR; }
   function loadMf() {
+    if (GSFRESH.need(MFM[mfModel()].id)) return GSFRESH.load(MFM[mfModel()].id).then(loadMf);
     var mk = mfModel(), M = MFM[mk], V = mfTime(), ck = 'mf:' + mk + ':' + V, d = D; if (d.model[ck]) return Promise.resolve();
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var coords = homePt().concat(framePts(30).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; }));
@@ -13517,7 +13523,7 @@ var REGMAP = (function () {
   function mfControls() { return Object.keys(MFM).map(function (k) { return [k, MFM[k].label, 'mm']; }); }
   function mfStep() {
     var M = MFM[mfModel()], t0 = Math.ceil(Date.now() / HOUR) * HOUR;
-    return { key: 'ml', name: 'Hour', min: 1, max: M.max, value: mfLead(), label: function (v) { return hrDay(t0 + v * HOUR) + ' \u00B7 +' + v + ' h'; } };
+    return { key: 'ml', name: 'Hour', min: 1, max: mfMax(), value: mfLead(), label: function (v) { return hrDay(t0 + v * HOUR) + ' \u00B7 +' + v + ' h'; } };
   }
   function mfLayer(key) {
     var F = MFS[key], mk = mfModel(), M = MFM[mk], V = mfTime(), by = D.model['mf:' + mk + ':' + V] || {}, pts = [], run = '', when = gsLocal(V).wd + ' ' + clock(V);
@@ -13528,7 +13534,7 @@ var REGMAP = (function () {
     });
     var rt = run ? clock(Date.parse(run)) : '';
     var view = { title: M.label + ' ' + F.title.charAt(0).toLowerCase() + F.title.slice(1) + (F.total ? (rt ? ', ' + rt + ' run to ' : ', to ') : ', ') + when, pts: pts,
-                 subText: M.label + ' model' + (rt ? ', run ' + rt : '') + ' · ' + pts.length + ' points', sub2: F.sub2, field: F.field };
+                 subText: M.label + ' model' + (rt ? ', run ' + rt : '') + ' · ' + pts.length + ' points', sub2: F.sub2 + (mfMax() < M.max && GSFRESH.note(M.id) ? '. ' + GSFRESH.note(M.id) : ''), field: F.field };
     if (F.leg) view.legendCat = F.leg();
     return view;
   }
@@ -13745,8 +13751,9 @@ var REGMAP = (function () {
   var WI = {}, ICE_LV = [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1], ICE_C = ['#F9C6DA', '#F29BC0', '#E86FA6', '#D9468E', '#B92C7A', '#8E1D64', '#5E1048'].map(hex);
   function wiModel() { return WIM[st.wm] ? st.wm : 'hrrr'; }
   function wiKey(kind) { return D.key + ':' + wiModel() + ':' + kind; }
-  function wiTimes(M) { var w = M.step * HOUR, a = Math.ceil(Date.now() / w) * w, T = []; for (var h = 0; h <= M.max; h += M.step) T.push(a + h * HOUR); return T; }
+  function wiTimes(M) { var w = M.step * HOUR, a = Math.ceil(Date.now() / w) * w, T = [], mx = GSFRESH.steps(M.id, a, M.max / M.step, 1 * M.step) * M.step; for (var h = 0; h <= mx; h += M.step) T.push(a + h * HOUR); return T; }   // v3.133.1: HRRR and RRFS to their freshest run's reach
   function loadWi(kind) {
+    if (GSFRESH.need(WIM[wiModel()].id)) return GSFRESH.load(WIM[wiModel()].id).then(function () { return loadWi(kind); });
     var mk = wiModel(), M = WIM[mk], ck = wiKey(kind), c = WI[ck];
     if (c && c.d && Date.now() - c.at < HOUR) return Promise.resolve();
     if (c && c.p) return c.p;
@@ -15350,7 +15357,7 @@ var UAMAP = (function () {
   var MODELS = { gfs: { label: 'GFS', id: 'gfs', step: 6, n: 40 }, ecmwf: { label: 'ECMWF', id: 'ifsoper', step: 6, n: 40 },
                  hrrr: { label: 'HRRR', id: 'hrrr', step: 1, n: 48, sfcOnly: true }, rrfs: { label: 'RRFS', id: 'rrfs2dfld', prs: 'rrfsprslev', step: 1, n: 60, sfcOnly: true } };
   function stepH(m) { return MODELS[m || S.m].step; }
-  function nStep(m) { return MODELS[m || S.m].n; }
+  function nStep(m) { var M = MODELS[m || S.m]; return M.sfcOnly ? GSFRESH.steps(M.id, t0(m), M.n) : M.n; }   // v3.133.1: the HRRR and RRFS to their freshest run's reach
   function v(m, lev, ncep, ec, alias) { return m === 'gfs' ? { name: ncep, level: lev + ' mb', alias: alias } : { name: ec, level: 'pl ' + lev, alias: alias }; }
   /* v3.97.0: the surface map. Pressure at sea level every 4 hPa with its highs and lows, what is falling and how hard (the
      model's precipitation rate, coloured by its own precipitation type), and the 1000-500 mb thickness every 6 dam: air
@@ -15691,6 +15698,7 @@ var UAMAP = (function () {
   function label(i) { return whenOf(tOf(i)) + (i ? ' · +' + i * stepH() + ' h' : ' · latest'); }
   function show() {
     var el = document.getElementById('uaMap'); if (!el) return Promise.resolve();
+    if (GSFRESH.need(MODELS[S.m].id)) return GSFRESH.load(MODELS[S.m].id).then(function () { if (S.i > nStep()) S.i = nStep(); return show(); });
     if (S.view === 'region' && !currentLat) S.view = 'us';
     if (MODELS[S.m].sfcOnly && S.lev !== 'sfc') S.lev = 'sfc';   // v3.130.0
     bar();
@@ -17386,7 +17394,8 @@ var BASEMAP = (function () {
     ['Strait of Juan de Fuca', 48.3, -124, 3], ['Puget Sound', 47.6, -122.45, 3], ['San Francisco Bay', 37.7, -122.3, 3], ['Monterey Bay', 36.8, -122, 3], ['Green Bay', 45, -87.6, 3],
     ['Bay of Fundy', 45, -65.9, 3], ['Lake Pontchartrain', 30.2, -90.1, 3]];
   var LANDS = [['CANADA', 50.5, -121], ['CANADA', 51, -108], ['CANADA', 50, -97], ['CANADA', 49.3, -84.5], ['CANADA', 45.6, -76.8], ['CANADA', 47.4, -71], ['CANADA', 46.3, -66.4], ['CANADA', 43.4, -80.6],
-    ['MEXICO', 31.3, -115.3], ['MEXICO', 30, -110.4], ['MEXICO', 28.6, -105.6], ['MEXICO', 27, -101.3], ['MEXICO', 24.6, -99], ['MEXICO', 28.9, -101.6], ['MEXICO', 26.4, -98.9], ['MEXICO', 30.6, -107.4], ['MEXICO', 31.9, -116.2], ['CUBA', 22.2, -79.8], ['BAHAMAS', 24.6, -77.9]];
+    ['MEXICO', 31.3, -115.3], ['MEXICO', 30, -110.4], ['MEXICO', 28.6, -105.6], ['MEXICO', 27, -101.3], ['MEXICO', 24.6, -99], ['MEXICO', 28.9, -101.6], ['MEXICO', 26.4, -98.9], ['MEXICO', 30.6, -107.4], ['MEXICO', 31.9, -116.2], ['MEXICO', 23.5, -102.5], ['MEXICO', 25.5, -105], ['MEXICO', 27, -105.8], ['MEXICO', 26.5, -105], ['CUBA', 22.2, -79.8], ['BAHAMAS', 24.3, -75.6], ['BAHAMAS', 25.4, -76.4],
+    ['CANADA', 53, -100], ['CANADA', 52.5, -112], ['CANADA', 52.5, -88], ['CANADA', 54, -76], ['CANADA', 51.5, -94]];
   function load() {
     return P || (P = fetch('/geo/na-base.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { data = j; return j; }).catch(function () { P = null; return null; }));
   }
@@ -17429,7 +17438,8 @@ var BASEMAP = (function () {
     if (!data) return null;
     var a = proj(-96, 38), b = proj(-96, 39), mip = 69.05 / Math.max(1e-6, Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])));   // miles per pixel
     var foreign = '', great = '', lakes = '', labels = [];
-    data.land.forEach(function (c) { c[1].forEach(function (r) { foreign += ringD(r, 100, proj, W, H); }); });
+    var landPts = {};   // each country's outline on screen, to keep its name off the border (v3.133.1)
+    data.land.forEach(function (c) { c[1].forEach(function (r) { var pts = [], one = ringD(r, 100, proj, W, H, null, pts); foreign += one; if (one) (landPts[c[0]] || (landPts[c[0]] = [])).push(pts); }); });
     data.lakes.forEach(function (l) {
       var ext = [1e9, 1e9, -1e9, -1e9], d = '', rings = [];
       l[4].forEach(function (r) { var pts = []; var one = ringD(r, 1000, proj, W, H, ext, pts); d += one; if (one) rings.push(pts); });
@@ -17443,7 +17453,20 @@ var BASEMAP = (function () {
     });
     SEAS.forEach(function (m) { if (m[3] === 2 && mip > 1.5) return; if (m[3] === 3 && mip > 0.4) return; var q = proj(m[2], m[1]); labels.push({ x: q[0], y: q[1], t: m[0], k: 'water', fs: m[3] === 1 ? 15 : m[3] === 2 ? 12.5 : 11, sea: 1 }); });
     var best = {};
-    LANDS.forEach(function (m) { var q = proj(m[2], m[1]); if (q[0] < 70 || q[0] > W - 70 || q[1] < 100 || q[1] > H - 60) return; var dc = Math.abs(q[0] - W / 2) + Math.abs(q[1] - H / 2); if (!best[m[0]] || dc < best[m[0]].dc) best[m[0]] = { dc: dc, x: q[0], y: q[1], t: m[0], k: 'land', fs: 13 }; });
+    /* v3.133.1: a country's name goes only where its whole box, with a margin, sits on that country: "CANADA" had sat on the 49th parallel,
+       "MEXICO" across the Rio Grande into Texas and "BAHAMAS" over the tip of Florida. Cuba is too narrow at most scales for the box, so its
+       name needs only its middle line on the island; the Bahamas are islands in open water, so their name needs only to stay east of Florida. */
+    var CODE = { CANADA: 'CAN', MEXICO: 'MEX', CUBA: 'CUB', BAHAMAS: 'BHS' };
+    var fits = function (t, x, y) {
+      var w = t.length * 13 * 0.86 + 8, c = CODE[t], rings = landPts[c] || [], i, j;
+      if (c === 'BHS') { var fl = proj(-79.9, 25.5); return x - w / 2 > fl[0] + 8 && !(landPts.CUB && inWater(landPts.CUB, x, y + 12)); }
+      if (!rings.length) return false;
+      if (c === 'CUB') { for (i = -1; i <= 1; i++) if (!inWater(rings, x + i * w / 2, y)) return false; return true; }
+      var px = 10, py = 14;
+      for (j = 0; j <= 2; j++) for (i = 0; i <= 4; i++) if (!inWater(rings, x - w / 2 - px + i * (w + 2 * px) / 4, y - 9 - py + j * (18 + 2 * py) / 2)) return false;
+      return true;
+    };
+    LANDS.forEach(function (m) { var q = proj(m[2], m[1]); if (q[0] < 70 || q[0] > W - 70 || q[1] < 100 || q[1] > H - 60 || !fits(m[0], q[0], q[1])) return; var dc = Math.abs(q[0] - W / 2) + Math.abs(q[1] - H / 2); if (!best[m[0]] || dc < best[m[0]].dc) best[m[0]] = { dc: dc, x: q[0], y: q[1], t: m[0], k: 'land', fs: 13 }; });
     Object.keys(best).forEach(function (kk) { labels.push(best[kk]); });
     return { water: WATER, foreign: foreign, great: great, lakes: lakes, labels: labels, mip: mip };
   }
@@ -17824,6 +17847,56 @@ var GSRUN = (function () {
   function autoLeft(pid) { var a = auto[pid]; return !a || a.tries < AUTO_MAX; }
   function clear() { runs = {}; auto = {}; var all = document.querySelectorAll('.gs-runstrip'); for (var i = 0; i < all.length; i++) all[i].innerHTML = ''; }
   return { note: note, render: render, clear: clear, drop: drop, _auto: function () { return auto; }, _tick: autoTick, _runs: function () { return runs; }, _describe: describe };
+})();
+
+/* ══════════════════════════════════════════════════════════════════
+   FRESHEST RUN (v3.133.1): the HRRR and RRFS maps keep to their freshest runs. Their ordinary runs reach 18 hours; only
+   the 00, 06, 12 and 18 UTC runs go further, so an hour past 18 had come from a run up to six hours older (on 5 December
+   the RRFS map for Sunday 3 PM showed the noon run at 7 PM). One request (one point, one field, the next 60 hours) says
+   which run GribStream has for each hour. From the next hour on, the hours follow the runs in the order they come: a run
+   still arriving (short of 17 hours past its start, or with holes) hands on to the run before it, and once a run has
+   reached 17 hours past its start, the next older run ends the map's reach. So a long run that is the freshest takes
+   the maps as far as it has arrived, and otherwise they stop about 18 hours out. Kept 10 minutes; if it cannot be read,
+   the maps keep their own reach.
+   ══════════════════════════════════════════════════════════════════ */
+var GSFRESH = (function () {
+  var HR = 36e5, C = {}, TTL = 10 * 60000, SPAN = 60, DONE = 17;
+  var ON = { hrrr: 'HRRR', rrfs2dfld: 'RRFS' };
+  function need(id) { if (!ON[id]) return false; var c = C[id]; return !c || !!c.p || Date.now() - c.at > TTL; }   // pending counts: wait for it
+  function walk(by, a) {   // by: valid time -> run; returns the last valid time the freshest runs reach, and the freshest run
+    var end = 0, run = by[a] || 0, cur = null, far = {};
+    for (var h = 0; h <= SPAN; h++) {
+      var t = a + h * HR, f = by[t]; if (!f) break;
+      if (cur !== null && f < cur && (far[cur] || 0) >= DONE * HR) break;   // a finished run hands on to an older one: the end
+      cur = f; far[f] = Math.max(far[f] || 0, t - f); end = t;   // a newer run filling back in after a hole carries on
+    }
+    return { end: end, run: run };
+  }
+  function load(id) {
+    if (!ON[id]) return Promise.resolve(null);
+    var c = C[id]; if (c && c.p) return c.p; if (c && !need(id)) return Promise.resolve(c);
+    var a = Math.ceil(Date.now() / HR) * HR, iso = [];
+    for (var h = 0; h <= SPAN; h++) iso.push(new Date(a + h * HR).toISOString().replace('.000Z', 'Z'));
+    var la = +currentLat, lo = +currentLon; if (!currentLat || !isFinite(la) || !isFinite(lo) || la < 21 || la > 53 || lo < -128 || lo > -62) { la = 39.8; lo = -98.6; }   // the lower 48 (both models' area)
+    GSRUN.own = true; var q;
+    try { q = gsPost(id, { timesList: iso, coordinates: [{ lat: +la.toFixed(3), lon: +lo.toFixed(3), name: 'fresh' }], variables: [{ name: 'TMP', level: '2 m above ground', alias: 't' }] }); } finally { GSRUN.own = false; }
+    var p = Promise.resolve(q).then(function (rows) {
+      var by = {}; (rows || []).forEach(function (r) { var t = Date.parse(r.forecasted_time), f = Date.parse(r.forecasted_at); if (isFinite(t) && isFinite(f) && (!by[t] || f > by[t])) by[t] = f; });
+      var w = walk(by, a); C[id] = { at: Date.now(), end: w.end, run: w.run }; return C[id];
+    }, function () { C[id] = { at: Date.now() - TTL + 60000, end: 0, run: 0 }; return C[id]; });   // try again in a minute
+    C[id] = { p: p }; return p;
+  }
+  function end(id) { var c = C[id]; return c && c.end && ON[id] ? c.end : 0; }
+  // how many steps of `step` hours from t0 the freshest runs reach, never more than cap (cap when unknown)
+  function steps(id, t0, cap, step) { var e = end(id); if (!e) return cap; return Math.max(0, Math.min(cap, Math.floor((e - t0) / ((step || 1) * HR)))); }
+  function note(id) {
+    var c = C[id], e = end(id); if (!e || !c.run) return '';
+    var o = { hour: 'numeric', minute: '2-digit' }, d = { weekday: 'short', hour: 'numeric' }; if (locTimezone) { o.timeZone = locTimezone; d.timeZone = locTimezone; }
+    var run = new Date(c.run), long = run.getUTCHours() % 6 === 0;
+    return 'Hours run to ' + new Date(e).toLocaleString('en-US', d).replace(',', '') + ', as far as the freshest ' + ON[id] + ' run (' + run.toLocaleTimeString('en-US', o) + ') reaches' +
+      (long ? '.' : '; only the 00, 06, 12 and 18 UTC runs go past 18 hours.');
+  }
+  return { need: need, load: load, end: end, steps: steps, note: note, _walk: walk, _C: C };
 })();
 (function () {   // every model request reports its run, whichever tab asked
   var inner = gsPost;
