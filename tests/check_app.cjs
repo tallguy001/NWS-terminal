@@ -5,7 +5,7 @@
    Checked: the place resolves; Radar draws with its shields; Save image and zoom work; satellite draws from the Imagery
    choice; the regional maps draw with their shields; each outlook section draws its My region frame, a tap on a shield
    reaches the map under it, and Save image works there; every section opens; the Windy map screen offers no retired model;
-   Models: Compare draws its table and charts, and the ECMWF ensemble draws its table and all its runs; the surface forecast map
+   Models: Compare draws its table and charts, reads Open-Meteo run files that are live, and takes five models from GribStream on the live site, and the ECMWF ensemble draws its table and all its runs; the surface forecast map
    draws its pressure lines, its rain and snow key and the readout at the place; the GFS rain total draws at the stations and
    over the frame, out to 10 days; the HRRR wind chill and the GFS freezing rain draw at the stations;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
@@ -152,11 +152,33 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.evaluate(() => switchModelsTab('compare'));
     const c = await page.waitForFunction(() => { var l = document.getElementById('mcmpLoading'), ct = document.getElementById('mcmpContent');
       if (ct && !ct.classList.contains('hidden') && document.querySelectorAll('#mcmpTable tbody tr').length) return 'ok';
-      if (l && /could not be loaded|has no model data/.test(l.textContent)) return 'down: ' + l.textContent; return false; }, null, { timeout: 60000 }).then(h => h.jsonValue());
+      if (l && /could not be loaded|has no model data|No model data came/.test(l.textContent)) return 'down: ' + l.textContent; return false; }, null, { timeout: 90000 }).then(h => h.jsonValue());
     if (isDown(c)) notLoaded('Models: Compare draws', c, 'Open-Meteo');
     else {
       const m = await page.evaluate(() => ({ cols: document.querySelectorAll('#mcmpTable thead th').length - 3, rows: document.querySelectorAll('#mcmpTable tbody tr').length, charts: ['gsCmpTempChart', 'gsCmpPrecipChart'].filter(id => gsCharts[id]).length }));
       if (m.cols >= 5 && m.rows >= 5 && m.charts === 2) ok('Models: Compare draws', m.cols + ' models, ' + m.rows + ' days'); else fail('Models: Compare draws', JSON.stringify(m));
+      /* v3.134.0. The run named for an Open-Meteo model comes from Open-Meteo's run-time file for it, and a file Open-Meteo has
+         stopped updating names a run months old: until v3.134.0 GEM's global run was read from cmc_gem_gdps, last updated on
+         26 May 2026, and the page called it "00z Tue" and "running behind". Every file the Open-Meteo models name must be
+         under two days old. */
+      const f = await page.evaluate(async () => {
+        const files = MODX._CMP.filter(m => !m[6]).reduce((a, m) => a.concat(m[5]), []), old = [];
+        for (const n of files) { try { const r = await fetch('https://api.open-meteo.com/data/' + n + '/static/meta.json'); if (!r.ok) return 'down: ' + n + ' HTTP ' + r.status;
+          const j = await r.json(), age = Date.now() / 1000 - j.last_run_initialisation_time; if (!(age < 2 * 86400)) old.push(n + ' ' + Math.round(age / 3600) + ' h old'); } catch (e) { return 'down: ' + n; } }
+        return old.length ? old.join(', ') : 'ok ' + files.length; });
+      if (isDown(f)) notLoaded('Models: Compare reads live Open-Meteo run files', f, 'Open-Meteo');
+      else if (f.indexOf('ok') === 0) ok('Models: Compare reads live Open-Meteo run files', f.slice(3) + ' files'); else fail('Models: Compare reads live Open-Meteo run files', f);
+      /* v3.134.0. With a GribStream key (the live site), NBM, GFS, HRRR, ECMWF and UKMO come from GribStream run by run, and the
+         runs line names each one's runs. Without one (the test server), Open-Meteo stands in for all seven. */
+      const g = await page.evaluate(() => { const r = MODX._cmp.res; if (!r) return null; return { key: gsAvailable(), gs: r.s.filter(s => s.m[6]).map(s => [s.m[1], s.src, s.rows.length, (s.segs || []).length]), runs: (document.getElementById('mcmpRuns') || {}).textContent || '' }; });
+      if (!g) fail('Models: Compare takes five models from GribStream', 'no result');
+      else if (!g.key) skip('Models: Compare takes five models from GribStream', 'no GribStream key here; Open-Meteo stood in');
+      else {
+        const off = g.gs.filter(x => x[1] !== 'gs' || !x[2] || !x[3] || g.runs.indexOf(x[0] + ' ') < 0);
+        if (!off.length) ok('Models: Compare takes five models from GribStream', g.gs.map(x => x[0] + ' ' + x[3] + ' run' + (x[3] > 1 ? 's' : '')).join(', '));
+        else if (off.every(x => x[1] === 'om')) skip('Models: Compare takes five models from GribStream', 'GribStream did not answer for ' + off.map(x => x[0]).join(', '));
+        else fail('Models: Compare takes five models from GribStream', JSON.stringify(off));
+      }
     }
   } catch (e) { fail('Models: Compare draws', 'nothing after a minute'); }
   if (!(await page.evaluate(() => !!document.querySelector('#modelsSubNav [data-mtab="ecens"]')))) skip('Models: the ECMWF ensemble draws', 'the tab is not offered in this build');

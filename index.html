@@ -23,7 +23,7 @@
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <script>try{if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.133.2">
+<link rel="stylesheet" href="/app.css?v=3.134.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1044,7 +1044,7 @@
             </div>
             <div id="mcmpRuns" class="ts-cap" style="margin-top:8px;"></div>
           </div>
-          <div class="source-note">Source: Open-Meteo (open-meteo.com, CC BY 4.0), which passes on each centre&rsquo;s own model: NOAA&rsquo;s NBM, GFS and HRRR; ECMWF&rsquo;s IFS; Environment and Climate Change Canada&rsquo;s GEM; Germany&rsquo;s DWD ICON; the UK Met Office&rsquo;s global model. Open-Meteo interpolates each to hourly values.</div>
+          <div id="mcmpSrc" class="source-note">Sources: GribStream for NBM, GFS, HRRR, ECMWF and UKMO, read run by run; Open-Meteo (open-meteo.com, CC BY 4.0) for GEM and ICON, and for any model GribStream cannot give. The models are NOAA&rsquo;s NBM, GFS and HRRR; ECMWF&rsquo;s IFS (open data); Environment and Climate Change Canada&rsquo;s GEM; Germany&rsquo;s DWD ICON; the UK Met Office&rsquo;s global model (Met Office data, CC BY-SA 4.0).</div>
         </div>
 
         <!-- ======== ECMWF ENSEMBLE (v3.96.0) ======== -->
@@ -2025,6 +2025,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.133.2" defer></script>
+<script src="/app.js?v=3.134.0" defer></script>
 </body>
 </html>

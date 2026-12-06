@@ -4234,11 +4234,11 @@ async function sendChatMessage() {
 
 // Chat enter key handler registered in DOMContentLoaded above
 
-async function gsPost(model, payload) {
+async function gsPost(model, payload, ep) {   // ep 'forecasts': GribStream's by-run endpoint (forecastedFrom/Until are run times), v3.134.0
   var token = getGsToken();
   if (!token && !gsServerToken) throw new Error('No GribStream token. Add the GS_TOKEN secret in Cloudflare.');
   var seq = _fetchSeq;
-  var apiPath = '/api/v2/' + model + '/timeseries';
+  var apiPath = '/api/v2/' + model + '/' + (ep === 'forecasts' ? 'forecasts' : 'timeseries');
   var target = 'https://gribstream.com' + apiPath;
   var body = JSON.stringify(payload);
   var hdrs = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
@@ -7390,7 +7390,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.133.2';
+var APP_VERSION = '3.134.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17900,9 +17900,9 @@ var GSFRESH = (function () {
 })();
 (function () {   // every model request reports its run, whichever tab asked
   var inner = gsPost;
-  gsPost = async function (model, payload) {
+  gsPost = async function (model, payload, ep) {
     var p = _currentSection === 'models' ? document.querySelector('#section-models .gs-panel:not(.hidden)') : null, pid = p && !GSRUN.quiet ? p.id : null, own = GSRUN.own;
-    var rows = await inner(model, payload);
+    var rows = await inner(model, payload, ep);
     try { if (own) { /* the caller tells the strip itself */ } else if (payload && payload.minHorizon > 0) GSRUN.drop(model, pid); else GSRUN.note(model, rows, pid); } catch (e) { /* the strip is an extra; never block the data */ }
     return rows;
   };
@@ -20478,9 +20478,12 @@ var PICKFOLD = (function () {
 /* ══════════════════════════════════════════════════════════════════
    COMPARE THE MODELS, AND THE ECMWF ENSEMBLE (v3.96.0)
    Compare: the US blend and the global models of the US, Europe, Canada, Germany and the UK side by side, with the HRRR
-   for its first two days, from Open-Meteo (free, no key, asked straight from the device: its free service limits each
-   address, and a device's own is the one to spend). One request brings every model's hourly temperature, precipitation
-   and snowfall; each model's run time comes from Open-Meteo's file for it. Days are the place's own calendar days, and a
+   for its first two days. v3.134.0: NBM, GFS, HRRR, ECMWF and the Met Office model come from GribStream, run by run, each
+   hour from the newest run that reaches it and the runs line naming every run used; GEM and ICON, which GribStream does
+   not carry for North America, come from Open-Meteo (free, no key, asked straight from the device: its free service
+   limits each address, and a device's own is the one to spend), and Open-Meteo stands in for any GribStream model that
+   does not answer, or for all five without a GribStream key. Before v3.134.0 all seven came from Open-Meteo, whose
+   columns carried only the newest run's name though its later hours were from an earlier run. Days are the place's own calendar days, and a
    day counts for a model only when the model reaches all of it; today counts from now. An hour's rain belongs to the hour
    it fell in, so the hour ending at midnight is the day before's. Snow is Open-Meteo's snowfall, which it makes from each
    model's frozen precipitation at 7 to 1; here it is put back to the usual 10 to 1.
@@ -20489,16 +20492,19 @@ var PICKFOLD = (function () {
    ══════════════════════════════════════════════════════════════════ */
 var MODX = (function () {
   var OM = 'https://api.open-meteo.com/v1/forecast', META = 'https://api.open-meteo.com/data/', HR = 36e5, DAY = 864e5;
-  // [Open-Meteo model, name, colour, whose, what it is, Open-Meteo run-time files]
+  // [Open-Meteo model, name, colour, whose, what it is (from Open-Meteo), Open-Meteo run-time files, GribStream model]
   var CMP = [
-    ['ncep_nbm_conus', 'NBM', '#E6EAF2', 'NOAA', 'the National Blend of Models', ['ncep_nbm_conus']],
-    ['gfs_global', 'GFS', '#7CC0EE', 'NOAA', 'the Global Forecast System, 13 km, to 16 days', ['ncep_gfs013']],
-    ['ecmwf_ifs', 'ECMWF', '#F87171', 'ECMWF', 'the IFS, 9 km, to 15 days', ['ecmwf_ifs']],
-    ['gem_seamless', 'GEM', '#FBBF24', 'Canada', 'the HRDPS (2.5 km) for 2 days, the RDPS (10 km) to 3½, then GEM Global (15 km) to 10', ['cmc_gem_hrdps', 'cmc_gem_gdps']],
-    ['icon_seamless', 'ICON', '#4ADE80', 'Germany', 'the DWD’s global ICON', ['dwd_icon']],
-    ['ukmo_seamless', 'UKMO', '#A78BFA', 'UK Met Office', 'its global model, 10 km, to 7 days', ['ukmo_global_deterministic_10km']],
-    ['ncep_hrrr_conus', 'HRRR', '#FB923C', 'NOAA', '3 km, to 2 days', ['ncep_hrrr_conus']]
+    ['ncep_nbm_conus', 'NBM', '#E6EAF2', 'NOAA', 'the National Blend of Models', ['ncep_nbm_conus'], 'nbm'],
+    ['gfs_global', 'GFS', '#7CC0EE', 'NOAA', 'the Global Forecast System, 13 km, to 16 days', ['ncep_gfs013'], 'gfs'],
+    ['ecmwf_ifs', 'ECMWF', '#F87171', 'ECMWF', 'the IFS, 9 km, to 15 days', ['ecmwf_ifs'], 'ifsoper'],
+    ['gem_seamless', 'GEM', '#FBBF24', 'Canada', 'the HRDPS (2.5 km) for 2 days, the RDPS (10 km) to 3½, then GEM Global (15 km) to 10', ['cmc_gem_hrdps', 'cmc_gem_rdps_10km', 'cmc_gem_gdps_15km'], null],
+    ['icon_seamless', 'ICON', '#4ADE80', 'Germany', 'the DWD’s global ICON', ['dwd_icon_global_native'], null],
+    ['ukmo_seamless', 'UKMO', '#A78BFA', 'UK Met Office', 'its global model, 10 km, to 7 days', ['ukmo_global_deterministic_10km'], 'metofficeglobal10km'],
+    ['ncep_hrrr_conus', 'HRRR', '#FB923C', 'NOAA', '3 km, to 2 days', ['ncep_hrrr_conus'], 'hrrr']
   ];
+  /* m[5]: Open-Meteo's run-time files for the model, newest first in the order its seamless blend uses them (v3.134.0: GEM's
+     global and regional files are the 15 and 10 km ones; the old cmc_gem_gdps file stopped on 26 May 2026 and read as
+     "00z Tue, running behind"). m[6]: the GribStream model, read first; Open-Meteo stands in when GribStream cannot answer. */
   var PICKS = [['hi', 'Warmest'], ['lo', 'Coldest'], ['rain', 'Rain and melted snow'], ['snow', 'Snow']];
   var cmp = { key: null, at: 0, res: null, p: null, pick: 'hi', runs: null, runsAt: 0, drop: {} };
   function $(id) { return document.getElementById(id); }
@@ -20527,23 +20533,169 @@ var MODX = (function () {
   function loading(id, text, bad) { var el = $(id); if (!el) return; el.textContent = text; el.style.color = bad ? 'var(--danger, #F87171)' : ''; el.classList.remove('hidden'); }
 
   /* ---- Compare ---- */
-  function cmpUrl(lat, lon) {
-    return OM + '?latitude=' + (+lat).toFixed(4) + '&longitude=' + (+lon).toFixed(4) + '&hourly=temperature_2m,precipitation,snowfall&models=' +
-      CMP.filter(function (m) { return !cmp.drop[m[0]]; }).map(function (m) { return m[0]; }).join(',') + '&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=GMT&timeformat=unixtime&forecast_days=16';
+  /* GribStream's models (v3.134.0). For each model the runs of the last few hours are listed with one cheap request, then
+     the newest is read whole. Where it stops short (a run still coming in, an off-hour HRRR run, the 06 and 18 UTC runs of
+     the ECMWF and the Met Office model), the next newest run that reaches further is read for the hours after, and so on,
+     at most three runs a model. Every hour is from the newest run that reaches it, and the runs line names each run and
+     where it takes over. GribStream's valid-time query is not used: asked for fields that only some steps carry, it can
+     answer an hour from a run days old. Cost: about the hours shown times the fields, about 2,800 GribStream credits a
+     load, kept 15 minutes. */
+  function gv(name, level, alias, info) { return { name: name, level: level, info: info || '', alias: alias }; }
+  function utcH(ms) { return new Date(ms).getUTCHours(); }
+  var GSM = {
+    nbm: { look: 4, every: 1, lag: 3, reach: function () { return 264; }, what: 'the National Blend of Models, 2.5 km, to 11 days',
+           vars: [gv('TMP', '2 m above ground', 't'), gv('APCP', 'surface', 'q'), gv('ASNOW', 'surface', 'sn'), gv('SNOWLR', 'surface', 'slr')] },
+    gfs: { look: 13, every: 6, lag: 6, reach: function () { return 384; }, what: 'the Global Forecast System, 0.25°, to 16 days',
+           vars: [gv('TMP', '2 m above ground', 't'), gv('APCP', 'surface', 'q', 'acc-from-init'), gv('CSNOW', 'surface', 'cs'), gv('CRAIN', 'surface', 'cr')] },
+    hrrr: { look: 13, every: 1, lag: 3, reach: function (r) { return utcH(r) % 6 ? 18 : 48; }, what: '3 km, to 2 days from its 00, 06, 12 and 18 UTC runs and 18 hours from the others',
+           vars: [gv('TMP', '2 m above ground', 't'), gv('APCP', 'surface', 'q', 'acc-1h'), gv('WEASD', 'surface', 'w', 'acc-1h')] },
+    ifsoper: { look: 20, every: 6, lag: 9, reach: function (r) { return utcH(r) % 12 ? 144 : 360; }, what: 'the IFS from ECMWF’s open data, 0.25°, to 15 days from its 00 and 12 UTC runs and 6 days from the others',
+           vars: [gv('2t', 'sfc', 't'), gv('tp', 'sfc', 'q'), gv('sf', 'sfc', 'sf'), gv('mx2t3', 'sfc', 'x3'), gv('mn2t3', 'sfc', 'n3'), gv('mx2t6', 'sfc', 'x6'), gv('mn2t6', 'sfc', 'n6')] },
+    metofficeglobal10km: { look: 20, every: 6, lag: 9, reach: function (r) { return utcH(r) % 12 ? 72 : 168; }, what: 'its global model, 10 km, to 7 days from its 00 and 12 UTC runs and about 3 days from the others',
+           vars: [gv('air_temperature', '1.5 m above ground', 't'), gv('lwe_thickness_of_precipitation_amount', 'surface', 'q1', '1h_sum'),
+                  gv('lwe_thickness_of_precipitation_amount', 'surface', 'q3', '3h_sum'), gv('lwe_thickness_of_precipitation_amount', 'surface', 'q6', '6h_sum'),
+                  gv('lwe_precipitation_rate', 'surface', 'pr'), gv('lwe_snowfall_rate', 'surface', 'sr'),
+                  gv('air_temperature', '1.5 m above ground', 'x3', '3h_maximum'), gv('air_temperature', '1.5 m above ground', 'n3', '3h_minimum'),
+                  gv('air_temperature', '1.5 m above ground', 'x6', '6h_maximum'), gv('air_temperature', '1.5 m above ground', 'n6', '6h_minimum')] }
+  };
+  var M2IN = 39.3701, MM2IN = 1 / 25.4;
+  function fin(v) { return v != null && v !== '' && isFinite(+v); }
+  function kF(k) { return (k - 273.15) * 9 / 5 + 32; }
+  function isoZ(ms) { return new Date(ms).toISOString().replace('.000Z', 'Z'); }
+  /* GribStream turns away a burst of requests (429), so a load keeps at most three in flight and tries a turned-away one
+     twice more after a pause. Each load has its own queue: a request abandoned when the place changes never answers. */
+  function gsQueue() { return { n: 0, wait: [] }; }
+  function gsAsk(q, id, body, tries) {
+    tries = tries == null ? 3 : tries;
+    return new Promise(function (go) { if (q.n < 3) { q.n++; go(); } else q.wait.push(go); }).then(function () {
+      var free = function () { var nx = q.wait.shift(); if (nx) nx(); else q.n--; }, p;
+      GSRUN.own = true; try { p = gsPost(id, body, 'forecasts'); } finally { GSRUN.own = false; }   // not a Models tab's run
+      return p.then(function (r) { free(); return r; }, function (e) {
+        free(); if (tries > 1 && /rate limit|429|timeout/i.test(e && e.message || '')) return wait(1500 * (4 - tries)).then(function () { return gsAsk(q, id, body, tries - 1); });
+        throw e;
+      });
+    });
   }
-  function parse(j) {
+  /* -> { segs: [{ run, from, to, rows }], newest }: each run's rows (time-sorted, with a step or two before the hours it
+     supplies, for the run totals), and the hours (from, to] it supplies. */
+  function gsModel(q, id, lat, lon, E) {
+    var C = GSM[id], now = Date.now(), pt = [{ lat: +(+lat).toFixed(4), lon: +(+lon).toFixed(4), name: 'p' }];
+    return gsAsk(q, id, { forecastedFrom: isoZ(Math.floor(now / HR) * HR - C.look * HR), forecastedUntil: isoZ(now), minLeadTime: '0h', maxLeadTime: '3h', coordinates: pt, variables: [C.vars[0]] }).then(function (rows) {
+      var seen = {}; (rows || []).forEach(function (r) { var t = Date.parse(r && r.forecasted_at); if (isFinite(t)) seen[t] = 1; });
+      var list = Object.keys(seen).map(Number).sort(function (a, b) { return b - a; });
+      if (!list.length) throw new Error('no run of the last ' + C.look + ' hours');
+      var segs = [], reach = -Infinity, asked = 0, i = 0;
+      function more() {
+        while (i < list.length && reach < E - 6 * HR && asked < 3) {   // within a step of the end is the end
+          var r = list[i++];
+          if (r + C.reach(r) * HR <= reach) continue;   // cannot reach past what is already in hand
+          var lo = reach === -Infinity ? 0 : Math.max(0, Math.round((reach - r) / HR) - 6), hi = Math.max(lo + 1, Math.ceil((E - r) / HR));
+          asked++;
+          return gsAsk(q, id, { forecastedFrom: isoZ(r), forecastedUntil: isoZ(r), minLeadTime: lo + 'h', maxLeadTime: hi + 'h', coordinates: pt, variables: C.vars }).then(function (got) {
+            var mine = (got || []).filter(function (x) { return x && Date.parse(x.forecasted_at) === r; })
+              .map(function (x) { x._t = Date.parse(x.forecasted_time); return x; }).filter(function (x) { return isFinite(x._t); })
+              .sort(function (a, b) { return a._t - b._t; });
+            var R = reach === -Infinity ? null : reach;   // the run's hours end at its last one before a gap of more than 6 hours (a run part-way in can have one)
+            mine.forEach(function (x) { if (!fin(x.t)) return; if (R === null) R = x._t; else if (x._t > R && x._t - R <= 6 * HR) R = x._t; });
+            if (R !== null && R > reach) {
+              var from = reach; if (from === -Infinity) { from = Infinity; mine.forEach(function (x) { if (fin(x.t) && x._t < from) from = x._t - 1; }); }
+              segs.push({ run: r, from: from, to: R, rows: mine }); reach = R;
+            }
+            return more();
+          });
+        }
+        return Promise.resolve();
+      }
+      return more().then(function () { if (!segs.length) throw new Error('its newest runs sent no values'); return { segs: segs, newest: list[0] }; });
+    });
+  }
+  /* One run's row -> { T (°F), w and s: inches of water and of water as snow over (a, t], x and n: the step's warmest and
+     coldest over (xa, t] }. w undefined: the row closes no step; null: the step's amount is not known. */
+  function gsRow(id, r, prev, prevQ, run) {
+    var t = r._t, o = { T: fin(r.t) ? kF(+r.t) : null };
+    var cum = function (f, k) { if (!fin(r[k])) return null; var base = prevQ && fin(prevQ[k]) ? +prevQ[k] : (t - run <= 6 * HR && !prevQ ? 0 : null); return base == null ? null : Math.max(0, +r[k] - base) * f; };
+    var step = function (x, n, h) { if (fin(x) && fin(n)) { o.x = kF(+x); o.n = kF(+n); o.xa = t - h * HR; return true; } return false; };
+    if (id === 'nbm') {
+      if (!fin(r.q)) return o;
+      o.a = prevQ ? prevQ._t : run; o.w = Math.max(0, +r.q) * MM2IN;
+      o.s = !fin(r.sn) ? null : +r.sn <= 0 ? 0 : Math.max(0, +r.sn) * M2IN / (fin(r.slr) && +r.slr >= 2 ? +r.slr : 10);
+    } else if (id === 'hrrr') {
+      o.a = t - HR; o.w = fin(r.q) ? Math.max(0, +r.q) * MM2IN : null; o.s = fin(r.w) ? Math.max(0, +r.w) * MM2IN : null;
+    } else if (id === 'gfs') {
+      if (!fin(r.q)) return o;
+      o.a = prevQ ? prevQ._t : run; o.w = cum(MM2IN, 'q');
+      o.s = o.w == null ? null : o.w * (fin(r.cs) && +r.cs >= 0.5 ? (fin(r.cr) && +r.cr >= 0.5 ? 0.5 : 1) : 0);
+    } else if (id === 'ifsoper') {
+      if (fin(r.q)) { o.a = prevQ ? prevQ._t : run; o.w = cum(M2IN, 'q'); o.s = fin(r.sf) ? cum(M2IN, 'sf') : null; }
+      step(r.x3, r.n3, 3) || step(r.x6, r.n6, 6);
+    } else {   // the Met Office: each step's own sum (hourly to 54 hours, then 3- and 6-hourly); snow as its share of the rate at the step's end
+      var g = Math.round((t - (prev ? prev._t : run)) / HR), v = g === 1 ? r.q1 : g === 3 ? r.q3 : g === 6 ? r.q6 : null;
+      o.a = t - g * HR; o.w = fin(v) ? Math.max(0, +v) * M2IN : null;
+      o.s = o.w == null ? null : o.w * (fin(r.pr) && +r.pr > 0 && fin(r.sr) ? Math.max(0, Math.min(1, +r.sr / +r.pr)) : 0);
+      if (g > 1) step(r.x3, r.n3, 3) || step(r.x6, r.n6, 6);
+    }
+    return o;
+  }
+  /* The model's runs, hour by hour from this hour: temperature drawn straight between its steps, a step's water spread
+     evenly over its hours, and the steps' own warmest and coldest kept beside them for the days' extremes. */
+  function gsSeries(id, res, now) {
+    var smp = [], ext = [];
+    res.segs.forEach(function (sg) {
+      var prev = null, prevQ = null;
+      sg.rows.forEach(function (r) {
+        var o = gsRow(id, r, prev, prevQ, sg.run);
+        prev = r; if (fin(r.q) || fin(r.q1) || fin(r.q3) || fin(r.q6)) prevQ = r;
+        if (r._t <= sg.from || r._t > sg.to) return;
+        o.t = r._t; smp.push(o);
+        if (o.x != null && o.xa >= now) ext.push({ a: o.xa, b: o.t, x: o.x, n: o.n });
+      });
+    });
+    smp.sort(function (a, b) { return a.t - b.t; });
+    var H0 = Math.floor(now / HR) * HR, T = {}, P = {}, S = {}, cov = {}, badP = {}, badS = {}, k, h;
+    for (k = 0; k < smp.length; k++) {
+      var a = smp[k], b = smp[k + 1];
+      if (a.T != null) T[a.t] = a.T;
+      if (b && a.T != null && b.T != null && b.t - a.t <= 6 * HR) for (h = a.t + HR; h < b.t; h += HR) T[h] = a.T + (b.T - a.T) * (h - a.t) / (b.t - a.t);
+      if (a.w === undefined) continue;
+      var n = Math.max(1, Math.round((a.t - a.a) / HR));
+      for (h = a.t - (n - 1) * HR; h <= a.t; h += HR) {
+        cov[h] = 1;
+        if (a.w == null) badP[h] = 1; else P[h] = (P[h] || 0) + a.w / n;
+        if (a.s == null) badS[h] = 1; else S[h] = (S[h] || 0) + a.s * 10 / n;   // inches of snow at 10 to 1
+      }
+    }
+    var rows = [], last = smp.length ? smp[smp.length - 1].t : 0;
+    for (h = H0; h <= last; h += HR) {
+      if (T[h] == null) { if (rows.length) break; continue; }
+      rows.push({ t: h, T: T[h], P: cov[h] && !badP[h] ? P[h] || 0 : null, S: cov[h] && !badS[h] && !badP[h] ? S[h] || 0 : null });
+    }
+    return { rows: rows, ext: ext };
+  }
+  /* Open-Meteo: GEM and ICON, and any model GribStream could not give this time. */
+  function omUrl(lat, lon, names) {
+    return OM + '?latitude=' + (+lat).toFixed(4) + '&longitude=' + (+lon).toFixed(4) + '&hourly=temperature_2m,precipitation,snowfall&models=' +
+      names.join(',') + '&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=GMT&timeformat=unixtime&forecast_days=16';
+  }
+  function omAsk(lat, lon, names) {   // a model name Open-Meteo no longer knows is dropped and the rest asked for again
+    var left = names.filter(function (n) { return !cmp.drop[n]; }); if (!left.length) return Promise.resolve({});
+    return getJson(omUrl(lat, lon, left), 2).then(function (j) { return omParse(j, left); }, function (e) {
+      var bad = e && e.status === 400 && /value ([a-z0-9_]+)/i.exec(e.message || ''); if (!bad || cmp.drop[bad[1]] || left.indexOf(bad[1]) < 0) throw e;
+      cmp.drop[bad[1]] = 1; return omAsk(lat, lon, names); });
+  }
+  function omParse(j, names) {   // -> { name: rows }
     var h = j && j.hourly; if (!h || !h.time || !h.time.length) throw new Error('Open-Meteo sent no hourly values');
-    var t = h.time.map(function (s) { return s * 1000; }), now = Math.floor(Date.now() / HR) * HR;
-    var out = CMP.map(function (m) {
-      var T = cmp.drop[m[0]] ? null : h['temperature_2m_' + m[0]], P = h['precipitation_' + m[0]], S = h['snowfall_' + m[0]], rows = [];
+    var t = h.time.map(function (s) { return s * 1000; }), now = Math.floor(Date.now() / HR) * HR, out = {};
+    names.forEach(function (nm) {
+      var T = h['temperature_2m_' + nm] || (names.length === 1 ? h.temperature_2m : null), P = h['precipitation_' + nm] || (names.length === 1 ? h.precipitation : null),
+          S = h['snowfall_' + nm] || (names.length === 1 ? h.snowfall : null), rows = [];
       for (var i = 0; T && i < t.length; i++) {
         if (t[i] < now) continue;
         if (T[i] == null) { if (rows.length) break; continue; }   // a model's hours run unbroken to its end
         rows.push({ t: t[i], T: T[i], P: P && P[i] != null ? P[i] : null, S: S && S[i] != null ? S[i] * 10 / 7 : null });
       }
-      return { m: m, rows: rows, by: {} };
+      out[nm] = rows;
     });
-    return { t: t.filter(function (x) { return x >= now; }), s: out, now: now };
+    return out;
   }
   /* Each model's warmest, coldest, rain and snow on each day it reaches whole. */
   function daily(res) {
@@ -20556,6 +20708,10 @@ var MODX = (function () {
         var k = dayKey(r.t), a = acc[k] || (acc[k] = { hi: -Infinity, lo: Infinity, n: 0, np: 0, rain: 0, snow: 0, snowN: 0, first: r.t });
         a.n++; if (r.T > a.hi) a.hi = r.T; if (r.T < a.lo) a.lo = r.T;
         if (r.t > res.now && r.P != null) { var kp = dayKey(r.t - HR / 2), b = acc[kp] || (acc[kp] = { hi: -Infinity, lo: Infinity, n: 0, np: 0, rain: 0, snow: 0, snowN: 0, first: r.t }); b.np++; b.rain += r.P; if (r.S != null) { b.snow += r.S; b.snowN++; } }
+      });
+      (s.ext || []).forEach(function (w) {   // a step's own warmest and coldest (ECMWF, Met Office), when the step lies inside one day
+        var k = dayKey(w.a + HR / 2), a = acc[k]; if (!a || k !== dayKey(w.b - HR / 2)) return;
+        if (w.x > a.hi) a.hi = w.x; if (w.n < a.lo) a.lo = w.n;
       });
       keys.forEach(function (k) {
         var a = acc[k]; if (!a) return;
@@ -20580,7 +20736,7 @@ var MODX = (function () {
     $('mcmpPick').innerHTML = PICKS.map(function (p) { return '<button type="button" class="cpc-nav-btn' + (p[0] === pick ? ' active' : '') + '" aria-pressed="' + (p[0] === pick) + '" data-mcmp="' + p[0] + '">' + esc(p[1]) + '</button>'; }).join('');
     $('mcmpTable').innerHTML = !rows.length ? '<div class="rg-note">No model reaches a whole day here.</div>' :
       '<div style="overflow-x:auto"><table class="regmap-grid mcmp-grid"><thead><tr><th scope="col" class="rg-l">Day</th>' +
-      S.map(function (s) { return '<th scope="col" title="' + esc(s.m[1] + ', ' + s.m[3] + ': ' + s.m[4]) + '"><span class="mcmp-dot" style="background:' + s.m[2] + '"></span>' + esc(s.m[1]) + '</th>'; }).join('') +
+      S.map(function (s) { return '<th scope="col" title="' + esc(s.m[1] + ', ' + s.m[3] + ': ' + (s.what || s.m[4]) + (s.src === 'gs' ? ' (GribStream)' : ' (Open-Meteo)')) + '"><span class="mcmp-dot" style="background:' + s.m[2] + '"></span>' + esc(s.m[1]) + '</th>'; }).join('') +
       '<th scope="col" style="border-left:1px solid var(--border-default)">Middle</th><th scope="col">Spread</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var st = r.st;
@@ -20590,9 +20746,9 @@ var MODX = (function () {
         }).join('') + '<td class="rg-main" style="border-left:1px solid var(--border-default)">' + fmt(st.mid) + '</td><td class="' + (st.n < 3 ? 'rg-nil' : '') + '">' + fmt(st.hi - st.lo) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     $('mcmpNote').textContent = (pick === 'hi' || pick === 'lo' ? (pick === 'hi' ? 'Warmest is the highest' : 'Coldest is the lowest') + ' of each model’s hourly temperatures in the day, midnight to midnight here. A figure in colour sits 5° or more from the middle of the models. ' :
-      pick === 'rain' ? 'Rain and melted snow, in inches, midnight to midnight here; T is a trace. ' : 'Snow in inches, at 10 to 1: Open-Meteo makes each model’s snowfall from its frozen precipitation at 7 to 1, and that is put back to 10 to 1 here. Fluffy snow in cold air can run 15 or 20 to 1, so read these as a floor in the cold. ') +
+      pick === 'rain' ? 'Rain and melted snow, in inches, midnight to midnight here; T is a trace. ' : 'Snow in inches, at 10 to 1: ten times the water that falls as snow. ' + snowHow() + ' Fluffy snow in cold air can run 15 or 20 to 1, so read these as a floor in the cold. ') +
       'Middle is the median of the models that reach the whole day; spread is the warmest less the coldest, or the most less the least. A model left blank does not reach that whole day.' +
-      (missing.length ? ' Open-Meteo sent nothing for ' + missing.join(' or ') + ' this time.' : '');
+      (missing.length ? ' No values came for ' + missing.join(' or ') + ' this time' + (cmp.why ? ' (' + cmp.why + ')' : '') + '.' : '');
     // tiles: tomorrow's warmest and coldest, and the rain and snow through the fifth day
     var tom = D.filter(function (d) { return !d.today; })[0], span = D.slice(0, 5), lastD = span[span.length - 1];
     var sum = function (s, f) { var t = 0; for (var i = 0; i < span.length; i++) { var v = val(s, span[i], f); if (v == null) return null; t += v; } return t; };
@@ -20622,38 +20778,96 @@ var MODX = (function () {
     $('mcmpLoading').classList.add('hidden'); content.classList.remove('hidden');
     runsLine();
   }
+  function hrTxt(ms) { var g = gsLocal(ms); return gsClock(ms) + ' ' + g.wd + ' ' + g.day; }
+  /* What each column is made of: its runs, in order, and the hour each takes over. GribStream's are read from the rows
+     themselves; Open-Meteo's from its run-time files (the newest run's start and end), so for GEM and ICON an hour past
+     the newest run's end is from an earlier run that Open-Meteo kept. */
+  function snowHow() {
+    var on = {}; (cmp.res ? cmp.res.s : []).forEach(function (s) { if (s.rows.length) on[s.m[1]] = s.src; });
+    var by = { NBM: 'NBM: its snowfall over its own snow ratio', GFS: 'GFS: its precipitation while its snow flag is on (half when its rain flag is on too)', HRRR: 'HRRR: its snowfall water',
+               ECMWF: 'ECMWF: its snowfall water', UKMO: 'UKMO: each step’s precipitation times the share falling as snow at the step’s end' };
+    var gs = Object.keys(by).filter(function (k) { return on[k] === 'gs'; }).map(function (k) { return by[k]; }), om = Object.keys(on).filter(function (k) { return on[k] === 'om'; });
+    return (gs.length ? gs.join('; ') + '. ' : '') + (om.length ? om.join(', ') + ': Open-Meteo’s snowfall, which it makes at 7 to 1, put back to 10 to 1.' : '');
+  }
   function runsLine() {
-    var el = $('mcmpRuns'); if (!el) return;
+    var el = $('mcmpRuns'), res = cmp.res; if (!el || !res) return;
     var show = function () {
       var R = cmp.runs || {}, now = Date.now(), late = [];
-      var bits = CMP.map(function (m) {
-        var parts = m[5].map(function (f) { var r = R[f]; if (!r || !r.t) return null; var s = zRun(r.t);
-          if (r.every && now - r.t > r.every + 8 * HR) late.push(m[1]); return s; }).filter(Boolean);
-        return parts.length ? m[1] + ' ' + parts.join(' (2 days), ') + (parts.length > 1 ? ' (global)' : '') : null;
+      var bits = res.s.map(function (s) {
+        if (!s.rows.length) return null;
+        var end = s.rows[s.rows.length - 1].t;
+        if (s.src === 'gs') {
+          var C = GSM[s.m[6]]; if (now - s.newest > (C.every + C.lag) * HR) late.push(s.m[1] + ' at GribStream');
+          return s.m[1] + ' ' + s.segs.map(function (sg, i) { return zRun(sg.run) + (i ? ' after ' + hrTxt(s.segs[i - 1].to) : ''); }).join(', ');
+        }
+        var f = s.m[5].map(function (n) { return R[n] ? { n: n, t: R[n].t, end: R[n].end, every: R[n].every } : null; });
+        f.forEach(function (x) { if (x && x.every && now - x.t > x.every + 8 * HR) late.push(s.m[1] + ' at Open-Meteo'); });
+        var parts = [], prevEnd = null;
+        if (s.m[1] === 'GEM') {
+          [['HRDPS', f[0]], ['RDPS', f[1]], ['global', f[2]]].forEach(function (p, i) {
+            if (!p[1]) return; var x = p[1];
+            if (prevEnd != null && x.end <= prevEnd) return;
+            parts.push(p[0] + ' ' + zRun(x.t) + (i < 2 && x.end < end ? ' to ' + hrTxt(x.end) : ''));
+            prevEnd = x.end;
+          });
+        } else if (f[0]) { parts.push(zRun(f[0].t)); prevEnd = f[0].end; }
+        if (prevEnd != null && end > prevEnd + HR) {
+          var last = f[f.length - 1], longRun = s.m[1] === 'ICON' && last && utcH(last.t) % 12 ? last.t - 6 * HR : null;   // ICON: the 00 and 12 UTC runs go to 7½ days, the others 5
+          parts.push((longRun ? zRun(longRun) : 'an earlier run') + ' after ' + hrTxt(prevEnd));
+        }
+        return parts.length ? s.m[1] + ' ' + parts.join(', ') + (s.m[6] ? ' (Open-Meteo)' : '') : null;
       }).filter(Boolean);
-      el.textContent = bits.length ? 'Runs: ' + bits.join(' · ') + '.' + (late.length ? ' ' + late.join(' and ') + (late.length > 1 ? ' are' : ' is') + ' running behind at Open-Meteo, so ' + (late.length > 1 ? 'they come' : 'it comes') + ' from an older run than usual.' : '') : '';
+      el.textContent = bits.length ? 'Runs: ' + bits.join(' · ') + '. Each hour is from the newest run that reaches it.' +
+        (late.length ? ' Running behind: ' + late.join(', ') + ', so its newest run is older than usual.' : '') : '';
     };
-    if (cmp.runs && Date.now() - cmp.runsAt < 10 * 60000) { show(); return; }
-    var files = []; CMP.forEach(function (m) { m[5].forEach(function (f) { files.push(f); }); });
-    Promise.all(files.map(function (f) { return getJson(META + f + '/static/meta.json', 1).then(function (j) { return [f, { t: j.last_run_initialisation_time * 1000, every: (j.update_interval_seconds || 0) * 1000 }]; }, function () { return [f, null]; }); }))
-      .then(function (list) { cmp.runs = {}; list.forEach(function (x) { if (x[1] && x[1].t) cmp.runs[x[0]] = x[1]; }); cmp.runsAt = Date.now(); show(); });
+    var files = []; res.s.forEach(function (s) { if (s.src === 'om') s.m[5].forEach(function (f) { files.push(f); }); });
+    if (!files.length || (cmp.runs && Date.now() - cmp.runsAt < 10 * 60000 && files.every(function (f) { return f in cmp.runs; }))) { show(); return; }
+    Promise.all(files.map(function (f) { return getJson(META + f + '/static/meta.json', 1).then(function (j) { return [f, { t: j.last_run_initialisation_time * 1000, end: (j.data_end_time || 0) * 1000, every: (j.update_interval_seconds || 0) * 1000 }]; }, function () { return [f, null]; }); }))
+      .then(function (list) { cmp.runs = cmp.runs || {}; list.forEach(function (x) { if (x[1] && x[1].t) cmp.runs[x[0]] = x[1]; }); cmp.runsAt = Date.now(); if (cmp.res === res) show(); });
+  }
+  function srcNote() {
+    var el = $('mcmpSrc'), res = cmp.res; if (!el || !res) return;
+    var g = res.s.filter(function (s) { return s.src === 'gs' && s.rows.length; }).map(function (s) { return s.m[1]; }), o = res.s.filter(function (s) { return s.src === 'om' && s.rows.length; }).map(function (s) { return s.m[1]; });
+    var list = function (a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]; };
+    el.textContent = (g.length ? 'From GribStream, read run by run: ' + list(g) + '. ' : '') + (o.length ? 'From Open-Meteo (open-meteo.com, CC BY 4.0): ' + list(o) + '. ' : '') +
+      'The models are NOAA’s NBM, GFS and HRRR; ECMWF’s IFS (open data); Environment and Climate Change Canada’s GEM; Germany’s DWD ICON; the UK Met Office’s global model (Met Office data, CC BY-SA 4.0). ' +
+      'Where a model steps every 3 or 6 hours, its temperature is drawn straight between steps and a step’s rain spread evenly over its hours; for the ECMWF and the Met Office model, the day’s warmest and coldest include each step’s own highest and lowest.' +
+      (o.some(function (n) { return n !== 'GEM' && n !== 'ICON'; }) ? ' GribStream did not answer for ' + list(o.filter(function (n) { return n !== 'GEM' && n !== 'ICON'; })) + ' this time, so Open-Meteo stands in.' : '');
   }
   function cmpShow(force) {
     if (!currentLat || !currentLon) return;
-    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
+    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3), lat = currentLat, lon = currentLon;
     if (!force && cmp.key === key && cmp.res && Date.now() - cmp.at < 15 * 60000) { if (!gsDataCache.compare) cmpRender(); return; }
     if (cmp.p && cmp.key === key && !force) return;
-    cmp.key = key; cmp.res = null; gsDataCache.compare = null;
-    $('mcmpContent').classList.add('hidden'); loading('mcmpLoading', 'Fetching seven models from Open-Meteo...');
-    /* a model name Open-Meteo no longer knows is dropped and the rest asked for again, rather than losing all seven */
-    var ask = function () { return getJson(cmpUrl(currentLat, currentLon), 2).catch(function (e) {
-      var bad = e && e.status === 400 && /value ([a-z0-9_]+)/i.exec(e.message || ''); if (!bad || cmp.drop[bad[1]] || !CMP.some(function (m) { return m[0] === bad[1]; })) throw e;
-      cmp.drop[bad[1]] = 1; return ask(); }); };
-    var p = cmp.p = ask().then(function (j) {
-      if (cmp.p !== p) return; cmp.p = null; cmp.res = parse(j); cmp.at = Date.now();
-      if (!cmp.res.s.some(function (s) { return s.rows.length; })) { loading('mcmpLoading', 'Open-Meteo has no model data for this place.', true); return; }
-      cmpRender();
-    }, function (e) { if (cmp.p !== p) return; cmp.p = null; cmp.key = null; loading('mcmpLoading', 'The models could not be loaded: Open-Meteo did not answer (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
+    cmp.key = key; cmp.res = null; cmp.why = ''; gsDataCache.compare = null;
+    var now = Date.now(), E = Math.floor(now / HR) * HR + 12 * DAY, useGs = gsAvailable();
+    $('mcmpContent').classList.add('hidden'); loading('mcmpLoading', useGs ? 'Fetching the models: NBM, GFS, HRRR, ECMWF and UKMO from GribStream, GEM and ICON from Open-Meteo...' : 'Fetching seven models from Open-Meteo...');
+    var gsList = CMP.filter(function (m) { return m[6]; }), omOwn = CMP.filter(function (m) { return !m[6]; }).map(function (m) { return m[0]; });
+    var om1 = omAsk(lat, lon, useGs ? omOwn : CMP.map(function (m) { return m[0]; })).catch(function (e) { return { _err: e }; });
+    var q = gsQueue(), gsAll = Promise.all(gsList.map(function (m) {
+      if (!useGs) return Promise.resolve({ m: m, err: 'no GribStream key' });
+      return gsModel(q, m[6], lat, lon, E).then(function (r) { return { m: m, r: r }; }, function (e) { return { m: m, err: e && e.message ? e.message : String(e) }; });
+    }));
+    var p = cmp.p = Promise.all([om1, gsAll]).then(function (x) {
+      var om = x[0], gs = x[1], failed = gs.filter(function (g) { return g.err; });
+      if (useGs && failed.length) console.warn('[Compare] GribStream could not give ' + failed.map(function (g) { return g.m[1] + ': ' + g.err; }).join('; '));
+      var om2 = useGs && failed.length ? omAsk(lat, lon, failed.map(function (g) { return g.m[0]; })).catch(function (e) { return { _err: e }; }) : Promise.resolve({});
+      return om2.then(function (o2) { return { om: om, om2: o2, gs: gs }; });
+    }).then(function (d) {
+      if (cmp.p !== p) return; cmp.p = null;
+      var t0 = Date.now(), byGs = {}; d.gs.forEach(function (g) { if (g.r) byGs[g.m[0]] = g.r; });
+      var omRows = function (n) { return (d.om && d.om[n]) || (d.om2 && d.om2[n]) || null; };
+      var s = CMP.map(function (m) {
+        if (byGs[m[0]]) { var se = gsSeries(m[6], byGs[m[0]], t0); return { m: m, rows: se.rows, ext: se.ext, by: {}, src: 'gs', segs: byGs[m[0]].segs, newest: byGs[m[0]].newest, what: GSM[m[6]].what }; }
+        return { m: m, rows: omRows(m[0]) || [], ext: [], by: {}, src: 'om', what: m[4] };
+      });
+      var errs = [d.om && d.om._err, d.om2 && d.om2._err].filter(Boolean);
+      if (errs.length) cmp.why = 'Open-Meteo: ' + (errs[0].message || errs[0]);
+      var T = {}; s.forEach(function (x) { x.rows.forEach(function (r) { T[r.t] = 1; }); });
+      cmp.res = { t: Object.keys(T).map(Number).sort(function (a, b) { return a - b; }), s: s, now: Math.floor(t0 / HR) * HR }; cmp.at = Date.now();
+      if (!s.some(function (x) { return x.rows.length; })) { loading('mcmpLoading', 'No model data came for this place' + (cmp.why ? ' (' + cmp.why + ')' : '') + '. Try Refresh in a minute.', true); cmp.key = null; return; }
+      cmpRender(); srcNote();
+    }).catch(function (e) { if (cmp.p !== p) return; cmp.p = null; cmp.key = null; loading('mcmpLoading', 'The models could not be loaded (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-mcmp]'); if (!b) return;
@@ -20770,7 +20984,7 @@ var MODX = (function () {
       var l = $(x[0]), c = $(x[1]); if (l) { l.textContent = x[2]; l.style.color = ''; l.classList.remove('hidden'); } if (c) c.classList.add('hidden');
     });
   }
-  return { compare: cmpShow, ensemble: ensShow, reset: reset, _cmp: cmp, _CMP: CMP };
+  return { compare: cmpShow, ensemble: ensShow, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
 })();
 
 var GSRUNS = (function () {
