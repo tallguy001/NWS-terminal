@@ -12,7 +12,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.138.1';
+const VERSION = '3.139.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -695,9 +695,11 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   // v3.103.0: city cameras. Each matches only by its own label (match = tag), so a camera whose stream is gone never borrows another's.
   // Positions: the camera's building or landmark from its stream description or operator, geocoded with OpenStreetMap (Nominatim) on
   // 1 December 2026; a camera with no published spot (Houston, Denver, downtown Nashville, EarthCam's Milwaukee RiverWalk) sits at the city centre.
-  { key: 'bml-boston-greenline', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: Green Line view', match: 'Green Line', tag: 'Green Line', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'exkU6Rjn0vM' },
   { key: 'bml-boston-charles', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: Charles River view', match: 'Charles River', tag: 'Charles River', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'UZ20XjGsCCs' },
   { key: 'bml-boston-city', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: city view', match: 'City of Boston', tag: 'City of Boston', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'BBlaNNmUJy8' },
+  // v3.139.0: the Zakim Bridge streams the channel started from the Museum of Science roof on 3 and 5 Dec 2026, two views (wide 4K over North Point Park; close on the bridge and I-93). The Green Line view they followed was deleted from YouTube and is retired. Each matches only by its own label: both titles name the Zakim, so neither label is the bridge's name.
+  { key: 'bml-boston-zakim-wide', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: Zakim Bridge, wide (4K)', match: 'Weather Cam 4K', tag: 'Weather Cam 4K', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: 'BC5PHegM-HM' },
+  { key: 'bml-boston-zakim', ch: 'bml', venue: 'Museum of Science', title: 'Boston, Museum of Science: Zakim Bridge and I-93', match: 'Live Zakim', tag: 'Live Zakim', town: 'Boston', st: 'MA', lat: 42.36741, lon: -71.07111, vid: '3LOrwRt-KnA' },
   { key: 'bml-boston-harbor', ch: 'bml', venue: 'Hyatt Regency Boston Harbor', title: 'Boston Harbor, Hyatt Regency', match: 'Hyatt Regency', tag: 'Hyatt Regency', town: 'East Boston', st: 'MA', lat: 42.35921, lon: -71.02721, vid: '3I_cIS24AfY' },
   { key: 'bml-westfield', ch: 'bml', venue: 'Park Square', title: 'Westfield, Park Square', match: 'Park Square', tag: 'Park Square', town: 'Westfield', st: 'MA', lat: 42.12049, lon: -72.74890, vid: 'JHEmvHrNfJg' },
   { key: 'ec-ts-north', ch: 'ec', venue: 'Times Square', title: 'Times Square (north view)', match: 'Times Square North', tag: 'Times Square North', town: 'New York', st: 'NY', lat: 40.75701, lon: -73.98597, vid: 'ZxCeWQ3Lcig' },

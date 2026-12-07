@@ -134,10 +134,12 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   // v3.105.0: Boston and Maine Live's Live tab as it was on 2 Dec 2026, scrolled to its end (83 live streams, then ended ones). Its
   // Fenway Park camera was live and on no list, so the app did not show it; 49 of the channel's cameras were added.
   const BML = LIVE_CHANNELS.bml, bmlReal = JSON.parse(fs.readFileSync(path.join(__dirname, 'livecams-bml-2026-12-02.json'), 'utf8')).streams;
+  const AFTER_1202 = ['bml-boston-zakim-wide', 'bml-boston-zakim'];   // v3.139.0: cameras whose streams began after this list was read
+  const RETIRED = ['exkU6Rjn0vM'];   // v3.139.0: the Museum of Science Green Line view, deleted from YouTube by 7 Dec and its camera retired
   const NOT_PLACED = ['3PQQIMKVxKU', 'AiNCbGzabVo', 'x_ruIH2UmjQ', 'hZJLS6Fu1JE', 'T7YOHk9wGIg', 'BIno8_T0uKc', 'gzUonydhf7E'];   // montages, abroad, no town
 
   await check('on Boston and Maine Live’s real list every camera finds its own stream, and losing any one stream lets no other camera take a stream', () => {
-    const cams = LIVECAMS.filter((c) => c.ch === 'bml'), find = (s, c) => livePick(s, c) || s.find((x) => x.live && x.vid === c.vid) || null, wrong = [];
+    const cams = LIVECAMS.filter((c) => c.ch === 'bml' && !AFTER_1202.includes(c.key)), find = (s, c) => livePick(s, c) || s.find((x) => x.live && x.vid === c.vid) || null, wrong = [];
     for (const c of cams) { const s = find(bmlReal, c); if (!s || s.vid !== c.vid) wrong.push(c.key + ' found ' + (s ? s.vid : 'nothing')); }
     for (const gone of cams) {
       const rest = bmlReal.filter((x) => x.vid !== gone.vid), took = livePick(rest, gone);
@@ -147,9 +149,25 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     return cams.length + ' cameras, ' + bmlReal.filter((x) => x.live).length + ' live streams';
   });
 
+  // v3.139.0: the Live tab of 7 Dec 2026, with the two Zakim Bridge streams begun on 3 and 5 Dec from the Museum of Science roof.
+  // Both titles name the Zakim, so each camera matches by a label only its own title carries.
+  const bml1207 = JSON.parse(fs.readFileSync(path.join(__dirname, 'livecams-bml-2026-12-07.json'), 'utf8')).streams;
+  await check('the Museum of Science cameras on Boston and Maine Live’s list of 7 Dec 2026: each finds its own stream, and with either Zakim stream gone no camera takes the other', () => {
+    const mos = LIVECAMS.filter((c) => c.ch === 'bml' && c.venue === 'Museum of Science'), wrong = [];
+    must(mos.some((c) => c.key === 'bml-boston-zakim-wide') && mos.some((c) => c.key === 'bml-boston-zakim'), 'the Zakim Bridge cameras are not registered');
+    for (const c of mos) { const s = livePick(bml1207, c); if (!s || s.vid !== c.vid) wrong.push(c.key + ' found ' + (s ? s.vid : 'nothing')); }
+    for (const gone of mos) {
+      const rest = bml1207.filter((x) => x.vid !== gone.vid);
+      for (const c of LIVECAMS.filter((x) => x.ch === 'bml')) { const s = livePick(rest, c); if (s && s.vid !== c.vid && mos.some((m) => m.vid === s.vid)) wrong.push(c.key + ' took ' + s.vid); }
+      const took = livePick(rest, gone); if (took) wrong.push(gone.key + ', its stream gone, took ' + took.vid);
+    }
+    must(!wrong.length, wrong.slice(0, 6).join('; '));
+    return mos.length + ' cameras';
+  });
+
   await check('a live stream that matches no camera comes back under "unmatched" with its channel, so the app can list it (the Fenway Park camera, v3.105.0)', async () => {
     reset(); const fen = LIVECAMS.find((c) => c.key === 'bml-fenway');
-    pages[BML.id] = page(bmlReal.filter((x) => x.vid !== fen.vid).concat([{ vid: 'NEWcamera01', title: 'Somewhere New, Maine - Live Cam', live: true }]), false);
+    pages[BML.id] = page(bmlReal.filter((x) => x.vid !== fen.vid && !RETIRED.includes(x.vid)).concat([{ vid: 'NEWcamera01', title: 'Somewhere New, Maine - Live Cam', live: true }]), false);
     const { d } = await ask(fen.lat, fen.lon, 5, { YOUTUBE_API_KEY: KEY });
     const un = d.unmatched || [], vids = un.map((u) => u.vid);
     must(vids.includes('NEWcamera01'), 'the new stream is not in unmatched: ' + JSON.stringify(vids));
