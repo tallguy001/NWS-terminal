@@ -12,7 +12,8 @@ const check = async (name, fn) => { try { const note = await fn(); results.push(
 const must = (ok, why) => { if (!ok) throw new Error(why); };
 
 // A Live tab as YouTube serves it, reduced to what the Worker reads: one tile per stream, and a continuation when there is more.
-const tile = (s) => '"lockupViewModel":{"contentImage":{},"contentId":"' + s.vid + '","lockupMetadataViewModel":{"title":{"content":' + JSON.stringify(s.title) + '}}' + (s.live ? ',"badge":"THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"' : '') + '},';
+const tile = (s) => '"lockupViewModel":{"contentImage":{},"contentId":"' + s.vid + '","lockupMetadataViewModel":{"title":{"content":' + JSON.stringify(s.title) + '}}' + (s.live ? ',"badge":"THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"' : '') +
+  (s.upcoming ? ',"badges":[{"thumbnailBadgeViewModel":{"text":"Upcoming","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"}}],"metadataParts":[{"text":{"content":"Scheduled for 12/6/26, 8:55 AM"}}]' : '') + '},';
 const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.map(tile).join('') + (more ? '"continuationCommand":{"token":"next"}' : '') + '};</script></html>';
 
 (async () => {
@@ -110,6 +111,17 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
     must(cam(d, 'ec-kc').live === false, 'Kansas City came back live=' + cam(d, 'ec-kc').live);
     must(calls.videos + calls.search === 0, 'the Data API was called for a whole page: ' + JSON.stringify(calls));
+  });
+
+  await check('a scheduled stream at the top of the Live tab does not make page one the whole list (the v3.138.0 fault: Boston and Maine Live’s Boston cameras called off the air)', async () => {
+    reset(); api.live = new Set([kc.vid]);
+    pages[EC.id] = page([{ vid: 'UPCOMING001', title: 'EarthCam Live: a stream scheduled days ago', live: false, upcoming: true }].concat(pageOne), true);
+    const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
+    must(cam(d, 'ec-kc').live === true, 'Kansas City, past page one and live, came back live=' + cam(d, 'ec-kc').live);
+    must(calls.videos === 1, 'the Data API was not asked about the cameras past page one: ' + JSON.stringify(calls));
+    reset(); pages[EC.id] = page([{ vid: 'UPCOMING001', title: 'EarthCam Live: a stream scheduled days ago', live: false, upcoming: true }].concat(pageOne), true);
+    const k = await ask(kc.lat, kc.lon, 5, {});
+    must(cam(k.d, 'ec-kc').live === null, 'without the key, Kansas City came back live=' + cam(k.d, 'ec-kc').live + ', not "not checked"');
   });
 
   await check('a camera whose stream restarted under a new id on page one is found by its title', async () => {

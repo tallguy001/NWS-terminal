@@ -12,7 +12,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.138.0';
+const VERSION = '3.138.1';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -933,21 +933,26 @@ function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { ret
 function liveParse(html) {
   const out = [], seen = new Set(), s = String(html || '');
   /* v3.101.0: the Live tab shows its first 20 to 30 streams and loads the rest as you scroll. Live streams come first, so the list of
-     live streams is whole when the page has no more to load or already reaches streams that have ended. */
+     live streams is whole when the page has no more to load or already reaches streams that have ended.
+     v3.138.1: an upcoming (scheduled) stream is not an ended one. YouTube puts scheduled streams at the top of the Live tab, above
+     the live ones, so one stale "Scheduled for" tile (Boston and Maine Live's Cape Porpoise, 7 Dec 2026) made a 24-tile first page
+     read as the whole list: every camera past it was called off the air and the Data API check was skipped. */
   const more = /"continuationCommand":\{"token"/.test(s);
-  Object.defineProperty(out, 'whole', { get() { return !more || out.some((x) => !x.live); } });
+  Object.defineProperty(out, 'whole', { get() { return !more || out.some((x) => !x.live && !x.upcoming); } });
   const tiles = s.split('"lockupViewModel":{');
   for (let i = 1; i < tiles.length; i++) {
     const p = tiles[i].slice(0, 40000), id = /"contentId":"([\w-]{11})"/.exec(p), t = /"lockupMetadataViewModel":\{"title":\{"content":"((?:[^"\\]|\\.)*)"/.exec(p);
     if (!id || !t || seen.has(id[1])) continue;
-    seen.add(id[1]); out.push({ vid: id[1], title: liveText(t[1]), live: p.includes('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE') });
+    const live = p.includes('THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE');
+    seen.add(id[1]); out.push({ vid: id[1], title: liveText(t[1]), live, upcoming: !live && /"text":"Upcoming"|"content":"Scheduled for /.test(p) });
   }
   if (out.length) return out;
   const old = s.split('"videoRenderer":{"videoId":"');
   for (let i = 1; i < old.length; i++) {
     const p = old[i].slice(0, 40000), id = /^([\w-]{11})"/.exec(p), t = /"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/.exec(p);
     if (!id || !t || seen.has(id[1])) continue;
-    seen.add(id[1]); out.push({ vid: id[1], title: liveText(t[1]), live: /BADGE_STYLE_TYPE_LIVE_NOW|"style":"LIVE"/.test(p) });
+    const live = /BADGE_STYLE_TYPE_LIVE_NOW|"style":"LIVE"/.test(p);
+    seen.add(id[1]); out.push({ vid: id[1], title: liveText(t[1]), live, upcoming: !live && /"upcomingEventData"/.test(p) });
   }
   return out;
 }
