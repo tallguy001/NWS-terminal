@@ -3587,3 +3587,25 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .bt-trail b { color: var(--text-1); font-weight: 600; }
 .bt-x { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border-default); background: transparent; color: var(--text-2); font-size: 18px; line-height: 1; cursor: pointer; }
 @media (max-width: 560px) { .bt-trail { display: none; } }
+
+/* ---- Live cams by state (v3.140.0) ---- */
+.lst-bar { align-items: center; }
+.lst-jump select { height: 36px; min-width: 12rem; padding: 0 var(--s2); background: var(--bg-base); color: var(--text-1); border: 1px solid var(--border-default); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); }
+.lst-summary { font-size: var(--fs-sm); color: var(--text-3); margin: 0 0 var(--s3); }
+.lst-state { border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-surface); margin-bottom: var(--s2); scroll-margin-top: 72px; }
+.lst-state.is-open { border-color: var(--border-default); }
+.lst-head { margin: 0; font: inherit; }
+.lst-toggle { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 48px; padding: var(--s2) var(--s3); background: none; border: 0; color: var(--text-1); font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-md); }
+.lst-toggle:hover { background: var(--bg-raised); }
+.lst-toggle:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+.lst-chev { display: inline-block; flex: none; width: 1em; text-align: center; color: var(--text-3); font-size: 14px; line-height: 1; transition: transform .15s ease; }
+.lst-state.is-open .lst-chev { transform: rotate(90deg); }
+.lst-name { font-weight: 600; font-size: var(--fs-base); }
+.lst-here { flex: none; white-space: nowrap; font-size: var(--fs-micro); color: var(--ac); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.lst-credits { margin-top: var(--s3); }
+.lst-credits .cams-credit { margin: 0 0 var(--s2); }
+@media (max-width: 520px) { .lst-toggle { flex-wrap: wrap; row-gap: 2px; } .lst-count { flex-basis: 100%; margin-left: calc(1em + var(--s2)); } }
+.lst-count { margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); color: var(--text-3); white-space: nowrap; }
+.lst-body { padding: 0 var(--s3) var(--s3); }
+.lst-body .source-note a, #section-livecams .source-note a { color: var(--ac); }
+@media (prefers-reduced-motion: reduce) { .lst-chev { transition: none; } }

@@ -197,6 +197,34 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     } finally { globalThis.caches.default = real; }
   });
 
+  await check('Live cams by state (v3.140.0): ?index=1 counts every camera by state without reading YouTube; ?st= answers exactly that state’s cameras, reading only its channels', async () => {
+    reset(); const seen = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (u) => { seen.push(String(u)); const m = /youtube\.com\/channel\/([\w-]+)\/streams/.exec(String(u)); if (m) return new Response(page(LIVECAMS.filter((c) => LIVE_CHANNELS[c.ch].id === m[1]).map((c) => ({ vid: c.vid, title: c.town + ' ' + c.tag + ' live', live: true }))), { status: 200 }); return realFetch(u); };
+    try {
+      const get = async (q) => { const res = await W.default.fetch(new Request('https://nws.test/api/livecams?' + q, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), {}, { waitUntil: (p) => p }); return { status: res.status, d: await res.json() }; };
+      const ix = await get('index=1');
+      must(ix.status === 200 && seen.length === 0, 'the index answered ' + ix.status + ' after ' + seen.length + ' requests');
+      const want = {}; for (const c of LIVECAMS) want[c.st] = (want[c.st] || 0) + 1;
+      must(JSON.stringify(ix.d.states) === JSON.stringify(want) && ix.d.total === LIVECAMS.length, 'the index counts are wrong: ' + JSON.stringify(ix.d));
+      for (const st of ['WI', 'ME', 'FL']) {
+        seen.length = 0; reset();
+        const { status, d } = await get('st=' + st);
+        const mine = LIVECAMS.filter((c) => c.st === st), chans = new Set(mine.map((c) => LIVE_CHANNELS[c.ch].id));
+        must(status === 200 && d.st === st && d.cams.length === mine.length, st + ': expected ' + mine.length + ' cameras, got ' + (d.cams && d.cams.length) + ' (' + status + ')');
+        must(d.cams.every((c) => c.town.endsWith(', ' + st)), st + ': a camera from another state came back');
+        const read = new Set(seen.map((u) => (/channel\/([\w-]+)\/streams/.exec(u) || [])[1]).filter(Boolean));
+        must([...read].every((id) => chans.has(id)) && read.size === chans.size, st + ': read ' + read.size + ' channels, expected its own ' + chans.size);
+        must(d.cams.every((c) => c.live === true), st + ': a camera on its own channel page was not found live');
+      }
+      const bad = await get('st=wisconsin');
+      must(bad.status === 400, 'a malformed state answered ' + bad.status);
+      const none = await get('st=WY');
+      must(none.status === 200 && none.d.total === 0 && none.d.cams.length === 0, 'a state with no cameras answered ' + JSON.stringify(none.d));
+      return Object.keys(want).length + ' states';
+    } finally { globalThis.fetch = realFetch; }
+  });
+
   await check('AviationWX airport cameras: each listed camera keeps its airport, position and an api.aviationwx.org still; other hosts and maintenance airports are dropped (v3.107.0)', () => {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'avwx-bulk-sample.json'), 'utf8')), cams = avwxTrim(j);
     const good = j.airports.filter((a) => !a.maintenance && a.id !== 'evil1').reduce((n, a) => n + a.webcams.length, 0);

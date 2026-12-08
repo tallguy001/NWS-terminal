@@ -533,6 +533,7 @@ function switchSection(name) {
   if (name !== 'radar' && radarInterval) { stopRadarPlay(); }
   if (name === 'maps') MAPS.show(); else MAPS.hide();
   if (name === 'cams') CAMS.ensure();
+  if (name === 'livecams') CAMS.ensureStates();   // v3.140.0
   if (name === 'regional') REGMAP.ensure();
   if (name === 'upper') UAMAP.show(); else if (typeof UAMAP !== 'undefined') UAMAP.stop();   // v3.71.0
   if (name === 'spc' || name === 'wpc' || name === 'cpc') OLMAP.show(name);
@@ -4047,6 +4048,9 @@ function gatherScreenContext() {
     } else if (section === 'cams') {
       ctx += 'Webcams section is open. ' + CAMS.describe() + '\nThe images themselves are not readable here.\n';
 
+    } else if (section === 'livecams') {
+      ctx += 'Live cams section is open (every live camera the app carries, grouped by state). ' + CAMS.describeStates() + '\nThe video itself is not readable here.\n';
+
     } else if (section === 'regional') {
       var regEl = document.getElementById('section-regional');
       if (regEl) ctx += 'Nearby Observation Stations:\n' + regEl.innerText.substring(0, 12500);
@@ -6963,7 +6967,7 @@ function toggleStationDetail(card) {
 var _lastLoc = null;                 // query string of the location on screen
 var _lastName = null;                // v3.132.1: the name the header shows for it
 var _currentSection = 'forecast';
-var SECTIONS = ['forecast','hourly','afd','radar','satellite','maps','cams','regional','upper','alerts','cpc','spc','wpc','tropical','astro','aqi','models','climate','kalshi'];
+var SECTIONS = ['forecast','hourly','afd','radar','satellite','maps','cams','livecams','regional','upper','alerts','cpc','spc','wpc','tropical','astro','aqi','models','climate','kalshi'];
 
 function lsGet(k, dflt) { try { var v = localStorage.getItem(k); return v == null ? dflt : v; } catch (e) { return dflt; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode / quota */ } }
@@ -7394,7 +7398,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.139.0';
+var APP_VERSION = '3.140.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9787,10 +9791,18 @@ var CAMS = (function () {
         (next ? ' <button type="button" class="btn-link" data-widen="' + next[0] + '">Widen to ' + next[1] + '</button>' : '') + '</div>';
       return;
     }
+    el.innerHTML = creditsOf(list) +
+      '<div class="cams-grid">' + list.map(cardOf).join('') + '</div>' +
+      (dataMore && sp !== 'live' ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
+      alsoHtml(sp) +
+      notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('');
+  }
+  /* The credit lines over a list of cards: who owns each kind of camera on it (v3.140.0: shared with Live cams by state). */
+  function creditsOf(list) {
     var roads = list.some(function (x) { return isRoad(x.c); });
     var agencies = []; list.forEach(function (x) { if (isRoad(x.c)) { var k = x.c.src === 'wis' ? 'Wisconsin DOT (WisDOT), 511wi.gov' : x.c.attr; if (k && agencies.indexOf(k) < 0) agencies.push(k); } });
     var streamers = []; list.forEach(function (x) { if (!isLive(x.c) || !x.c.channel) return; var k = x.c.channel + (x.c.about ? ' (' + x.c.about + ')' : ''); if (streamers.indexOf(k) < 0) streamers.push(k); });
-    el.innerHTML = (roads ? '<div class="source-note cams-credit">Road cameras: ' + esc(agencies.join('; ')) + '. Each image belongs to its agency. ' +
+    return (roads ? '<div class="source-note cams-credit">Road cameras: ' + esc(agencies.join('; ')) + '. Each image belongs to its agency. ' +
         'Most print the time on the image. Tap one for the latest image' + (HLS ? ' or, where the agency streams it, live video' : '') + '.</div>' : '') +
       (list.some(function (x) { return isAvwx(x.c); }) ? '<div class="source-note cams-credit">Airport weathercams: Weather data from AviationWX.org. ' +
         'Each still is the airport camera\u2019s latest frame, re-taken about once a minute; tap one to follow it.</div>' : '') +
@@ -9803,11 +9815,14 @@ var CAMS = (function () {
         esc(list.filter(function (x) { return isWv(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
         ', in the station\u2019s own Weather Vision player. Each camera belongs to its station; the picture is its latest frame. Tap one to play it live.</div>' : '') +
       (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
-        'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '') +
-      '<div class="cams-grid">' + list.map(function (x) {
-      var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img;
+        'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '');
+  }
+  /* One camera's card. x: { c, d, b }; d (miles) and b (bearing) are left out in Live cams by state, which has no origin (v3.140.0). */
+  function distTxt(x) { return x.d == null ? '' : x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b; }
+  function cardOf(x) {
+      var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img, stamp = x.stamp != null ? x.stamp : Math.floor(dataAt / 60000);
       if (isWv(c)) {   // v3.108.0
-        var wsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
+        var wsub = [distTxt(x), c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
           '<button type="button" class="cam-shot is-live is-wv" data-cam="' + esc(c.id) + '" aria-label="Play live camera: ' + esc(c.title) + '">' +
             '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span>' +
@@ -9817,7 +9832,7 @@ var CAMS = (function () {
           '<div class="cam-sub">Live camera \u00B7 ' + esc(c.owner) + '</div></div></article>';
       }
       if (isLive(c)) {   // v3.100.0
-        var lsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
+        var lsub = [distTxt(x), c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         var off = c.live === false;
         return '<article class="cam-card' + (off ? ' cam-off' : '') + '">' +
           '<button type="button" class="cam-shot is-live" data-cam="' + esc(c.id) + '" aria-label="' + (off ? 'Not streaming now: ' : 'Play live stream: ') + esc(c.title) + '">' +
@@ -9827,14 +9842,14 @@ var CAMS = (function () {
           '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? (c.unlisted ? ' \u00B7 not confirmed' : ' \u00B7 not checked just now') : '') + '</div></div></article>';
       }
       if (isSky(c)) {   // v3.113.0: SkylineWebcams' Embed code, unchanged: <a href="page" target="_blank"><img src="embed image" alt="page title"></a>
-        var ksub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.town].filter(Boolean).map(esc).join(' \u00B7 ');
+        var ksub = [distTxt(x), c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
           '<a class="cam-shot is-road" href="' + esc(c.page) + '" target="_blank" rel="noopener"><img src="' + esc(c.img) + '" alt="' + esc(c.alt) + '"></a>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + ksub + '</div>' +
           '<div class="cam-sub">Live on SkylineWebcams \u00B7 opens skylinewebcams.com</div></div></article>';
       }
       if (isSsec(c)) {   // v3.111.0
-        var ssub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, 'AOSS Building, Madison'].map(esc).join(' \u00B7 ');
+        var ssub = [distTxt(x), 'AOSS Building, Madison'].map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
           '<button type="button" class="cam-shot is-road" data-cam="' + esc(c.id) + '" aria-label="Open rooftop camera: ' + esc(c.title) + '">' +
             '<img loading="lazy" decoding="async" alt="" src="' + esc(bust(c.thumb, stamp)) + '" onerror="var k=this.closest(\'.cam-card\');if(k)k.classList.add(\'cam-dead\')"></button>' +
@@ -9842,7 +9857,7 @@ var CAMS = (function () {
           '<div class="cam-sub">Rooftop camera \u00B7 UW-Madison SSEC/AOS</div></div></article>';
       }
       if (isAvwx(c)) {   // v3.107.0
-        var asub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.airport].filter(Boolean).map(esc).join(' \u00B7 ');
+        var asub = [distTxt(x), c.airport].filter(Boolean).map(esc).join(' \u00B7 ');
         var aupd = c.updated ? Date.parse(c.updated) : NaN, aold = !isNaN(aupd) && Date.now() - aupd > 60 * 60000;
         return '<article class="cam-card">' +
           '<button type="button" class="cam-shot is-road" data-cam="' + esc(c.id) + '" aria-label="Open airport weathercam: ' + esc(c.title) + '">' +
@@ -9851,7 +9866,7 @@ var CAMS = (function () {
           '<div class="cam-sub' + (aold ? ' is-old' : '') + '">Airport weathercam \u00B7 AviationWX.org' + (isNaN(aupd) ? '' : ' \u00B7 image ' + esc(agoText(aupd))) + '</div></div></article>';
       }
       if (isRoad(c)) {
-        var rsub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, c.dir || '', c.county ? c.county + ' County' : ''].filter(Boolean).map(esc).join(' \u00B7 ');
+        var rsub = [distTxt(x), c.dir || '', c.county ? c.county + ' County' : ''].filter(Boolean).map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
           '<button type="button" class="cam-shot is-road" data-cam="' + esc(c.id) + '" aria-label="Open road camera: ' + esc(c.title) + '">' +
             (c.vonly ? '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>No still picture; tap to play</small></span>'
@@ -9861,7 +9876,7 @@ var CAMS = (function () {
       }
       var upd = c.updated ? Date.parse(c.updated) : NaN, old = !isNaN(upd) && Date.now() - upd > OLD_IMAGE_MS;
       var place = [c.city, c.region].filter(Boolean).join(', ');
-      var sub = [x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b, place].filter(Boolean).map(esc).join(' · ');
+      var sub = [distTxt(x), place].filter(Boolean).map(esc).join(' · ');
       return '<article class="cam-card">' +
         '<button type="button" class="cam-shot" data-cam="' + esc(c.id) + '" aria-label="Open timelapse: ' + esc(c.title) + '">' +
           (img ? '<img loading="lazy" decoding="async" alt="" src="' + esc(img) + '"' + (c.w ? ' width="' + (+c.w) + '" height="' + (+c.h) + '" style="max-width:' + (+c.w) + 'px"' : '') + '>'
@@ -9871,17 +9886,14 @@ var CAMS = (function () {
         '<div class="cam-sub">' + sub + '</div>' +
         (isNaN(upd) ? '' : '<div class="cam-sub' + (old ? ' is-old' : '') + '">' + (view === 'daylight' ? 'Last daylight frame' : 'Image ' + esc(agoText(upd))) + '</div>') +
         '</div></article>';
-    }).join('') + '</div>' +
-      (dataMore && sp !== 'live' ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
-      alsoHtml(sp) +
-      notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('');
   }
   /* v3.105.0: streams live now on a channel these cameras come from that are not on the map yet (a camera the channel has just
      added, or a montage with no one place): listed as links, so a new camera is never silently missing. */
-  function alsoHtml(sp) {
-    if (!alsoLive.length || (sp !== 'all' && sp !== 'live')) return '';
+  function alsoHtml(sp, arr) {
+    arr = arr || alsoLive;
+    if (!arr.length || (sp !== 'all' && sp !== 'live')) return '';
     var by = {};
-    alsoLive.forEach(function (u) { (by[u.channel] = by[u.channel] || { url: u.channelUrl, list: [] }).list.push(u); });
+    arr.forEach(function (u) { (by[u.channel] = by[u.channel] || { url: u.channelUrl, list: [] }).list.push(u); });
     return Object.keys(by).map(function (ch) {
       var g = by[ch];
       return '<div class="source-note cams-also"><b>Also live on ' + esc(ch) + '</b>, not on the map (no single place, or new to the channel): ' +
@@ -10107,22 +10119,28 @@ var CAMS = (function () {
   function ssecJob(o) {
     return Promise.resolve({ ok: true, more: false, list: SSECCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
   }
+  /* An /api/livecams answer, checked: its cameras, and the streams live on a carried channel that are not placed yet (v3.105.0) */
+  function liveCams(j) {
+    return (j.cams || []).map(function (c) {
+      var vid = ytId(c && c.vid); if (!vid || !/^[a-z0-9-]+$/.test(String(c.id || ''))) return null;
+      return { src: 'yt', id: 'yt-' + c.id, vid: vid, title: String(c.title || 'Live camera'), venue: String(c.venue || ''), town: String(c.town || ''), lat: +c.lat, lon: +c.lon,
+               live: c.live === true ? true : c.live === false ? false : null, unlisted: c.unlisted === true, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'), about: String(c.about || ''),
+               channelUrl: httpsURL(c.channelUrl) };   // no picture: YouTube's "live" thumbnail is the channel's chosen still, not the current view
+    }).filter(function (c) { return c && isFinite(c.lat) && isFinite(c.lon); });
+  }
+  function liveAlso(j) {
+    return (Array.isArray(j.unmatched) ? j.unmatched : []).map(function (u) {
+      var vid = ytId(u && u.vid); if (!vid) return null;
+      return { vid: vid, title: String(u.title || 'Live stream').slice(0, 160), channel: String(u.channel || 'YouTube'), channelUrl: httpsURL(u.channelUrl) };
+    }).filter(Boolean);
+  }
   /* v3.100.0: cameras that stream live on YouTube (/api/livecams: the Worker finds the stream each one is on now) */
   function liveJob(o) {
     return netFetch('/api/livecams?lat=' + o.lat.toFixed(4) + '&lon=' + o.lon.toFixed(4) + '&r=' + radius, { cache: 'no-store' })
       .then(both2)
       .then(function (res) {
         if (!res.ok) return { ok: false, needsKey: false, err: res.j.error || ('Live streams are unavailable (HTTP ' + res.status + ').') };
-        var also = (Array.isArray(res.j.unmatched) ? res.j.unmatched : []).map(function (u) {   // v3.105.0: live on a carried channel, not yet placed
-          var vid = ytId(u && u.vid); if (!vid) return null;
-          return { vid: vid, title: String(u.title || 'Live stream').slice(0, 160), channel: String(u.channel || 'YouTube'), channelUrl: httpsURL(u.channelUrl) };
-        }).filter(Boolean);
-        return { ok: true, more: false, also: also, notes: (res.j.notes || []).map(String), list: (res.j.cams || []).map(function (c) {
-          var vid = ytId(c && c.vid); if (!vid || !/^[a-z0-9-]+$/.test(String(c.id || ''))) return null;
-          return { src: 'yt', id: 'yt-' + c.id, vid: vid, title: String(c.title || 'Live camera'), venue: String(c.venue || ''), town: String(c.town || ''), lat: +c.lat, lon: +c.lon,
-                   live: c.live === true ? true : c.live === false ? false : null, unlisted: c.unlisted === true, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'), about: String(c.about || ''),
-                   channelUrl: httpsURL(c.channelUrl) };   // no picture: YouTube's "live" thumbnail is the channel's chosen still, not the current view
-        }).filter(function (c) { return c && isFinite(c.lat) && isFinite(c.lon); }) };
+        return { ok: true, more: false, also: liveAlso(res.j), notes: (res.j.notes || []).map(String), list: liveCams(res.j) };
       })
       .catch(function (e) { return { ok: false, needsKey: false, err: offlineOr('Live streams could not be loaded (' + ((e && e.message) || 'network error') + ').') }; });
   }
@@ -10163,6 +10181,146 @@ var CAMS = (function () {
       stampSection('cams', dataAt, 'Checked');
       renderBar(); render();
     });
+  }
+  /* ---- LIVE CAMS BY STATE (v3.140.0) ----
+     Every camera the app carries that plays live video, wherever the loaded place is, one state at a time: the YouTube streams
+     (/api/livecams?st=: the Worker reads only that state's channels), the stations' Weather Vision cameras and SkylineWebcams (fixed
+     lists here; SkylineWebcams' picture opens its live stream on its own site). Road cameras and stills stay on Webcams. The state list
+     comes from /api/livecams?index=1, which reads nothing from YouTube; a state's streams are read when it is opened. */
+  var ST_NAMES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia',
+    FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland',
+    MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey',
+    NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina',
+    SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
+    PR: 'Puerto Rico', VI: 'U.S. Virgin Islands', GU: 'Guam' };
+  var stIndex = null, stIndexErr = '', stIndexAt = 0, stIndexBusy = false, stData = {}, stOpen = {}, stLiveOnly = lsGet('nws_livecams_now', '0') === '1', stFirst = true;
+  function stOf(c) { var m = /,\s*([A-Z]{2})$/.exec(c.town || ''); return m && ST_NAMES[m[1]] ? m[1] : ''; }
+  function stHere() {   // the loaded place's state, from its NWS point
+    var p = typeof _nwsPoints !== 'undefined' && _nwsPoints, r = p && p.relativeLocation && p.relativeLocation.properties;
+    var k = r && String(r.state || '').toUpperCase(); return k && ST_NAMES[k] ? k : '';
+  }
+  function stFixed(st) { return WVCAMS.concat(SKYCAMS).filter(function (c) { return stOf(c) === st; }); }
+  function stCounts() {   // { WI: n, ... }: the YouTube count from the Worker, plus the fixed lists
+    var n = {}; if (stIndex) Object.keys(stIndex).forEach(function (k) { if (ST_NAMES[k]) n[k] = +stIndex[k] || 0; });
+    WVCAMS.concat(SKYCAMS).forEach(function (c) { var k = stOf(c); if (k) n[k] = (n[k] || 0) + 1; });
+    return n;
+  }
+  function stBox() { return document.getElementById('lstContainer'); }
+  function stSorted(list) {
+    return list.slice().sort(function (a, b) {
+      var ta = (a.town || '').toLowerCase(), tb = (b.town || '').toLowerCase();
+      return ta < tb ? -1 : ta > tb ? 1 : (a.title || '').localeCompare(b.title || '');
+    });
+  }
+  function stLiveNow(c) { return isLive(c) ? c.live === true : true; }   // a station's or SkylineWebcams' camera has no on-air check: counted as on
+  function stLoad(force) {
+    var el = stBox(); if (!el) return;
+    if (!force && stIndex && Date.now() - stIndexAt < REFRESH_MS) { stRender(); Object.keys(stOpen).forEach(function (k) { if (stOpen[k]) stLoadOne(k, false); }); return; }
+    if (stIndexBusy) return;
+    stIndexBusy = true;
+    if (!stIndex) el.innerHTML = '<div class="card state-load">Listing live cameras\u2026</div>';
+    netFetch('/api/livecams?index=1', { cache: 'no-store' }).then(both2).then(function (res) {
+      if (!res.ok || !res.j.states) throw new Error(res.j.error || ('HTTP ' + res.status));
+      stIndex = res.j.states; stIndexErr = '';
+    }).catch(function (e) {
+      stIndexErr = offlineOr('The YouTube cameras could not be listed (' + ((e && e.message) || 'network error') + '); the stations\u2019 cameras and SkylineWebcams are below.');
+    }).then(function () {
+      stIndexBusy = false; stIndexAt = Date.now();
+      if (stFirst) {   // the first visit opens the loaded place's state, or the one opened last time
+        stFirst = false;
+        var n = stCounts(), here = stHere(), last = lsGet('nws_livecams_st', '');
+        var k = n[here] ? here : n[last] ? last : ''; if (k) stOpen[k] = true;
+      }
+      if (force) stData = {};
+      stRender();
+      Object.keys(stOpen).forEach(function (k) { if (stOpen[k]) stLoadOne(k, force); });
+    });
+  }
+  function stLoadOne(st, force) {
+    var d = stData[st];
+    if (d && d.busy) return;
+    if (!force && d && !d.err && Date.now() - d.at < REFRESH_MS) { stPaint(st); return; }
+    var fixed = stFixed(st);
+    stData[st] = { busy: true, at: d ? d.at : 0, list: d ? d.list : null, notes: [], also: [], err: '' };
+    stPaint(st);
+    var yt = !stIndex || stIndex[st] ? netFetch('/api/livecams?st=' + st, { cache: 'no-store' }).then(both2) : Promise.resolve(null);
+    yt.then(function (res) {
+      if (res && !res.ok) throw new Error(res.j.error || ('HTTP ' + res.status));
+      stData[st] = { busy: false, at: Date.now(), list: fixed.concat(res ? liveCams(res.j) : []), notes: res ? (res.j.notes || []).map(String) : [], also: res ? liveAlso(res.j) : [], err: '' };
+    }).catch(function (e) {
+      stData[st] = { busy: false, at: Date.now(), list: fixed, notes: [], also: [],
+        err: offlineOr('This state\u2019s YouTube streams could not be read (' + ((e && e.message) || 'network error') + ').') + (fixed.length ? ' Its other cameras are below.' : '') };
+    }).then(function () { stPaint(st); stStamp(); });
+  }
+  function stStamp() {
+    var t = 0; Object.keys(stData).forEach(function (k) { if (stData[k].at > t) t = stData[k].at; });
+    if (t) stampSection('livecams', t, 'Checked');
+  }
+  function stFilterBar() {
+    var fn = document.getElementById('lstFilterNav'); if (!fn) return;
+    fn.innerHTML = [['0', 'Every camera'], ['1', 'Streaming now']].map(function (b) {
+      var on = (b[0] === '1') === stLiveOnly;
+      return '<button type="button" class="cpc-nav-btn' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-lnow="' + b[0] + '">' + b[1] + '</button>'; }).join('');
+    var jp = document.getElementById('lstJump'), n = stCounts();
+    if (jp) jp.innerHTML = '<option value="">Go to a state\u2026</option>' + Object.keys(n).sort(function (a, b) { return ST_NAMES[a].localeCompare(ST_NAMES[b]); })
+      .map(function (k) { return '<option value="' + k + '">' + esc(ST_NAMES[k]) + ' (' + n[k] + ')</option>'; }).join('');
+  }
+  function stRender() {
+    var el = stBox(); if (!el) return;
+    stFilterBar();
+    var n = stCounts(), keys = Object.keys(n), here = stHere();
+    if (!keys.length) { el.innerHTML = '<div class="card empty-key">' + esc(stIndexErr || 'No live cameras are listed.') + ' <button type="button" class="btn-link" onclick="CAMS.loadStates(true)">Try again</button></div>'; return; }
+    keys.sort(function (a, b) { return (b === here) - (a === here) || ST_NAMES[a].localeCompare(ST_NAMES[b]); });   // the loaded place's state first
+    var total = keys.reduce(function (t, k) { return t + n[k]; }, 0), dc = n.DC ? 1 : 0, ns = keys.length - dc;
+    el.innerHTML = '<div class="lst-summary">' + total + ' live cameras in ' + ns + (ns === 1 ? ' state' : ' states') + (dc ? ' and DC' : '') + '. Open a state to see its cameras and which are streaming now.</div>' +
+      (stIndexErr ? '<div class="source-note cams-miss">' + esc(stIndexErr) + '</div>' : '') +
+      keys.map(function (k) {
+        var on = !!stOpen[k];
+        return '<section class="lst-state' + (on ? ' is-open' : '') + '" id="lst-' + k + '">' +
+          '<h3 class="lst-head"><button type="button" class="lst-toggle" data-st="' + k + '" aria-expanded="' + on + '" aria-controls="lst-body-' + k + '">' +
+            '<span class="lst-chev" aria-hidden="true">\u25B8</span><span class="lst-name">' + esc(ST_NAMES[k]) + '</span>' +
+            (k === here ? '<span class="lst-here">Where you are</span>' : '') +
+            '<span class="lst-count" data-stc="' + k + '">' + n[k] + (n[k] === 1 ? ' camera' : ' cameras') + '</span></button></h3>' +
+          '<div class="lst-body" id="lst-body-' + k + '"' + (on ? '' : ' hidden') + '></div></section>';
+      }).join('');
+    keys.forEach(function (k) { if (stOpen[k]) stPaint(k); });
+  }
+  function stPaint(st) {
+    var body = document.getElementById('lst-body-' + st), cnt = document.querySelector('[data-stc="' + st + '"]'); if (!body) return;
+    var d = stData[st];
+    if (!d || (!d.list && d.busy)) { body.innerHTML = '<div class="card state-load">Checking which of ' + esc(ST_NAMES[st]) + '\u2019s cameras are streaming\u2026</div>'; return; }
+    var all = stSorted(d.list || []), now = all.filter(stLiveNow), list = stLiveOnly ? now : all, stamp = Math.floor(d.at / 60000);
+    if (cnt) cnt.textContent = all.length + (all.length === 1 ? ' camera' : ' cameras') + ' \u00B7 ' + now.length + ' streaming';
+    var xs = list.map(function (c) { return { c: c, d: null, b: '', stamp: stamp }; });
+    body.innerHTML = (d.err ? '<div class="source-note cams-miss">' + esc(d.err) + '</div>' : '') +
+      (xs.length ? '<div class="cams-grid">' + xs.map(cardOf).join('') + '</div><div class="lst-credits">' + creditsOf(xs) + '</div>'
+                 : '<div class="card empty-key">None of ' + esc(ST_NAMES[st]) + '\u2019s cameras is streaming right now. <button type="button" class="btn-link" data-lnow="0">Show every camera</button></div>') +
+      (d.busy ? '<div class="source-note">Checking again\u2026</div>' : '') +
+      alsoHtml('live', d.also) +
+      d.notes.map(function (x) { return '<div class="source-note cams-miss">' + esc(x) + '</div>'; }).join('');
+  }
+  function stToggle(st, show) {
+    var on = show === undefined ? !stOpen[st] : show;
+    stOpen[st] = on; if (on) lsSet('nws_livecams_st', st);
+    var sec = document.getElementById('lst-' + st), b = sec && sec.querySelector('.lst-toggle'), body = document.getElementById('lst-body-' + st);
+    if (sec) sec.classList.toggle('is-open', on);
+    if (b) b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (body) body.hidden = !on;
+    if (on) stLoadOne(st, false);
+  }
+  function stDescribe() {
+    var open = Object.keys(stOpen).filter(function (k) { return stOpen[k] && stData[k] && stData[k].list; });
+    if (!open.length) return 'Live cams by state: no state is open.';
+    return 'Live cams by state, open: ' + open.map(function (k) {
+      var l = stSorted(stData[k].list);
+      return ST_NAMES[k] + ' (' + l.length + ' cameras, ' + l.filter(stLiveNow).length + ' streaming): ' + l.slice(0, 15).map(function (c) {
+        return c.title + (c.town ? ', ' + c.town : '') + (isLive(c) ? (c.live === true ? ' [live on YouTube]' : c.live === false ? ' [not streaming now]' : ' [YouTube, not confirmed]') : isWv(c) ? ' [station camera]' : ' [SkylineWebcams]');
+      }).join('; ');
+    }).join(' | ');
+  }
+  function stFind(id) {
+    var hit = null; Object.keys(stData).forEach(function (k) { (stData[k].list || []).forEach(function (c) { if (c.id === id) hit = c; }); });
+    return hit;
   }
   function ensure() { load(false); }
   function reset() { data = null; dataKey = ''; dataAt = 0; alsoLive = []; seq++; busy = false; }
@@ -10298,6 +10456,7 @@ var CAMS = (function () {
   }
   function open(id) {
     var c = null; (data || []).forEach(function (x) { if (x.id === String(id)) c = x; });
+    if (!c && _currentSection === 'livecams') c = stFind(String(id));   // v3.140.0
     if (!c) return;
     if (isWv(c)) { openWv(c); return; }
     if (isLive(c)) { openLive(c); return; }
@@ -10351,6 +10510,23 @@ var CAMS = (function () {
         if (Date.now() - dataAt > 60000 && Date.now() - lastErrRetry > 60000) { lastErrRetry = Date.now(); load(true); }
       }, true);
     }
+    var ls = document.getElementById('section-livecams');   // v3.140.0
+    if (ls) {
+      ls.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button') : null;
+        if (!b) return;
+        if (b.hasAttribute('data-cam')) { open(b.getAttribute('data-cam')); return; }
+        if (b.hasAttribute('data-st')) { stToggle(b.getAttribute('data-st')); return; }
+        if (b.hasAttribute('data-lnow')) { stLiveOnly = b.getAttribute('data-lnow') === '1'; lsSet('nws_livecams_now', stLiveOnly ? '1' : '0'); stFilterBar(); Object.keys(stOpen).forEach(function (k) { if (stOpen[k]) stPaint(k); }); }
+      });
+      var jp = document.getElementById('lstJump');
+      if (jp) jp.addEventListener('change', function () {
+        var k = jp.value; jp.value = ''; if (!k) return;
+        stToggle(k, true);
+        var sec = document.getElementById('lst-' + k); if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        var t = sec && sec.querySelector('.lst-toggle'); if (t) t.focus({ preventScroll: true });
+      });
+    }
     var m = document.getElementById('camModal');
     if (m) m.addEventListener('click', function (e) {
       if (e.target === m) { close(); return; }
@@ -10359,7 +10535,10 @@ var CAMS = (function () {
       else if (b && b.hasAttribute('data-p')) setPlayer(b.getAttribute('data-p'));
     });
     renderBar();
-    var tick = function () { if (_currentSection === 'cams' && !document.hidden && data && Date.now() - dataAt >= REFRESH_MS) load(true); };
+    var tick = function () {
+      if (_currentSection === 'cams' && !document.hidden && data && Date.now() - dataAt >= REFRESH_MS) load(true);
+      if (_currentSection === 'livecams' && !document.hidden) Object.keys(stOpen).forEach(function (k) { if (stOpen[k] && stData[k] && !stData[k].busy && Date.now() - stData[k].at >= REFRESH_MS) stLoadOne(k, true); });   // v3.140.0
+    };
     setInterval(tick, 60000);
     document.addEventListener('visibilitychange', tick);
   }
@@ -10370,7 +10549,8 @@ var CAMS = (function () {
       return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
-  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
+  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe,
+           loadStates: stLoad, ensureStates: function () { stLoad(false); }, describeStates: stDescribe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
 })();
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -20631,7 +20811,7 @@ var SECTABS = (function () {
      ('home' opens it). Kalshi's tab shows only when the app has turned Kalshi on for the loaded place. */
   var GROUPS = [
     [['hourly', 'Hourly'], ['afd', 'Discussion'], ['models', 'Models'], ['spc', 'Severe storms'], ['wpc', 'Rain and snow'], ['cpc', 'Long range'], ['tropical', 'Tropical']],
-    [['aqi', 'Air quality'], ['climate', 'Daily climate'], ['astro', 'Sun and moon'], ['cams', 'Webcams'], ['kalshi', 'Kalshi']],
+    [['aqi', 'Air quality'], ['climate', 'Daily climate'], ['astro', 'Sun and moon'], ['cams', 'Webcams'], ['livecams', 'Live cams'], ['kalshi', 'Kalshi']],
     [['regional', 'Weather maps'], ['upper', 'Upper air'], ['maps', 'Windy map'], ['home', 'US map']]
   ], last = {};
   function kalshiOn() { var g = document.getElementById('kalshiNavGroup'); return !!g && !g.classList.contains('hidden'); }

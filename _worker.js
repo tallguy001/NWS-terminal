@@ -6,13 +6,14 @@
    - /api/cams       Windy Webcams API v3 near a point (key stays a worker secret)
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
-   - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists)
+   - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists);
+                     ?st=WI every camera in one state, ?index=1 the count in each state (v3.140.0)
    - /api/avwxcams   AviationWX.org's airport weathercams, read through here because its JSON carries no CORS header (v3.107.0)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.139.0';
+const VERSION = '3.140.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1047,11 +1048,27 @@ async function livecams(request, env, ctx) {
   if (!isSameOriginRead(request)) return json({ error: 'This route only answers the app itself.' }, 401, NS);
   if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
   const u = new URL(request.url), lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+  /* v3.140.0: Live cams by state. ?index=1 counts the cameras in each state from this list alone (no YouTube read); ?st=WI answers
+     every camera in one state, reading only the channels that have one there (Florida's 12 channels are the most). */
+  if (u.searchParams.get('index')) {
+    const states = {}; for (const c of LIVECAMS) states[c.st] = (states[c.st] || 0) + 1;
+    return json({ total: LIVECAMS.length, states }, 200, NS);
+  }
+  const st = u.searchParams.get('st');
+  if (st !== null) {
+    if (!/^[A-Z]{2}$/.test(st)) return json({ error: 'st must be a two-letter state code' }, 400, NS);
+    return liveAnswer(LIVECAMS.filter((c) => c.st === st).sort((a, b) => a.town.localeCompare(b.town) || (a.title || a.venue).localeCompare(b.title || b.venue)).map((c) => ({ c, d: 0 })), { st }, ctx, env, NS);
+  }
   if (!u.searchParams.get('lat') || !u.searchParams.get('lon') || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: 'lat/lon required' }, 400, NS);
   const r = Math.min(350, Math.max(1, Math.round(Number(u.searchParams.get('r')) || 50)));
   const rad = Math.PI / 180, km = (la, lo) => { const a = Math.sin((la - lat) * rad / 2) ** 2 + Math.cos(lat * rad) * Math.cos(la * rad) * Math.sin((lo - lon) * rad / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
   const near = LIVECAMS.map((c) => ({ c, d: km(c.lat, c.lon) })).filter((x) => x.d <= r).sort((a, b) => a.d - b.d);
-  if (!near.length) return json({ radiusKm: r, total: 0, cams: [] }, 200, NS);
+  return liveAnswer(near, { radiusKm: r }, ctx, env, NS);
+}
+/* The cameras given, each with the stream it is on now, and the unplaced streams on their one-area channels (v3.140.0: shared by
+   the nearby answer and the by-state answer). */
+async function liveAnswer(near, head, ctx, env, NS) {
+  if (!near.length) return json(Object.assign({}, head, { total: 0, cams: [] }), 200, NS);
   const read = {}, notes = [];
   await Promise.all([...new Set(near.map((x) => x.c.ch))].map(async (ch) => {
     try { read[ch] = await liveList(ch, ctx, env); }
@@ -1076,7 +1093,7 @@ async function livecams(request, env, ctx) {
   for (const ch in read) if (read[ch] && LIVE_CHANNELS[ch].also) for (const x of read[ch].streams) if (x.live && !/\breplay\b/i.test(x.title) && !LIVECAMS.some((c) => c.ch === ch && (livePick([x], c) || x.vid === (liveMem['seen:' + c.key] || c.vid)))) {
     if (unmatched.length < 40 && !unmatched.some((u) => u.vid === x.vid)) unmatched.push({ ch, vid: x.vid, title: String(x.title).slice(0, 160), channel: LIVE_CHANNELS[ch].name, channelUrl: LIVE_CHANNELS[ch].url + '/streams' });
   }
-  return json({ radiusKm: r, total: cams.length, cams, notes: [...new Set(notes)], unmatched }, 200, NS);
+  return json(Object.assign({}, head, { total: cams.length, cams, notes: [...new Set(notes)], unmatched }), 200, NS);
 }
 
 /* ---- AviationWX.org airport weathercams (v3.107.0) ----
