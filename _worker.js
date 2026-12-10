@@ -9,11 +9,12 @@
    - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists);
                      ?st=WI every camera in one state, ?index=1 the count in each state (v3.140.0)
    - /api/avwxcams   AviationWX.org's airport weathercams, read through here because its JSON carries no CORS header (v3.107.0)
+   - /api/meso       GOES-19's two 1-minute mesoscale sectors: where each is now and which of STAR's pictures of it there are (v3.141.0)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.140.0';
+const VERSION = '3.141.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -41,6 +42,9 @@ const ORIGINS = {
 // The STAR pictures the app asks for: true colour, cloud type and fire, of the lower 48 or one of ten regions, by scan time, at the sizes it uses.
 const STAR_AREA = '(?:CONUS|umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw)', STAR_PROD = '(?:GEOCOLOR|DayNightCloudMicroCombo|FireTemperature)';
 const STAR_PATH = new RegExp('^GOES19/ABI/(?:CONUS|SECTOR/(?:umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw))/' + STAR_PROD + '/\\d{11}_GOES19-ABI-' + STAR_AREA + '-' + STAR_PROD + '-(?:625x375|1250x750|2500x1500|600x600|1200x1200)\\.jpg$');
+// v3.141.0: the 1-minute mesoscale sectors' pictures, by scan time (to the second) and the sector's place as STAR names it.
+const MESO_PROD = '(?:GEOCOLOR|02|09|13|Sandwich)';
+const MESO_PATH = new RegExp('^GOES19/ABI/MESO/M[12]/' + MESO_PROD + '/\\d{13}_GOES19-ABI-MESO-' + MESO_PROD + '-\\d{1,2}[NS]-\\d{1,3}[EW]-(?:500x500|1000x1000)\\.jpg$');
 const GS_ORIGIN = 'https://gribstream.com';
 const UA = 'NWSTerminal/3.0 (NWS Terminal edge)';
 const UPSTREAM_TIMEOUT_MS = 20000;
@@ -112,7 +116,7 @@ async function proxy(kind, rest, request) {
   if (kind === 'cocorahs' && rest !== 'export/exportreports.aspx') return new Response('Unsupported path', { status: 404 });
   if (kind === 'faa' && rest !== 'api/airport-status-information') return new Response('Unsupported path', { status: 404 });
   if (kind === 'nmss' && !/^snapshots\/[A-Za-z0-9_.-]+\.jpg$/.test(rest)) return new Response('Unsupported path', { status: 404 });
-  if (kind === 'star' && !STAR_PATH.test(rest)) return new Response('Unsupported path', { status: 404 });
+  if (kind === 'star' && !STAR_PATH.test(rest) && !MESO_PATH.test(rest)) return new Response('Unsupported path', { status: 404 });
   const upstream = new URL(base + '/' + rest);
   // The path is appended to a fixed origin; refuse anything that resolved elsewhere.
   if (upstream.origin !== base) return new Response('Bad proxy path', { status: 400 });
@@ -1146,6 +1150,106 @@ async function avwxcams(request, env, ctx) {
   return json({ at: new Date(now).toISOString(), cams, attribution: 'Weather data from AviationWX.org' }, 200, NS);
 }
 
+/* ---- GOES-19's 1-minute mesoscale sectors (v3.141.0) ----
+   GOES-19 scans two squares about 1,000 km across (mesoscale sectors 1 and 2) once a minute, placed by NOAA where the
+   weather is: storms, hurricanes, fires. NOAA/NESDIS STAR posts pictures of each by scan time. This route says, for each
+   sector, where it is now and which pictures there are; the app redraws them into its maps as it does STAR's others.
+   - Where: the sector's centre, from the newest file of the scans themselves (NOAA's GOES-19 archive on AWS, product
+     ABI-L2-CMIPM, band 13). Only the file's first 96 KB are read: they hold the attributes geospatial_lat_center and
+     geospatial_lon_center (HDF5 attribute messages, found by name). Taken to the satellite's scan angles, that centre is
+     the sector's own (x_image, y_image), checked against the file's grid on both sectors; the app snaps it to the 2 km grid.
+   - Which pictures: STAR's folder of the sector's true colour, the same scan times for every product. STAR names each by
+     scan time and the sector's place, truncated to whole degrees (38N-75W). The folder runs ten days, 7 or 8 MB of listing,
+     and STAR does not answer part of it, so it is streamed and only its last 256 KB kept and read: the last two hours.
+   Kept 55 seconds in this isolate and at this edge, so STAR is asked about once a minute an edge, whoever is looking. */
+const MESO_KEEP_MS = 55000, MESO_MAX = 125, GOES_S3 = 'https://noaa-goes19.s3.amazonaws.com/';
+let mesoMem = null;   // { at, body }
+function h5Float(b, name) {   // the value of a scalar float attribute in an HDF5 header, or null
+  const n = new TextEncoder().encode(name), L = n.length;
+  outer: for (let i = 9; i + L < b.length; i++) {
+    for (let k = 0; k < L; k++) if (b[i + k] !== n[k]) continue outer;
+    if (b[i + L] !== 0) continue;   // the name is stored with its closing null
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let nameSz, dtSz, dsSz, at;
+    if (b[i - 9] === 3 && dv.getUint16(i - 7, true) === L + 1) {   // attribute message version 3: no padding
+      dtSz = dv.getUint16(i - 5, true); dsSz = dv.getUint16(i - 3, true); at = i + L + 1;
+    } else if (b[i - 8] === 1 && dv.getUint16(i - 6, true) === L + 1) {   // version 1: each part padded to 8 bytes
+      const pad = (x) => (x + 7) & ~7; nameSz = pad(L + 1); dtSz = pad(dv.getUint16(i - 4, true)); dsSz = pad(dv.getUint16(i - 2, true)); at = i + nameSz;
+    } else continue;
+    if ((b[at] & 0x0f) !== 1) continue;   // not a floating-point datatype
+    const size = dv.getUint32(at + 4, true), d = at + dtSz + dsSz;
+    if (d + size > b.length) return null;
+    const v = size === 4 ? dv.getFloat32(d, true) : size === 8 ? dv.getFloat64(d, true) : NaN;
+    return Number.isFinite(v) ? v : null;
+  }
+  return null;
+}
+async function mesoWhere(sec, now) {   // -> { lat, lon, scan } for sector 1 or 2, from its newest band-13 file
+  let key = null;
+  for (const back of [0, 3600000]) {
+    const d = new Date(now - back), y = d.getUTCFullYear(), doy = Math.floor((Date.UTC(y, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(y, 0, 1)) / 864e5) + 1;
+    const dir = 'ABI-L2-CMIPM/' + y + '/' + String(doy).padStart(3, '0') + '/' + String(d.getUTCHours()).padStart(2, '0') + '/';
+    for (const mode of ['M6', 'M3', 'M4']) {
+      const r = await fetch(GOES_S3 + '?list-type=2&prefix=' + encodeURIComponent(dir + 'OR_ABI-L2-CMIPM' + sec + '-' + mode + 'C13_G19_'), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+      if (!r.ok) throw new Error('the GOES archive answered ' + r.status);
+      const keys = [...(await r.text()).matchAll(/<Key>([^<]+\.nc)<\/Key>/g)].map((m) => m[1]);
+      if (keys.length) { key = keys.sort().pop(); break; }
+    }
+    if (key) break;
+  }
+  if (!key) return null;
+  const r = await fetch(GOES_S3 + key, { headers: { 'User-Agent': UA, Range: 'bytes=0-98303' }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  if (!r.ok) throw new Error('the GOES archive answered ' + r.status);
+  const b = new Uint8Array(await r.arrayBuffer()), lat = h5Float(b, 'geospatial_lat_center'), lon = h5Float(b, 'geospatial_lon_center');
+  if (lat == null || lon == null || Math.abs(lat) > 81 || Math.abs(lon) > 180) throw new Error('no centre in the newest scan');
+  const s = /_s(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)/.exec(key), scan = s ? Date.UTC(+s[1], 0, +s[2], +s[3], +s[4], +s[5]) : null;
+  return { lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5, scan };
+}
+async function mesoFrames(sec) {   // -> [[13-digit scan time, place tag], ...], oldest first, the last two hours at most
+  const r = await fetch('https://cdn.star.nesdis.noaa.gov/GOES19/ABI/MESO/M' + sec + '/GEOCOLOR/', { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  if (!r.ok || !r.body) throw new Error('STAR answered ' + r.status);
+  const rd = r.body.getReader(), keep = []; let kept = 0;
+  for (;;) {   // the chunks are only held, not copied, until the end: the listing's tail is all that is read
+    const { done, value } = await rd.read(); if (done) break;
+    keep.push(value); kept += value.length;
+    while (keep.length > 1 && kept - keep[0].length >= 262144) kept -= keep.shift().length;
+  }
+  const buf = new Uint8Array(kept); let o = 0; for (const c of keep) { buf.set(c, o); o += c.length; }
+  const seen = new Set(), out = [];
+  for (const m of new TextDecoder().decode(buf).matchAll(/href="(\d{13})_GOES19-ABI-MESO-GEOCOLOR-(\d{1,2}[NS]-\d{1,3}[EW])-1000x1000\.jpg"/g)) if (!seen.has(m[1])) { seen.add(m[1]); out.push([m[1], m[2]]); }
+  out.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return out.slice(-MESO_MAX);
+}
+async function mesoBody(now) {
+  const one = async (sec) => {
+    const [w, f] = await Promise.allSettled([mesoWhere(sec, now), mesoFrames(sec)]);
+    const out = { id: 'M' + sec };
+    if (w.status === 'fulfilled' && w.value) Object.assign(out, w.value); else out.whereErr = w.status === 'rejected' ? String(w.reason && w.reason.message || 'no answer').slice(0, 80) : 'no recent scans';
+    if (f.status === 'fulfilled') out.frames = f.value; else out.framesErr = String(f.reason && f.reason.message || 'no answer').slice(0, 80);
+    return out;
+  };
+  return { at: new Date(now).toISOString(), sectors: await Promise.all([one(1), one(2)]), attribution: 'GOES-19 imagery: NOAA/NESDIS STAR. Sector places: NOAA GOES-19 on AWS.' };
+}
+async function meso(request, env, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
+  if (!isSameOriginRead(request)) return json({ error: 'This route only answers the app itself.' }, 401, NS);
+  const now = Date.now();
+  if (mesoMem && now - mesoMem.at < MESO_KEEP_MS) return json(mesoMem.body, 200, NS);
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://nws-terminal.internal/meso');
+  const hit = cache ? await cache.match(cacheKey) : null;
+  if (hit) { try { const at = Number(hit.headers.get('X-Fetched-At')) || 0, body = await hit.json(); if (body && Array.isArray(body.sectors) && now - at < MESO_KEEP_MS) { mesoMem = { at, body }; return json(body, 200, NS); } } catch { /* fetch afresh */ } }
+  const body = await mesoBody(now);
+  const usable = body.sectors.some((s) => s.lat != null && s.frames && s.frames.length);
+  if (!usable) {
+    if (mesoMem) return json(Object.assign({}, mesoMem.body, { kept: true }), 200, NS);
+    return json({ error: 'The 1-minute satellite sectors are unavailable (' + body.sectors.map((s) => s.id + ': ' + (s.whereErr || s.framesErr || 'no pictures')).join('; ') + ').' }, 502, NS);
+  }
+  mesoMem = { at: now, body };
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', 'X-Fetched-At': String(now) } })));
+  return json(body, 200, NS);
+}
+
 /* ---- Wisconsin 511 winter road conditions (v3.71.0) ----
    The same developer API and key as the cameras. It hands back every reported segment in the state, each with WisDOT's
    condition (Normal, Partially Covered, Completely Covered, Travel Not Advised, No Report) and its geometry as an encoded
@@ -1783,6 +1887,10 @@ export default {
     if (path === '/api/avwxcams') {   // v3.107.0
       try { return await avwxcams(request, env, ctx); }
       catch (err) { return json({ error: 'AviationWX airport cameras are unavailable.' }, 502, { 'Cache-Control': 'no-store' }); }
+    }
+    if (path === '/api/meso') {   // v3.141.0
+      try { return await meso(request, env, ctx); }
+      catch (err) { return json({ error: 'The 1-minute satellite sectors are unavailable (' + String(err && err.message || 'no answer').slice(0, 80) + ').' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/dotcams') {   // v3.86.0
       try { return await dotcams(request, env, ctx); }

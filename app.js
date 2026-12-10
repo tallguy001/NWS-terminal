@@ -7398,7 +7398,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.140.0';
+var APP_VERSION = '3.141.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11262,6 +11262,7 @@ var MAPFIND = (function () {
     add(RS, 'now', 'Water vapor satellite', 'GOES', 'wv moisture jet stream', 'hr:wv', 1);
     add(RS, 'now', 'Cloud type and fog', 'GOES-19', 'satellite fog low cloud stratus snow cover ice cloud phase microphysics night', 'hr:micro', 1);
     add(RS, 'now', 'Fire hot spots', 'GOES-19', 'satellite wildfire fires fire temperature hotspots burning', 'hr:fire', 1);
+    add(RS, 'now', '1-minute satellite', 'GOES-19 sectors', 'satellite mesoscale meso sector one minute 1-min rapid scan storms hurricane overshooting tops visible sandwich loop', 'hr:meso');   // v3.141.0
     add(RS, 'now', 'Storm-relative velocity', 'One radar', 'srv rotation couplet tornado doppler', 'hr:srv', 1);
     add(RS, 'now', 'Correlation coefficient', 'One radar', 'cc dual-pol debris hail melting snow line', 'hr:cc', 1);
     add(RS, 'now', 'Differential reflectivity', 'One radar', 'zdr dual-pol drop shape hail', 'hr:zdr', 1);
@@ -11401,6 +11402,7 @@ var REGMAP = (function () {
     { id: 'now', label: 'Current', note: 'Observed now and over the last day', tag: 'Observed', color: '#A5D4F4', groups: [
       ['Temperature', [['temp', 'Temperature'], ['allobs', 'Every station', 'All networks'], ['feels', 'Feels like', 'Wind chill'], ['dew', 'Dew point'], ['chg24', '24-hour change'], ['hilo', 'High and low today']]],
       ['Wind', [['wind', 'Wind'], ['gust', 'Peak gust'], ['pres', 'Pressure'], ['sfcmap', 'Surface map']]],
+      ['Surface analysis', [['pfall', 'Pressure falls', '2 hours'], ['mconv', 'Moisture convergence'], ['thetae', 'Theta-e and wind']]],   // v3.141.0
       ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
       ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['rwis', 'Road sensors', 'State DOTs'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
       ['Storms', [['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
@@ -11728,7 +11730,7 @@ var REGMAP = (function () {
         rec.cover = m.cover || ''; rec.wx = m.wxString || ''; rec.slp = m.slp != null && isFinite(+m.slp) ? +m.slp : null;   // for the surface map (v3.67.0)
         var id = String(m.icaoId || ''), nm = cleanName(m.name, id);
         var tier = KALSHI[id] ? 4 : /\bIntl\b|International/i.test(m.name || '') ? 3 : /\bRgnl\b|Regional/i.test(m.name || '') ? 2 : 1;
-        if (!best[id] || at > best[id].rec.at) best[id] = { id: id, city: nm.city, alt: nm.alt, lat: +m.lat, lon: +m.lon, tier: tier, k: KALSHI[id] || null, rec: rec };
+        if (!best[id] || at > best[id].rec.at) best[id] = { id: id, city: nm.city, alt: nm.alt, lat: +m.lat, lon: +m.lon, tier: tier, k: KALSHI[id] || null, rec: rec, elev: m.elev != null && isFinite(+m.elev) ? +m.elev : null };   // elev, metres: the surface analysis maps (v3.141.0)
       });
       return { stn: Object.keys(best).map(function (k) { return best[k]; }), newest: newest };
     });
@@ -13269,6 +13271,51 @@ var REGMAP = (function () {
       (note ? '<div class="rg-note">' + note + (/[.!?]$/.test(note.replace(/<[^>]+>/g, '')) ? '' : '.') + '</div>' : '') + (more || '') +
       '<div class="regmap-raw">' + esc(r.raw) + '</div>' + kalDetail(o);
   }
+  /* ════ surface analysis (v3.141.0) ════
+     Three of the maps forecasters read for where storms will start, worked out here from this frame's own station reports, as
+     the College of DuPage and SPC draw them from their analyses: pressure falls (the 2-hour change), surface moisture
+     convergence, and theta-e with the wind.
+     - Station pressure: the altimeter setting taken back down to the station's height (the standard atmosphere's relation,
+       the one the setting is made with). Stations whose height the Aviation Weather Center does not give are left out.
+     - Mixing ratio and theta-e: Bolton (1980), equations 10 and 43, from temperature, dew point and station pressure.
+     - Moisture convergence: minus the divergence of the moisture flux, mixing ratio times the wind. At each station a plane is
+       fitted, by least squares, to the flux at it and its nearest neighbours (up to 10 within 300 km, weighted by distance), on
+       each component; the plane's slopes are the derivatives. A station whose neighbours do not reach round it on at least three
+       sides is left out, since its slopes would be guesses. Shown in grams of water vapour per kilogram of air per hour (the
+       10^-4 g/kg a second SPC's maps use is 0.36 of these). Positive is convergence: moist air piling in, which lifts it. */
+  var SA_D2R = Math.PI / 180;
+  function stnPres(o, r) {   // station pressure, mb, or null
+    if (!r || r.alt == null || o.elev == null) return null;
+    var a = r.alt * 33.8639, p = Math.pow(Math.pow(a, 0.190263) - 8.417286e-5 * o.elev, 1 / 0.190263);
+    return p > 500 && p < 1090 ? p : null;
+  }
+  function mixR(dF, p) { var dc = (dF - 32) / 1.8, e = 6.112 * Math.exp(17.67 * dc / (dc + 243.5)); return 621.97 * e / (p - e); }   // g/kg
+  function thetaE(tF, dF, p) {   // K
+    var T = (tF - 32) / 1.8 + 273.15, Td = (dF - 32) / 1.8 + 273.15, r = mixR(dF, p), TL = 1 / (1 / (Td - 56) + Math.log(T / Td) / 800) + 56;
+    return T * Math.pow(1000 / p, 0.2854 * (1 - 0.00028 * r)) * Math.exp((3.376 / TL - 0.00254) * r * (1 + 0.00081 * r));
+  }
+  var RAMP_TE = [[270, [118, 80, 204]], [285, [62, 120, 226]], [300, [44, 172, 214]], [312, [46, 160, 110]], [322, [120, 196, 72]], [332, [228, 206, 68]], [342, [242, 150, 56]], [352, [220, 70, 46]], [362, [190, 40, 110]]];
+  var RAMP_MC = [[-3, [44, 62, 96]], [0, [46, 56, 74]], [0.5, [44, 104, 78]], [1.5, [60, 168, 96]], [3, [170, 206, 74]], [5, [242, 179, 61]], [8, [226, 84, 52]]];
+  function fallRamp(span) { var d = diverge(span); return d.map(function (x, i) { return [x[0], d[d.length - 1 - i][1]]; }); }   // falls warm, rises cool
+  function mconvAt(S) {   // moisture convergence at each station of S [{ o, x0: lon, y0: lat, qu, qv }], g/kg per hour; null where it cannot be had
+    return S.map(function (a) {
+      var cl = Math.cos(a.lat * SA_D2R), nb = S.map(function (b) { var dx = (b.lon - a.lon) * 111320 * cl, dy = (b.lat - a.lat) * 110540; return { b: b, dx: dx, dy: dy, d: Math.hypot(dx, dy) }; })
+        .filter(function (n) { return n.d <= 300000; }).sort(function (m, n) { return m.d - n.d; }).slice(0, 11);
+      if (nb.length < 6) return null;
+      var quad = {}; nb.forEach(function (n) { if (n.d > 0) quad[(n.dx >= 0 ? 1 : 0) + (n.dy >= 0 ? 2 : 0)] = 1; }); if (Object.keys(quad).length < 3) return null;
+      var Lw = Math.max(40000, nb[Math.min(6, nb.length - 1)].d), M = [0, 0, 0, 0, 0, 0], bu = [0, 0, 0], bv = [0, 0, 0];
+      nb.forEach(function (n) { var w = Math.exp(-Math.pow(n.d / Lw, 2)), X = n.dx, Y = n.dy;
+        M[0] += w; M[1] += w * X; M[2] += w * Y; M[3] += w * X * X; M[4] += w * X * Y; M[5] += w * Y * Y;
+        bu[0] += w * n.b.qu; bu[1] += w * X * n.b.qu; bu[2] += w * Y * n.b.qu; bv[0] += w * n.b.qv; bv[1] += w * X * n.b.qv; bv[2] += w * Y * n.b.qv; });
+      var A = [[M[0], M[1], M[2]], [M[1], M[3], M[4]], [M[2], M[4], M[5]]], det = function (m) { return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]); };
+      var mx = M[1] / M[0], my = M[2] / M[0], sxx = M[3] / M[0] - mx * mx, syy = M[5] / M[0] - my * my, sxy = M[4] / M[0] - mx * my;
+      if (!(sxx > 0 && syy > 0) || sxx * syy - sxy * sxy < 0.02 * sxx * syy) return null;   // the neighbours lie near a line
+      var dA = det(A); if (!isFinite(dA) || !dA) return null;
+      var col = function (bb, k) { return A.map(function (row, i) { var r2 = row.slice(); r2[k] = bb[i]; return r2; }); };
+      var dqu = det(col(bu, 1)) / dA, dqv = det(col(bv, 2)) / dA;   // d(qu)/dx and d(qv)/dy, g/kg per second
+      var c = -(dqu + dqv) * 3600; return isFinite(c) ? c : null;
+    });
+  }
   function obsLayer(title, get) {
     var T = st.back ? Date.now() - st.back * HOUR : 0, pts = [], times = [];
     D.stn.forEach(function (o) { var r = cur(o); if (!r || r.t == null) return; var p = get(o, r); if (!p) return; p.o = o; p.detail = p.detail || stnDetail(o, r); times.push(r.at); pts.push(p); });
@@ -13397,6 +13444,37 @@ var REGMAP = (function () {
                    detail: stnDetail(o, r, ch != null ? '. 3-hour change <b>' + sgn(ch, 2) + ' inHg</b>' : '') });
       });
       return { title: 'Pressure and 3-hour change', pts: pts, times: times, sub2: 'altimeter, inches of mercury', field: { stops: diverge(0.12), band: 0.01, unit: '', dp: 2, signed: true, fixed: 0.12 } }; } },
+    pfall: { label: 'Pressure falls', needs: 'hist', build: function () {   // v3.141.0
+      var pts = [], times = [];
+      D.stn.forEach(function (o) {
+        var r = o.rec; if (r.alt == null) return;
+        var old = near(D.hist[o.id], r.at - 2 * HOUR, 30 * 6e4); if (!old || old.alt == null) return;
+        var hrs = (r.at - old.at) / HOUR; if (hrs < 1.5) return;
+        var ch = (r.alt - old.alt) * 33.8639 * 2 / hrs; times.push(r.at);
+        pts.push({ o: o, v: ch, main: sgn(ch, 1), detail: stnDetail(o, r, '. Pressure change over 2 hours <b>' + sgn(ch, 1) + ' mb</b>, from the altimeter settings of ' + esc(clock(old.at)) + ' and ' + esc(clock(r.at))) });
+      });
+      return { title: 'Pressure falls and rises, 2 hours', pts: pts, times: times, sub2: 'millibars in 2 hours. Falling pressure (red) draws air in: it runs ahead of a low or a front, and a tight centre of falls often comes before storms', field: { stops: fallRamp(4), band: 0.5, unit: ' mb', dp: 1, signed: true, fixed: 4 } }; } },
+    mconv: { label: 'Moisture convergence', slider: true, build: function () {   // v3.141.0
+      var T = st.back ? Date.now() - st.back * HOUR : 0, S = [];
+      D.stn.forEach(function (o) {
+        var r = cur(o); if (!r || r.t == null || r.d == null || r.w == null || (r.w >= 1 && r.dir == null)) return;
+        var p = stnPres(o, r); if (p == null) return;
+        var q = mixR(r.d, p), ws = r.w >= 1 ? r.w * 0.44704 : 0, th = (r.dir || 0) * SA_D2R;   // the wind blows from dir: u and v point the other way
+        S.push({ o: o, r: r, lat: o.lat, lon: o.lon, q: q, qu: -q * ws * Math.sin(th), qv: -q * ws * Math.cos(th) });
+      });
+      var mc = mconvAt(S), pts = [], times = [];
+      S.forEach(function (a, i) { var c = mc[i]; if (c == null) return; times.push(a.r.at);
+        pts.push({ o: a.o, v: c, main: Math.abs(c) < 0.05 ? '0.0' : (c > 0 ? '+' : '\u2212') + Math.abs(c).toFixed(1), badge: a.q.toFixed(0) + 'g', arrow: a.r.w >= 1 ? a.r.dir : null,
+                   detail: stnDetail(a.o, a.r, '. Moisture ' + (c >= 0 ? 'convergence <b>' : 'divergence <b>') + Math.abs(c).toFixed(1) + ' g/kg an hour</b>; mixing ratio ' + a.q.toFixed(1) + ' g/kg') }); });
+      return { title: 'Surface moisture convergence', pts: pts, times: times, back: T, obs: true, empty: D.none ? 'No station reports came back for this area.' : pts.length ? '' : 'Too few stations reported wind and dew point here to work it out.',
+               sub2: 'grams of water vapour per kilogram of air gathered each hour by the wind (green to red); badge is the mixing ratio, g/kg. Where moist air piles in, it is lifted: storms tend to start at the strongest convergence', field: { stops: RAMP_MC, band: 0.5, unit: '', dp: 1, signed: true } }; } },
+    thetae: { label: 'Theta-e and wind', slider: true, build: function () {   // v3.141.0
+      var v = obsLayer('Theta-e and wind', function (o, r) {
+        if (r.d == null) return null; var p = stnPres(o, r); if (p == null) return null;
+        var te = thetaE(r.t, r.d, p);
+        return { v: te, main: String(R(te)), arrow: r.w >= 1 ? r.dir : null, detail: stnDetail(o, r, '. Theta-e <b>' + R(te) + ' K</b> (station pressure ' + R(p) + ' mb)') }; });
+      v.sub2 = 'equivalent potential temperature, kelvin: heat and moisture together. A tongue of high theta-e, with the wind blowing up it, is where the air is richest for storms; a sharp edge marks a front or a dry line';
+      v.field = { stops: RAMP_TE, band: 4, unit: ' K' }; return v; } },
     precip: { label: 'Precipitation', needs: 'gauge', build: function () {
       var pts = [], times = [], out = [], S = MR && MR.key === D.key && MR.st ? MR.st : null;
       D.stn.forEach(function (o) {
@@ -14329,7 +14407,7 @@ var REGMAP = (function () {
         if (p.o.k) hw = Math.max(hw + 8, String(p.tag || 'Kalshi').length * 3.45 + 6);
         var mn = String(p.main == null ? '' : p.main), fs2 = !/^[\d.+\u2212-]+$/.test(mn) ? 22 : p.wide ? 26 : 32, nw = mn.length * fs2 * 0.6;
         var mx2 = p.badge ? p.x + 4 : p.x + nw / 2, left = mx2 - nw - 3, right = p.badge ? p.x + 8 + String(p.badge).length * 9.5 + 12 + 3 : mx2 + 3;
-        if (p.arrow != null) left = Math.min(left, p.x - 34 - (mn.length > 1 ? 14 : 0) - 8);
+        if (p.arrow != null) left = Math.min(left, p.x - 34 - (mn.length > 1 ? 14 : 0) - (mn.length > 3 ? (mn.length - 3) * 9 : 0) - 8);   // v3.141.0: past a longer value (−0.4)
         return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + (p.o.k ? 50 : 28)]]; };
       var gapTo = function (q0, b) {   // the clear distance between the label at q0 and a box, or minus the depth of their overlap
         var gx = Math.max(b[0] - (q0[0] + pw), q0[0] - b[2]), gy = Math.max(b[1] - (q0[1] + ph), q0[1] - b[3]);
@@ -14419,7 +14497,7 @@ var REGMAP = (function () {
       }
       var isWord = !/^[\d.+−-]+$/.test(main), fs = isWord ? 22 : p.wide ? 26 : 32, bwid = badge ? badge.length * 9.5 + 12 : 0;
       var mx = badge ? x + 4 : x + main.length * (fs * 0.29);
-      if (p.arrow != null) arrow = '<path d="M0,8 L0,-8 M-4.5,-2.5 L0,-8 L4.5,-2.5" transform="translate(' + (x - 34 - (main.length > 1 ? 14 : 0)) + ',' + (y - 9) + ') rotate(' + (p.arrow + 180) + ')" style="fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"></path>';
+      if (p.arrow != null) arrow = '<path d="M0,8 L0,-8 M-4.5,-2.5 L0,-8 L4.5,-2.5" transform="translate(' + (x - 34 - (main.length > 1 ? 14 : 0) - (main.length > 3 ? (main.length - 3) * 9 : 0)) + ',' + (y - 9) + ') rotate(' + (p.arrow + 180) + ')" style="fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"></path>';
       s.push('<rect x="' + (x - 62) + '" y="' + (y - 34) + '" width="124" height="70" style="fill:transparent"></rect>' + arrow);
       s.push('<text filter="url(#mapSh)" x="' + R(mx) + '" y="' + y + '" style="font:750 ' + fs + 'px ' + F + ';fill:#fff;text-anchor:end;paint-order:stroke;stroke:rgba(6,10,18,0.72);stroke-width:3px;stroke-linejoin:round;font-variant-numeric:tabular-nums;letter-spacing:-0.3px">' + esc(main) + '</text>');
       if (badge) s.push('<rect x="' + (x + 8) + '" y="' + (y - 20) + '" width="' + R(bwid) + '" height="20" rx="10" style="fill:rgba(8,13,24,0.74)"></rect>' +   // v3.90.0: the second value as a quiet pill
@@ -16135,7 +16213,8 @@ var HRMAP = (function () {
                ['ir', 'Infrared', 'Satellite, infrared', 'goes_longwave_imagery'],
                ['vis', 'Visible', 'Satellite, visible', 'goes_visible_imagery'], ['wv', 'Water vapor', 'Satellite, water vapor', 'goes_water_vapor_imagery'],
                ['micro', 'Cloud type', 'Satellite, cloud type and fog', 'star:DayNightCloudMicroCombo', null, 0, null, 'NOAA\u2019s day and night cloud picture. By day (cloud phase): cyan or lavender, low cloud of water droplets; green, snow on the ground, or a cloud top turning to ice, as a growing storm\u2019s does; yellow, thick high ice cloud such as storm tops; red-orange, thin high ice cloud; magenta, thin mid-level water cloud; bare ground blue, water black. NOAA notes the daytime colours are still being studied, and that a low sun turns the scene reddish. At night (microphysics): very low, mild cloud aqua; low cloud in cold air bright green; fog a duller aqua to grey; thick high cloud dark red, very cold storm tops speckled red and yellow. Clear ground varies with its temperature.'],
-               ['fire', 'Fires', 'Satellite, fire hot spots', 'star:FireTemperature', null, 0, null, 'NOAA\u2019s fire temperature picture. A fire shows red when it is small or cooler, then yellow and white as it burns hotter; one much smaller than a 2 km pixel can still show. By day the ground and clouds show too, in muted colours; at night only the fires do.']];
+               ['fire', 'Fires', 'Satellite, fire hot spots', 'star:FireTemperature', null, 0, null, 'NOAA\u2019s fire temperature picture. A fire shows red when it is small or cooler, then yellow and white as it burns hotter; one much smaller than a 2 km pixel can still show. By day the ground and clouds show too, in muted colours; at night only the fires do.'],
+               ['meso', '1-minute', '1-minute satellite', 'meso', null, 0, null, '']];   // v3.141.0: GOES-19's 1-minute sectors (see "GOES-19's 1-minute sectors" below)
   /* the colour keys drawn on the map for the two pictures whose colours carry the meaning: [row label, [[colour, words], ...]] */
   var STAR_KEYS = { micro: [['Day', [[['#6CCFE0', '#A9A3D9'], 'Water cloud'], ['#74C94F', 'Snow'], ['#E8D84A', 'Thick ice cloud'], ['#D0583F', 'Thin ice cloud']]],
                             ['Night', [['#45C9C4', 'Low cloud'], ['#B4E85A', 'Low cloud, cold air'], ['#8AA8A4', 'Fog'], ['#8A1A1E', 'Thick high cloud']]]],
@@ -16149,7 +16228,7 @@ var HRMAP = (function () {
      down to what each source resolves (the national radar mosaic is about 0.6 mile, one radar's own scan about 0.15). */
   var LADDER = [600, 380, 250, 170, 120, 80, 50, 35, 25, 15, 10];
   function zmin(s) { return isSite(s) ? 10 : 25; }
-  function zmax(s) { return isSite(s) ? 380 : 700; }
+  function zmax(s) { return isSite(s) ? 380 : s.base === 'meso' ? 900 : 700; }   // v3.141.0: a 1-minute sector runs to 1,000 miles tall over the US
   function clampHalf(s, h) { return Math.max(zmin(s), Math.min(zmax(s), h)); }
   var inst = {}, meta = {};
   function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && cellLvInit() !== 'off', cellLv: k === 'radar' ? cellLvInit() : 'off', cellD: null, cellsDown: false, warn: lsGet('hr_warn_' + k, '1') === '1' }); }
@@ -16260,7 +16339,7 @@ var HRMAP = (function () {
     var r = [Math.max(0, Math.floor(u0) - 3), Math.max(0, Math.floor(v0) - 3), Math.min(A.w, Math.ceil(u1) + 4), Math.min(A.hc, Math.ceil(v1) + 4)];
     return r[2] - r[0] > 1 && r[3] - r[1] > 1 ? r : null;
   }
-  function stGet(prod, A, ms, r) {   // the pixels of rect r of one picture, or null if it did not load
+  function stGet(prod, A, ms, r, url) {   // the pixels of rect r of one picture, or null if it did not load (url: v3.141.0, a 1-minute picture)
     return new Promise(function (res) {
       var im = new Image(); im.decoding = 'async';
       im.onload = function () {
@@ -16270,7 +16349,7 @@ var HRMAP = (function () {
           var d = x.getImageData(0, 0, w, h).data; c.width = c.height = 0; res({ A: A, px: d, r: r, rw: w, rh: h }); } catch (e) { res(null); }
       };
       im.onerror = function () { res(null); };
-      im.src = px(starUrl(prod, A, ms));
+      im.src = px(url || starUrl(prod, A, ms));
     });
   }
   /* NOAA draws borders and coasts into the cloud-type picture in pure yellow, a pixel or two wide. Under the map's own lines
@@ -16293,7 +16372,7 @@ var HRMAP = (function () {
      takes its colour from the first picture that holds it, blended from the four nearest of that picture's pixels. With fill,
      only pixels still empty are drawn. Returns the number of pixels no picture held that the picture of the lower 48 (C) would.
      The pictures end in a hard edge across Canada, Mexico and the oceans; there they fade out over about 14 pixels of the frame. */
-  function stWarp(V, img, srcs, fill, C) {
+  function stWarp(V, img, srcs, fill, C, own) {   // own (v3.141.0): a 1-minute sector, solid to its edge wherever it is
     var cw = img.width, ch = img.height, G = 16, nx = Math.ceil(cw / G) + 1, ny = Math.ceil(ch / G) + 1, gx = new Float64Array(nx * ny), gy = new Float64Array(nx * ny), b = V.bbox, bw = b[2] - b[0], bh = b[3] - b[1];
     for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var ll = invAlbers(b[0] + (i * G + 0.5) / cw * bw, b[3] - (j * G + 0.5) / ch * bh), q = geos(ll[0], ll[1]), o = j * nx + i; gx[o] = q ? q[0] : NaN; gy[o] = q ? q[1] : NaN; }
     var D = img.data, miss = 0, ns = srcs.length, E = stArea('CONUS', 5000), fe = 14 * bw / cw / 35786e3, ex1 = E.x0 + 5000 * ST_D, ey1 = E.y0 - E.hc * ST_D;
@@ -16314,7 +16393,7 @@ var HRMAP = (function () {
             D[o4] = P[p0] * w0 + P[p0 + 4] * w1 + P[p2] * w2 + P[p2 + 4] * w3;
             D[o4 + 1] = P[p0 + 1] * w0 + P[p0 + 5] * w1 + P[p2 + 1] * w2 + P[p2 + 5] * w3;
             D[o4 + 2] = P[p0 + 2] * w0 + P[p0 + 6] * w1 + P[p2 + 2] * w2 + P[p2 + 6] * w3;
-            var edge = Math.min(x - E.x0, ex1 - x, E.y0 - y, y - ey1); D[o4 + 3] = edge >= fe ? 255 : Math.max(0, edge) / fe * 255; break;
+            var edge = own ? fe : Math.min(x - E.x0, ex1 - x, E.y0 - y, y - ey1); D[o4 + 3] = edge >= fe ? 255 : Math.max(0, edge) / fe * 255; break;
           }
           if (k === ns && C) { u = (x - C.x0) / C.d + C.fu; v = (C.y0 - y) / C.d + C.fv; if (u >= 0 && v >= 0 && u < C.w - 1 && v < C.hc - 1 && !(u < C.lx && v > C.ly)) miss++; }
         }
@@ -16362,6 +16441,166 @@ var HRMAP = (function () {
       var t = t0 - i * 300000; return has(t).then(function (ok) { if (!ok) return tryAt(i + 1); meta[key] = { at: Date.now(), v: t }; return t; });
     };
     return tryAt(0);
+  }
+
+  /* ---- GOES-19's 1-minute sectors (v3.141.0) ----
+     Besides the lower 48 every 5 minutes, GOES-19 scans two squares about 1,000 km across once a minute (mesoscale sectors 1
+     and 2), placed by NOAA where the weather is: severe storms, hurricanes, fires, big winter storms. NOAA/NESDIS STAR posts a
+     picture of each scan. /api/meso says where each sector is (its centre, from the scans themselves) and which pictures there
+     are; the pictures are redrawn here into the map's own projection like STAR's others, so roads, towns, warnings, radar on top
+     and lightning all go with them. A sector's picture is the satellite's own grid: 500 by 500 pixels of 2 km (56 microradians)
+     about its centre, which sits on that grid, so its corner is known exactly once the centre is snapped to it. STAR names each
+     picture by scan time and the sector's place truncated to whole degrees (38N-75W); only pictures with the place of the sector
+     now are used, so a loop starts where NOAA last moved the sector. Checked against the coasts NOAA draws into the pictures. */
+  var MESO_P = [['GEOCOLOR', 'True colour', 'NOAA’s GeoColor, made by CIRA: by day close to what the eye would see, at night infrared clouds over city lights.'],
+                ['02', 'Visible', 'The red visible channel, the sharpest the satellite has (shown here at 1 km): cloud texture, overshooting tops and outflow boundaries, by day only.'],
+                ['13', 'Infrared', 'Clean longwave infrared: cloud-top temperature, day and night. The coldest tops (red, black, white) are the tallest storms.'],
+                ['09', 'Water vapor', 'Mid-level water vapor: moist air (white, green) against dry (orange, brown), which shows the flow aloft, day and night.'],
+                ['Sandwich', 'Sandwich', 'Visible with the coldest infrared tops coloured over it, by day: storm tops, overshooting tops and the cold ring around them.']];
+  var MESO_MASK = { 500: [18, 44, 48], 1000: [26, 80, 84] };   // by width: caption bar height, logo right edge, logo top from the foot (pixels, with a margin)
+  function mesoProd(s) { var p = s.mp || lsGet('hr_meso_p', 'GEOCOLOR'); return MESO_P.some(function (x) { return x[0] === p; }) ? p : 'GEOCOLOR'; }
+  function igeos(x, y) {   // scan angles to longitude and latitude (Product User's Guide, volume 4); null off the Earth
+    var cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), k = GR_REQ * GR_REQ / (GR_RPOL * GR_RPOL);
+    var a = sx * sx + cx * cx * (cy * cy + k * sy * sy), b = -2 * GR_H * cx * cy, c = GR_H * GR_H - GR_REQ * GR_REQ, q = b * b - 4 * a * c; if (q < 0) return null;
+    var rs = (-b - Math.sqrt(q)) / (2 * a), px3 = rs * cx * cy, py3 = -rs * sx, pz3 = rs * cx * sy;
+    return [(GR_L0 - Math.atan(py3 / (GR_H - px3))) / D2R, Math.atan(k * pz3 / Math.sqrt((GR_H - px3) * (GR_H - px3) + py3 * py3)) / D2R];
+  }
+  function mesoTag(t) { var m = /^(\d+)([NS])-(\d+)([EW])$/.exec(t || ''); return m ? [(m[2] === 'S' ? -1 : 1) * +m[1], (m[4] === 'W' ? -1 : 1) * +m[3]] : null; }
+  function mesoSame(tag, lat, lon) {   // STAR's place for a picture, truncated to whole degrees, agrees with a centre
+    var t = mesoTag(tag), f = function (d, v) { var a = Math.abs(v), b = Math.abs(d); return a >= b - 0.002 && a < b + 1.002 && (d === 0 || (d < 0) === (v < 0)); };
+    return !!t && f(t[0], lat) && f(t[1], lon);
+  }
+  function mesoAt(n) { return Date.UTC(+n.slice(0, 4), 0, +n.slice(4, 7), +n.slice(7, 9), +n.slice(9, 11), +n.slice(11, 13)); }
+  function mesoInfo() {
+    var m = meta.meso; if (m && Date.now() - m.at < 50000) return Promise.resolve(m.v);
+    return netFetch('/api/meso', { headers: { Accept: 'application/json' } }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error((j && j.error) || 'HTTP ' + r.status); return j; }); }).then(function (j) {
+      var D56 = 56e-6, list = ((j && j.sectors) || []).map(function (x) {
+        if (x.lat == null || x.lon == null || !x.frames) return null;
+        var g = geos(x.lon, x.lat); if (!g) return null;
+        var xc = Math.round(g[0] / D56) * D56, yc = Math.round(g[1] / D56) * D56, fr = x.frames.filter(function (f) { return mesoSame(f[1], x.lat, x.lon); }).map(function (f) { return { n: f[0], tag: f[1], at: mesoAt(f[0]) }; });
+        var c = igeos(xc, yc) || [x.lon, x.lat];
+        return { id: x.id, num: x.id.slice(1), lat: c[1], lon: c[0], xc: xc, yc: yc, frames: fr, last: fr.length ? fr[fr.length - 1].at : null, scan: x.scan || null };
+      }).filter(Boolean);
+      var v = { at: Date.now(), list: list, err: list.length ? '' : (j && j.error) || 'no sector places' };
+      meta.meso = { at: Date.now(), v: v }; return v;
+    });
+  }
+  function mesoArea(sec, w) {
+    var m = MESO_MASK[w], h = w;
+    return { a: sec.id, w: w, h: h, x0: sec.xc - 0.014, y0: sec.yc + 0.014, d: 0.028 / w, hc: h - m[0], lx: m[1], ly: h - m[2], fu: -0.5, fv: -0.5 };
+  }
+  function mesoUrl(sec, prod, f, w) { return STAR + 'MESO/' + sec.id + '/' + prod + '/' + f.n + '_GOES19-ABI-MESO-' + prod + '-' + f.tag + '-' + w + 'x' + w + '.jpg'; }
+  function mesoIn(sec, lon, lat) { var q = geos(lon, lat); return !!q && stIn(mesoArea(sec, 1000), q); }
+  function mesoPick(s, I) {   // the sector chosen, else the one over the place, else the one nearest the middle of the frame
+    var L = I.list.filter(function (x) { return x.frames.length; }); if (!L.length) return null;
+    var c = L.filter(function (x) { return x.id === s.msec; })[0]; if (c) return c;
+    if (currentLat && currentLon) { c = L.filter(function (x) { return mesoIn(x, +currentLon, +currentLat); })[0]; if (c) return c; }
+    var la = s.V ? s.V.latC : +currentLat || 39, lo = s.V ? s.V.lonC : +currentLon || -96;
+    return L.slice().sort(function (a, b) { return Math.hypot(a.lat - la, (a.lon - lo) * Math.cos(la * D2R)) - Math.hypot(b.lat - la, (b.lon - lo) * Math.cos(la * D2R)); })[0];
+  }
+  function mesoEdge(sec) {   // the sector's outline, longitude and latitude, round the part of the picture that is imagery
+    var A = mesoArea(sec, 1000), pts = [], n = 24, at = function (u, v) { var g = igeos(A.x0 + (u + 0.5) * A.d, A.y0 - (v + 0.5) * A.d); if (g) pts.push(g); };
+    for (var i = 0; i <= n; i++) at(i / n * (A.w - 1), 0);
+    for (i = 1; i <= n; i++) at(A.w - 1, i / n * (A.hc - 1));
+    for (i = n - 1; i >= 0; i--) at(i / n * (A.w - 1), A.hc - 1);
+    for (i = n - 1; i > 0; i--) at(0, i / n * (A.hc - 1));
+    return pts;
+  }
+  function mesoFit(k, sec) {   // the frame on the whole sector, the place kept loaded
+    var s = state(k); if (!(currentLat && currentLon)) { s.view = 'us'; return; }
+    var bx = [Infinity, Infinity, -Infinity, -Infinity];   // the box round its outline on the map: it reaches further north than south of where the satellite aims
+    mesoEdge(sec).forEach(function (g) { var p = albers(g[0], g[1]); bx = [Math.min(bx[0], p[0]), Math.min(bx[1], p[1]), Math.max(bx[2], p[0]), Math.max(bx[3], p[1])]; });
+    var here = albers(+currentLon, +currentLat), c = [(bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2];
+    s.view = 'loc'; s.half = clampHalf(s, Math.max(bx[2] - bx[0], (bx[3] - bx[1]) * W / H) / 2 * 1.04 / MI); s.off = [c[0] - here[0], c[1] - here[1]]; s.loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
+  }
+  function mesoGo(k, id) {   // choosing 1-minute, or a sector: the sector is framed
+    var s = state(k); s.base = 'meso'; if (id) s.msec = id;
+    mesoInfo().then(function (I) { var sec = mesoPick(s, I); if (sec) { s.msec = sec.id; mesoFit(k, sec); } show(k); }, function () { show(k); });
+  }
+  /* NOAA draws county lines (dashed), state lines, coasts and a latitude and longitude grid into the 1-minute pictures, a
+     pixel wide at every size: white in true colour, infrared and Sandwich, with the grid dark blue in infrared and the lines
+     dark red in water vapor. On the map they would show as a second, coarser set of lines over the app's own, and close in the
+     county dashes swamp the picture. A pixel that stands out from the pixels two away (later, three) on both sides (across or up and down)
+     is such a line, and takes their average: near white and well above them; or, outside true colour, well below them, or of
+     a tint they do not have (the JPEG leaves a pale, lilac or pink fringe along a line). Cloud, the coldest tops and, in true
+     colour, a town's lights are wider than that or not white, so they are left as they are; a thin bright contrail can lose
+     its middle pixel. Three passes (four outside true colour), the later laxer. */
+  function mesoUnline(S, prod) {
+    var P = S.px, w = S.rw, h = S.rh, all = prod !== 'GEOCOLOR';
+    for (var pass = 0; pass < (all ? 4 : 3); pass++) {
+      var q = new Uint8ClampedArray(P), lo = pass ? 160 : 200, drop = pass ? 22 : 30;
+      var L = function (k) { return (q[k] + q[k + 1] + q[k + 2]) / 3; };
+      var T = function (o, a, b) { return Math.max(Math.abs(2 * q[o] - q[a] - q[b]), Math.abs(2 * q[o + 1] - q[a + 1] - q[b + 1]), Math.abs(2 * q[o + 2] - q[a + 2] - q[b + 2])) / 2; };
+      var D = function (k, m) { return Math.max(Math.abs(q[k] - q[m]), Math.abs(q[k + 1] - q[m + 1]), Math.abs(q[k + 2] - q[m + 2])); };
+      var Bx = function (k) { return q[k + 2] - Math.max(q[k], q[k + 1]); }, Rx = function (k) { return q[k] - Math.max(q[k + 1], q[k + 2]); };   // how blue, how red
+      var tint = function (o, a, b) { var t = D(a, b) < 24 ? T(o, a, b) - 20 : 0, bo = Bx(o), ro = Rx(o); if (bo > 8) t = Math.max(t, bo - Math.max(Bx(a), Bx(b))); if (ro > 8) t = Math.max(t, ro - Math.max(Rx(a), Rx(b))); return t; };
+      var k = pass > 1 ? 3 : 2;   // later passes look three pixels out, past a fringe two wide
+      for (var y = k; y < h - k; y++) for (var x = k; x < w - k; x++) {
+        var o = (y * w + x) * 4, a = o - 4 * k, b = o + 4 * k, c = o - w * 4 * k, d = o + w * 4 * k, hx, hy, v = L(o), lim = drop;
+        if (Math.min(q[o], q[o + 1], q[o + 2]) >= lo) { hx = v - Math.max(L(a), L(b)); hy = v - Math.max(L(c), L(d)); }   // white
+        else if (!all) continue;
+        else {
+          hx = Math.min(L(a), L(b)) - v - 20; hy = Math.min(L(c), L(d)) - v - 20;   // dark: 50 below both
+          if (hx < lim && hy < lim) {   // a tint the pixels either side do not have, after the first pass
+            if (!pass) continue;
+            hx = tint(o, a, b); hy = tint(o, c, d); lim = 10;
+          }
+        }
+        if (hx < lim && hy < lim) continue;
+        if (hx < hy) { a = c; b = d; }
+        P[o] = (q[a] + q[b]) / 2; P[o + 1] = (q[a + 1] + q[b + 1]) / 2; P[o + 2] = (q[a + 2] + q[b + 2]) / 2;
+      }
+    }
+    return S;
+  }
+  function mesoLayer(V, f, prod, size) {   // one 1-minute frame drawn into the frame's box, its sector outlined
+    var sec = f.meso.sec, km = (V.bbox[2] - V.bbox[0]) / size[0] / 1000, w = km < 1.4 ? 1000 : 500, A = mesoArea(sec, w), n = 17, g = [], b = V.bbox;
+    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(b[0] + (b[2] - b[0]) * i / (n - 1), b[3] - (b[3] - b[1]) * j / (n - 1)), q = geos(ll[0], ll[1]); if (q) g.push(q); }
+    var cv = document.createElement('canvas'); cv.width = size[0]; cv.height = size[1]; cv.className = 'hr-sat';
+    var x = cv.getContext('2d'), bw = b[2] - b[0], bh = b[3] - b[1];
+    var outline = function () {
+      var P = mesoEdge(sec).map(function (q) { var m = albers(q[0], q[1]); return [(m[0] - b[0]) / bw * cv.width, (b[3] - m[1]) / bh * cv.height]; }); if (P.length < 3) return;
+      x.save(); x.beginPath(); P.forEach(function (p, i) { if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath();
+      x.lineWidth = Math.max(1.5, cv.width / 900); x.setLineDash([x.lineWidth * 5, x.lineWidth * 3]); x.strokeStyle = 'rgba(165,212,244,0.85)'; x.stroke(); x.restore();
+    };
+    var r = g.some(function (q) { return stIn(A, q); }) ? stRect(A, g) : null;
+    // the whole sector can sit inside the frame with no grid point on it: then the corners of the picture decide
+    if (!r) { var cn = [[0, 0], [A.w - 1, 0], [0, A.hc - 1], [A.w - 1, A.hc - 1]].map(function (p) { return igeos(A.x0 + (p[0] + 0.5) * A.d, A.y0 - (p[1] + 0.5) * A.d); }).filter(Boolean).map(function (q) { return albers(q[0], q[1]); });
+      if (cn.some(function (p) { return p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]; })) r = [0, 0, A.w, A.hc]; }
+    if (!r) { outline(); return Promise.resolve(cv); }   // the sector is off this frame: its outline only (none shows)
+    return stGet(prod, A, 0, r, mesoUrl(sec, prod, f.meso.f, w)).then(function (S) {
+      if (!S) return null; mesoUnline(S, prod);
+      var img = x.createImageData(cv.width, cv.height); stWarp(V, img, [S], false, null, true); x.putImageData(img, 0, 0); outline(); return cv;
+    });
+  }
+  function mesoTimes(s) {
+    var b = baseOf(s.base);
+    return Promise.all([mesoInfo(), s.overlay ? radarTimes().catch(function () { return null; }) : null]).then(function (res) {
+      var I = res[0], e = res[1], sec = mesoPick(s, I);
+      if (!sec) throw new Error(I.err ? 'the 1-minute sectors did not load (' + I.err + ')' : 'neither 1-minute sector has pictures just now');
+      s.msec = sec.id; s.mesoSec = sec; s.mesoAll = I.list;
+      var fr = sec.frames, step = s.fast ? 1 : 2, want = 30, out = [];
+      for (var i = fr.length - 1; i >= 0 && out.length < Math.ceil(want / step); i -= step) out.unshift(fr[i]);
+      return out.map(function (f) { return { sat: f.at, meso: { id: sec.id, f: f, sec: sec }, rad: e ? Math.max(e[0], Math.min(e[1], f.at)) : null, at: f.at }; });
+    });
+  }
+  function mesoName(s, sec) {   // a sector by where it is: the nearest city of a quarter million or more on the map's own list (sizes in thousands)
+    var best = null, bd = 1e9, cl = Math.cos(sec.lat * D2R);
+    ((s.ovD && s.ovD.cities) || []).forEach(function (t) { if (!(t[3] >= 250)) return; var d = Math.hypot(t[1] - sec.lat, (t[2] - sec.lon) * cl) * 69.05; if (d < bd) { bd = d; best = t; } });
+    var ll = Math.abs(sec.lat).toFixed(1) + '°' + (sec.lat < 0 ? 'S' : 'N') + ' ' + Math.abs(sec.lon).toFixed(1) + '°' + (sec.lon < 0 ? 'W' : 'E');
+    return { chip: best ? (bd < 150 ? 'near ' + best[0] : Math.round(bd / 10) * 10 + ' mi from ' + best[0]) : ll, ll: ll };
+  }
+  function mesoNote(s, f) {
+    var sec = s.mesoSec, P = MESO_P.filter(function (x) { return x[0] === mesoProd(s); })[0], out = ' ' + (P ? P[2] : '');
+    if (!sec) return out;
+    var A = mesoArea(sec, 1000), mi = function (a, b) { if (!a || !b) return 0; var la1 = a[1] * D2R, la2 = b[1] * D2R, h = Math.pow(Math.sin((la2 - la1) / 2), 2) + Math.cos(la1) * Math.cos(la2) * Math.pow(Math.sin((b[0] - a[0]) * D2R / 2), 2); return 3958.8 * 2 * Math.asin(Math.sqrt(h)); };
+    var wide = mi(igeos(A.x0, sec.yc), igeos(A.x0 + A.w * A.d, sec.yc)), tall = mi(igeos(sec.xc, A.y0), igeos(sec.xc, A.y0 - A.hc * A.d));
+    out += ' GOES-19 scans this square once a minute. Seen from the satellite it is 1,000 km (620 miles) across; looking down at a slant from over the equator, it covers about ' + Math.round(wide / 10) * 10 + ' miles east to west and ' + Math.round(tall / 10) * 10 + ' north to south here. NOAA moves its two 1-minute squares to where the weather is (storms, hurricanes, fires, big winter storms). The dashed line is its edge.';
+    if (sec.frames.length && s.frames.length && sec.frames[0].at >= s.frames[0].at - 1000 && sec.frames.length < 30) out += ' It has been here since ' + clock(sec.frames[0].at).replace(/^\S+ /, '') + ', so the loop starts there.';
+    if (sec.last && Date.now() - sec.last > 15 * 60000) out += ' Its newest picture is from ' + clock(sec.last).replace(/^\S+ /, '') + ': NOAA may have stopped scanning it.';
+    if (currentLat && currentLon && !mesoIn(sec, +currentLon, +currentLat)) out += ' ' + ((((document.getElementById('locName') || {}).textContent || 'This place').split(',')[0]) + ' is outside this square.');
+    if (sec.lon < -105) out += ' GOES-19 sees the West at a slant, so tall cloud is drawn a few miles north-west of where it stands.';
+    return out + ' Imagery: NOAA/NESDIS STAR.';
   }
 
   function siteUrl(V, id, lay, ms, px2) { return px(SITE + id + '/ows?service=WMS&version=1.1.1&request=GetMap&layers=' + id + '_' + lay + '&styles=&srs=EPSG:5070&bbox=' + V.bbox.join(',') + '&width=' + px2[0] + '&height=' + px2[1] + '&format=image/png&transparent=true&time=' + encodeURIComponent(new Date(ms).toISOString())); }
@@ -16482,6 +16721,7 @@ var HRMAP = (function () {
       if (!s.long) return stepped(3600000);
       return mosaicTimes(s).then(function (v) { var out = scansFor(s, v, function (t) { return t; }).map(rad); s.own = true; return out; }, function () { s.thin = false; return stepped(90 * 60000); });
     }
+    if (s.base === 'meso') return mesoTimes(s);   // v3.141.0
     var st = starOf(b);
     return Promise.all([st ? starNewest(st, starAreas(s.V, st)) : satTimes(), s.overlay ? radarTimes().catch(function () { return null; }) : null]).then(function (res) {
       var last = st ? res[0] : res[0][b[3]], e = res[1], out = []; if (!last) throw new Error('no satellite times');
@@ -16579,7 +16819,9 @@ var HRMAP = (function () {
       '<div class="source-note hr-hint">Zoom with + and −, or pinch; the picture stays on the map and sharpens when the closer imagery arrives. Two fingers move the map, as does dragging with a mouse; the target button re-centres it on your location.</div>';
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('button') : null, s = state(k); if (!b) return;
-      if (b.hasAttribute('data-b')) { s.base = b.getAttribute('data-b'); show(k); }
+      if (b.hasAttribute('data-b')) { if (b.getAttribute('data-b') === 'meso') mesoGo(k); else { s.base = b.getAttribute('data-b'); show(k); } }   // v3.141.0: 1-minute frames its sector
+      else if (b.hasAttribute('data-mp')) { s.mp = b.getAttribute('data-mp'); lsSet('hr_meso_p', s.mp); show(k, true); }
+      else if (b.hasAttribute('data-ms')) mesoGo(k, b.getAttribute('data-ms'));
       else if (b.hasAttribute('data-o')) { s.overlay = !s.overlay; show(k); }
       else if (b.hasAttribute('data-l')) { s.ltg = !s.ltg; lsSet('hr_ltg_' + k, s.ltg ? '1' : '0'); show(k); }
       else if (b.hasAttribute('data-wn')) { s.warn = !s.warn; lsSet('hr_warn_' + k, s.warn ? '1' : '0'); bar(k); warnPlace(k); }   // v3.137.0
@@ -16613,10 +16855,16 @@ var HRMAP = (function () {
     gestures(k, el.querySelector('.hr-stage'));
     return el;
   }
+  function mesoChips(s) {   // v3.141.0: the 1-minute picture, and which of the two sectors
+    var p = mesoProd(s);
+    return MESO_P.map(function (x, i) { return chip(x[1], x[0] === p, 'data-mp="' + x[0] + '"' + (i === 0 ? ' data-head="Picture"' : '') + ' title="' + esc(x[2]) + '"'); }).join('') +
+      (s.mesoAll || []).map(function (x, i) { var nm = mesoName(s, x), old = !x.last || Date.now() - x.last > 15 * 60000;
+        return chip('Sector ' + x.num + ', ' + nm.chip, x.id === s.msec, 'data-ms="' + x.id + '"' + (i === 0 ? ' data-head="Sector"' : '') + (x.frames.length ? '' : ' disabled') + ' title="' + esc('Centred at ' + nm.ll + (x.last ? '; newest picture ' + clock(x.last) : '; no pictures') + (old && x.last ? ', so it may no longer be scanned' : '')) + '"'); }).join('');
+  }
   function bar(k) {
     var s = state(k), el = build(k), has = !!(currentLat && currentLon);
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
-      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + (s.base === 'meso' ? mesoChips(s) : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
       (k === 'radar' ? CLV.map(function (v, i) { return chip(v[1], s.cellLv === v[0], 'data-cl="' + v[0] + '"' + (i === 0 ? ' data-head="Storm cells"' : '') + ' title="' + esc(v[2]) + '"'); }).join('') : '') +   // v3.129.0
       chip('Warnings', s.warn, 'data-wn="1" data-head="Overlay" title="Tornado, severe thunderstorm, flash flood, snow squall and extreme wind warnings in force, with where each storm is heading"') +   // v3.137.0
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
@@ -16671,10 +16919,11 @@ var HRMAP = (function () {
         else { s.base = 'radar'; s.view = 'us'; }
       }
     }
-    if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.ltg) s.ltg = true; if (w.future) s.wantFut = true;
+    if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.base === 'meso') s.mesoFit = 1; if (w.ltg) s.ltg = true; if (w.future) s.wantFut = true;
       if (w.near) { siteFocus = w.near; s.site = 0; }
       if (w.focus && currentLat && currentLon) {   // v3.135.0: an event picked on the US map: the frame centred on it, the place kept
         var fc = albers(+currentLon, +currentLat), ff = albers(w.focus.lo, w.focus.la); s.view = 'loc'; s.half = clampHalf(s, w.focus.half || 170); s.off = [ff[0] - fc[0], ff[1] - fc[1]]; s.loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3); } }   // v3.94.0: chosen from the map finder (MAPFIND)
+    if (s.mesoFit) { s.mesoFit = 0; mesoGo(k); return; }   // v3.141.0: 1-minute, from the map finder: frame its sector first
     if (isSite(s) && !(currentLat && currentLon)) s.base = 'radar';
     if (isSite(s) && s.view === 'us') { s.view = 'loc'; s.half = 120; s.off = [0, 0]; }
     if (isSite(s) && !siteFocus && Math.sqrt(s.off[0] * s.off[0] + s.off[1] * s.off[1]) > 240000) s.off = [0, 0];   // (v3.136.0: not when the frame is on a storm, whose own nearest radar is used)   // one radar reaches about 140 miles: a frame moved further than that goes back to the location
@@ -16692,6 +16941,7 @@ var HRMAP = (function () {
       s.live = res[5] || null; liveSlots(s.frames, s.live);
       s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
       s.ovD = res[2] || s.ovD || null;   // v3.128.0: the towns, to say where a storm cell is
+      if (s.base === 'meso') bar(k);   // v3.141.0: the sectors are known now, and the towns that name them
       frame(k, res[1], res[2], keep); cellsPlace(k); warnPlace(k);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
@@ -17218,7 +17468,8 @@ var HRMAP = (function () {
     var s = state(k), b = baseOf(s.base), jobs = [], V = s.V;
     size = [Math.round(size[0] * V.fx), Math.round(size[1] * V.fy)];
     var place = function (el) { el.style.cssText = 'position:absolute;inset:auto;left:50%;top:50%;width:' + (V.fx * 100).toFixed(3) + '%;height:' + (V.fy * 100).toFixed(3) + '%;transform:translate(-50%,-50%) rotate(' + V.rot.toFixed(5) + 'rad)'; return el; };
-    if (f.sat != null) jobs.push(starOf(b) ? starLayer(V, starOf(b), f.sat, size, crisp) : one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
+    if (f.meso) jobs.push(mesoLayer(V, f, mesoProd(s), size));   // v3.141.0
+    else if (f.sat != null) jobs.push(starOf(b) ? starLayer(V, starOf(b), f.sat, size, crisp) : one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
     if (f.rad != null) jobs.push(one('hr-rad' + (f.sat != null ? ' hr-over' : ''), radarUrl(s.V, f.rad, size)));
     if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
     else if (f.site != null) { var id = siteOf(s).id; jobs.push((s.base === 'site' && !s.weak ? lut(id, b[4]) : Promise.resolve(null)).then(function (L) { return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L); } : null); })); }
@@ -17231,16 +17482,16 @@ var HRMAP = (function () {
   }
   function label(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), f = s.frames[s.idx], b = baseOf(s.base); if (!f) return;
-    var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : starOf(b) ? 'GOES-19, NOAA/NESDIS STAR' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
+    var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : f.meso ? 'GOES-19 1-minute sector ' + f.meso.sec.num + ', NOAA/NESDIS STAR' : starOf(b) ? 'GOES-19, NOAA/NESDIS STAR' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
     if (sub) sub.textContent = txt;
     el.querySelector('.hr-time').textContent = clock(f.at);
     el.querySelector('.hr-slider').value = String(s.idx);
     var lt = el.querySelector('.hr-ltg-txt'); if (lt) { lt.textContent = ltgText(s); lt.style.fill = f.live ? '#FFFFFF' : '#FFE95C'; }
     cellsVis(k);
     var det = el.querySelector('.regmap-detail'), dark = false;
-    try { dark = s.base === 'vis' && currentLat && ASTRO.sunPosition(f.at, +currentLat, +currentLon).trueElev < -2; } catch (e) { dark = false; }
-    det.textContent = dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
-      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
+    try { dark = (s.base === 'vis' || (f.meso && mesoProd(s) === '02')) && currentLat && ASTRO.sunPosition(f.at, f.meso ? f.meso.sec.lat : +currentLat, f.meso ? f.meso.sec.lon : +currentLon).trueElev < -2; } catch (e) { dark = false; }
+    det.textContent = dark && f.meso ? 'The sun is down over this sector, so the visible picture is dark. Infrared and water vapor work at night.' : dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
+      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : f.meso ? (s.fast ? ', a minute apart.' : ', 2 minutes apart.') + mesoNote(s, f) : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
       (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k);
@@ -17533,7 +17784,7 @@ var HRMAP = (function () {
   }
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
   function pick(k, o) { state(k).want = o; }   // v3.94.0: the map finder's choice, applied when the screen is next shown
-  return { _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
