@@ -28,6 +28,14 @@ check('tv.js parses, and Terminal TV\'s files are where app.js asks for them', (
   must(fs.existsSync(path.join(root, 'tv.css')), 'tv.css is missing');
   const a = read('app.js'); must(a.indexOf("'/tv.js?v=' + APP_VERSION") >= 0 && a.indexOf("'/tv.css?v=' + APP_VERSION") >= 0, 'app.js no longer loads /tv.js and /tv.css with its version');
 });
+/* v3.143.0: every music track Terminal TV lists is in the repository, and is an MP3 of a sane size (Cloudflare Pages serves files up to 25 MiB). */
+check('Terminal TV\'s music tracks are all there', () => {
+  const list = (/var TRACKS = \[([^\]]*)\]/.exec(read('tv.js')) || [])[1]; must(list, 'no TRACKS list in tv.js');
+  const files = (list.match(/'\/music\/[^']+'/g) || []).map(x => x.slice(1, -1)); must(files.length, 'the TRACKS list is empty');
+  files.forEach(f => { const p = path.join(root, f); must(fs.existsSync(p), f + ' is missing'); const st = fs.statSync(p), head = fs.readFileSync(p).subarray(0, 3).toString('latin1');
+    must(st.size > 100000 && st.size < 25 * 1048576, f + ' is ' + st.size + ' bytes'); must(head === 'ID3' || (head.charCodeAt(0) === 0xFF), f + ' does not look like an MP3'); });
+  return files.length + ' track' + (files.length === 1 ? '' : 's');
+});
 
 check('every local file index.html asks for exists', () => {
   const html = read('index.html'), want = new Set();

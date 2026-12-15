@@ -169,6 +169,10 @@
 .tv-ctl button:focus-visible { outline: 3px solid var(--tv-sky); outline-offset: 2px; }
 .tv-ctl [data-tv="leave"] { border-color: var(--tv-sky); color: var(--tv-sky); }
 
+/* ---- music: the one tap a browser needs before it plays sound ---- */
+.tv-tap { position: absolute; right: 48px; top: 136px; font: 600 24px/1 var(--tv-ui); color: #081222; background: var(--tv-sky); border: 0; border-radius: 8px; padding: 16px 24px; cursor: pointer; z-index: 2; }
+.tv-tap.hidden { display: none; }
+
 /* ---- no place yet ---- */
 .tv-pick { display: grid; gap: 22px; width: 900px; margin: 200px auto 0; }
 .tv-pick label { font: 600 52px/1.1 var(--tv-cond); }

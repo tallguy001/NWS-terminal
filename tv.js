@@ -1,4 +1,4 @@
-/* ════ Terminal TV (v3.142.0) ════
+/* ════ Terminal TV (v3.142.0; music v3.143.0) ════
    The Terminal as a channel that runs itself, for a TV, a spare iPad on a stand, or a stream. Opened at #tv (the place last
    viewed, else the first saved place) or #tv&loc=<place>. Loaded by app.js only when the address asks for it, so the rest of the
    app never pays for it.
@@ -16,7 +16,7 @@
    - a new release of the app reloads the page (checked every 10 minutes), and the page reloads itself once a night;
    - the screen is asked to stay awake (Safari supports this; setting Auto-Lock to Never is the sure way on an iPad).
 
-   Options in the address: &loc=<place>, &seg=<id> (show one segment only, kept fresh), &broadcast=1 (leaves out anything the
+   Options in the address: &loc=<place>, &seg=<id> (show one segment only, kept fresh), &music=0 (start with the music off), &broadcast=1 (leaves out anything the
    Terminal has no right to rebroadcast: the camera tour and the paid lightning feed), &fast=1 (short segments, for tests).
    Segment ids: now, radar, temps, surface, future, snow, storms, forecast, forecaster, cams, almanac, national. */
 var TVM = (function () {
@@ -52,17 +52,18 @@ var TVM = (function () {
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" aria-hidden="true"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
-        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="leave">Leave TV</button></div>' +
+        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" data-tv="leave">Leave TV</button></div>' +
+      '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for music</button>' +
       '<div class="tv-park" hidden></div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl();
       if (!b) return; var a = b.getAttribute('data-tv');
-      if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave();
+      if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'music-start') MUSIC.start(true);
     });
     el.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') showCtl(); });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === ' ') { e.preventDefault(); pause(!S.paused); } else if (e.key === 'Escape') leave();
+      if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === ' ') { e.preventDefault(); pause(!S.paused); } else if (e.key === 'Escape') leave(); else if (e.key === 'm' || e.key === 'M') MUSIC.toggle(); else if (e.key === 'ArrowUp') MUSIC.vol(0.1); else if (e.key === 'ArrowDown') MUSIC.vol(-0.1);
     });
     window.addEventListener('resize', fit); fit();
     return el;
@@ -134,6 +135,7 @@ var TVM = (function () {
       S.i = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; seg = list[S.i]; S.prev = seg; S.since++;
     }
     q('#tvEl').classList.toggle('alerting', seg === ALERT);
+    MUSIC.duck(seg === ALERT);   // the music steps aside while a warning is on air
     if (seg === list[0] && seg.id !== 'alert') maybeReload();
     S.cur = seg;
     var st = stage(), r = rail();
@@ -459,13 +461,69 @@ var TVM = (function () {
       if (ok) res(ok); else if (Date.now() - t0 > ms) rej(new Error('timed out')); else setTimeout(poll, 250); })(); });
   }
 
+
+  /* ════ music (v3.143.0) ════
+     Original smooth jazz made for Terminal TV (generated in Higgsfield with ElevenLabs Music, December 2026), so it is fine to
+     stream. Shuffled, with a crossfade between tracks. Browsers will not play sound until the page has been touched, so TV
+     asks for one tap ("Tap for music") when it has to. On or off is remembered on the device; &music=0 starts it off. It fades
+     out while a warning is on air and comes back after. */
+  var MUSIC = (function () {
+    var TRACKS = ['/music/tv-jazz-1.mp3'];   // more go here as they are made: music/tv-jazz-2.mp3 and so on
+    var FADE = 4, M = { on: P.get('music') === '0' ? false : lsGet('tv_music', '1') === '1', vol: Math.max(0.05, Math.min(1, +lsGet('tv_vol', '0.55') || 0.55)), ducked: false,
+      els: [], cur: 0, order: [], at: 0, started: false, fadeT: null, level: 0 };
+    function el(i) {
+      if (!M.els[i]) { var a = new Audio(); a.preload = 'auto'; a.volume = 0; a.addEventListener('timeupdate', function () { if (M.els[M.cur] === a && a.duration && a.duration - a.currentTime < FADE && !a._handed) { a._handed = true; next(); } });
+        a.addEventListener('ended', function () { if (M.els[M.cur] === a && !a._handed) next(); }); a.addEventListener('error', function () { if (M.els[M.cur] === a) setTimeout(next, 3000); }); M.els[i] = a; }
+      return M.els[i];
+    }
+    function shuffle() { var o = TRACKS.slice(); for (var i = o.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = o[i]; o[i] = o[j]; o[j] = t; } return o; }
+    function pick() { if (!M.order.length) M.order = shuffle(); return M.order.shift(); }
+    function target() { return M.on && !M.ducked ? M.vol : 0; }
+    function ramp(a, to, secs, then) {   // a volume ramp on one track (Safari on iPad ignores volume, so there the track simply plays at the device's level)
+      var from = a.volume, t0 = Date.now(), ms = secs * 1000; clearInterval(a._ramp);
+      a._ramp = setInterval(function () { var k = Math.min(1, (Date.now() - t0) / ms); try { a.volume = Math.max(0, Math.min(1, from + (to - from) * k)); } catch (e) { /* read-only volume */ }
+        if (k >= 1) { clearInterval(a._ramp); if (then) then(); } }, 100);
+    }
+    function play(a, src) {
+      a._handed = false; if (src) a.src = src;
+      var p = a.play();
+      if (p && p.then) p.then(function () { ask(false); M.started = true; }, function (e) { if (e && e.name === 'NotAllowedError') ask(true); });   // no sound until the page is touched
+      ramp(a, target(), FADE);
+    }
+    function next() {
+      var old = M.els[M.cur]; M.cur = 1 - M.cur; var a = el(M.cur);
+      if (old) ramp(old, 0, FADE, function () { old.pause(); });
+      if (M.on && !M.ducked) play(a, pick()); else { a.src = pick(); a._handed = false; }
+    }
+    function ask(v) { var b = q('#tvEl .tv-tap'); if (b) b.classList.toggle('hidden', !v || !M.on); }
+    function label() { var b = q('#tvEl [data-tv="music"]'); if (b) b.textContent = M.on ? 'Music off' : 'Music on'; }
+    function start(user) {   // user: a tap, which lets the browser play sound
+      label(); if (!M.on && !user) return;
+      if (user && !M.on) { M.on = true; lsSet('tv_music', '1'); label(); }
+      var a = el(M.cur); if (!a.src) a.src = pick();
+      if (!M.ducked) play(a); else ask(false);
+      if (!user && !M._armed) { M._armed = true; document.addEventListener('pointerdown', function once() { document.removeEventListener('pointerdown', once, true); if (M.on && !M.started) start(true); }, true); }
+    }
+    function toggle() {
+      M.on = !M.on; lsSet('tv_music', M.on ? '1' : '0'); label();
+      var a = el(M.cur);
+      if (M.on) start(true); else { ask(false); ramp(a, 0, 1.2, function () { a.pause(); }); }
+    }
+    function duck(v) {
+      if (v === M.ducked) return; M.ducked = v; var a = M.els[M.cur]; if (!a || !M.on) return;
+      if (v) ramp(a, 0, 1.5, function () { if (M.ducked) a.pause(); }); else play(a);
+    }
+    function vol(d) { M.vol = Math.max(0.05, Math.min(1, M.vol + d)); lsSet('tv_vol', M.vol.toFixed(2)); var a = M.els[M.cur]; if (a && M.on && !M.ducked) ramp(a, M.vol, 0.3); }
+    return { start: start, toggle: toggle, duck: duck, vol: vol, _M: M, _tracks: TRACKS, _next: next };
+  })();
+
   /* ════ start ════ */
   function start() {
     if (S.on) return; S.on = true;
     document.documentElement.classList.add('tvmode'); document.documentElement.classList.remove('landing');
     if (!document.querySelector('link[data-tvfont]')) { var f = document.createElement('link'); f.rel = 'stylesheet'; f.setAttribute('data-tvfont', '1');
       f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap'; document.head.appendChild(f); }
-    build(); tickClock(); setInterval(tickClock, 1000);
+    build(); tickClock(); setInterval(tickClock, 1000); MUSIC.start(false);
     var loc = CFG.loc || lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
     if (!loc) { pickPlace(); return; }
     CFG.loc = loc; q('#tvEl .tv-msg').textContent = 'Loading ' + loc + '…';
@@ -488,6 +546,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { location.hash = '#tv&loc=' + encodeURIComponent(v) + (CFG.broadcast ? '&broadcast=1' : ''); location.reload(); } });
   }
 
-  return { start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _rundown: rundown, _cityName: cityName, _crawl: crawl };
+  return { start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _rundown: rundown, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
