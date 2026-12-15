@@ -9,7 +9,9 @@
    draws its pressure lines, its rain and snow key and the readout at the place; the GFS rain total draws at the stations and
    over the frame, out to 10 days; the HRRR wind chill and the GFS freezing rain draw at the stations;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
-   every map of every screen, each choice opens its map, and its box finds them; and nothing throws a script error anywhere.
+   every map of every screen, each choice opens its map, and its box finds them; Terminal TV (#tv) steps through its segments
+   with the app's radar on its stage, a warning takes its screen, and broadcast mode leaves out the cameras; and nothing throws a
+   script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -624,6 +626,29 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       }
     } else skip('Back from a town to Severe live', 'no warnings in force');
   } catch (e) { fail('Severe live lists the warnings', String(e.message || e).slice(0, 120)); }
+
+  /* v3.142.0. Terminal TV (#tv): it loads the place, steps through its segments on its own (fast mode: 5 seconds each) with the
+     app's own radar and Weather maps on its stage, and a warning takes the screen. Broadcast mode leaves the camera tour out. */
+  try {
+    const tvOpen = async (q) => { await page.goto('about:blank'); await page.goto(base + '/#tv&loc=' + encodeURIComponent(place) + q, { waitUntil: 'domcontentloaded' }); };   // a fresh load: from inside the app, a #tv link reloads the page itself
+    await tvOpen('&fast=1');
+    await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
+    const seen = new Set(); const t0 = Date.now();
+    while (Date.now() - t0 < 75000 && !(seen.has('now') && seen.has('radar') && seen.has('temps') && seen.has('forecast'))) { seen.add(await page.evaluate(() => TVM._S.cur.id)); await page.waitForTimeout(700); }
+    const frame = await page.evaluate(() => [document.querySelector('#tvEl .tv-h').textContent, !!document.querySelector('.app') && getComputedStyle(document.querySelector('.app')).display, location.hash]);
+    if (['now', 'radar', 'temps', 'forecast'].every(k => seen.has(k)) && frame[1] === 'none' && /^#tv&loc=/.test(frame[2])) ok('Terminal TV steps through its segments', [...seen].join(', '));
+    else fail('Terminal TV steps through its segments', 'saw ' + [...seen].join(', ') + '; app shell ' + frame[1] + '; address ' + frame[2]);
+    const radarOn = await page.evaluate(() => { TVM._CFG.seg = 'radar'; TVM.go(0); return true; }).then(() => page.waitForFunction(() => { const s = document.querySelector('#tvEl .tv-stage .hr-stage'); return s && s.querySelectorAll('svg.regmap-svg').length >= 2; }, null, { timeout: 60000 }).then(() => true, () => false));
+    if (radarOn) ok('Terminal TV draws the app\'s radar on its stage'); else fail('Terminal TV draws the app\'s radar on its stage', 'no radar frame after a minute');
+    const warn = await page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._S.alerts = [{ id: 'test', event: 'Winter Storm Warning', ends: Date.now() + 36e5, area: 'Test County', desc: '* WHAT...Heavy snow.\n\n* WHERE...Test County.', status: 'Actual' }];
+      TVM._S.warnShown = 0; TVM._crawl(); TVM.go(1); setTimeout(() => res([TVM._S.cur.id, document.getElementById('tvEl').classList.contains('alerting'), document.querySelector('#tvEl .tv-h').textContent, !document.querySelector('#tvEl .tv-crawl').classList.contains('hidden')]), 2500); }));
+    if (warn[0] === 'alert' && warn[1] && warn[2] === 'Winter Storm Warning' && warn[3]) ok('Terminal TV: a warning takes the screen and the crawl');
+    else fail('Terminal TV: a warning takes the screen and the crawl', JSON.stringify(warn));
+    await tvOpen('&broadcast=1');
+    await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
+    const rd = await page.evaluate(() => TVM._rundown().map(s => s.id));
+    if (rd.indexOf('cams') < 0 && rd.indexOf('radar') >= 0) ok('Terminal TV broadcast mode leaves out the cameras', rd.join(', ')); else fail('Terminal TV broadcast mode leaves out the cameras', rd.join(', '));
+  } catch (e) { fail('Terminal TV', String(e.message || e).slice(0, 160)); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();

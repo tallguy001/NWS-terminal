@@ -3609,3 +3609,7 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .lst-body { padding: 0 var(--s3) var(--s3); }
 .lst-body .source-note a, #section-livecams .source-note a { color: var(--ac); }
 @media (prefers-reduced-motion: reduce) { .lst-chev { transition: none; } }
+
+/* v3.142.0: Terminal TV (#tv) takes the whole screen; its own styles are in tv.css, fetched with tv.js */
+html.tvmode body { background: #050B16; overflow: hidden; }
+html.tvmode .app, html.tvmode #chatFab, html.tvmode #chatPanel { display: none !important; }

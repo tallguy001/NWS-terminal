@@ -22,6 +22,13 @@ check('the version is the same in all four places', () => {
   return app;
 });
 
+/* v3.142.0: Terminal TV's two files are not named in index.html: app.js fetches them, with its version, only for #tv. */
+check('tv.js parses, and Terminal TV\'s files are where app.js asks for them', () => {
+  execFileSync(process.execPath, ['--check', path.join(root, 'tv.js')], { stdio: 'pipe' });
+  must(fs.existsSync(path.join(root, 'tv.css')), 'tv.css is missing');
+  const a = read('app.js'); must(a.indexOf("'/tv.js?v=' + APP_VERSION") >= 0 && a.indexOf("'/tv.css?v=' + APP_VERSION") >= 0, 'app.js no longer loads /tv.js and /tv.css with its version');
+});
+
 check('every local file index.html asks for exists', () => {
   const html = read('index.html'), want = new Set();
   html.replace(/(?:src|href)="(\/[^"#?]+)(?:\?[^"]*)?"/g, (m, p) => { if (!/^\/(p|api|push)\//.test(p)) want.add(p); return m; });

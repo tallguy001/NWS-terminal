@@ -491,7 +491,8 @@ function getLocHour(d) {
 }
 
 function switchSection(name) {
-  if (name === 'satellite') name = 'radar';   // v3.44.0: one screen, Radar and satellite; old links still land
+  if (name === 'satellite') name = 'radar';
+  if (typeof TVM !== 'undefined' && TVM.on()) { _currentSection = name; return; }   // v3.142.0: Terminal TV owns the screen and draws what it borrows itself   // v3.44.0: one screen, Radar and satellite; old links still land
   if (name === 'forecast' && typeof RADAROV !== 'undefined') { var _rv = RADAROV._state(); if (_rv.data && Date.now() - _rv.at > 5 * 60000) RADAROV.refresh(false); }
   if (name === 'forecast' && typeof NEXTPX !== 'undefined') NEXTPX.refresh(false);   // v3.77.0: kept ten minutes
   if (typeof LAND !== 'undefined' && LAND.on() && !LAND.leaveFor(name)) return;   // v3.92.0: the start page is up: show the loaded place, or ask for one
@@ -6185,6 +6186,7 @@ document.addEventListener('DOMContentLoaded', function () {
   on('geoBtn', 'click', useMyLocation);
   on('emptyGeoBtn', 'click', useMyLocation);
   on('favToggle', 'click', toggleFavorite);
+  on('tvOpen', 'click', function () { location.hash = '#tv' + (_lastLoc ? '&loc=' + encodeURIComponent(_lastLoc) : ''); });   // v3.142.0: Terminal TV for the place on screen
   on('locationInput', 'keydown', function (e) { if (e.key === 'Enter') doFetch(); });
   on('locationInput', 'input', updateFavButton);
 
@@ -6255,7 +6257,8 @@ document.addEventListener('DOMContentLoaded', function () {
   var boot = readHash();
   var startLoc = boot && boot.loc;
   var stormBoot = typeof STORMZ !== 'undefined' ? STORMZ.bootKey() : null;   // v3.84.0: #storms or #storms=KEY opens the Storm Zone
-  if (stormBoot != null) STORMZ.open(stormBoot);
+  if (/^#tv(&|$)/.test(location.hash)) loadTV();   // v3.142.0: Terminal TV, loaded only when asked for
+  else if (stormBoot != null) STORMZ.open(stormBoot);
   else if (startLoc) {
     $('locationInput').value = startLoc;
     doFetch({ section: boot && boot.s ? boot.s : undefined });
@@ -6263,6 +6266,8 @@ document.addEventListener('DOMContentLoaded', function () {
   else if (/^#severe$/.test(location.hash)) HOME.open('severe');   // v3.136.0
   else LAND.open();
   window.addEventListener('hashchange', function () {
+    if (typeof TVM !== 'undefined' && TVM.on()) return;   // v3.142.0
+    if (/^#tv(&|$)/.test(location.hash)) { location.reload(); return; }   // a link to Terminal TV followed from inside the app
     var h = readHash();
     if (!h || !h.loc) return;
     if (_lastLoc && h.loc.toLowerCase() === _lastLoc.toLowerCase()) {
@@ -6478,6 +6483,8 @@ async function fetchCurrentObservation(lat, lon, seq) {
       pressureInHg: pressureInHg, visMi: visMi, obs: obs, timeStr: timeStr, rows: allSorted, rows24: _rows24 });
     if (obsTime) stampSection('forecast', obsTime.getTime(), 'Observed');
     _nowObs = { tempF: tempF, desc: desc, icon: emoji, feels: feelsF, wind: windStr === null ? null : (windMph === 0 ? 'Calm' : windStr + ' mph' + (gustMph !== null && gustMph > windMph ? ', gusts ' + gustMph : '')) };
+    _nowObs.x = { dewF: dewF, rh: humidity, pressure: pressureInHg, vis: visMi, feelsWhy: feelsWhy, night: obsIsNight, obsT: obsTime ? obsTime.getTime() : null,   // v3.142.0: the rest of the hero, for Terminal TV
+                  station: (obs._stationName || obs._stationId || '') + (obs._stationId && obs._stationName && obs._stationName !== obs._stationId ? ' (' + obs._stationId + ')' : '') };
     renderNowStrip();
 
     // Expandable detail section
@@ -6976,12 +6983,20 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* privat
    reload (the app used to open blank every time, even on a home-screen
    install). replaceState, so section switches don't flood history. */
 function writeHash() {
-  if (!_lastLoc) return;
+  if (!_lastLoc || (typeof TVM !== 'undefined' && TVM.on())) return;   // v3.142.0: Terminal TV keeps its own address (#tv&loc=...)
   var q = new URLSearchParams();
   q.set('loc', _lastLoc);
   if (_currentSection && _currentSection !== 'forecast') q.set('s', _currentSection);
   var h = '#' + q.toString();
   if (location.hash !== h) { try { history.replaceState(null, '', h); } catch (e) {} }
+}
+/* v3.142.0: Terminal TV (tv.js and tv.css) is fetched only when the address asks for it (#tv), so the rest of the app never pays for it. */
+function loadTV() {
+  document.documentElement.classList.add('tvmode'); document.documentElement.classList.remove('landing');
+  var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/tv.css?v=' + APP_VERSION; document.head.appendChild(css);
+  var js = document.createElement('script'); js.src = '/tv.js?v=' + APP_VERSION;
+  js.onerror = function () { document.documentElement.classList.remove('tvmode'); location.replace(location.pathname); };   // TV could not load: the start page instead
+  document.body.appendChild(js);
 }
 function readHash() {
   var h = location.hash.replace(/^#/, '');
@@ -7398,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.141.0';
+var APP_VERSION = '3.142.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10549,7 +10564,7 @@ var CAMS = (function () {
       return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
-  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe,
+  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, _data: function () { return data; },   // _data: v3.142.0, Terminal TV's camera tour
            loadStates: stLoad, ensureStates: function () { stLoad(false); }, describeStates: stDescribe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
 })();
 
@@ -16919,7 +16934,8 @@ var HRMAP = (function () {
         else { s.base = 'radar'; s.view = 'us'; }
       }
     }
-    if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.base === 'meso') s.mesoFit = 1; if (w.ltg) s.ltg = true; if (w.future) s.wantFut = true;
+    if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.base === 'meso') s.mesoFit = 1; if (w.ltg) s.ltg = true; if (w.ltg === false) s.ltg = false;   // v3.142.0: Terminal TV's broadcast mode asks for no lightning
+      if (w.future) s.wantFut = true;
       if (w.near) { siteFocus = w.near; s.site = 0; }
       if (w.focus && currentLat && currentLon) {   // v3.135.0: an event picked on the US map: the frame centred on it, the place kept
         var fc = albers(+currentLon, +currentLat), ff = albers(w.focus.lo, w.focus.la); s.view = 'loc'; s.half = clampHalf(s, w.focus.half || 170); s.off = [ff[0] - fc[0], ff[1] - fc[1]]; s.loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3); } }   // v3.94.0: chosen from the map finder (MAPFIND)
@@ -19707,7 +19723,7 @@ var NOWX = (function () {
       el.innerHTML = '<p class="nw-muted">The forecast discussion did not load (' + esc(e.message) + '). <button type="button" class="nw-link" onclick="switchSection(\'afd\')">Open Discussion</button></p>';
     }
   }
-  return { obs: obs, draw: draw, status: status, setAlerts: setAlerts, afd: afd };
+  return { obs: obs, draw: draw, status: status, setAlerts: setAlerts, afd: afd, next6: function () { return next6(); }, nextPrecip: function () { return nextPrecip(); } };   // next6, nextPrecip: v3.142.0, for Terminal TV
 })();
 
 var OBSUI = (function () {
@@ -20785,6 +20801,7 @@ var LAND = (function () {
   function door(k) {
     if (k === 'storms') { if (typeof STORMZ !== 'undefined') STORMZ.open(); return; }
     if (k === 'us') { if (typeof HOME !== 'undefined') HOME.open(); return; }
+    if (k === 'tv') { var tl = _lastLoc || lsGet('nws_last', ''); location.hash = '#tv' + (tl ? '&loc=' + encodeURIComponent(tl) : ''); return; }   // v3.142.0: the page reloads into Terminal TV
     if (_lastLoc) { off(); show('resultsEl'); switchSection(k); return; }   // a place is loaded behind the page: straight to it
     leaveFor(k);
   }
@@ -25629,5 +25646,5 @@ var WARNG = (function () {
     if (!S.list) return '';
     return S.list.length ? S.list.length + ' severe warning' + (S.list.length > 1 ? 's' : '') + ' in force nationwide: ' + S.list.slice(0, 20).map(caption).join(' ') : 'No tornado, extreme wind, severe thunderstorm, snow squall or flash flood warnings are in force.';
   }
-  return { mount: mount, load: load, describe: describe, _S: S, _parse: parse, _view: view, _draw: draw, _base: base, _spot: spot, _where: where, _inside: inside };
+  return { mount: mount, load: load, describe: describe, paint: paint, CW: CW, CH: CH, _S: S, _parse: parse, _view: view, _draw: draw, _base: base, _spot: spot, _where: where, _inside: inside };   // paint, CW, CH: v3.142.0, Terminal TV
 })();
