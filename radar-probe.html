@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Pro speed test</title>
+<style>
+body{margin:0;background:#0F1A2B;color:#E8EEF6;font:16px/1.45 -apple-system,system-ui,sans-serif;padding:24px;max-width:980px}
+h1{font-size:26px;margin:0 0 6px} p{color:#B9C5D5;margin:6px 0 18px} button{font:600 17px system-ui;padding:12px 22px;border-radius:8px;border:0;background:#7CC0EE;color:#081222}
+table{border-collapse:collapse;margin:18px 0;width:100%} td,th{padding:8px 10px;border-bottom:1px solid #2A3B58;text-align:left;font-variant-numeric:tabular-nums} th{color:#9AAAC0;font-weight:500}
+.ok{color:#4ADE80}.bad{color:#F87171} canvas{width:100%;max-width:560px;background:#16233A;border-radius:8px;margin-top:8px}
+</style></head><body>
+<h1>Radar Pro speed test</h1>
+<p>Downloads the newest full scan from two NWS radars (Milwaukee and one other) straight from NOAA's open data on AWS, decodes every beam angle in this browser, and draws the lowest one. Nothing is saved. Takes about half a minute.</p>
+<button id="go">Run the test</button>
+<table id="out"><tr><th>Radar</th><th>Scan</th><th>Download</th><th>First angle ready</th><th>Whole scan ready</th><th>Draw</th><th>Angles</th></tr></table>
+<p id="verdict"></p><div id="pics"></div>
+<script>
+var BZ2 = (function () {
+  var CRC = (function () { var t = new Uint32Array(256); for (var i = 0; i < 256; i++) { var c = i << 24; for (var j = 0; j < 8; j++) c = c & 0x80000000 ? (c << 1) ^ 0x04c11db7 : c << 1; t[i] = c >>> 0; } return t; })();
+  function Bits(u8) { this.b = u8; this.p = 0; this.bit = 0; }
+  Bits.prototype.get = function (n) {   // n <= 24
+    var v = 0;
+    while (n > 0) {
+      if (this.p >= this.b.length) throw new Error('bzip2: unexpected end of data');
+      var avail = 8 - this.bit, take = Math.min(avail, n), cur = this.b[this.p];
+      v = (v << take) | ((cur >> (avail - take)) & ((1 << take) - 1));
+      this.bit += take; n -= take;
+      if (this.bit === 8) { this.bit = 0; this.p++; }
+    }
+    return v >>> 0;
+  };
+  function decode(u8) {
+    var br = new Bits(u8);
+    if (br.get(8) !== 0x42 || br.get(8) !== 0x5a || br.get(8) !== 0x68) throw new Error('bzip2: bad header');
+    var level = br.get(8) - 0x30; if (level < 1 || level > 9) throw new Error('bzip2: bad block size');
+    var max = level * 100000, out = [], total = 0, tt = new Uint32Array(max);
+    for (;;) {
+      var h1 = br.get(24), h2 = br.get(24);
+      if (h1 === 0x177245 && h2 === 0x385090) break;   // end of stream
+      if (h1 !== 0x314159 || h2 !== 0x265359) throw new Error('bzip2: bad block header');
+      br.get(16); br.get(16);   // block CRC
+      if (br.get(1)) throw new Error('bzip2: randomised blocks are not supported');
+      var orig = br.get(24);
+      // symbol map
+      var used = br.get(16), seqToUnseq = [];
+      for (var i = 0; i < 16; i++) if (used & (0x8000 >> i)) { var w = br.get(16); for (var j = 0; j < 16; j++) if (w & (0x8000 >> j)) seqToUnseq.push(i * 16 + j); }
+      var nInUse = seqToUnseq.length; if (!nInUse) throw new Error('bzip2: no symbols');
+      var alphaSize = nInUse + 2, nGroups = br.get(3), nSel = br.get(15);
+      if (nGroups < 2 || nGroups > 6) throw new Error('bzip2: bad group count');
+      var mtfG = []; for (i = 0; i < nGroups; i++) mtfG.push(i);
+      var sel = new Uint8Array(nSel);
+      for (i = 0; i < nSel; i++) { var k = 0; while (br.get(1)) { k++; if (k >= nGroups) throw new Error('bzip2: bad selector'); } var v = mtfG[k]; mtfG.splice(k, 1); mtfG.unshift(v); sel[i] = v; }
+      // Huffman tables
+      var tables = [];
+      for (var g = 0; g < nGroups; g++) {
+        var len = new Uint8Array(alphaSize), cur = br.get(5);
+        for (i = 0; i < alphaSize; i++) {
+          for (;;) { if (cur < 1 || cur > 20) throw new Error('bzip2: bad code length'); if (!br.get(1)) break; cur += br.get(1) ? -1 : 1; }
+          len[i] = cur;
+        }
+        var minL = 32, maxL = 0; for (i = 0; i < alphaSize; i++) { if (len[i] > maxL) maxL = len[i]; if (len[i] < minL) minL = len[i]; }
+        // canonical decode tables: limit, base, perm (as in the reference implementation)
+        var perm = [], pp = 0; for (var l = minL; l <= maxL; l++) for (i = 0; i < alphaSize; i++) if (len[i] === l) perm[pp++] = i;
+        var base = new Int32Array(23), limit = new Int32Array(23);
+        for (i = 0; i < alphaSize; i++) base[len[i] + 1]++;
+        for (i = 1; i < 23; i++) base[i] += base[i - 1];
+        var vec = 0;
+        for (i = minL; i <= maxL; i++) { vec += base[i + 1] - base[i]; limit[i] = vec - 1; vec <<= 1; }
+        for (i = minL + 1; i <= maxL; i++) base[i] = ((limit[i - 1] + 1) << 1) - base[i];
+        tables.push({ minL: minL, maxL: maxL, perm: perm, base: base, limit: limit });
+      }
+      // MTF + RLE2 decode into tt
+      var mtf = []; for (i = 0; i < 256; i++) mtf.push(i);
+      var unzftab = new Int32Array(256), EOB = nInUse + 1, gIdx = -1, gLeft = 0, T = null, nblock = 0, runPos = 0, runAcc = 0;
+      for (;;) {
+        if (!gLeft) { gIdx++; if (gIdx >= nSel) throw new Error('bzip2: ran out of selectors'); T = tables[sel[gIdx]]; gLeft = 50; }
+        gLeft--;
+        var zn = T.minL, zvec = br.get(zn);
+        while (zn <= 20 && zvec > T.limit[zn]) { zn++; zvec = (zvec << 1) | br.get(1); }
+        if (zn > 20) throw new Error('bzip2: bad Huffman code');
+        var sym = T.perm[zvec - T.base[zn]];
+        if (sym === 0 || sym === 1) {   // RUNA / RUNB
+          if (!runPos) { runPos = 1; runAcc = 0; }
+          runAcc += (sym + 1) * runPos; runPos <<= 1;
+          continue;
+        }
+        if (runPos) {
+          var ch = seqToUnseq[mtf[0]]; unzftab[ch] += runAcc;
+          if (nblock + runAcc > max) throw new Error('bzip2: block overflow');
+          while (runAcc--) tt[nblock++] = ch;
+          runPos = 0; runAcc = 0;
+        }
+        if (sym === EOB) break;
+        var idx = sym - 1, val = mtf[idx]; mtf.splice(idx, 1); mtf.unshift(val);
+        var c2 = seqToUnseq[val]; unzftab[c2]++;
+        if (nblock >= max) throw new Error('bzip2: block overflow'); tt[nblock++] = c2;
+      }
+      if (orig >= nblock) throw new Error('bzip2: bad origin pointer');
+      // inverse BWT
+      var cftab = new Int32Array(257); for (i = 0; i < 256; i++) cftab[i + 1] = cftab[i] + unzftab[i];
+      for (i = 0; i < nblock; i++) { var b = tt[i] & 0xff; tt[cftab[b]] |= i << 8; cftab[b]++; }
+      var pos = tt[orig] >>> 8, block = new Uint8Array(nblock), bi = 0;
+      for (i = 0; i < nblock; i++) { var e = tt[pos]; block[bi++] = e & 0xff; pos = e >>> 8; }
+      // undo the initial run-length step (4 equal bytes followed by a count)
+      var dec = new Uint8Array(nblock * 2 + 16), di = 0, last = -1, rl = 0;
+      for (i = 0; i < nblock; i++) {
+        var x = block[i];
+        if (rl === 4) { if (di + x > dec.length) { var nd = new Uint8Array((di + x) * 2); nd.set(dec); dec = nd; } for (var r = 0; r < x; r++) dec[di++] = last; rl = 0; last = -1; continue; }
+        if (x === last) rl++; else { rl = 1; last = x; }
+        if (di >= dec.length) { var nd2 = new Uint8Array(dec.length * 2); nd2.set(dec); dec = nd2; }
+        dec[di++] = x;
+      }
+      out.push(dec.subarray(0, di)); total += di;
+      for (i = 0; i < nblock; i++) tt[i] = 0;
+    }
+    var res = new Uint8Array(total), o = 0; out.forEach(function (a) { res.set(a, o); o += a.length; });
+    return res;
+  }
+  return { decode: decode };
+})();
+/* Radar Pro probe: decode NEXRAD Level II (Archive II, message 31) in the browser and time it.
+   L2.record(u8) -> decompressed bytes of one LDM record; L2.parse(bytes, vol) adds its radials to vol. */
+var L2 = (function () {
+  var NAMES = { REF: 1, VEL: 1, 'SW ': 1, ZDR: 1, PHI: 1, RHO: 1, CFP: 1 };
+  function str(u8, o, n) { var s = ''; for (var i = 0; i < n; i++) s += String.fromCharCode(u8[o + i]); return s; }
+  /* one compressed record: a 4-byte signed size, then bzip2 data ("BZh") or, rarely, raw messages */
+  function records(u8, off) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = [];
+    while (off + 4 <= u8.length) {
+      var n = Math.abs(dv.getInt32(off)); off += 4; if (!n || off + n > u8.length) break;
+      out.push(u8.subarray(off, off + n)); off += n;
+    }
+    return out;
+  }
+  function unpack(rec) { return rec[0] === 0x42 && rec[1] === 0x5A && rec[2] === 0x68 ? BZ2.decode(rec) : rec; }
+  function vol() { return { sweeps: [], byElev: {}, radials: 0, meta: 0 }; }
+  function parse(b, V) {
+    var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), pos = 0;
+    while (pos + 28 <= b.length) {
+      var size = dv.getUint16(pos + 12) * 2, type = b[pos + 15];
+      if (type !== 31) { V.meta++; pos += 2432; continue; }
+      var h = pos + 28;   // message 31 header, after the 12-byte CTM and 16-byte message header
+      var az = dv.getFloat32(h + 12), status = b[h + 21], eNum = b[h + 22], el = dv.getFloat32(h + 24), nb = dv.getUint16(h + 30);
+      var r = { az: az, status: status, el: el, m: {} };
+      for (var k = 0; k < nb && k < 10; k++) {
+        var p = dv.getUint32(h + 32 + k * 4); if (!p) continue; var d = h + p;
+        if (b[d] !== 0x44) continue;   // 'D' = a moment
+        var name = str(b, d + 1, 3); if (!NAMES[name]) continue;
+        var ng = dv.getUint16(d + 8), r0 = dv.getUint16(d + 10), dr = dv.getUint16(d + 12), ws = b[d + 19], sc = dv.getFloat32(d + 20), of = dv.getFloat32(d + 24);
+        var raw = ws === 16 ? new Uint16Array(ng) : b.subarray(d + 28, d + 28 + ng);
+        if (ws === 16) for (var g = 0; g < ng; g++) raw[g] = dv.getUint16(d + 28 + g * 2);
+        r.m[name.trim()] = { n: ng, r0: r0, dr: dr, sc: sc, of: of, d: ws === 16 ? raw : raw.slice() };
+      }
+      var sw = V.byElev[eNum]; if (!sw) { sw = V.byElev[eNum] = { num: eNum, el: el, radials: [] }; V.sweeps.push(sw); }
+      sw.radials.push(r); V.radials++;
+      pos += 12 + size;
+    }
+    return V;
+  }
+  return { records: records, unpack: unpack, parse: parse, vol: vol };
+})();
+
+/* the lowest sweep's reflectivity, drawn to a canvas of side px (radar at the centre, rangeKm out to the edge) */
+function drawRef(sw, px, rangeKm) {
+  var cv = document.createElement('canvas'); cv.width = cv.height = px;
+  var ctx = cv.getContext('2d'), img = ctx.createImageData(px, px), D = img.data;
+  var rads = sw.radials.filter(function (r) { return r.m.REF; }).sort(function (a, b) { return a.az - b.az; }); if (!rads.length) return cv;
+  var n = rads.length, res = 360 / n, lut = new Int16Array(Math.ceil(360 / res) + 2).fill(-1);
+  rads.forEach(function (r, i) { lut[Math.floor(r.az / res)] = i; });
+  for (var i = 0; i < lut.length; i++) if (lut[i] < 0) lut[i] = lut[(i - 1 + lut.length) % lut.length];
+  var m0 = rads[0].m.REF, c = px / 2, kmpp = rangeKm / c;
+  var COL = []; for (var v = 0; v < 256; v++) { var dbz = (v - m0.of) / m0.sc; COL[v] = v < 2 || dbz < 5 ? null : dbz < 20 ? [40, 120, 230] : dbz < 35 ? [30, 190, 60] : dbz < 45 ? [240, 220, 40] : dbz < 55 ? [240, 120, 30] : [220, 30, 40]; }
+  for (var y = 0; y < px; y++) for (var x = 0; x < px; x++) {
+    var dx = x - c, dy = c - y, km = Math.sqrt(dx * dx + dy * dy) * kmpp; if (km > rangeKm) continue;
+    var a = Math.atan2(dx, dy) * 57.29578; if (a < 0) a += 360;
+    var r = rads[lut[Math.floor(a / res)]], M = r.m.REF, g = Math.floor((km * 1000 - M.r0) / M.dr); if (g < 0 || g >= M.n) continue;
+    var col = COL[M.d[g]]; if (!col) continue; var o = (y * px + x) * 4; D[o] = col[0]; D[o + 1] = col[1]; D[o + 2] = col[2]; D[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0); return cv;
+}
+
+async function probe(files, label) {
+  var T = { label: label }, t0 = performance.now(), V = L2.vol(), firstSweepAt = null, bytes = 0, recs = 0, tUnpack = 0, tParse = 0;
+  var bufs = await Promise.all(files.map(function (f) { return fetch(f).then(function (r) { return r.arrayBuffer(); }); }));
+  T.fetch = Math.round(performance.now() - t0);
+  for (var i = 0; i < bufs.length; i++) {
+    var u8 = new Uint8Array(bufs[i]); bytes += u8.length;
+    var off = u8[0] === 0x41 && u8[1] === 0x52 ? 24 : 0;   // "AR2V": the volume header comes first
+    var list = L2.records(u8, off);
+    for (var j = 0; j < list.length; j++) {
+      var a = performance.now(), b = L2.unpack(list[j]); tUnpack += performance.now() - a;
+      a = performance.now(); L2.parse(b, V); tParse += performance.now() - a; recs++;
+      if (firstSweepAt == null && V.sweeps.length > 1) firstSweepAt = performance.now() - t0;
+    }
+  }
+  T.total = Math.round(performance.now() - t0); T.unpack = Math.round(tUnpack); T.parse = Math.round(tParse); T.firstSweep = firstSweepAt == null ? null : Math.round(firstSweepAt);
+  T.mb = +(bytes / 1048576).toFixed(2); T.records = recs; T.radials = V.radials; T.sweeps = V.sweeps.map(function (s) { return s.el.toFixed(1) + ':' + s.radials.length + ':' + Object.keys(s.radials[0].m).join('/'); });
+  var a2 = performance.now(), cv = drawRef(V.sweeps[0], 1000, 230); T.draw = Math.round(performance.now() - a2);
+  if (performance.memory) T.heapMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+  window.__V = V; window.__cv = cv;
+  return T;
+}
+
+var B = 'https://unidata-nexrad-level2.s3.amazonaws.com/';
+async function newest(st) {
+  var d = new Date(), keys = [];
+  for (var back = 0; back < 2 && !keys.length; back++) {
+    var t = new Date(d.getTime() - back * 864e5), day = t.getUTCFullYear() + '/' + String(t.getUTCMonth() + 1).padStart(2, '0') + '/' + String(t.getUTCDate()).padStart(2, '0');
+    var hh = String(Math.max(0, t.getUTCHours() - 1)).padStart(2, '0'), ymd = day.replace(/\//g, '');
+    var x = await (await fetch(B + '?list-type=2&prefix=' + day + '/' + st + '/&start-after=' + day + '/' + st + '/' + st + ymd + '_' + (back ? '00' : hh))).text();
+    keys = (x.match(/<Key>[^<]*<\/Key>/g) || []).map(function (k) { return k.slice(5, -6); }).filter(function (k) { return !/MDM/.test(k); });
+  }
+  return keys.pop();
+}
+document.getElementById('go').onclick = async function () {
+  this.disabled = true; var tb = document.getElementById('out'), pics = document.getElementById('pics'), worst = { first: 0, total: 0 };
+  for (var st of ['KMKX', 'KAKQ']) {
+    var row = tb.insertRow(); row.innerHTML = '<td>' + st + '</td><td colspan="6">working…</td>';
+    try {
+      var key = await newest(st), t0 = performance.now(), T = await probe([B + key], st), dl = T.fetch;
+      row.innerHTML = '<td>' + st + '</td><td>' + key.split('_')[1].replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3') + ' UTC, ' + T.mb + ' MB</td><td>' + (dl / 1000).toFixed(1) + ' s</td><td>' +
+        ((T.firstSweep - dl) / 1000).toFixed(2) + ' s</td><td>' + ((T.total - dl) / 1000).toFixed(2) + ' s</td><td>' + T.draw + ' ms</td><td>' + T.sweeps.length + '</td>';
+      worst.first = Math.max(worst.first, T.firstSweep - dl); worst.total = Math.max(worst.total, T.total - dl);
+      pics.appendChild(__cv);
+    } catch (e) { row.innerHTML = '<td>' + st + '</td><td colspan="6" class="bad">failed: ' + e.message + '</td>'; }
+  }
+  var ok = worst.first < 3000 && worst.total < 10000;
+  document.getElementById('verdict').innerHTML = '<b class="' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'Passes' : 'Too slow') + '</b>: slowest first angle ' + (worst.first / 1000).toFixed(2) + ' s (target under 3), slowest whole scan ' + (worst.total / 1000).toFixed(2) + ' s (target under 10), not counting the download. ' + navigator.userAgent.replace(/^.*?\(([^)]*)\).*$/, '$1');
+  this.disabled = false;
+};
+</script></body></html>
