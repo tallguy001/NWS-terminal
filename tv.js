@@ -463,12 +463,12 @@ var TVM = (function () {
 
 
   /* ════ music (v3.143.0) ════
-     Original smooth jazz made for Terminal TV (generated in Higgsfield with ElevenLabs Music, December 2026), so it is fine to
-     stream. Shuffled, with a crossfade between tracks. Browsers will not play sound until the page has been touched, so TV
+     Original smooth jazz made for Terminal TV (track 1 generated in Higgsfield with ElevenLabs Music; track 2, "Warm Rhodes Ballad",
+     made by the owner in Suno; December 2026), so it is fine to stream. Shuffled, with a crossfade between tracks. Browsers will not play sound until the page has been touched, so TV
      asks for one tap ("Tap for music") when it has to. On or off is remembered on the device; &music=0 starts it off. It fades
      out while a warning is on air and comes back after. */
   var MUSIC = (function () {
-    var TRACKS = ['/music/tv-jazz-1.mp3'];   // more go here as they are made: music/tv-jazz-2.mp3 and so on
+    var TRACKS = ['/music/tv-jazz-1.mp3', '/music/tv-jazz-2.mp3'];   // more go here as they are made: music/tv-jazz-3.mp3 and so on
     var FADE = 4, M = { on: P.get('music') === '0' ? false : lsGet('tv_music', '1') === '1', vol: Math.max(0.05, Math.min(1, +lsGet('tv_vol', '0.55') || 0.55)), ducked: false,
       els: [], cur: 0, order: [], at: 0, started: false, fadeT: null, level: 0 };
     function el(i) {
