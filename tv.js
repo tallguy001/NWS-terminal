@@ -71,7 +71,11 @@ var TVM = (function () {
   function fit() { var c = q('#tvEl .tv-c'); if (!c) return; var k = Math.min(window.innerWidth / W, window.innerHeight / H);
     c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(4) + ')'; }
   function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; c.classList.add('on'); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); }, 5000); }
-  function leave() { location.href = location.pathname + (place() ? '#loc=' + encodeURIComponent((typeof _lastLoc !== 'undefined' && _lastLoc) || place()) : ''); }
+  function leave() {   // v3.148.0: back to the app. Changing only the address's #part does not load a page, and the app ignores it while TV is on, so the new address is loaded afresh
+    var u = location.pathname + (place() ? '#loc=' + encodeURIComponent((typeof _lastLoc !== 'undefined' && _lastLoc) || place()) : '');
+    try { history.pushState(null, '', u); } catch (e) { location.href = u; return; }   // pushed, so Back returns to TV
+    location.reload();
+  }
   function head(title, sub) { q('#tvEl .tv-h').textContent = title; q('#tvEl .tv-sub').textContent = sub || ''; }
   function tickClock() {
     var c = q('#tvEl .tv-clock'), p = q('#tvEl .tv-place'); if (!c) return;

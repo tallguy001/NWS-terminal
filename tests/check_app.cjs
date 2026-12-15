@@ -649,6 +649,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
     const rd = await page.evaluate(() => TVM._rundown().map(s => s.id));
     if (rd.indexOf('cams') < 0 && rd.indexOf('radar') >= 0) ok('Terminal TV broadcast mode leaves out the cameras', rd.join(', ')); else fail('Terminal TV broadcast mode leaves out the cameras', rd.join(', '));
+    /* v3.148.0: Leave TV goes back to the app (in 3.142.0 to 3.147.0 it changed the address and nothing else) */
+    await page.evaluate(() => document.querySelector('#tvEl [data-tv="leave"]').click());
+    const back = await page.waitForFunction(() => document.readyState !== 'loading' && !document.documentElement.classList.contains('tvmode') && !document.getElementById('tvEl') && document.querySelector('.app') && getComputedStyle(document.querySelector('.app')).display !== 'none' && /^#loc=/.test(location.hash) && location.hash, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
+    if (back) ok('Terminal TV: Leave TV goes back to the app', back); else fail('Terminal TV: Leave TV goes back to the app', JSON.stringify(await page.evaluate(() => [location.hash, document.documentElement.className, !!document.getElementById('tvEl')]).catch(() => 'page gone')));
   } catch (e) { fail('Terminal TV', String(e.message || e).slice(0, 160)); }
 
   /* v3.144.0. Radar Pro: on Site radar it draws the radar's own data (NOAA Level II on AWS) with its title and key, the beam
