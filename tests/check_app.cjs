@@ -11,7 +11,8 @@
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
    every map of every screen, each choice opens its map, and its box finds them; Terminal TV (#tv) steps through its segments
    with the app's radar on its stage, a warning takes its screen, and broadcast mode leaves out the cameras; Radar Pro draws the
-   radar's own data, steps up a beam and reads the radar where the map is tapped; and nothing throws a script error anywhere.
+   radar's own data, newest frame from the live feed, steps up a beam, reads the radar where the map is tapped and draws a
+   cross-section through every beam; and nothing throws a script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -684,6 +685,18 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const pop = await page.waitForFunction(() => { const m = document.querySelector('#hrMap-radar .map-pop'); return m && !/Reading the radar/.test(m.textContent) ? m.textContent : false; }, null, { timeout: 30000 }).then(h => h.jsonValue()).catch(() => null);
       if (pop && /Beam centre/.test(pop) && /Reflectivity/.test(pop) && /mi [NESW]+ of K/.test(pop)) ok('Radar Pro: a tap reads the radar there', pop.replace(/\s+/g, ' ').match(/[\d.]+° beam, [^S]+/)[0].trim());
       else fail('Radar Pro: a tap reads the radar there', String(pop).slice(0, 160));
+      /* v3.147.0: the cross-section: two taps make a line on the map, and the slice under it has every beam of a whole volume */
+      await page.evaluate(() => { const m = document.querySelector('#hrMap-radar .map-pop'); if (m) m.remove(); });
+      await page.click('#hrMap-radar .hr-beam [data-xs]');
+      const sb = await page.locator('#hrMap-radar .hr-stage').boundingBox();
+      await page.mouse.click(sb.x + sb.width * 0.25, sb.y + sb.height * 0.35); await page.waitForTimeout(300);
+      await page.mouse.click(sb.x + sb.width * 0.8, sb.y + sb.height * 0.65);
+      const xs = await page.waitForFunction(() => { const x = document.querySelector('#hrMap-radar .hr-xsec'); if (!x || x.hidden) return false; if (/did not load/.test(x.textContent)) return 'down: ' + x.textContent.slice(0, 120);
+        return x.getAttribute('data-beams') ? { beams: +x.getAttribute('data-beams'), line: document.querySelectorAll('#hrMap-radar .hr-xsl circle').length, cv: !!x.querySelector('canvas'), head: x.querySelector('.hr-xs-head').textContent } : false; }, null, { timeout: 120000 }).then(h => h.jsonValue()).catch(() => null);
+      if (isDown(xs)) notLoaded('Radar Pro: a cross-section through every beam', xs, 'NOAA\'s Level II archive');
+      else if (xs && xs.beams >= 5 && xs.line === 2 && xs.cv && /Cross-section A.B/.test(xs.head)) ok('Radar Pro: a cross-section through every beam', xs.head.replace(/^Cross-section A.B\s*/, ''));
+      else fail('Radar Pro: a cross-section through every beam', JSON.stringify(xs));
+      await page.click('#hrMap-radar .hr-beam [data-xs]');
       await page.evaluate(() => { try { localStorage.setItem('hr_pro', '0'); } catch (e) { /* nothing kept */ } });
     }
   } catch (e) { fail('Radar Pro', String(e.message || e).slice(0, 160)); }

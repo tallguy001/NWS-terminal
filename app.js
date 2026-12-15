@@ -7413,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.146.0';
+var APP_VERSION = '3.147.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16206,9 +16206,10 @@ var L2 = (function () {
   function str(b, o, n) { var s = ''; for (var i = 0; i < n; i++) s += String.fromCharCode(b[o + i]); return s; }
   function grab(url, from, to) {   // bytes from..to of the file; resolves to { u8, total }
     return netFetch(url, { headers: { Range: 'bytes=' + from + '-' + to } }).then(function (r) {
+      if (r.status === 416) return { u8: new Uint8Array(0), total: from, whole: false };   // v3.147.0: asked from the end of the file (the bucket does not show its size), so the file ends there
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var cr = r.headers.get('Content-Range'), total = cr ? +cr.split('/')[1] : NaN;
-      return r.arrayBuffer().then(function (a) { var u8 = new Uint8Array(a); return { u8: u8, total: isFinite(total) ? total : (r.status === 200 ? u8.length : NaN), whole: r.status === 200 }; });
+      return r.arrayBuffer().then(function (a) { var u8 = new Uint8Array(a); return { u8: u8, total: isFinite(total) ? total : r.status === 200 ? u8.length : u8.length < to - from + 1 ? from + u8.length : NaN, whole: r.status === 200 }; });   // fewer bytes than asked: the end of the file
     });
   }
   /* v3.146.0: a source is an archive file's URL, or a volume still being scanned, from NOAA's live feed of the radar
@@ -16252,7 +16253,7 @@ var L2 = (function () {
     return out;
   }
   function read(url, want) {
-    want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: typeof url === 'string' ? url : url.key, live: typeof url !== 'string', complete: false, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null }, seen = [], cutOf = {};
+    want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: typeof url === 'string' ? url : url.key, live: typeof url !== 'string', complete: false, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null, cuts: [] }, seen = [], cutOf = {};   // cuts: with want.all, every beam angle (v3.147.0)
     var off = 24, done = false;
     function radial(b, dv, pos) {
       var h = pos + 28, ms = dv.getUint32(h + 4), jd = dv.getUint16(h + 8), az = dv.getFloat32(h + 12), res = b[h + 20], eNum = b[h + 22], el = dv.getFloat32(h + 24), nb = dv.getUint16(h + 30), t = (jd - 1) * 864e5 + ms;
@@ -16262,15 +16263,16 @@ var L2 = (function () {
       for (var i = 1; i < list.length; i++) if (Math.abs(list[i] - el) < Math.abs(list[idx] - el)) idx = i;
       if (want.angle != null && V.cut && (idx > want.angle || (wantM && wantM.every(function (m) { return cutOf[m] != null; }) && !Object.keys(cutOf).some(function (m) { return cutOf[m] === eNum; })))) { done = true; return; }   // past the beam asked for (or every measurement wanted is in hand): the rest of the file is not needed
       if (want.angle != null && idx !== want.angle) return;
+      var co = cutOf, cut = V.cut; if (want.all) { cut = V.cuts[idx] || null; co = cut ? cut.of : {}; }   // v3.147.0: each angle its own first cut
       for (var k = 0; k < nb && k < 10; k++) {
         var p = dv.getUint32(h + 32 + k * 4); if (!p) continue; var d = h + p, typ = b[d], name = str(b, d + 1, 3);
         if (typ === 0x52 && name === 'VOL') { V.lat = dv.getFloat32(d + 8); V.lon = dv.getFloat32(d + 12); V.hm = dv.getInt16(d + 16) + dv.getUint16(d + 18); V.vcp = dv.getUint16(d + 40); continue; }
         if (typ !== 0x44 || !NAMES[name]) continue;
         var m = name.trim(); if (wantM && wantM.indexOf(m) < 0) continue;
-        if (cutOf[m] != null && cutOf[m] !== eNum) continue;   // a later cut at the same angle (SAILS repeats the lowest): the first is kept
-        if (!V.cut) V.cut = { el: el, idx: idx, t: t, mom: {} };
-        var cm = V.cut.mom[m];
-        if (!cm) { cutOf[m] = eNum; cm = V.cut.mom[m] = { n: dv.getUint16(d + 8), r0: dv.getUint16(d + 10), dr: dv.getUint16(d + 12), sc: dv.getFloat32(d + 20), of: dv.getFloat32(d + 24), ws: b[d + 19], t: t, rads: [] }; }
+        if (co[m] != null && co[m] !== eNum) continue;   // a later cut at the same angle (SAILS repeats the lowest): the first is kept
+        if (!cut) { cut = { el: el, idx: idx, t: t, mom: {}, of: co }; if (want.all) V.cuts[idx] = cut; else V.cut = cut; }
+        var cm = cut.mom[m];
+        if (!cm) { co[m] = eNum; cm = cut.mom[m] = { n: dv.getUint16(d + 8), r0: dv.getUint16(d + 10), dr: dv.getUint16(d + 12), sc: dv.getFloat32(d + 20), of: dv.getFloat32(d + 24), ws: b[d + 19], t: t, rads: [] }; }
         var ng = dv.getUint16(d + 8), v;
         if (b[d + 19] === 16) { v = new Uint16Array(ng); for (var g = 0; g < ng; g++) v[g] = dv.getUint16(d + 28 + g * 2); } else v = b.slice(d + 28, d + 28 + ng);
         cm.rads.push({ az: az, w: res === 1 ? 0.5 : 1, v: v });
@@ -16304,7 +16306,8 @@ var L2 = (function () {
       V.complete = done || f.u8.length === f.total || (!f.chunks && off >= f.u8.length);   // a live volume still being scanned may not have reached the beam yet
       V.num = +str(f.u8, 9, 3) || null;
       if (!V.angles.length) V.angles = seen.slice();
-      if (V.cut) Object.keys(V.cut.mom).forEach(function (m) { V.cut.mom[m].rads.sort(function (a, c) { return a.az - c.az; }); });
+      if (want.all) { V.cuts = V.cuts.filter(Boolean); V.cut = V.cuts[0] || null; }
+      (want.all ? V.cuts : V.cut ? [V.cut] : []).forEach(function (C) { Object.keys(C.mom).forEach(function (m) { C.mom[m].rads.sort(function (a, c) { return a.az - c.az; }); }); });
       return V;
     });
   }
@@ -16937,6 +16940,140 @@ var HRMAP = (function () {
       if (stage.isConnected) MAPPOP.open(stage, out, cx, cy);
     }).catch(function (e) { var o = document.createElement('div'); o.innerHTML = '<p>The radar data did not load (' + esc((e && e.message) || 'network error') + ').</p>'; if (stage.isConnected) MAPPOP.open(stage, o, cx, cy); });
   }
+  /* ════ Cross-section (v3.147.0) ════
+     Two taps on the map make a line; the panel under the map is a slice along it from the ground up, through every beam
+     angle of the volume on show. Each beam is drawn as wide as it really is there (0.95°, the WSR-88D's beam), split with
+     its neighbour halfway where two overlap, so the gaps between beams, wide near the radar where the angles fan apart, stay
+     empty: air the radar did not sample. Nothing is drawn between beams or above the top one. Heights follow the standard
+     4/3-Earth beam path and are above the radar. The slice reads the whole volume, every angle, so it is drawn for one frame
+     at a time, not while the loop plays. */
+  var BW = 0.95, KE = 4 / 3 * 6371, FT = 3280.84, xsT = null;
+  function beamH(rk, elDeg) { return Math.sqrt(rk * rk + KE * KE + 2 * rk * KE * Math.sin(elDeg * D2R)) - KE; }   // km above the radar
+  function xsLL(k, cx, cy) {   // a point on the screen as longitude and latitude
+    var s = state(k), el = document.getElementById('hrMap-' + k), svg = el && el.querySelector('.hr-stage svg.regmap-svg'), V = s.V; if (!svg || !V) return null;
+    var r = svg.getBoundingClientRect(), X = (cx - r.left) / r.width * W, Y = (cy - r.top) / r.height * H, dx = X - W / 2, dy = Y - H / 2;
+    return invAlbers(V.cx + (V.ca * dx + V.sa * dy) * V.mpp, V.cy + (V.sa * dx - V.ca * dy) * V.mpp);
+  }
+  function xsTap(k, cx, cy) {   // the first tap sets A, the second B; a third starts a new line
+    var s = state(k), ll = xsLL(k, cx, cy); if (!ll) return;
+    if (!s.xsA || s.xsB) { s.xsA = ll; s.xsB = null; } else s.xsB = ll;
+    s.xsKey = null; xsPlace(k); xsSync(k);
+  }
+  function xsPlace(k) {   // the line on the map
+    var s = state(k), el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'); if (!stage) return;
+    var old = stage.querySelector('.hr-xsl'); if (old) old.remove();
+    if (!(proOn(s) && s.xs && s.xsA && s.V)) return;
+    var p = s.V.proj, a = p(s.xsA[0], s.xsA[1]), b = s.xsB ? p(s.xsB[0], s.xsB[1]) : null, f = function (n) { return n.toFixed(1); };
+    var end = function (q, t) { return '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="9" style="fill:#0B111C;stroke:#FFFFFF;stroke-width:2"></circle><text x="' + f(q[0]) + '" y="' + f(q[1] + 4) + '" style="font:700 11px Inter, system-ui, sans-serif;fill:#FFFFFF;text-anchor:middle">' + t + '</text>'; };
+    var line = b ? 'M' + f(a[0]) + ',' + f(a[1]) + 'L' + f(b[0]) + ',' + f(b[1]) : '';
+    var h = '<svg class="hr-xsl" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' +
+      (b ? '<path d="' + line + '" style="stroke:rgba(0,0,0,0.7);stroke-width:5;fill:none"></path><path d="' + line + '" style="stroke:#FFFFFF;stroke-width:2;stroke-dasharray:7 4;fill:none"></path>' : '') +
+      end(a, 'A') + (b ? end(b, 'B') : '') + '</svg>';
+    var tmp = document.createElement('div'); tmp.innerHTML = h; stage.insertBefore(tmp.firstChild, stage.querySelector('.hr-zoom'));
+  }
+  function xsSync(k) {   // the panel follows the map: hidden, the hint, or the slice of the frame on show
+    var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-xsec'); if (!box) return;
+    if (!(proOn(s) && s.xs)) { box.hidden = true; s.xsKey = null; var l = el.querySelector('.hr-xsl'); if (l) l.remove(); return; }
+    box.hidden = false;
+    if (!s.xsB) { s.xsKey = null; box.innerHTML = '<p class="hr-xs-hint">' + (s.xsA ? 'Now tap where the slice ends (B).' : 'Tap the map where the slice starts (A), then where it ends (B).') + ' While Cross-section is on, a tap on the map sets the line; turn it off to tap for readings.</p>'; return; }
+    if (s.timer || s.loading || s.fut) { if (!box.querySelector('canvas')) box.innerHTML = '<p class="hr-xs-hint">The slice is drawn for one frame at a time: pause the loop to see it.</p>'; return; }
+    var f = xsFrame(s); if (!f || !f.l2) return;
+    var key = [typeof f.l2 === 'string' ? f.l2 : f.l2.key + '#' + f.l2.chunks.length, s.base, s.weak, s.xsA, s.xsB, s.site].join('|');
+    if (key === s.xsKey) return;
+    clearTimeout(xsT); xsT = setTimeout(function () { xsDraw(k, key); }, 250);
+  }
+  function xsFrame(s) {   // the frame on show; for a volume the radar is still scanning, the newest whole one before it
+    for (var i = s.idx; i >= 0; i--) { var f = s.frames[i]; if (f && f.l2 && (typeof f.l2 === 'string' || f.l2.end)) return f; }
+    return s.frames[s.idx];
+  }
+  function xsDraw(k, key) {
+    var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-xsec'), f = xsFrame(s), P = PRO[s.base]; if (!box || !f || !f.l2 || !P || !s.xsB || !proOn(s)) return;
+    s.xsKey = key; var my = s.xsTok = (s.xsTok || 0) + 1, msg = 'Reading every beam of the ' + clock(f.at) + ' volume…';
+    box.classList.add('is-loading');
+    var st = box.querySelector('.hr-xs-st'); if (st) st.textContent = msg; else box.innerHTML = '<p class="hr-xs-hint hr-xs-st">' + esc(msg) + '</p>';
+    L2.read(f.l2, { all: true, moments: [P[0]] }).then(function (vol) {
+      if (my !== s.xsTok || !box.isConnected) return;
+      box.classList.remove('is-loading'); xsRender(k, box, vol, f, P);
+    }).catch(function (e) { if (my !== s.xsTok) return; s.xsKey = null; box.classList.remove('is-loading'); box.innerHTML = '<p class="hr-xs-hint">The volume did not load (' + esc((e && e.message) || 'network error') + '). Tap the map again to try once more.</p>'; });
+  }
+  function xsFmt(m, v) {   // one measurement in words; v as decoded (velocity in m/s)
+    if (v === Infinity) return 'range folded';
+    if (m === 'REF') return v.toFixed(1) + ' dBZ';
+    if (m === 'VEL') return Math.round(Math.abs(v) * 2.23694) + ' mph ' + (v < 0 ? 'toward' : 'away from') + ' the radar (' + Math.round(Math.abs(v) * 1.943844) + ' kt)';
+    if (m === 'ZDR') return (v > 0 ? '+' : '') + v.toFixed(1) + ' dB'; if (m === 'RHO') return v.toFixed(3); return String(v);
+  }
+  function xsRender(k, box, vol, f, P) {
+    var s = state(k), site = siteOf(s), m = P[0], pal = PAL[P[1]], thr = s.weak ? -30 : 10;
+    var cuts = vol.cuts.filter(function (c) { return c.mom[m]; }).sort(function (a, b) { return a.el - b.el; }), n = cuts.length;
+    var nom = function (c) { var a = vol.angles[c.idx]; return a != null ? a : Math.round(c.el * 10) / 10; };   // the angle the scan pattern names, for the words; the beams are drawn at the angle measured
+    var la0 = vol.lat != null ? vol.lat : site.lat, lo0 = vol.lon != null ? vol.lon : site.lon, cl = Math.cos(la0 * D2R), KM = 111.195;
+    var xy = function (ll) { return [(ll[0] - lo0) * KM * cl, (ll[1] - la0) * KM]; }, A = xy(s.xsA), B = xy(s.xsB), Lk = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    var mi = Lk / 1.609344;
+    if (!n || Lk < 1) { box.innerHTML = '<p class="hr-xs-hint">' + (n ? 'Tap two points farther apart.' : 'This volume has no ' + esc(P[2].toLowerCase()) + ' to slice.') + '</p>'; return; }
+    box.innerHTML = '<div class="hr-xs-head"><b>Cross-section A–B</b><span class="hr-xs-st"></span></div><canvas class="hr-xs-cv" role="img"></canvas>' +
+      '<div class="hr-xs-foot"><img class="hr-xs-key" alt="Colour key" src="' + esc(l3Legend(P[1])) + '"><span class="hr-xs-read" aria-live="polite">Tap or point at the slice for the reading there.</span></div><p class="hr-xs-note"></p>';
+    var cv = box.querySelector('canvas'), cssW = Math.max(280, cv.clientWidth || box.clientWidth || 600), cssH = Math.round(Math.max(220, Math.min(340, cssW * 0.36))), dpr = Math.min(2, window.devicePixelRatio || 1);
+    var L = cssW < 420 ? 46 : 58, R = 12, T = 10, Bm = 28, pw = Math.max(1, Math.round((cssW - L - R) * dpr)), ph = Math.max(1, Math.round((cssH - T - Bm) * dpr));
+    cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr); cv.style.height = cssH + 'px';
+    // each column: where it is, and the beams over it, each from its lower to its upper edge (km above the radar)
+    var bands = cuts.map(function (c, j) { var e = c.el, lo = e - BW / 2, hi = e + BW / 2; if (j > 0) lo = Math.max(lo, (cuts[j - 1].el + e) / 2); if (j < n - 1) hi = Math.min(hi, (e + cuts[j + 1].el) / 2); return [lo, hi]; });
+    var cols = new Array(pw), top = 0, lit = 0;
+    for (var i = 0; i < pw; i++) {
+      var t = (i + 0.5) / pw, x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t, rk = Math.hypot(x, y), az = (Math.atan2(x, y) / D2R + 360) % 360, segs = [], any = false;
+      for (var j = 0; j < n; j++) {
+        var v = rk > 470 ? null : L2.at(cuts[j].mom[m], rk * 1000, az); if (v === null || (m === 'REF' && v !== Infinity && v < thr)) continue;
+        var lo = beamH(rk, bands[j][0]), hi = beamH(rk, bands[j][1]); segs.push({ lo: lo, hi: hi, v: v, el: nom(cuts[j]) });
+        if (v !== Infinity) { any = true; if (hi > top) top = hi; }
+      }
+      if (any) lit++;
+      cols[i] = { rk: rk, az: az, t: t, segs: segs };
+    }
+    var topFt = top * FT, ymax = top ? Math.min(70000, Math.max(20000, Math.ceil((topFt + 3000) / 10000) * 10000)) : 40000, kmTop = ymax / FT;
+    var x2 = cv.getContext('2d'), img = x2.createImageData(pw, ph), d = img.data;
+    for (var q = 0; q < d.length; q += 4) { d[q] = 11; d[q + 1] = 17; d[q + 2] = 28; d[q + 3] = 255; }
+    var rgb = function (v) { if (v === Infinity) return RF_C; return pal.f(m === 'VEL' ? v * 1.943844 : v); };
+    cols.forEach(function (c, i) {
+      c.segs.forEach(function (g) {
+        var col = rgb(g.v); if (!col) return;
+        var y0 = Math.max(0, Math.round(ph - g.hi / kmTop * ph)), y1 = Math.min(ph, Math.round(ph - g.lo / kmTop * ph)); if (y1 <= y0) y1 = Math.min(ph, y0 + 1);
+        for (var yy = y0; yy < y1; yy++) { var o = (yy * pw + i) * 4; d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; }
+      });
+    });
+    x2.fillStyle = '#0E1420'; x2.fillRect(0, 0, cv.width, cv.height);
+    x2.putImageData(img, Math.round(L * dpr), Math.round(T * dpr));
+    x2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var PW = cssW - L - R, PH = cssH - T - Bm, Y = function (ft) { return T + PH - ft / ymax * PH; };
+    var step = ymax <= 20000 ? 5000 : 10000;
+    x2.font = '600 11px Inter, system-ui, sans-serif'; x2.textBaseline = 'middle';
+    for (var hf = 0; hf <= ymax; hf += step) {
+      var yy2 = Math.round(Y(hf)) + 0.5; x2.strokeStyle = hf ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.55)'; x2.lineWidth = 1;
+      x2.beginPath(); x2.moveTo(L, yy2); x2.lineTo(L + PW, yy2); x2.stroke();
+      x2.fillStyle = '#AEB7C6'; x2.textAlign = 'right'; x2.fillText(hf ? (L < 50 ? hf / 1000 + 'k' : hf.toLocaleString('en-US')) + (L < 50 ? '' : ' ft') : (L < 50 ? '0' : '0 ft'), L - 6, yy2);
+    }
+    var dstep = 1; [1, 2, 5, 10, 20, 25, 50, 100].forEach(function (z) { if (mi / z >= 3) dstep = z; });
+    x2.textBaseline = 'alphabetic'; x2.textAlign = 'center'; x2.fillStyle = '#AEB7C6';
+    for (var dm = dstep; dm < mi - dstep * 0.4; dm += dstep) { var xx = L + dm / mi * PW; x2.fillRect(Math.round(xx), T + PH, 1, 4); x2.fillText(dm + ' mi', xx, T + PH + 17); }
+    x2.fillStyle = '#FFFFFF'; x2.font = '700 12px Inter, system-ui, sans-serif'; x2.textAlign = 'left'; x2.fillText('A', L, T + PH + 17); x2.textAlign = 'right'; x2.fillText('B', L + PW, T + PH + 17);
+    x2.strokeStyle = 'rgba(255,255,255,0.3)'; x2.strokeRect(L + 0.5, T + 0.5, PW - 1, PH - 1);
+    var lowA = beamH(cols[0].rk, cuts[0].el) * FT, lowB = beamH(cols[pw - 1].rk, cuts[0].el) * FT, r100 = function (ft) { return (Math.round(ft / 100) * 100).toLocaleString('en-US'); };
+    var near = cols.reduce(function (a2, c) { return c.rk < a2.rk ? c : a2; }, cols[0]);
+    box.querySelector('.hr-xs-st').textContent = ' ' + P[2].toLowerCase() + ', scan of ' + clock(vol.t != null ? vol.t : f.at) + ', ' + (mi < 10 ? mi.toFixed(1) : Math.round(mi)) + ' mi, ' + n + ' beams from ' + nom(cuts[0]).toFixed(1) + '° to ' + nom(cuts[n - 1]).toFixed(1) + '°';
+    cv.setAttribute('aria-label', 'Cross-section of ' + P[2].toLowerCase() + ' from A to B, ' + Math.round(mi) + ' miles, ground to ' + ymax.toLocaleString('en-US') + ' ft' + (top ? '; echoes reach about ' + r100(topFt) + ' ft' : '; no echoes along the line'));
+    box.setAttribute('data-beams', String(n)); box.setAttribute('data-lit', String(lit)); box.setAttribute('data-top', String(Math.round(topFt)));
+    box.querySelector('.hr-xs-note').textContent = 'Each band is one beam, as wide as the beam is there; the gaps between bands, widest near the radar, are air the radar did not sample, and nothing is drawn above the top beam. Heights are above the radar (' + site.id.toUpperCase() + ', ' + r100((vol.hm || 0) * 3.28084) + ' ft above sea level), on the standard beam path. The lowest beam is ' + r100(lowA) + ' ft up at A and ' + r100(lowB) + ' ft at B' +
+      (near.rk < Math.min(cols[0].rk, cols[pw - 1].rk) - 2 ? '; the line passes ' + Math.round(near.rk / 1.609344) + ' mi from the radar' : '') + '.' +
+      (vol.live && !vol.complete ? ' The radar is still scanning this volume: beams above ' + nom(cuts[n - 1]).toFixed(1) + '° are not in yet.' : '') +
+      (f !== s.frames[s.idx] ? ' The frame on the map is a volume the radar is still scanning, so the slice is from the newest whole one, ' + clock(f.at) + '.' : '') +
+      (!top ? ' No ' + (m === 'REF' ? 'echo' + (s.weak ? '' : ' of 10 dBZ or more') : 'data') + ' along this line.' : '');
+    var read = box.querySelector('.hr-xs-read'), pick = function (e) {
+      var r = cv.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top; if (cx < L || cx > L + PW || cy < T || cy > T + PH) return;
+      var c = cols[Math.max(0, Math.min(pw - 1, Math.floor((cx - L) / PW * pw)))], hk = (T + PH - cy) / PH * kmTop, g = null;
+      c.segs.forEach(function (q2) { if (hk >= q2.lo && hk <= q2.hi) g = q2; });
+      var dmi = c.t * mi, where = (dmi < 10 ? dmi.toFixed(1) : Math.round(dmi)) + ' mi from A, ' + r100(hk * FT) + ' ft';
+      read.textContent = where + (g ? ' · ' + g.el.toFixed(1) + '° beam: ' + xsFmt(m, g.v) : ' · no beam with ' + (m === 'REF' ? 'an echo' : 'data') + ' here');
+    };
+    cv.addEventListener('pointermove', pick); cv.addEventListener('click', pick);
+  }
   function legendUrl(id, lay) { return px(SITE + id + '/ows?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&width=500&height=30&layer=' + id + '_' + lay); }
   /* ---- newest available times ---- */
   function getJson(url) { return netFetch(px(url), { headers: { Accept: 'application/json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
@@ -17098,7 +17235,7 @@ var HRMAP = (function () {
       (k === 'radar' ? '<span class="hr-tl hr-tl-f"><span class="hr-tl-k">HRRR forecast, next 3 hours</span><input type="range" class="hr-fut" min="0" max="12" value="0" step="1" aria-label="Forecast time, HRRR simulated radar"></span>' +
         '<button type="button" class="gs-refresh-btn" data-fplay="1" aria-pressed="false">Play forecast</button>' : '') +
       '<span class="hr-time"></span><button type="button" class="gs-refresh-btn" data-refresh="1">Refresh</button><button type="button" class="gs-refresh-btn regmap-save" data-save="1">Save image</button></div>' +
-      '<div class="regmap-stage hr-stage" style="aspect-ratio:' + W + ' / ' + H + '"><div class="state-load">Loading imagery…</div></div><div class="regmap-detail" aria-live="polite"></div>' +
+      '<div class="regmap-stage hr-stage" style="aspect-ratio:' + W + ' / ' + H + '"><div class="state-load">Loading imagery…</div></div>' + (k === 'radar' ? '<div class="hr-xsec" hidden></div>' : '') + '<div class="regmap-detail" aria-live="polite"></div>' +
       '<div class="source-note hr-hint">Zoom with + and −, or pinch; the picture stays on the map and sharpens when the closer imagery arrives. Two fingers move the map, as does dragging with a mouse; the target button re-centres it on your location.</div>';
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('button') : null, s = state(k); if (!b) return;
@@ -17117,6 +17254,7 @@ var HRMAP = (function () {
       else if (b.hasAttribute('data-z')) { var z = b.getAttribute('data-z'); if (z === 'home') { s.off = [0, 0]; show(k, true); } else zoomStep(k, z === 'in' ? 1 : -1); }
       else if (b.hasAttribute('data-pro')) { s.pro = !proOn(s); lsSet('hr_pro', s.pro ? '1' : '0'); show(k); }   // v3.144.0
       else if (b.hasAttribute('data-tilt')) { s.tilt = +b.getAttribute('data-tilt'); show(k, true); }
+      else if (b.hasAttribute('data-xs')) { s.xs = !s.xs; if (s.xs && (s.timer || s.loading)) stop(k, true); bar(k); xsPlace(k); xsSync(k); var bx = el.querySelector('.hr-beam [data-xs]'); if (bx) bx.setAttribute('aria-pressed', String(!!s.xs)); }   // v3.147.0
       else if (b.hasAttribute('data-tilt-step')) { var nA = (s.proAngles || [0.5]).length; s.tilt = Math.max(0, Math.min(nA - 1, (s.tilt || 0) + +b.getAttribute('data-tilt-step'))); show(k, true); }
       else if (b.hasAttribute('data-play')) { if (s.timer || s.loading) stop(k, true); else play(k); }
       else if (b.hasAttribute('data-refresh')) { meta = {}; liveBox = null; CELLS.at = 0; show(k); }
@@ -17135,7 +17273,7 @@ var HRMAP = (function () {
       var wp = e.target.closest ? e.target.closest('.hr-wpoly') : null, stage = el.querySelector('.hr-stage');   // v3.137.0: a warning's details
       if (wp && stage) { var w = warnBy(wp.getAttribute('data-wk')); if (!w) return; var tmp = document.createElement('div'); tmp.innerHTML = warnText(w); var cx = e.clientX, cy = e.clientY; setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0); return; }
       /* v3.144.0: Radar Pro, a tap on the map itself (not a drag) reads the radar there */
-      if (stage && proOn(state(k)) && stage.contains(e.target) && !(e.target.closest && e.target.closest('button, .map-pop, a')) && !(stage._down && Math.hypot(e.clientX - stage._down[0], e.clientY - stage._down[1]) > 8)) { var px0 = e.clientX, py0 = e.clientY; setTimeout(function () { proTap(k, px0, py0); }, 0); } });
+      if (stage && proOn(state(k)) && stage.contains(e.target) && !(e.target.closest && e.target.closest('button, .map-pop, a')) && !(stage._down && Math.hypot(e.clientX - stage._down[0], e.clientY - stage._down[1]) > 8)) { var px0 = e.clientX, py0 = e.clientY; setTimeout(function () { if (state(k).xs) xsTap(k, px0, py0); else proTap(k, px0, py0); }, 0); } });
     el.querySelector('.hr-stage').addEventListener('pointerdown', function (e) { this._down = [e.clientX, e.clientY]; });
     el.addEventListener('keydown', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cellPop(g, 0, 0); } });
     el.querySelector('.hr-slider').addEventListener('input', function () { var s = state(k); stop(k, false); futClear(k); s.idx = +this.value; still(k); });
@@ -17155,7 +17293,8 @@ var HRMAP = (function () {
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
       (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + (s.base === 'meso' ? mesoChips(s) : '') +
       (isSite(s) && k === 'radar' ? chip('Radar Pro', proOn(s), 'data-pro="1" data-head="Raw data" title="' + esc(PRO[s.base] ? 'The radar\u2019s own data, drawn on this device: every beam angle, and a tap reads every measurement at a spot' : 'Radar Pro has reflectivity, velocity, CC and ZDR; this product comes as NOAA\u2019s picture') + '"' + (PRO[s.base] ? '' : ' disabled')) +
-        (proOn(s) ? (s.proAngles || [0.5]).map(function (a, i) { return chip(a.toFixed(1) + '\u00B0', i === (s.tilt || 0), 'data-tilt="' + i + '"' + (i === 0 ? ' data-head="Beam angle"' : '')); }).join('') : '') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+        (proOn(s) ? (s.proAngles || [0.5]).map(function (a, i) { return chip(a.toFixed(1) + '\u00B0', i === (s.tilt || 0), 'data-tilt="' + i + '"' + (i === 0 ? ' data-head="Beam angle"' : '')); }).join('') +
+          chip('Cross-section', !!s.xs, 'data-xs="1" data-head="Slice" title="Tap two points on the map for a slice from the ground up through every beam along the line"') : '') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
       (k === 'radar' ? CLV.map(function (v, i) { return chip(v[1], s.cellLv === v[0], 'data-cl="' + v[0] + '"' + (i === 0 ? ' data-head="Storm cells"' : '') + ' title="' + esc(v[2]) + '"'); }).join('') : '') +   // v3.129.0
       chip('Warnings', s.warn, 'data-wn="1" data-head="Overlay" title="Tornado, severe thunderstorm, flash flood, snow squall and extreme wind warnings in force, with where each storm is heading"') +   // v3.137.0
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
@@ -17234,7 +17373,7 @@ var HRMAP = (function () {
       s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
       s.ovD = res[2] || s.ovD || null;   // v3.128.0: the towns, to say where a storm cell is
       if (s.base === 'meso') bar(k);   // v3.141.0: the sectors are known now, and the towns that name them
-      frame(k, res[1], res[2], keep); cellsPlace(k); warnPlace(k);
+      frame(k, res[1], res[2], keep); cellsPlace(k); warnPlace(k); xsPlace(k);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
       if (s.wantFut) { s.wantFut = false; futPlay(k); }   // v3.94.0: Future radar, from the map finder
@@ -17568,7 +17707,8 @@ var HRMAP = (function () {
     if (proOn(s)) {   // v3.144.0: Radar Pro steps up and down through the beam angles from the map itself
       var nA = (s.proAngles || [0.5]).length, ti = Math.min(s.tilt || 0, nA - 1), zN = moved ? 3 : 2, zPx = small ? 41 : 45, ang = proAngle(s);
       zoom += '<div class="hr-beam" role="group" aria-label="Beam angle" style="top:' + (10 + zN * zPx + 12) + 'px"><button type="button" data-tilt-step="1" aria-label="Higher beam" title="Higher beam"' + (ti < nA - 1 ? '' : ' disabled') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg></button>' +
-        '<span class="hr-beam-v">' + (ang != null ? ang.toFixed(1) + '\u00B0' : '') + '</span><button type="button" data-tilt-step="-1" aria-label="Lower beam" title="Lower beam"' + (ti > 0 ? '' : ' disabled') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>';
+        '<span class="hr-beam-v">' + (ang != null ? ang.toFixed(1) + '\u00B0' : '') + '</span><button type="button" data-tilt-step="-1" aria-label="Lower beam" title="Lower beam"' + (ti > 0 ? '' : ' disabled') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>' +
+        '<button type="button" class="hr-xs-btn" data-xs="1" aria-pressed="' + !!s.xs + '" aria-label="Cross-section" title="Cross-section: tap two points on the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5"></path><circle cx="5" cy="19" r="2" style="fill:currentColor"></circle><circle cx="19" cy="5" r="2" style="fill:currentColor"></circle><path d="M9 21v-4M13 21v-8M17 21v-6" style="stroke-width:1.6"></path></svg></button></div>';
     }
     stage.classList.toggle('can-move', V.v !== 'us');
     var carry = kept ? carryOf(k, stage, kept.V) : null; if (!carry) s.carryV = null;   // v3.64.0
@@ -17801,6 +17941,7 @@ var HRMAP = (function () {
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
       (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k) + (proOn(s) ? proNote(s) : '');
+    if (k === 'radar') xsSync(k);   // v3.147.0
   }
   function still(k, quiet) {   // one frame at full resolution; quiet when it follows a zoom or a move (v3.64.0)
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-layers'), f = s.frames[s.idx]; if (!box || !f) return;

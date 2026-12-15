@@ -2954,6 +2954,7 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
 #hrMap-radar > .regmap-layers { order: 1; }
 #hrMap-radar > .hr-stage { order: 2; border-radius: 12px; }
 #hrMap-radar > .hr-bar { order: 3; margin: 12px 0 0; }
+#hrMap-radar > .hr-xsec { order: 3; }   /* v3.147.0: the slice, under the play bar */
 #hrMap-radar > .regmap-detail { order: 4; }
 #hrMap-radar > .hr-hint { order: 5; }
 .hr-bar > .hr-tl { align-self: flex-end; }
@@ -3624,3 +3625,19 @@ html.tvmode .app, html.tvmode #chatFab, html.tvmode #chatPanel { display: none !
 .hr-beam-v { text-align: center; font: 600 13px/1 var(--font-ui); color: var(--ac-hi); padding: 6px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) { .hr-beam { right: 6px; width: 42px; } }
 @media print { .hr-beam { display: none; } }
+/* v3.147.0: Radar Pro cross-section. The line on the map, its button in the beam control, and the slice under the map. */
+.hr-xsl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.hr-stage.is-future .hr-xsl { visibility: hidden; }
+.hr-beam .hr-xs-btn { border-top: 1px solid var(--border-subtle); }
+.hr-beam .hr-xs-btn[aria-pressed="true"] { background: var(--ac); color: var(--bg-base); }
+.hr-xsec { margin: 10px 0 0; padding: 10px 12px 8px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: #0E1420; }
+.hr-xsec.is-loading .hr-xs-cv { opacity: .45; }
+.hr-xs-head { font-size: 14px; color: var(--text-2); margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.hr-xs-head b { color: var(--text-1); }
+.hr-xs-cv { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
+.hr-xs-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 6px; }
+.hr-xs-key { width: 300px; max-width: 100%; height: auto; border-radius: 4px; }
+.hr-xs-read { flex: 1 1 220px; font-size: 13px; color: var(--ac-hi); font-variant-numeric: tabular-nums; min-height: 1.4em; }
+.hr-xs-hint, .hr-xs-note { margin: 4px 0 2px; font-size: 13px; line-height: 1.5; color: var(--text-3); max-width: 80ch; }
+.hr-xs-hint { color: var(--text-2); }
+@media print { .hr-xsec { break-inside: avoid; } }

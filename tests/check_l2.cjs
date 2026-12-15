@@ -50,6 +50,17 @@ const slice = (src, start) => { const i = src.indexOf(start); if (i < 0) throw n
     must(ctx.served < buf.length * 0.8, 'read ' + ctx.served + ' bytes of the ' + buf.length + ' in the fixture');
     return Math.round(ctx.served / 1024) + ' KB read';
   });
+  /* v3.147.0: the cross-section reads every beam angle: each its own first cut, the lowest the same as a one-beam read */
+  await check('every beam angle, for the cross-section', async () => {
+    for (const k in ctx.L2._mem) delete ctx.L2._mem[k];
+    const v = await ctx.L2.read('kmkx-all', { all: true, moments: ['REF'] });
+    must(v.cuts.length >= 2, v.cuts.length + ' angles in the fixture\'s front');
+    v.cuts.forEach((c, i) => { must(c.mom.REF && c.mom.REF.rads.length >= 360, 'angle ' + i + ': ' + (c.mom.REF ? c.mom.REF.rads.length : 'no') + ' radials'); if (i) must(c.el > v.cuts[i - 1].el, 'angles out of order'); });
+    const one = vol.cut.mom.REF, all = v.cuts[0].mom.REF, bad = [];
+    WANT.points.filter((q) => q[0] === 'REF').forEach((q) => { const a1 = ctx.L2.at(one, q[1], q[2]), a2 = ctx.L2.at(all, q[1], q[2]); if (a1 !== a2) bad.push(q[1] + ' m ' + q[2]); });
+    must(!bad.length, 'the lowest beam differs at ' + bad.slice(0, 3).join('; '));
+    return v.cuts.length + ' angles: ' + v.cuts.map((c) => c.el.toFixed(1)).join(', ');
+  });
   results.forEach((r) => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
   const bad = results.filter((r) => !r[0]).length;
   console.log(bad ? 'l2: ' + bad + ' of ' + results.length + ' failed' : 'l2: all ' + results.length + ' pass');
