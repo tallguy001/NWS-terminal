@@ -10,8 +10,8 @@
    over the frame, out to 10 days; the HRRR wind chill and the GFS freezing rain draw at the stations;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
    every map of every screen, each choice opens its map, and its box finds them; Terminal TV (#tv) steps through its segments
-   with the app's radar on its stage, a warning takes its screen, and broadcast mode leaves out the cameras; and nothing throws a
-   script error anywhere.
+   with the app's radar on its stage, a warning takes its screen, and broadcast mode leaves out the cameras; Radar Pro draws the
+   radar's own data, steps up a beam and reads the radar where the map is tapped; and nothing throws a script error anywhere.
 
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
@@ -649,6 +649,34 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const rd = await page.evaluate(() => TVM._rundown().map(s => s.id));
     if (rd.indexOf('cams') < 0 && rd.indexOf('radar') >= 0) ok('Terminal TV broadcast mode leaves out the cameras', rd.join(', ')); else fail('Terminal TV broadcast mode leaves out the cameras', rd.join(', '));
   } catch (e) { fail('Terminal TV', String(e.message || e).slice(0, 160)); }
+
+  /* v3.144.0. Radar Pro: on Site radar it draws the radar's own data (NOAA Level II on AWS) with its title and key, the beam
+     buttons step up a beam, and a tap on the map reads the measurements there with the beam's height. */
+  try {
+    await page.goto('about:blank'); await page.goto(link('radar'), { waitUntil: 'domcontentloaded' });
+    const drawn = () => page.waitForFunction(() => { const st = document.querySelector('#hrMap-radar .hr-stage'); if (!st || st.classList.contains('is-loading')) return false;
+      if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 140); return st.querySelectorAll('svg.regmap-svg').length >= 2 && st.querySelector('.hr-layers') && st.querySelector('.hr-layers').children.length > 0; }, null, { timeout: 120000 }).then(h => h.jsonValue());
+    let r = await drawn();
+    if (isDown(r)) notLoaded('Radar Pro draws', r, 'The radar imagery');
+    else {
+      await page.evaluate(() => { const b = document.querySelector('#hrMap-radar [data-pro]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); });
+      await page.waitForTimeout(400); r = await drawn();
+      const got = await page.evaluate(() => { const st = document.querySelector('#hrMap-radar .hr-stage'), t = [...st.querySelectorAll('svg.regmap-svg text')].map(x => x.textContent).find(x => /^Radar/.test(x)), v = st.querySelector('.hr-beam-v');
+        return { title: t || '', canvas: !!st.querySelector('.hr-layers canvas, .hr-layers span'), beam: v ? v.textContent : '', angles: document.querySelectorAll('#hrMap-radar [data-tilt]').length, key: !!st.querySelector('img.hr-legend') }; });
+      if (isDown(r)) notLoaded('Radar Pro draws', r, 'NOAA\'s Level II archive');
+      else if (/^Radar Pro: reflectivity, 0\.5/.test(got.title) && got.canvas && got.key && got.angles >= 5 && /0\.5/.test(got.beam)) ok('Radar Pro draws the radar\'s own data', got.title + ', ' + got.angles + ' beam angles');
+      else fail('Radar Pro draws the radar\'s own data', JSON.stringify(got));
+      await page.click('#hrMap-radar [data-tilt-step="1"]'); await page.waitForTimeout(400); await drawn();
+      const up = await page.evaluate(() => { const v = document.querySelector('#hrMap-radar .hr-beam-v'), t = [...document.querySelectorAll('#hrMap-radar svg.regmap-svg text')].map(x => x.textContent).find(x => /^Radar/.test(x)); return [v ? v.textContent : '', t || '']; });
+      if (up[0] !== got.beam && up[1].indexOf(up[0].replace('°', '')) >= 0) ok('Radar Pro steps up a beam', got.beam + ' to ' + up[0]); else fail('Radar Pro steps up a beam', JSON.stringify(up));
+      const box = await page.locator('#hrMap-radar .hr-stage').boundingBox();
+      await page.mouse.click(box.x + box.width * 0.38, box.y + box.height * 0.62);
+      const pop = await page.waitForFunction(() => { const m = document.querySelector('#hrMap-radar .map-pop'); return m && !/Reading the radar/.test(m.textContent) ? m.textContent : false; }, null, { timeout: 30000 }).then(h => h.jsonValue()).catch(() => null);
+      if (pop && /Beam centre/.test(pop) && /Reflectivity/.test(pop) && /mi [NESW]+ of K/.test(pop)) ok('Radar Pro: a tap reads the radar there', pop.replace(/\s+/g, ' ').match(/[\d.]+° beam, [^S]+/)[0].trim());
+      else fail('Radar Pro: a tap reads the radar there', String(pop).slice(0, 160));
+      await page.evaluate(() => { try { localStorage.setItem('hr_pro', '0'); } catch (e) { /* nothing kept */ } });
+    }
+  } catch (e) { fail('Radar Pro', String(e.message || e).slice(0, 160)); }
 
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();

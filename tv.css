@@ -58,7 +58,7 @@
 .tv-stage #regMapCard > :not(.regmap-wrap), .tv-stage .regmap-wrap > :not(#regMapStage) { display: none !important; }
 .tv-stage #hrMap-radar > :not(.hr-stage) { display: none !important; }
 .tv-stage .regmap-stage { border-radius: 10px; overflow: hidden; }
-.tv-stage .regmap-zoom, .tv-stage .hr-zoom, .tv-stage .map-pop, .tv-stage .regmap-save, .tv-stage .regmap-range, .tv-stage .hr-home { display: none !important; }
+.tv-stage .regmap-zoom, .tv-stage .hr-zoom, .tv-stage .hr-beam, .tv-stage .map-pop, .tv-stage .regmap-save, .tv-stage .regmap-range, .tv-stage .hr-home { display: none !important; }
 .tv-stage .regmap-stage, .tv-stage .regmap-stage * { pointer-events: none; }
 .tv-park { display: none; }
 

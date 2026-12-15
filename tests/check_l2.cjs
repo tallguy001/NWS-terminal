@@ -1,0 +1,57 @@
+'use strict';
+/* Radar Pro's Level II reader (L2 in app.js), run in Node on the front of a real volume scan (KMKX, 15 December 2026, 20:02 UTC:
+   its first 768 KB, which hold the radar's settings and the whole 0.5 degree beam), with the bytes served from that file the way
+   S3 serves ranges. No network. The values it reads are checked against MetPy's for the same file (40 points: reflectivity, CC
+   and ZDR from the surveillance cut, velocity from the Doppler cut, some of them below threshold). Added with Radar Pro in
+   v3.144.0, when the reader was first checked against MetPy by hand.
+
+     node tests/check_l2.cjs [site folder]   -> exit 0 when all pass, 1 otherwise */
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const root = path.resolve(process.argv[2] || path.join(__dirname, '..'));
+const FIX = path.join(__dirname, 'l2-KMKX20261215_200234-front.ar2v'), WANT = JSON.parse(fs.readFileSync(path.join(__dirname, 'l2-KMKX20261215_200234-expected.json'), 'utf8'));
+const results = [];
+const check = async (name, fn) => { try { const note = await fn(); results.push([true, name, note || '']); } catch (e) { results.push([false, name, String(e.message || e).split('\n')[0].slice(0, 300)]); } };
+const must = (ok, why) => { if (!ok) throw new Error(why); };
+const slice = (src, start) => { const i = src.indexOf(start); if (i < 0) throw new Error('app.js has no ' + start); const j = src.indexOf('\n})();', i); return src.slice(i, j + 6); };
+
+(async () => {
+  const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), buf = fs.readFileSync(FIX);
+  const ctx = { console, Uint8Array, Uint16Array, Int16Array, DataView, ArrayBuffer, Math, Promise, Error, isFinite, NaN, Infinity, String, Object, Array, Date, served: 0 };
+  ctx.netFetch = (url, o) => {   // S3, as the reader sees it: a range of the file, or the whole of it
+    const m = /bytes=(\d+)-(\d+)/.exec((o && o.headers && o.headers.Range) || ''), a = m ? +m[1] : 0, b = m ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
+    ctx.served += b - a + 1; const part = buf.subarray(a, b + 1);
+    return Promise.resolve({ ok: true, status: m ? 206 : 200, headers: { get: (h) => h === 'Content-Range' ? 'bytes ' + a + '-' + b + '/' + buf.length : null }, arrayBuffer: () => Promise.resolve(part.buffer.slice(part.byteOffset, part.byteOffset + part.length)) });
+  };
+  vm.createContext(ctx);
+  await check('the reader is in app.js and runs', () => { vm.runInContext(slice(app, 'var BZ2 = (function () {') + '\n' + slice(app, 'var L2 = (function () {') + '\nthis.L2 = L2;', ctx); must(typeof ctx.L2.read === 'function', 'no L2.read'); });
+  let vol;
+  await check('the volume\'s settings: beam angles, scan pattern and the radar\'s place', async () => {
+    vol = await ctx.L2.read('kmkx', { angle: 0, moments: null });
+    must(String(vol.angles) === String(WANT.angles), 'angles ' + vol.angles.join(' ') + ', MetPy\'s VCP 35 has ' + WANT.angles.join(' '));
+    must(vol.vcp === WANT.vcp, 'VCP ' + vol.vcp);
+    must(Math.abs(vol.lat - 42.968) < 0.01 && Math.abs(vol.lon + 88.551) < 0.01, 'the radar is at ' + vol.lat + ', ' + vol.lon);
+    return 'VCP ' + vol.vcp + ', ' + vol.angles.length + ' angles';
+  });
+  await check('the lowest beam: every measurement, every radial, from the right cut', () => {
+    const M = vol.cut.mom; ['REF', 'VEL', 'ZDR', 'RHO'].forEach((m) => must(M[m] && M[m].rads.length === 720, m + ': ' + (M[m] ? M[m].rads.length : 'none') + ' radials'));
+    must(M.REF.n === 1832 && M.VEL.n === 1192, 'gates: REF ' + M.REF.n + ', VEL ' + M.VEL.n);
+    return '720 radials each; REF to ' + Math.round((M.REF.r0 + M.REF.n * M.REF.dr) / 1000) + ' km';
+  });
+  await check('its values agree with MetPy\'s', () => {
+    const M = vol.cut.mom, bad = [];
+    WANT.points.forEach((q) => { const v = ctx.L2.at(M[q[0]], q[1], q[2]); if (!((v === null && q[3] === null) || (v !== null && q[3] !== null && Math.abs(v - q[3]) < 0.01))) bad.push(q[0] + ' ' + q[1] + ' m ' + q[2] + '°: ' + v + ', MetPy ' + q[3]); });
+    must(!bad.length, bad.length + ' differ: ' + bad.slice(0, 3).join('; '));
+    return WANT.points.length + ' points';
+  });
+  await check('a frame that needs one beam reads only the front of the file', async () => {
+    for (const k in ctx.L2._mem) delete ctx.L2._mem[k]; ctx.served = 0;
+    const v = await ctx.L2.read('kmkx-again', { angle: 0, moments: ['REF'] });
+    must(v.cut && v.cut.mom.REF && v.cut.mom.REF.rads.length === 720, 'the beam is not whole');
+    must(ctx.served < buf.length * 0.8, 'read ' + ctx.served + ' bytes of the ' + buf.length + ' in the fixture');
+    return Math.round(ctx.served / 1024) + ' KB read';
+  });
+  results.forEach((r) => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
+  const bad = results.filter((r) => !r[0]).length;
+  console.log(bad ? 'l2: ' + bad + ' of ' + results.length + ' failed' : 'l2: all ' + results.length + ' pass');
+  process.exit(bad ? 1 : 0);
+})();

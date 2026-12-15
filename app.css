@@ -3613,3 +3613,14 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 /* v3.142.0: Terminal TV (#tv) takes the whole screen; its own styles are in tv.css, fetched with tv.js */
 html.tvmode body { background: #050B16; overflow: hidden; }
 html.tvmode .app, html.tvmode #chatFab, html.tvmode #chatPanel { display: none !important; }
+
+/* v3.144.0: Radar Pro's beam angle control, under the zoom buttons */
+.hr-beam { position: absolute; right: 10px; z-index: 5; display: flex; flex-direction: column; align-items: stretch; width: 46px; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--border-strong); background: rgba(14, 18, 27, .94); box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+.hr-beam button { height: 40px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-1); cursor: pointer; }
+.hr-beam button:hover:not(:disabled) { background: var(--bg-overlay); color: var(--ac-hi); }
+.hr-beam button:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+.hr-beam button:disabled { color: var(--text-4); cursor: default; }
+.hr-beam svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.hr-beam-v { text-align: center; font: 600 13px/1 var(--font-ui); color: var(--ac-hi); padding: 6px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .hr-beam { right: 6px; width: 42px; } }
+@media print { .hr-beam { display: none; } }

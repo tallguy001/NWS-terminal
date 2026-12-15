@@ -63,6 +63,7 @@ case "$MODE" in
   quick)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     step "Live cameras: matching and the stream checks (no network)" node "$ROOT/tests/check_livecams.cjs" "$SITE"
+    step "Radar Pro: the Level II reader against MetPy (no network)" node "$ROOT/tests/check_l2.cjs" "$SITE"
     serve "$SITE"
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
@@ -71,6 +72,7 @@ case "$MODE" in
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     step "Live cameras: matching and the stream checks (no network)" node "$ROOT/tests/check_livecams.cjs" "$SITE"
+    step "Radar Pro: the Level II reader against MetPy (no network)" node "$ROOT/tests/check_l2.cjs" "$SITE"
     serve "$SITE"
     step "Map frames, desktop width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, tablet width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 760 --json "$OUT/frames-760.json"

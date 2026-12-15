@@ -7413,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.143.0';
+var APP_VERSION = '3.144.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16190,6 +16190,117 @@ var NX3 = (function () {
   return { parse: parse, GATE_KM: GATE_KM };
 })();
 
+/* ════ NEXRAD Level II, read in the browser (v3.144.0, Radar Pro) ════
+   The radar's own data, as NOAA puts it on AWS (unidata-nexrad-level2: one file per volume scan, every beam angle and every
+   measurement at full resolution). A file is a 24-byte header, then records, each a 4-byte length and a bzip2 block (BZ2 above)
+   holding messages: the first record the radar's settings, among them message 5, the volume's list of beam angles; the rest
+   message 31, one per radial. Records come in the order the radar scanned, lowest beam first, so a frame that needs only a low
+   beam reads only the front of the file: bytes are asked for in ranges (S3 allows it, CORS included) and reading stops once
+   that beam is whole. Checked against MetPy on two radars (23,000 values, none differing by more than 0.0005).
+   read(url, want): want.angle is the index of a beam angle in the volume's list (0 = lowest), want.moments the measurements to
+   keep ('REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI', 'CFP'; all when left out). Resolves to
+   { url, lat, lon, hm, vcp, t, angles: [degrees], cut: { el, t, mom: { REF: { r0, dr, sc, of, n, rads: [{ az, w, v }] } } } }. */
+var L2 = (function () {
+  var NAMES = { REF: 1, VEL: 1, 'SW ': 1, ZDR: 1, PHI: 1, RHO: 1, CFP: 1 };
+  var mem = {}, order = [], KEEP = 3, STEP = 262144;   // the bytes of the last few files read, so another beam of the same volume costs nothing more
+  function str(b, o, n) { var s = ''; for (var i = 0; i < n; i++) s += String.fromCharCode(b[o + i]); return s; }
+  function grab(url, from, to) {   // bytes from..to of the file; resolves to { u8, total }
+    return netFetch(url, { headers: { Range: 'bytes=' + from + '-' + to } }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      var cr = r.headers.get('Content-Range'), total = cr ? +cr.split('/')[1] : NaN;
+      return r.arrayBuffer().then(function (a) { var u8 = new Uint8Array(a); return { u8: u8, total: isFinite(total) ? total : (r.status === 200 ? u8.length : NaN), whole: r.status === 200 }; });
+    });
+  }
+  function file(url) {   // a growing copy of the file's front
+    var f = mem[url]; if (f) { order.splice(order.indexOf(url), 1); order.push(url); return f; }
+    f = mem[url] = { url: url, u8: new Uint8Array(0), total: NaN, p: null };
+    order.push(url); while (order.length > KEEP) delete mem[order.shift()];
+    return f;
+  }
+  function more(f, need) {   // at least `need` bytes in hand, or the whole file
+    if (f.u8.length >= need || f.u8.length === f.total) return Promise.resolve(f);
+    if (f.p) return f.p.then(function () { return more(f, need); });
+    var from = f.u8.length, to = Math.max(need, from + Math.max(STEP, from >> 1)) - 1;   // asks for half again what it has, so a deep beam is few requests and little is fetched past it
+    if (isFinite(f.total)) to = Math.min(to, f.total - 1);
+    f.p = grab(f.url, from, to).then(function (g) {
+      var u = g.whole ? g.u8 : (function () { var x = new Uint8Array(from + g.u8.length); x.set(f.u8, 0); x.set(g.u8, from); return x; })();
+      f.u8 = u; f.total = g.whole ? u.length : g.total; f.p = null; return f;
+    }, function (e) { f.p = null; throw e; });
+    return f.p.then(function () { return more(f, need); });
+  }
+  function vcpAngles(b, pos) {   // message 5: the volume's beam angles, in scan order, each listed once (a split cut is one angle)
+    var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), h = pos + 28, n = dv.getUint16(h + 6), out = [];
+    for (var i = 0; i < n && i < 32; i++) { var a = dv.getUint16(h + 22 + i * 46) * 180 / 32768, r = Math.round(a * 10) / 10; if (r > 0 - 1 && r < 30 && (!out.length || out[out.length - 1] !== r) && out.indexOf(r) < 0) out.push(r); }
+    return out;
+  }
+  function read(url, want) {
+    want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: url, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null }, seen = [], cutOf = {};
+    var off = 24, done = false;
+    function radial(b, dv, pos) {
+      var h = pos + 28, ms = dv.getUint32(h + 4), jd = dv.getUint16(h + 8), az = dv.getFloat32(h + 12), res = b[h + 20], eNum = b[h + 22], el = dv.getFloat32(h + 24), nb = dv.getUint16(h + 30), t = (jd - 1) * 864e5 + ms;
+      if (V.t == null) V.t = t;
+      var ang = Math.round(el * 10) / 10; if (seen.indexOf(ang) < 0 && !seen.some(function (a) { return Math.abs(a - ang) < 0.25; })) seen.push(ang);
+      var list = V.angles.length ? V.angles : seen, idx = 0;
+      for (var i = 1; i < list.length; i++) if (Math.abs(list[i] - el) < Math.abs(list[idx] - el)) idx = i;
+      if (want.angle != null && V.cut && (idx > want.angle || (wantM && wantM.every(function (m) { return cutOf[m] != null; }) && !Object.keys(cutOf).some(function (m) { return cutOf[m] === eNum; })))) { done = true; return; }   // past the beam asked for (or every measurement wanted is in hand): the rest of the file is not needed
+      if (want.angle != null && idx !== want.angle) return;
+      for (var k = 0; k < nb && k < 10; k++) {
+        var p = dv.getUint32(h + 32 + k * 4); if (!p) continue; var d = h + p, typ = b[d], name = str(b, d + 1, 3);
+        if (typ === 0x52 && name === 'VOL') { V.lat = dv.getFloat32(d + 8); V.lon = dv.getFloat32(d + 12); V.hm = dv.getInt16(d + 16) + dv.getUint16(d + 18); V.vcp = dv.getUint16(d + 40); continue; }
+        if (typ !== 0x44 || !NAMES[name]) continue;
+        var m = name.trim(); if (wantM && wantM.indexOf(m) < 0) continue;
+        if (cutOf[m] != null && cutOf[m] !== eNum) continue;   // a later cut at the same angle (SAILS repeats the lowest): the first is kept
+        if (!V.cut) V.cut = { el: el, idx: idx, t: t, mom: {} };
+        var cm = V.cut.mom[m];
+        if (!cm) { cutOf[m] = eNum; cm = V.cut.mom[m] = { n: dv.getUint16(d + 8), r0: dv.getUint16(d + 10), dr: dv.getUint16(d + 12), sc: dv.getFloat32(d + 20), of: dv.getFloat32(d + 24), ws: b[d + 19], t: t, rads: [] }; }
+        var ng = dv.getUint16(d + 8), v;
+        if (b[d + 19] === 16) { v = new Uint16Array(ng); for (var g = 0; g < ng; g++) v[g] = dv.getUint16(d + 28 + g * 2); } else v = b.slice(d + 28, d + 28 + ng);
+        cm.rads.push({ az: az, w: res === 1 ? 0.5 : 1, v: v });
+      }
+    }
+    function record(b) {
+      var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), pos = 0;
+      while (pos + 28 <= b.length && !done) {
+        var size = dv.getUint16(pos + 12) * 2, type = b[pos + 15];
+        if (type === 31) { radial(b, dv, pos); pos += 12 + size; }
+        else { if (type === 5 && !V.angles.length) { try { V.angles = vcpAngles(b, pos); } catch (e) { /* the angles then come from the data */ } } pos += 2432; }
+      }
+    }
+    function step() {
+      if (done || (isFinite(f.total) && off >= f.total)) return Promise.resolve();
+      return more(f, off + 4).then(function () {
+        if (off + 4 > f.u8.length) return;
+        var n = Math.abs(new DataView(f.u8.buffer, f.u8.byteOffset).getInt32(off)); if (!n) return;
+        return more(f, off + 4 + n).then(function () {
+          if (off + 4 + n > f.u8.length) return;
+          var rec = f.u8.subarray(off + 4, off + 4 + n); off += 4 + n;
+          record(rec[0] === 0x42 && rec[1] === 0x5A && rec[2] === 0x68 ? BZ2.decode(rec) : rec);
+          return step();
+        });
+      });
+    }
+    return more(f, Math.min(STEP, isFinite(f.total) ? f.total : STEP)).then(function () {
+      if (str(f.u8, 0, 4) !== 'AR2V') throw new Error('not a Level II file');
+      return step();
+    }).then(function () {
+      if (!V.angles.length) V.angles = seen.slice();
+      if (V.cut) Object.keys(V.cut.mom).forEach(function (m) { V.cut.mom[m].rads.sort(function (a, c) { return a.az - c.az; }); });
+      return V;
+    });
+  }
+  /* the value of one measurement at a range (m) and azimuth (degrees): null below threshold, Infinity range folded */
+  function at(M, rM, az) {
+    var R = M.rads, lo = 0, hi = R.length - 1; if (!R.length) return null;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (R[mid].az < az) lo = mid + 1; else hi = mid; }
+    var best = R[lo], prev = R[(lo - 1 + R.length) % R.length], da = function (x) { var d = Math.abs(x.az - az) % 360; return d > 180 ? 360 - d : d; };
+    if (da(prev) < da(best)) best = prev; if (da(best) > best.w) return null;
+    var g = Math.floor((rM - M.r0) / M.dr + 0.5); if (g < 0 || g >= best.v.length) return null;
+    var raw = best.v[g]; return raw === 0 ? null : raw === 1 ? Infinity : (raw - M.of) / M.sc;
+  }
+  return { read: read, at: at, _mem: mem };
+})();
+
+
 var HRMAP = (function () {
   /* The frame, in the units everything below is laid out in: 1000 by 640, and on a narrow screen 620 by 600 as on the
      regional maps (v3.93.0). Until then a phone was given the wide frame squeezed into its width: a map 234 pixels
@@ -16246,7 +16357,7 @@ var HRMAP = (function () {
   function zmax(s) { return isSite(s) ? 380 : s.base === 'meso' ? 900 : 700; }   // v3.141.0: a 1-minute sector runs to 1,000 miles tall over the US
   function clampHalf(s, h) { return Math.max(zmin(s), Math.min(zmax(s), h)); }
   var inst = {}, meta = {};
-  function state(k) { return inst[k] || (inst[k] = { base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && cellLvInit() !== 'off', cellLv: k === 'radar' ? cellLvInit() : 'off', cellD: null, cellsDown: false, warn: lsGet('hr_warn_' + k, '1') === '1' }); }
+  function state(k) { return inst[k] || (inst[k] = { pro: lsGet('hr_pro', '0') === '1', tilt: 0, base: k === 'radar' ? 'radar' : 'ir', overlay: false, view: 'us', half: 380, off: [0, 0], loc: '', seq: 0, frames: [], idx: 0, timer: null, shown: false, site: 0, weak: false, fast: lsGet('hr_fast', '1') === '1', long: lsGet('hr_long', '1') === '1', ltg: lsGet('hr_ltg_' + k, k === 'radar' ? '1' : '0') === '1', ltgDown: false, curLtg: null, live: null, liveErr: '', cells: k === 'radar' && cellLvInit() !== 'off', cellLv: k === 'radar' ? cellLvInit() : 'off', cellD: null, cellsDown: false, warn: lsGet('hr_warn_' + k, '1') === '1' }); }
   function isSite(s) { var b = baseOf(s.base); return !!b[6]; }
   function isL3(s) { return !!baseOf(s.base)[5]; }
   var siteFocus = null;   // v3.136.0: a storm followed from Severe live: the radars nearest it, not the place loaded
@@ -16679,6 +16790,90 @@ var HRMAP = (function () {
     if (code === 56) { x.textAlign = 'left'; x.fillStyle = '#9AD99A'; x.fillText('\u2190 toward the radar', 10, 44); x.fillStyle = '#F29A9A'; x.textAlign = 'right'; x.fillText('away from the radar \u2192', W2 - 10, 44); }
     return (l3LegendCache[code] = cv.toDataURL('image/png'));
   }
+  /* ════ Radar Pro (v3.144.0) ════
+     The radar's own data (L2 above) in place of NOAA's pictures, for four of one radar's products: reflectivity, velocity, CC
+     and ZDR. Every beam angle the radar scans can be shown, not just the lowest, and a tap on the map reads every measurement
+     at that spot, with how high the beam is there. Each scan is drawn here, on this device, into the frame's own projection
+     (l3Layer above), so roads, names, zoom, the loop and Save image work as they do for the pictures. A loop reads only the
+     front of each file, as far as the beam on show. The scans come from NOAA's open archive on AWS, which has a scan about
+     five minutes after the radar finishes it. */
+  var L2B = 'https://unidata-nexrad-level2.s3.amazonaws.com/';
+  var PRO = { site: ['REF', 'L2REF', 'Reflectivity'], vel: ['VEL', 56, 'Velocity'], cc: ['RHO', 161, 'Correlation coefficient'], zdr: ['ZDR', 159, 'Differential reflectivity'] };
+  PAL.L2REF = { f: stops([[-20, '#2B2B3A'], [0, '#4B4B6B'], [5, '#04E9E7'], [10, '#019FF4'], [15, '#0300F4'], [20, '#02FD02'], [25, '#01C501'], [30, '#008E00'], [35, '#FDF802'], [40, '#E5BC00'], [45, '#FD9500'],
+    [50, '#FD0000'], [55, '#D40000'], [60, '#BC0000'], [65, '#F800FD'], [70, '#9854C6'], [75, '#FDFDFD']]), lo: 5, hi: 75, ticks: [10, 20, 30, 40, 50, 60, 70], unit: ' dBZ', fmt: function (v) { return String(v); } };
+  function proOn(s) { return !!(s.pro && PRO[s.base] && isSite(s)); }
+  function proAngle(s) { var a = s.proAngles && s.proAngles[s.tilt || 0]; return a != null ? a : (s.tilt ? null : 0.5); }
+  function proTitle(s) { var a = proAngle(s); return 'Radar Pro: ' + PRO[s.base][2].toLowerCase() + (a != null ? ', ' + a.toFixed(1) + '° beam' : ''); }
+  function l2Times(id) {   // the volume scans in the archive for the last three hours, oldest first
+    var ID = id.toUpperCase(), key = 'l2_' + ID, m = meta[key]; if (m && Date.now() - m.at < TTL) return Promise.resolve(m.v);
+    var now = Date.now(), from = now - 3 * 36e5, two = function (n) { return String(n).padStart(2, '0'); };
+    var day = function (ms) { var d = new Date(ms); return d.getUTCFullYear() + '/' + two(d.getUTCMonth() + 1) + '/' + two(d.getUTCDate()); };
+    var list = function (ms, after) {
+      var pre = day(ms) + '/' + ID + '/';
+      return netFetch(L2B + '?list-type=2&prefix=' + pre + (after ? '&start-after=' + pre + ID + after : '')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (x) {
+        var out = [], re = /<Key>(\d{4}\/\d\d\/\d\d\/[A-Z0-9]{4}\/[A-Z0-9]{4}(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)_V\d\d)<\/Key>/g, q;
+        while ((q = re.exec(x))) out.push({ url: L2B + q[1], t: Date.UTC(+q[2], +q[3] - 1, +q[4], +q[5], +q[6], +q[7]) });
+        return out;
+      });
+    };
+    var d0 = new Date(from), after = d0.getUTCFullYear() + two(d0.getUTCMonth() + 1) + two(d0.getUTCDate()) + '_' + two(d0.getUTCHours());
+    var jobs = [list(now, day(from) === day(now) ? after : '')]; if (day(from) !== day(now)) jobs.unshift(list(from, after));
+    return Promise.all(jobs).then(function (a) {
+      var v = [].concat.apply([], a).filter(function (x) { return x.t >= from; }).sort(function (a2, b2) { return a2.t - b2.t; });
+      if (!v.length) throw new Error('no recent scans from ' + ID + ' in NOAA’s archive');
+      meta[key] = { at: Date.now(), v: v }; return v;
+    });
+  }
+  function l2Layer(s, V, f, size, crisp) {   // one volume's beam drawn into the frame; null when nothing shows
+    var P = PRO[s.base]; if (!P) return Promise.resolve(null);
+    return L2.read(f.l2, { angle: s.tilt || 0, moments: crisp ? null : [P[0]] }).then(function (vol) {
+      if (vol.angles.length && String(vol.angles) !== String(s.proAngles)) {   // the volume's own list of angles: the buttons follow it
+        s.proAngles = vol.angles; if ((s.tilt || 0) > vol.angles.length - 1) s.tilt = vol.angles.length - 1;
+        setTimeout(function () { var el = document.getElementById('hrMap-radar'), bv = el && el.querySelector('.hr-beam-v'), up = el && el.querySelector('[data-tilt-step="1"]'); bar('radar');
+          if (bv) bv.textContent = proAngle(s).toFixed(1) + '\u00B0'; if (up) up.disabled = (s.tilt || 0) >= s.proAngles.length - 1; }, 0);
+      }
+      var M = vol.cut && vol.cut.mom[P[0]]; if (!M) return null;
+      var site = siteOf(s), lut = [], thr = s.weak ? -30 : 10;
+      for (var i = 0; i < 256; i++) { var v = i === 0 ? NaN : i === 1 ? Infinity : (i - M.of) / M.sc; if (P[0] === 'VEL' && isFinite(v)) v *= 1.943844; if (P[0] === 'REF' && v < thr) v = NaN; lut.push(v); }
+      var nb = 0; M.rads.forEach(function (r) { if (r.v.length > nb) nb = r.v.length; });
+      return l3Layer(V, { code: P[1], lat: vol.lat != null ? vol.lat : site.lat, lon: vol.lon != null ? vol.lon : site.lon, first: M.r0 / M.dr, gate: M.dr / 1000, nb: nb, lut: lut,
+        rads: M.rads.map(function (r) { return { a0: r.az - r.w / 2, a1: r.az + r.w / 2, v: r.v }; }) }, size);
+    });
+  }
+  function proNote(s) {
+    return ' Radar Pro: the radar’s own data (NOAA Level II), drawn on this device; the beam angle buttons step up through the storm. Tap the map for every measurement at that spot and how high the beam is there.' +
+      ' The archive has each scan about five minutes after the radar finishes it.';
+  }
+  /* a tap: every measurement at that spot, on the beam on show, and the beam's height there (the standard 4/3-Earth beam path) */
+  function proTap(k, cx, cy) {
+    var s = state(k), el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'), svg = stage && stage.querySelector('svg.regmap-svg'), f = s.frames[s.idx], V = s.V;
+    if (!svg || !V || !f || !f.l2 || s.fut) return;
+    var r = svg.getBoundingClientRect(), X = (cx - r.left) / r.width * W, Y = (cy - r.top) / r.height * H, dx = X - W / 2, dy = Y - H / 2;
+    var ll = invAlbers(V.cx + (V.ca * dx + V.sa * dy) * V.mpp, V.cy + (V.sa * dx - V.ca * dy) * V.mpp), lon = ll[0], lat = ll[1];
+    var tmp = document.createElement('div'); tmp.innerHTML = '<p>Reading the radar at this spot…</p>'; MAPPOP.open(stage, tmp, cx, cy);
+    var my = s.seq;
+    L2.read(f.l2, { angle: s.tilt || 0 }).then(function (vol) {
+      if (my !== s.seq) return;
+      var la0 = vol.lat, lo0 = vol.lon, KM = 111.195, x = (lon - lo0) * KM * Math.cos(la0 * D2R), y = (lat - la0) * KM, rk = Math.sqrt(x * x + y * y), az = (Math.atan2(x, y) / D2R + 360) % 360;
+      var mom = (vol.cut && vol.cut.mom) || {}, get = function (m) { return mom[m] ? L2.at(mom[m], rk * 1000, az) : undefined; }, rows = [];
+      var fmt = function (m, v) {
+        if (v === undefined) return null; if (v === null) return 'no echo'; if (v === Infinity) return 'range folded';
+        if (m === 'REF') return v.toFixed(1) + ' dBZ';
+        if (m === 'VEL') return Math.round(Math.abs(v) * 2.23694) + ' mph ' + (v < 0 ? 'toward' : 'away from') + ' the radar (' + Math.round(Math.abs(v) * 1.943844) + ' kt)';
+        if (m === 'ZDR') return (v > 0 ? '+' : '') + v.toFixed(1) + ' dB'; if (m === 'RHO') return v.toFixed(3); if (m === 'SW') return Math.round(v * 2.23694) + ' mph'; return String(v);
+      };
+      [['REF', 'Reflectivity'], ['VEL', 'Velocity'], ['RHO', 'Correlation coefficient'], ['ZDR', 'Differential reflectivity'], ['SW', 'Spectrum width']].forEach(function (q) { var t = fmt(q[0], get(q[0])); if (t) rows.push([q[1], t]); });
+      var ke = 4 / 3 * 6371, el0 = (vol.cut ? vol.cut.el : proAngle(s) || 0.5) * D2R, hk = Math.sqrt(rk * rk + ke * ke + 2 * rk * ke * Math.sin(el0)) - ke, ft = function (km) { return Math.round(km * 3280.84 / 100) * 100; };
+      rows.push(['Beam centre', ft(hk).toLocaleString('en-US') + ' ft above the radar, ' + ft(hk + (vol.hm || 0) / 1000).toLocaleString('en-US') + ' ft above sea level']);
+      rows.push(['Beam width there', 'about ' + ft(rk * 0.95 * D2R).toLocaleString('en-US') + ' ft']);
+      var mi = rk / 1.609344, where = typeof cellWhere === 'function' ? cellWhere({ lat: lat, lon: lon }, s) : '';
+      var head = '<p><b>' + esc((proAngle(s) != null ? proAngle(s).toFixed(1) + '° beam, ' : '') + (mi < 10 ? mi.toFixed(1) : Math.round(mi)) + ' mi ' + CDIR[Math.round(az / 22.5) % 16] + ' of ' + siteOf(s).id.toUpperCase()) + '</b>' +
+        (where ? '<br>' + esc(where) : '') + '<br>Scan of ' + esc(clock(vol.cut ? vol.cut.t : f.at)) + '</p>';
+      var out = document.createElement('div');
+      out.innerHTML = head + (rk > 470 ? '<p>This spot is beyond the radar’s reach.</p>' : '<dl class="regmap-kv">' + rows.map(function (q) { return '<dt>' + esc(q[0]) + '</dt><dd>' + esc(q[1]) + '</dd>'; }).join('') + '</dl>');
+      if (stage.isConnected) MAPPOP.open(stage, out, cx, cy);
+    }).catch(function (e) { var o = document.createElement('div'); o.innerHTML = '<p>The radar data did not load (' + esc((e && e.message) || 'network error') + ').</p>'; if (stage.isConnected) MAPPOP.open(stage, o, cx, cy); });
+  }
   function legendUrl(id, lay) { return px(SITE + id + '/ows?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&width=500&height=30&layer=' + id + '_' + lay); }
   /* ---- newest available times ---- */
   function getJson(url) { return netFetch(px(url), { headers: { Accept: 'application/json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
@@ -16728,6 +16923,7 @@ var HRMAP = (function () {
   function frameTimes(s) {
     var b = baseOf(s.base), rad = function (t) { return { sat: null, rad: t, at: t }; };
     s.own = false;
+    if (proOn(s)) return l2Times(siteOf(s).id).then(function (v) { return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, l2: x.url, at: x.t }; }); });   // v3.144.0
     if (isL3(s)) return l3Times(siteOf(s).id, b[5]).then(function (v) { return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, key: x.key, at: x.t }; }); });
     if (isSite(s)) return siteTimes(siteOf(s).id, b[4]).then(function (v) { return scansFor(s, v, function (t) { return t; }).map(function (t) { return { sat: null, rad: null, site: t, at: t }; }); });
     if (s.base === 'radar') {
@@ -16847,6 +17043,9 @@ var HRMAP = (function () {
       else if (b.hasAttribute('data-g')) { s.long = !s.long; lsSet('hr_long', s.long ? '1' : '0'); show(k); }
       else if (b.hasAttribute('data-v')) { var nv = b.getAttribute('data-v'); if (nv === 'us') s.view = 'us'; else { s.view = 'loc'; s.half = HALF[nv]; } s.off = [0, 0]; show(k, true); }
       else if (b.hasAttribute('data-z')) { var z = b.getAttribute('data-z'); if (z === 'home') { s.off = [0, 0]; show(k, true); } else zoomStep(k, z === 'in' ? 1 : -1); }
+      else if (b.hasAttribute('data-pro')) { s.pro = !proOn(s); lsSet('hr_pro', s.pro ? '1' : '0'); show(k); }   // v3.144.0
+      else if (b.hasAttribute('data-tilt')) { s.tilt = +b.getAttribute('data-tilt'); show(k, true); }
+      else if (b.hasAttribute('data-tilt-step')) { var nA = (s.proAngles || [0.5]).length; s.tilt = Math.max(0, Math.min(nA - 1, (s.tilt || 0) + +b.getAttribute('data-tilt-step'))); show(k, true); }
       else if (b.hasAttribute('data-play')) { if (s.timer || s.loading) stop(k, true); else play(k); }
       else if (b.hasAttribute('data-refresh')) { meta = {}; liveBox = null; CELLS.at = 0; show(k); }
       else if (b.hasAttribute('data-save')) saveImage(k);
@@ -16862,7 +17061,10 @@ var HRMAP = (function () {
     };
     el.addEventListener('click', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g) { cellPop(g, e.clientX, e.clientY); return; }
       var wp = e.target.closest ? e.target.closest('.hr-wpoly') : null, stage = el.querySelector('.hr-stage');   // v3.137.0: a warning's details
-      if (wp && stage) { var w = warnBy(wp.getAttribute('data-wk')); if (!w) return; var tmp = document.createElement('div'); tmp.innerHTML = warnText(w); var cx = e.clientX, cy = e.clientY; setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0); } });
+      if (wp && stage) { var w = warnBy(wp.getAttribute('data-wk')); if (!w) return; var tmp = document.createElement('div'); tmp.innerHTML = warnText(w); var cx = e.clientX, cy = e.clientY; setTimeout(function () { if (stage.isConnected) MAPPOP.open(stage, tmp, cx, cy); }, 0); return; }
+      /* v3.144.0: Radar Pro, a tap on the map itself (not a drag) reads the radar there */
+      if (stage && proOn(state(k)) && stage.contains(e.target) && !(e.target.closest && e.target.closest('button, .map-pop, a')) && !(stage._down && Math.hypot(e.clientX - stage._down[0], e.clientY - stage._down[1]) > 8)) { var px0 = e.clientX, py0 = e.clientY; setTimeout(function () { proTap(k, px0, py0); }, 0); } });
+    el.querySelector('.hr-stage').addEventListener('pointerdown', function (e) { this._down = [e.clientX, e.clientY]; });
     el.addEventListener('keydown', function (e) { var g = e.target.closest ? e.target.closest('.hr-cell') : null; if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); cellPop(g, 0, 0); } });
     el.querySelector('.hr-slider').addEventListener('input', function () { var s = state(k); stop(k, false); futClear(k); s.idx = +this.value; still(k); });
     var fs = el.querySelector('.hr-fut');
@@ -16879,7 +17081,9 @@ var HRMAP = (function () {
   function bar(k) {
     var s = state(k), el = build(k), has = !!(currentLat && currentLon);
     el.querySelector('.hr-bases').innerHTML = BASES.filter(function (b) { return !b[6] || b[0] === 'site'; }).map(function (b) { return chip(b[1], b[0] === s.base || (b[0] === 'site' && isSite(s)), 'data-b="' + b[0] + '"'); }).join('') +
-      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + (s.base === 'meso' ? mesoChips(s) : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+      (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + (s.base === 'meso' ? mesoChips(s) : '') +
+      (isSite(s) && k === 'radar' ? chip('Radar Pro', proOn(s), 'data-pro="1" data-head="Raw data" title="' + esc(PRO[s.base] ? 'The radar\u2019s own data, drawn on this device: every beam angle, and a tap reads every measurement at a spot' : 'Radar Pro has reflectivity, velocity, CC and ZDR; this product comes as NOAA\u2019s picture') + '"' + (PRO[s.base] ? '' : ' disabled')) +
+        (proOn(s) ? (s.proAngles || [0.5]).map(function (a, i) { return chip(a.toFixed(1) + '\u00B0', i === (s.tilt || 0), 'data-tilt="' + i + '"' + (i === 0 ? ' data-head="Beam angle"' : '')); }).join('') : '') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
       (k === 'radar' ? CLV.map(function (v, i) { return chip(v[1], s.cellLv === v[0], 'data-cl="' + v[0] + '"' + (i === 0 ? ' data-head="Storm cells"' : '') + ' title="' + esc(v[2]) + '"'); }).join('') : '') +   // v3.129.0
       chip('Warnings', s.warn, 'data-wn="1" data-head="Overlay" title="Tornado, severe thunderstorm, flash flood, snow squall and extreme wind warnings in force, with where each storm is heading"') +   // v3.137.0
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
@@ -16899,7 +17103,7 @@ var HRMAP = (function () {
     var p0 = toNew(Vo, Vn, 0, 0), p1 = toNew(Vo, Vn, W, 0), p2 = toNew(Vo, Vn, 0, H);
     return 'translate(' + (p0[0] / W * 100).toFixed(4) + '%,' + (p0[1] / H * 100).toFixed(4) + '%) matrix(' + [(p1[0] - p0[0]) / W, (p1[1] - p0[1]) / W, (p2[0] - p0[0]) / H, (p2[1] - p0[1]) / H].map(function (v) { return v.toFixed(6); }).join(',') + ',0,0)';
   }
-  function stageParts(stage) { return Array.prototype.filter.call(stage.children, function (c) { return !/hr-zoom|hr-legend|map-pop|state-load/.test(c.className && c.className.baseVal != null ? c.className.baseVal : c.className || ''); }); }
+  function stageParts(stage) { return Array.prototype.filter.call(stage.children, function (c) { return !/hr-zoom|hr-beam|hr-legend|map-pop|state-load/.test(c.className && c.className.baseVal != null ? c.className.baseVal : c.className || ''); }); }
   function preview(stage, Vo, Vn) {   // at once, before anything is fetched: the whole drawn frame goes where the new one will be
     var t = cssFor(Vo, Vn); stageParts(stage).forEach(function (c) { c.style.transformOrigin = '0 0'; c.style.transform = t; });
   }
@@ -17252,7 +17456,7 @@ var HRMAP = (function () {
     }
     if (one) { var rq = proj(one.lon, one.lat); if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > 80 && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
       '<text x="' + (rq[0] + 8).toFixed(1) + '" y="' + (rq[1] - 6).toFixed(1) + '" style="font:600 10.5px ' + M + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
-    var title = b[2] + (sat && s.overlay ? ' with radar' : '');
+    var title = proOn(s) ? proTitle(s) : b[2] + (sat && s.overlay ? ' with radar' : '');   // v3.144.0
     o.push('<rect x="12" y="12" width="' + Math.round(Math.max(title.length * 11.5 + 36, s.ltg ? 450 : 400)) + '" height="' + (s.ltg ? 80 : 60) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
     o.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(title) + '</text><text class="hr-sub" x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3"></text>' +
            (s.ltg ? '<path d="M' + LTG_BOLT.map(function (q) { return (31 + q[0] * 14).toFixed(1) + ',' + (75 + q[1] * 14).toFixed(1); }).join('L') + 'Z" style="fill:#FFE95C;stroke:rgba(7,11,20,0.92);stroke-width:1"></path><text class="hr-ltg-txt" x="42" y="79" style="font:500 12px ' + M + ';fill:#FFE95C"></text>' : ''));
@@ -17281,9 +17485,14 @@ var HRMAP = (function () {
     var zb = function (z, label, glyph, on) { return '<button type="button" data-z="' + z + '" aria-label="' + label + '" title="' + label + '"' + (on ? '' : ' disabled') + '>' + glyph + '</button>'; };
     var zoom = '<div class="hr-zoom" role="group" aria-label="Zoom">' + zb('in', 'Zoom in', '+', canIn) + zb('out', V.v !== 'us' && !isSite(s) && s.half >= 590 ? 'Zoom out to the national view' : 'Zoom out', '\u2212', canOut) +
       (moved ? zb('home', 'Centre on ' + esc((((document.getElementById('locName') || {}).textContent) || 'the loaded location').split(',')[0]), '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"></circle><circle cx="12" cy="12" r="1.6" style="fill:currentColor"></circle><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"></path></svg>', true) : '') + '</div>';
+    if (proOn(s)) {   // v3.144.0: Radar Pro steps up and down through the beam angles from the map itself
+      var nA = (s.proAngles || [0.5]).length, ti = Math.min(s.tilt || 0, nA - 1), zN = moved ? 3 : 2, zPx = small ? 41 : 45, ang = proAngle(s);
+      zoom += '<div class="hr-beam" role="group" aria-label="Beam angle" style="top:' + (10 + zN * zPx + 12) + 'px"><button type="button" data-tilt-step="1" aria-label="Higher beam" title="Higher beam"' + (ti < nA - 1 ? '' : ' disabled') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg></button>' +
+        '<span class="hr-beam-v">' + (ang != null ? ang.toFixed(1) + '\u00B0' : '') + '</span><button type="button" data-tilt-step="-1" aria-label="Lower beam" title="Lower beam"' + (ti > 0 ? '' : ' disabled') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>';
+    }
     stage.classList.toggle('can-move', V.v !== 'us');
     var carry = kept ? carryOf(k, stage, kept.V) : null; if (!carry) s.carryV = null;   // v3.64.0
-    stage.innerHTML = bg + '<div class="hr-layers"></div>' + o.join('') + zoom + (one ? '<img class="hr-legend"' + (small ? ' style="left:1.935%;bottom:2%;width:40.32%;min-width:0"' : '') + ' alt="Colour key' + (s.base === 'site' ? ', dBZ' : '') + '" src="' + esc(b[5] ? l3Legend(b[5]) : legendUrl(one.id, b[4])) + '">' : '');   // narrow frame: the same 250 units wide and 12 in from the corner as on the wide one, where the style sheet's 180 pixels would be half the map
+    stage.innerHTML = bg + '<div class="hr-layers"></div>' + o.join('') + zoom + (one ? '<img class="hr-legend"' + (small ? ' style="left:1.935%;bottom:2%;width:40.32%;min-width:0"' : '') + ' alt="Colour key' + (s.base === 'site' ? ', dBZ' : '') + '" src="' + esc(proOn(s) ? l3Legend(PRO[s.base][1]) : b[5] ? l3Legend(b[5]) : legendUrl(one.id, b[4])) + '">' : '');   // narrow frame: the same 250 units wide and 12 in from the corner as on the wide one, where the style sheet's 180 pixels would be half the map
     if (carry) stage.insertBefore(carry, stage.querySelector('.hr-layers'));
     stage.classList.remove('is-loading');
   }
@@ -17487,7 +17696,8 @@ var HRMAP = (function () {
     if (f.meso) jobs.push(mesoLayer(V, f, mesoProd(s), size));   // v3.141.0
     else if (f.sat != null) jobs.push(starOf(b) ? starLayer(V, starOf(b), f.sat, size, crisp) : one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
     if (f.rad != null) jobs.push(one('hr-rad' + (f.sat != null ? ' hr-over' : ''), radarUrl(s.V, f.rad, size)));
-    if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
+    if (f.l2) jobs.push(l2Layer(s, V, f, size, crisp).then(function (cv) { return cv || document.createElement('span'); }, function () { return null; }));   // v3.144.0: Radar Pro
+    else if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
     else if (f.site != null) { var id = siteOf(s).id; jobs.push((s.base === 'site' && !s.weak ? lut(id, b[4]) : Promise.resolve(null)).then(function (L) { return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L); } : null); })); }
     var live = s.ltg && f.live && s.live, want = live || (s.ltg && f.ltg != null);
     var clip = ltgClip(s), lj = live ? Promise.resolve(liveLayer(V, s.live, f.live, size, crisp, clip)) : want ? ltgLayer(V, f.ltg, size, crisp, clip).catch(function () { return null; }) : Promise.resolve(null);
@@ -17510,7 +17720,7 @@ var HRMAP = (function () {
       b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : f.meso ? (s.fast ? ', a minute apart.' : ', 2 minutes apart.') + mesoNote(s, f) : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
-      (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k);
+      (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k) + (proOn(s) ? proNote(s) : '');
   }
   function still(k, quiet) {   // one frame at full resolution; quiet when it follows a zoom or a move (v3.64.0)
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-layers'), f = s.frames[s.idx]; if (!box || !f) return;
