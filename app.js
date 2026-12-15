@@ -7413,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.145.0';
+var APP_VERSION = '3.146.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16211,15 +16211,33 @@ var L2 = (function () {
       return r.arrayBuffer().then(function (a) { var u8 = new Uint8Array(a); return { u8: u8, total: isFinite(total) ? total : (r.status === 200 ? u8.length : NaN), whole: r.status === 200 }; });
     });
   }
-  function file(url) {   // a growing copy of the file's front
-    var f = mem[url]; if (f) { order.splice(order.indexOf(url), 1); order.push(url); return f; }
-    f = mem[url] = { url: url, u8: new Uint8Array(0), total: NaN, p: null };
-    order.push(url); while (order.length > KEEP) delete mem[order.shift()];
+  /* v3.146.0: a source is an archive file's URL, or a volume still being scanned, from NOAA's live feed of the radar
+     (unidata-nexrad-level2-chunks): { key: 'KMKX/738', chunks: [urls, in order], end: true once the volume's last piece is up }.
+     The pieces laid end to end are the archive file's bytes (the first holds the volume header and one record, each other one
+     record), so the same reading serves both. */
+  function file(src) {   // a growing copy of the file's front
+    var key = typeof src === 'string' ? src : src.key, f = mem[key];
+    if (f) { order.splice(order.indexOf(key), 1); order.push(key); if (f.chunks && src.chunks.length > f.chunks.length) { f.chunks = src.chunks; f.end = src.end; f.total = NaN; } return f; }
+    f = mem[key] = { url: key, u8: new Uint8Array(0), total: NaN, p: null };
+    if (typeof src !== 'string') { f.chunks = src.chunks; f.end = !!src.end; f.next = 0; }
+    order.push(key); while (order.length > KEEP) delete mem[order.shift()];
     return f;
+  }
+  function piece(f) {   // the live feed: the next piece of the volume, added to what is in hand
+    if (f.next >= f.chunks.length) { if (f.end) f.total = f.u8.length; return Promise.resolve(false); }
+    var i = f.next;
+    return netFetch(f.chunks[i]).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (a) {
+      var b = new Uint8Array(a), x = new Uint8Array(f.u8.length + b.length); x.set(f.u8, 0); x.set(b, f.u8.length); f.u8 = x; f.next = i + 1;
+      if (f.next >= f.chunks.length && f.end) f.total = f.u8.length; return true;
+    });
   }
   function more(f, need) {   // at least `need` bytes in hand, or the whole file
     if (f.u8.length >= need || f.u8.length === f.total) return Promise.resolve(f);
     if (f.p) return f.p.then(function () { return more(f, need); });
+    if (f.chunks) {
+      f.p = piece(f).then(function (got) { f.p = null; return got; }, function (e) { f.p = null; throw e; });
+      return f.p.then(function (got) { return got ? more(f, need) : f; });
+    }
     var from = f.u8.length, to = Math.max(need, from + Math.max(STEP, from >> 1)) - 1;   // asks for half again what it has, so a deep beam is few requests and little is fetched past it
     if (isFinite(f.total)) to = Math.min(to, f.total - 1);
     f.p = grab(f.url, from, to).then(function (g) {
@@ -16234,7 +16252,7 @@ var L2 = (function () {
     return out;
   }
   function read(url, want) {
-    want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: url, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null }, seen = [], cutOf = {};
+    want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: typeof url === 'string' ? url : url.key, live: typeof url !== 'string', complete: false, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null }, seen = [], cutOf = {};
     var off = 24, done = false;
     function radial(b, dv, pos) {
       var h = pos + 28, ms = dv.getUint32(h + 4), jd = dv.getUint16(h + 8), az = dv.getFloat32(h + 12), res = b[h + 20], eNum = b[h + 22], el = dv.getFloat32(h + 24), nb = dv.getUint16(h + 30), t = (jd - 1) * 864e5 + ms;
@@ -16279,10 +16297,12 @@ var L2 = (function () {
         });
       });
     }
-    return more(f, Math.min(STEP, isFinite(f.total) ? f.total : STEP)).then(function () {
+    return more(f, f.chunks ? 4 : Math.min(STEP, isFinite(f.total) ? f.total : STEP)).then(function () {
       if (str(f.u8, 0, 4) !== 'AR2V') throw new Error('not a Level II file');
       return step();
     }).then(function () {
+      V.complete = done || f.u8.length === f.total || (!f.chunks && off >= f.u8.length);   // a live volume still being scanned may not have reached the beam yet
+      V.num = +str(f.u8, 9, 3) || null;
       if (!V.angles.length) V.angles = seen.slice();
       if (V.cut) Object.keys(V.cut.mom).forEach(function (m) { V.cut.mom[m].rads.sort(function (a, c) { return a.az - c.az; }); });
       return V;
@@ -16297,7 +16317,8 @@ var L2 = (function () {
     var g = Math.floor((rM - M.r0) / M.dr + 0.5); if (g < 0 || g >= best.v.length) return null;
     var raw = best.v[g]; return raw === 0 ? null : raw === 1 ? Infinity : (raw - M.of) / M.sc;
   }
-  return { read: read, at: at, _mem: mem };
+  function num(url) { var f = file(url); return more(f, 12).then(function () { return +str(f.u8, 9, 3) || null; }); }   // v3.146.0: the volume number, which names its folder in the live feed
+  return { read: read, at: at, num: num, _mem: mem };
 })();
 
 
@@ -16824,6 +16845,46 @@ var HRMAP = (function () {
       meta[key] = { at: Date.now(), v: v }; return v;
     });
   }
+  /* v3.146.0: the live feed. NOAA posts each volume to unidata-nexrad-level2-chunks piece by piece as the radar scans it, in a
+     folder named by the volume's number (1 to 999, then round again): KMKX/738/20261215-210531-001-S, -002-I, ... -055-E. The
+     archive file of a volume starts with the same number, so the newest archived volume says where to look; the folders after
+     it are the volumes the archive does not have yet, the last of them still being scanned. That one joins the loop once the
+     beam on show is whole in it, usually a minute or two after the radar began the volume. */
+  var L2C = 'https://unidata-nexrad-level2-chunks.s3.amazonaws.com/', liveN = {};
+  function nextNum(n) { return n >= 999 ? 1 : n + 1; }
+  function chunkVol(ID, n) {   // one folder of the live feed: its pieces in order, and the volume's start time; null when empty
+    return netFetch(L2C + '?list-type=2&prefix=' + ID + '/' + n + '/').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (x) {
+      var keys = [], re = /<Key>([A-Z0-9]{4}\/\d+\/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-(\d{3})-([SIE]))<\/Key>/g, q, t = null, end = false;
+      while ((q = re.exec(x))) { keys.push([+q[8], L2C + q[1]]); if (t == null) t = Date.UTC(+q[2], +q[3] - 1, +q[4], +q[5], +q[6], +q[7]); if (q[9] === 'E') end = true; }
+      if (!keys.length) return null;
+      keys.sort(function (a, b) { return a[0] - b[0]; });
+      return { t: t, src: { key: ID + '/' + n + '@' + t, chunks: keys.map(function (k) { return k[1]; }), end: end }, n: n };
+    });
+  }
+  function l2Live(id, arch) {   // the volumes newer than the archive's newest, oldest first; kept half a minute, so a beam step or a zoom asks again for nothing
+    var ID = id.toUpperCase(), last = arch[arch.length - 1], c = meta['l2live_' + ID];
+    if (c && Date.now() - c.at < 30000 && c.last === last.t) return c.p;
+    var p = l2LiveWalk(ID, last); meta['l2live_' + ID] = { at: Date.now(), last: last.t, p: p };
+    p.then(function (v) { if (!v.length) delete meta['l2live_' + ID]; });   // nothing found: the next look tries afresh
+    return p;
+  }
+  function l2LiveWalk(ID, last) {
+    var m = liveN[ID];
+    var start = m && Date.now() - m.at < 30 * 60000 ? Promise.resolve(m.n) : L2.num(last.url);
+    return start.then(function (n0) {
+      if (!n0) return [];
+      var out = [], n = m && m.n === n0 ? n0 : nextNum(n0), tries = 0;
+      if (m && m.n === n0) { var back = n0; for (var b = 0; b < 3; b++) back = back <= 1 ? 999 : back - 1; n = back; }   // from a known folder: the few before it too, which the archive may still lack
+      var walk = function () {   // folder by folder until an empty one
+        return chunkVol(ID, n).then(function (v) {
+          if (v && v.t > last.t + 60000) { out.push(v); liveN[ID] = { n: n, at: Date.now() }; }
+          if ((tries < 4 || (v && v.t > last.t - 2 * 36e5)) && ++tries < 9) { n = nextNum(n); return walk(); }   // a folder left from 999 volumes ago is old: it ends the walk
+          return out;
+        });
+      };
+      return walk();
+    }).catch(function () { return []; });   // without the live feed the archive is still there
+  }
   function l2Layer(s, V, f, size, crisp) {   // one volume's beam drawn into the frame; null when nothing shows
     var P = PRO[s.base]; if (!P) return Promise.resolve(null);
     return L2.read(f.l2, { angle: s.tilt || 0, moments: crisp ? null : [P[0]] }).then(function (vol) {
@@ -16841,9 +16902,11 @@ var HRMAP = (function () {
     });
   }
   function proNote(s) {
+    var f = s.frames[s.idx], live = f && f.l2live, mins = f ? Math.max(0, Math.round((Date.now() - f.at) / 60000)) : 0;
     return ' Radar Pro: the radar’s own data (NOAA Level II), drawn on this device; the beam angle buttons step up through the storm. Tap the map for every measurement at that spot and how high the beam is there.' +
-      ' The archive has each scan about five minutes after the radar finishes it.';
+      (live ? ' This frame is from the radar’s live feed: the volume it began ' + mins + ' min ago, read piece by piece as the radar scanned it.' : ' The newest frames come from the radar’s live feed, within a minute or two of the scan; older ones from NOAA’s archive.');
   }
+
   /* a tap: every measurement at that spot, on the beam on show, and the beam's height there (the standard 4/3-Earth beam path) */
   function proTap(k, cx, cy) {
     var s = state(k), el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'), svg = stage && stage.querySelector('svg.regmap-svg'), f = s.frames[s.idx], V = s.V;
@@ -16923,7 +16986,16 @@ var HRMAP = (function () {
   function frameTimes(s) {
     var b = baseOf(s.base), rad = function (t) { return { sat: null, rad: t, at: t }; };
     s.own = false;
-    if (proOn(s)) return l2Times(siteOf(s).id).then(function (v) { return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, l2: x.url, at: x.t }; }); });   // v3.144.0
+    if (proOn(s)) return l2Times(siteOf(s).id).then(function (arch) {   // v3.144.0; the live feed's volumes after the archive's (v3.146.0)
+      return l2Live(siteOf(s).id, arch).then(function (lv) {
+        var tail = lv.length && !lv[lv.length - 1].src.end ? lv[lv.length - 1] : null;
+        var ready = tail ? L2.read(tail.src, { angle: s.tilt || 0, moments: [PRO[s.base][0]] }).then(function (v) { return !!(v.complete && v.cut); }, function () { return false; }) : Promise.resolve(false);
+        return ready.then(function (ok) {
+          var v = arch.map(function (x) { return { t: x.t, l2: x.url }; }).concat(lv.filter(function (x) { return x !== tail || ok; }).map(function (x) { return { t: x.t, l2: x.src, live: true }; }));
+          return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, l2: x.l2, l2live: !!x.live, at: x.t }; });
+        });
+      });
+    });
     if (isL3(s)) return l3Times(siteOf(s).id, b[5]).then(function (v) { return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, key: x.key, at: x.t }; }); });
     if (isSite(s)) return siteTimes(siteOf(s).id, b[4]).then(function (v) { return scansFor(s, v, function (t) { return t; }).map(function (t) { return { sat: null, rad: null, site: t, at: t }; }); });
     if (s.base === 'radar') {
@@ -17326,6 +17398,14 @@ var HRMAP = (function () {
     stage.insertBefore(tmp.firstChild, anchor || null);
   }
   setInterval(function () { Object.keys(inst).forEach(function (k) { var e = document.getElementById('hrMap-' + k); if (e && e.offsetParent && !document.hidden && inst[k].warn) warnPlace(k); }); }, 60000);   // fresh warnings every minute while shown
+  /* v3.146.0: Radar Pro on screen and on its newest frame (or looping): every minute, a newer volume from the live feed joins.
+     A frame picked by hand is left alone. */
+  setInterval(function () {
+    var k = 'radar', s = inst[k], e = document.getElementById('hrMap-' + k); if (!s || !e || !e.offsetParent || document.hidden || !proOn(s) || s.loading || s.fut || !s.frames.length) return;
+    if (!s.timer && s.idx !== s.frames.length - 1) return;
+    var lastAt = s.frames[s.frames.length - 1].at, base = s.base, tilt = s.tilt, seq = s.seq;
+    frameTimes(s).then(function (v) { if (seq === s.seq && base === s.base && tilt === s.tilt && v.length && v[v.length - 1].at > lastAt) show(k, true); }, function () { /* the next minute tries again */ });
+  }, 60000);
   function cellsVis(k) {   // the table is the latest scan: on older frames and forecast frames the markers are hidden
     var s = state(k), el = document.getElementById('hrMap-' + k), g = el && el.querySelector('.hr-stage .hr-cells'); if (!g) return;
     g.style.visibility = s.idx === s.frames.length - 1 && !s.fut && !s.timer ? 'visible' : 'hidden';

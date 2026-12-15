@@ -666,7 +666,17 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (isDown(r)) notLoaded('Radar Pro draws', r, 'NOAA\'s Level II archive');
       else if (/^Radar Pro: reflectivity, 0\.5/.test(got.title) && got.canvas && got.key && got.angles >= 5 && /0\.5/.test(got.beam)) ok('Radar Pro draws the radar\'s own data', got.title + ', ' + got.angles + ' beam angles');
       else fail('Radar Pro draws the radar\'s own data', JSON.stringify(got));
-      await page.click('#hrMap-radar [data-tilt-step="1"]'); await page.waitForTimeout(400); await drawn();
+      /* v3.146.0: the newest frame comes from the radar's live feed, minutes old, not from the archive five minutes behind it. */
+      const lv = await page.evaluate(() => { const s = HRMAP._state('radar'), f = s && s.frames[s.frames.length - 1]; return f ? { live: !!f.l2live, mins: Math.round((Date.now() - f.at) / 60000), n: s.frames.filter(x => x.l2live).length } : null; });
+      if (lv && lv.live && lv.mins <= 15) ok('Radar Pro: the newest frame is from the live feed', lv.mins + ' min old, ' + lv.n + ' live frame' + (lv.n === 1 ? '' : 's'));
+      else if (lv && lv.mins <= 10) ok('Radar Pro: the newest frame is from the live feed', 'the archive is current (' + lv.mins + ' min); the volume after it has not reached a whole beam yet');   // just after a volume ends, the archive can have it before the next one's first beam is whole
+      else {
+        const feed = await page.evaluate(() => fetch('https://unidata-nexrad-level2-chunks.s3.amazonaws.com/?list-type=2&max-keys=1&prefix=KMKX/').then(r => r.ok ? r.text() : 'down: HTTP ' + r.status, e => 'down: ' + e.message));
+        if (/^down/.test(feed) || !/<Key>/.test(feed)) notLoaded('Radar Pro: the newest frame is from the live feed', String(feed).slice(0, 80), 'NOAA\'s live Level II feed');
+        else fail('Radar Pro: the newest frame is from the live feed', JSON.stringify(lv));
+      }
+      await page.click('#hrMap-radar [data-tilt-step="1"]');
+      await page.waitForFunction((b) => { const v = document.querySelector('#hrMap-radar .hr-beam-v'); return v && v.textContent && v.textContent !== b; }, got.beam, { timeout: 60000 }).catch(() => null); await drawn();
       const up = await page.evaluate(() => { const v = document.querySelector('#hrMap-radar .hr-beam-v'), t = [...document.querySelectorAll('#hrMap-radar svg.regmap-svg text')].map(x => x.textContent).find(x => /^Radar/.test(x)); return [v ? v.textContent : '', t || '']; });
       if (up[0] !== got.beam && up[1].indexOf(up[0].replace('°', '')) >= 0) ok('Radar Pro steps up a beam', got.beam + ' to ' + up[0]); else fail('Radar Pro steps up a beam', JSON.stringify(up));
       const box = await page.locator('#hrMap-radar .hr-stage').boundingBox();
