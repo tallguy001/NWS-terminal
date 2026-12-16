@@ -292,7 +292,7 @@ var TVM = (function () {
         if (my !== S.seq) return;
         var x = q('#tvEl .hr-xsec'), t45 = +x.getAttribute('data-top45'), top = +x.getAttribute('data-top'), r100 = function (v) { return (Math.round(v / 500) * 500).toLocaleString('en-US'); };
         st.insertAdjacentHTML('beforeend', '<div class="tv-xs-facts">' + fact('Strongest echo', Math.round(c.peak) + ' dBZ', where) +
-          (t45 ? fact('45 dBZ core reaches', r100(t45) + ' ft', 'Strong cores held high are where hail grows') : '') + (top ? fact('Echo top', r100(top) + ' ft', 'Above the radar') : '') + '</div>' +
+          (t45 && c.peak >= 45 ? fact('45 dBZ core reaches', r100(t45) + ' ft', 'Strong cores held high are where hail grows') : '') + (top ? fact('Echo top', r100(top) + ' ft', 'Above the radar') : '') + '</div>' +
           stamp('The line A to B runs 30 miles along the ' + c.site + ' radar\u2019s beam, through the core. Scan of ' + clock(c.at) + '.'));
       }, function () { /* the panel says why */ });
     });

@@ -7413,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.149.0';
+var APP_VERSION = '3.149.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17024,7 +17024,7 @@ var HRMAP = (function () {
       for (var j = 0; j < n; j++) {
         var v = rk > 470 ? null : L2.at(cuts[j].mom[m], rk * 1000, az); if (v === null || (m === 'REF' && v !== Infinity && v < thr)) continue;
         var lo = beamH(rk, bands[j][0]), hi = beamH(rk, bands[j][1]); segs.push({ lo: lo, hi: hi, v: v, el: nom(cuts[j]) });
-        if (v !== Infinity) { any = true; if (hi > top) top = hi; if (m === 'REF' && v >= 45 && hi > top45) top45 = hi; }
+        if (v !== Infinity) { any = true; if (hi > top) top = hi; if (m === 'REF' && v >= 45 && hi > top45 && t > 1 / 3 && t < 2 / 3) top45 = hi; }   // v3.149.1: the 45 dBZ core in the middle third only, where Terminal TV puts the storm's core (not ground clutter near one end)
       }
       if (any) lit++;
       cols[i] = { rk: rk, az: az, t: t, segs: segs };
