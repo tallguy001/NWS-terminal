@@ -9,7 +9,7 @@
    draws its pressure lines, its rain and snow key and the readout at the place; the GFS rain total draws at the stations and
    over the frame, out to 10 days; the HRRR wind chill and the GFS freezing rain draw at the stations;
    on a phone the radar and the outlook maps open in their narrow frame, and radar zooms and both save; the map finder lists
-   every map of every screen, each choice opens its map, and its box finds them; Terminal TV (#tv) steps through its segments
+   every map of every screen, each choice opens its map, and its box finds them; Terminal TV (#tv) steps through its segments (hour by hour, snow and cold, and on a storm day Radar Pro velocity and a slice through the strongest storm)
    with the app's radar on its stage, a warning takes its screen, and broadcast mode leaves out the cameras; Radar Pro draws the
    radar's own data, newest frame from the live feed, steps up a beam, reads the radar where the map is tapped and draws a
    cross-section through every beam; and nothing throws a script error anywhere.
@@ -635,12 +635,28 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await tvOpen('&fast=1');
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
     const seen = new Set(); const t0 = Date.now();
-    while (Date.now() - t0 < 75000 && !(seen.has('now') && seen.has('radar') && seen.has('temps') && seen.has('forecast'))) { seen.add(await page.evaluate(() => TVM._S.cur.id)); await page.waitForTimeout(700); }
+    while (Date.now() - t0 < 90000 && !(seen.has('now') && seen.has('radar') && seen.has('forecast'))) { seen.add(await page.evaluate(() => TVM._S.cur.id)); await page.waitForTimeout(700); }   // v3.149.0: the rundown follows the weather (temperatures sit out on storm days)
     const frame = await page.evaluate(() => [document.querySelector('#tvEl .tv-h').textContent, !!document.querySelector('.app') && getComputedStyle(document.querySelector('.app')).display, location.hash]);
-    if (['now', 'radar', 'temps', 'forecast'].every(k => seen.has(k)) && frame[1] === 'none' && /^#tv&loc=/.test(frame[2])) ok('Terminal TV steps through its segments', [...seen].join(', '));
+    if (['now', 'radar', 'forecast'].every(k => seen.has(k)) && frame[1] === 'none' && /^#tv&loc=/.test(frame[2])) ok('Terminal TV steps through its segments', [...seen].join(', ') + '; mood ' + await page.evaluate(() => TVM._mood()));
     else fail('Terminal TV steps through its segments', 'saw ' + [...seen].join(', ') + '; app shell ' + frame[1] + '; address ' + frame[2]);
     const radarOn = await page.evaluate(() => { TVM._CFG.seg = 'radar'; TVM.go(0); return true; }).then(() => page.waitForFunction(() => { const s = document.querySelector('#tvEl .tv-stage .hr-stage'); return s && s.querySelectorAll('svg.regmap-svg').length >= 2; }, null, { timeout: 60000 }).then(() => true, () => false));
     if (radarOn) ok('Terminal TV draws the app\'s radar on its stage'); else fail('Terminal TV draws the app\'s radar on its stage', 'no radar frame after a minute');
+    /* v3.149.0: hour by hour, snow and cold, and on a storm day Radar Pro's velocity and a slice through the strongest storm */
+    const seg = (id, test, ms) => page.evaluate((id) => { TVM._CFG.seg = id; TVM.go(0); }, id).then(() => page.waitForFunction(test, null, { timeout: ms || 30000 }).then(h => h.jsonValue(), () => null));
+    const hr = await seg('hourly', () => { const s = document.querySelector('#tvEl .tv-hr'); return s && s.querySelectorAll('.tv-hr-t circle').length >= 6 && s.querySelectorAll('.tv-hr-h span').length + ' hours, wind ' + s.querySelector('.tv-hr-w span').textContent; });
+    if (hr) ok('Terminal TV: hour by hour', hr); else fail('Terminal TV: hour by hour', 'no chart in 30 s');
+    await page.waitForFunction(() => TVM._EX.at, null, { timeout: 30000 }).catch(() => null);
+    const wn = await seg('winter', () => { const s = document.querySelector('#tvEl .tv-win'); return s && s.querySelectorAll('.tv-fact').length >= 2 && s.querySelector('.tv-win-big').textContent + '; ' + s.querySelectorAll('.tv-fact').length + ' facts'; });
+    if (wn) ok('Terminal TV: snow and cold', wn); else fail('Terminal TV: snow and cold', 'nothing in 30 s');
+    const md = await page.evaluate(() => { const keep = TVM._S.alerts; TVM._S.alerts = [{ id: 'tw', event: 'Tornado Watch', ends: Date.now() + 36e5, status: 'Actual' }]; const r = [TVM._mood(), TVM._rundown().map(s => s.id)]; TVM._CFG.seg = ''; r.push(TVM._rundown().map(s => s.id)); TVM._S.alerts = keep; return r; });
+    if (md[0] === 'storm' && md[2].indexOf('velocity') >= 0 && md[2].indexOf('almanac') < 0) ok('Terminal TV: a storm day turns the rundown to the radar', md[2].join(', ')); else fail('Terminal TV: a storm day turns the rundown to the radar', JSON.stringify(md));
+    const vel = await seg('velocity', () => { const t = document.querySelector('#tvEl .tv-stage #hrMap-radar .hr-stage'); const l = t && t.querySelector('.hr-layers'); return l && l.children.length && /Radar Pro: velocity/.test(t.textContent) && 'drawn'; }, 60000);
+    if (vel) ok('Terminal TV: Radar Pro velocity'); else fail('Terminal TV: Radar Pro velocity', 'no velocity frame in a minute');
+    await page.evaluate(() => { TVM._CFG.xsmin = 0; });
+    const xs = await seg('xsec', () => { const x = document.querySelector('#tvEl .tv-stage .hr-xsec'), m = document.querySelector('#tvEl .tv-msg'); if (m) return 'none: ' + m.textContent; return x && !x.hidden && x.getAttribute('data-beams') && document.querySelector('#tvEl .tv-xs-facts') && (x.getAttribute('data-beams') + ' beams; ' + document.querySelector('#tvEl .tv-xs-facts').textContent.slice(0, 80)); }, 90000);
+    if (xs && /^none/.test(xs)) skip('Terminal TV: a slice through the strongest storm', 'no echo at all within 75 miles right now');
+    else if (xs && +xs.split(' ')[0] >= 5) ok('Terminal TV: a slice through the strongest storm', xs); else fail('Terminal TV: a slice through the strongest storm', String(xs));
+    await page.evaluate(() => { TVM._CFG.xsmin = 35; });
     const warn = await page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._S.alerts = [{ id: 'test', event: 'Winter Storm Warning', ends: Date.now() + 36e5, area: 'Test County', desc: '* WHAT...Heavy snow.\n\n* WHERE...Test County.', status: 'Actual' }];
       TVM._S.warnShown = 0; TVM._crawl(); TVM.go(1); setTimeout(() => res([TVM._S.cur.id, document.getElementById('tvEl').classList.contains('alerting'), document.querySelector('#tvEl .tv-h').textContent, !document.querySelector('#tvEl .tv-crawl').classList.contains('hidden')]), 2500); }));
     if (warn[0] === 'alert' && warn[1] && warn[2] === 'Winter Storm Warning' && warn[3]) ok('Terminal TV: a warning takes the screen and the crawl');

@@ -7413,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.148.0';
+var APP_VERSION = '3.149.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17012,18 +17012,19 @@ var HRMAP = (function () {
     if (!n || Lk < 1) { box.innerHTML = '<p class="hr-xs-hint">' + (n ? 'Tap two points farther apart.' : 'This volume has no ' + esc(P[2].toLowerCase()) + ' to slice.') + '</p>'; return; }
     box.innerHTML = '<div class="hr-xs-head"><b>Cross-section A–B</b><span class="hr-xs-st"></span></div><canvas class="hr-xs-cv" role="img"></canvas>' +
       '<div class="hr-xs-foot"><img class="hr-xs-key" alt="Colour key" src="' + esc(l3Legend(P[1])) + '"><span class="hr-xs-read" aria-live="polite">Tap or point at the slice for the reading there.</span></div><p class="hr-xs-note"></p>';
-    var cv = box.querySelector('canvas'), cssW = Math.max(280, cv.clientWidth || box.clientWidth || 600), cssH = Math.round(Math.max(220, Math.min(340, cssW * 0.36))), dpr = Math.min(2, window.devicePixelRatio || 1);
-    var L = cssW < 420 ? 46 : 58, R = 12, T = 10, Bm = 28, pw = Math.max(1, Math.round((cssW - L - R) * dpr)), ph = Math.max(1, Math.round((cssH - T - Bm) * dpr));
+    var tv = !!box.closest('#tvEl'), fz = tv ? 2 : 1;   // v3.149.0: on Terminal TV, read from across the room
+    var cv = box.querySelector('canvas'), cssW = Math.max(280, cv.clientWidth || box.clientWidth || 600), cssH = tv ? Math.round(cssW * 0.5) : Math.round(Math.max(220, Math.min(340, cssW * 0.36))), dpr = Math.min(2, window.devicePixelRatio || 1);
+    var L = (cssW < 420 ? 46 : 58) * fz, R = 12, T = 10 * fz, Bm = 28 * fz, pw = Math.max(1, Math.round((cssW - L - R) * dpr)), ph = Math.max(1, Math.round((cssH - T - Bm) * dpr));
     cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr); cv.style.height = cssH + 'px';
     // each column: where it is, and the beams over it, each from its lower to its upper edge (km above the radar)
     var bands = cuts.map(function (c, j) { var e = c.el, lo = e - BW / 2, hi = e + BW / 2; if (j > 0) lo = Math.max(lo, (cuts[j - 1].el + e) / 2); if (j < n - 1) hi = Math.min(hi, (e + cuts[j + 1].el) / 2); return [lo, hi]; });
-    var cols = new Array(pw), top = 0, lit = 0;
+    var cols = new Array(pw), top = 0, lit = 0, top45 = 0;
     for (var i = 0; i < pw; i++) {
       var t = (i + 0.5) / pw, x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t, rk = Math.hypot(x, y), az = (Math.atan2(x, y) / D2R + 360) % 360, segs = [], any = false;
       for (var j = 0; j < n; j++) {
         var v = rk > 470 ? null : L2.at(cuts[j].mom[m], rk * 1000, az); if (v === null || (m === 'REF' && v !== Infinity && v < thr)) continue;
         var lo = beamH(rk, bands[j][0]), hi = beamH(rk, bands[j][1]); segs.push({ lo: lo, hi: hi, v: v, el: nom(cuts[j]) });
-        if (v !== Infinity) { any = true; if (hi > top) top = hi; }
+        if (v !== Infinity) { any = true; if (hi > top) top = hi; if (m === 'REF' && v >= 45 && hi > top45) top45 = hi; }
       }
       if (any) lit++;
       cols[i] = { rk: rk, az: az, t: t, segs: segs };
@@ -17044,7 +17045,7 @@ var HRMAP = (function () {
     x2.setTransform(dpr, 0, 0, dpr, 0, 0);
     var PW = cssW - L - R, PH = cssH - T - Bm, Y = function (ft) { return T + PH - ft / ymax * PH; };
     var step = ymax <= 20000 ? 5000 : 10000;
-    x2.font = '600 11px Inter, system-ui, sans-serif'; x2.textBaseline = 'middle';
+    x2.font = '600 ' + 11 * fz + 'px Inter, system-ui, sans-serif'; x2.textBaseline = 'middle';
     for (var hf = 0; hf <= ymax; hf += step) {
       var yy2 = Math.round(Y(hf)) + 0.5; x2.strokeStyle = hf ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.55)'; x2.lineWidth = 1;
       x2.beginPath(); x2.moveTo(L, yy2); x2.lineTo(L + PW, yy2); x2.stroke();
@@ -17052,14 +17053,14 @@ var HRMAP = (function () {
     }
     var dstep = 1; [1, 2, 5, 10, 20, 25, 50, 100].forEach(function (z) { if (mi / z >= 3) dstep = z; });
     x2.textBaseline = 'alphabetic'; x2.textAlign = 'center'; x2.fillStyle = '#AEB7C6';
-    for (var dm = dstep; dm < mi - dstep * 0.4; dm += dstep) { var xx = L + dm / mi * PW; x2.fillRect(Math.round(xx), T + PH, 1, 4); x2.fillText(dm + ' mi', xx, T + PH + 17); }
-    x2.fillStyle = '#FFFFFF'; x2.font = '700 12px Inter, system-ui, sans-serif'; x2.textAlign = 'left'; x2.fillText('A', L, T + PH + 17); x2.textAlign = 'right'; x2.fillText('B', L + PW, T + PH + 17);
+    for (var dm = dstep; dm < mi - dstep * 0.4; dm += dstep) { var xx = L + dm / mi * PW; x2.fillRect(Math.round(xx), T + PH, 1, 4 * fz); x2.fillText(dm + ' mi', xx, T + PH + 17 * fz); }
+    x2.fillStyle = '#FFFFFF'; x2.font = '700 ' + 12 * fz + 'px Inter, system-ui, sans-serif'; x2.textAlign = 'left'; x2.fillText('A', L, T + PH + 17 * fz); x2.textAlign = 'right'; x2.fillText('B', L + PW, T + PH + 17 * fz);
     x2.strokeStyle = 'rgba(255,255,255,0.3)'; x2.strokeRect(L + 0.5, T + 0.5, PW - 1, PH - 1);
     var lowA = beamH(cols[0].rk, cuts[0].el) * FT, lowB = beamH(cols[pw - 1].rk, cuts[0].el) * FT, r100 = function (ft) { return (Math.round(ft / 100) * 100).toLocaleString('en-US'); };
     var near = cols.reduce(function (a2, c) { return c.rk < a2.rk ? c : a2; }, cols[0]);
     box.querySelector('.hr-xs-st').textContent = ' ' + P[2].toLowerCase() + ', scan of ' + clock(vol.t != null ? vol.t : f.at) + ', ' + (mi < 10 ? mi.toFixed(1) : Math.round(mi)) + ' mi, ' + n + ' beams from ' + nom(cuts[0]).toFixed(1) + '° to ' + nom(cuts[n - 1]).toFixed(1) + '°';
     cv.setAttribute('aria-label', 'Cross-section of ' + P[2].toLowerCase() + ' from A to B, ' + Math.round(mi) + ' miles, ground to ' + ymax.toLocaleString('en-US') + ' ft' + (top ? '; echoes reach about ' + r100(topFt) + ' ft' : '; no echoes along the line'));
-    box.setAttribute('data-beams', String(n)); box.setAttribute('data-lit', String(lit)); box.setAttribute('data-top', String(Math.round(topFt)));
+    box.setAttribute('data-beams', String(n)); box.setAttribute('data-lit', String(lit)); box.setAttribute('data-top', String(Math.round(topFt))); box.setAttribute('data-top45', String(Math.round(top45 * FT)));
     box.querySelector('.hr-xs-note').textContent = 'Each band is one beam, as wide as the beam is there; the gaps between bands, widest near the radar, are air the radar did not sample, and nothing is drawn above the top beam. Heights are above the radar (' + site.id.toUpperCase() + ', ' + r100((vol.hm || 0) * 3.28084) + ' ft above sea level), on the standard beam path. The lowest beam is ' + r100(lowA) + ' ft up at A and ' + r100(lowB) + ' ft at B' +
       (near.rk < Math.min(cols[0].rk, cols[pw - 1].rk) - 2 ? '; the line passes ' + Math.round(near.rk / 1.609344) + ' mi from the radar' : '') + '.' +
       (vol.live && !vol.complete ? ' The radar is still scanning this volume: beams above ' + nom(cuts[n - 1]).toFixed(1) + '° are not in yet.' : '') +
@@ -17351,6 +17352,9 @@ var HRMAP = (function () {
     }
     if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.base === 'meso') s.mesoFit = 1; if (w.ltg) s.ltg = true; if (w.ltg === false) s.ltg = false;   // v3.142.0: Terminal TV's broadcast mode asks for no lightning
       if (w.future) s.wantFut = true;
+      if (w.pro === true) s.pro = true; else if (w.pro === 'saved') s.pro = lsGet('hr_pro', '0') === '1';   // v3.149.0: Terminal TV turns Radar Pro on for storms, without changing the setting kept for the app
+      if (w.tilt != null) s.tilt = w.tilt;
+      if (w.xs === false) { s.xs = false; s.xsA = s.xsB = null; s.xsKey = null; }
       if (w.near) { siteFocus = w.near; s.site = 0; }
       if (w.focus && currentLat && currentLon) {   // v3.135.0: an event picked on the US map: the frame centred on it, the place kept
         var fc = albers(+currentLon, +currentLat), ff = albers(w.focus.lo, w.focus.la); s.view = 'loc'; s.half = clampHalf(s, w.focus.half || 170); s.off = [ff[0] - fc[0], ff[1] - fc[1]]; s.loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3); } }   // v3.94.0: chosen from the map finder (MAPFIND)
@@ -18231,7 +18235,40 @@ var HRMAP = (function () {
   }
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
   function pick(k, o) { state(k).want = o; }   // v3.94.0: the map finder's choice, applied when the screen is next shown
-  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  /* v3.149.0, for Terminal TV: a cross-section set from outside (null takes it away), and the strongest storm near a place */
+  function xsSet(k, a, b) {
+    var s = state(k); if (!a || !b) { s.xs = false; s.xsA = s.xsB = null; } else { s.xs = true; s.xsA = a; s.xsB = b; }
+    s.xsKey = null; xsPlace(k); xsSync(k);
+  }
+  /* The strongest echo in the newest whole Radar Pro volume, lowest beam, within mi miles of a place: the 3-by-3 mean of the
+     gates around it, so one stray gate does not count, and none nearer the radar than 20 km, where ground clutter lives.
+     With it, the ends of a line 30 miles long through it along the radar's beam, for a cross-section. null below minDbz. */
+  function strongest(k, la, lo, mi, minDbz) {
+    var s = state(k); if (!proOn(s) || !s.frames.length) return Promise.resolve(null);
+    var f = xsFrame(s); if (!f || !f.l2) return Promise.resolve(null);
+    return L2.read(f.l2, { angle: 0, moments: ['REF'] }).then(function (V) {
+      var M = V.cut && V.cut.mom.REF; if (!M) return null;
+      var la0 = V.lat != null ? V.lat : siteOf(s).lat, lo0 = V.lon != null ? V.lon : siteOf(s).lon, KM = 111.195, cl = Math.cos(la0 * D2R), R = M.rads, n = R.length;
+      var hx = (lo - lo0) * KM * cl, hy = (la - la0) * KM, lim = mi * 1.609344, best = null;
+      var cand = Math.min(40, (minDbz == null ? 35 : minDbz) + 5);   // a gate worth a look
+      var val = function (r, g) { if (!r || g < 0 || g >= r.v.length) return -10; var raw = r.v[g]; return raw < 2 ? -10 : (raw - M.of) / M.sc; };
+      for (var i = 0; i < n; i++) {
+        var r = R[i], sa = Math.sin(r.az * D2R), ca = Math.cos(r.az * D2R);
+        for (var g = 0; g < r.v.length; g++) {
+          var raw = r.v[g]; if (raw < 2) continue; var v = (raw - M.of) / M.sc; if (v < cand || (best && v < best.dbz)) continue;
+          var rk = (M.r0 + g * M.dr) / 1000; if (rk < 20 || rk > 230) continue;
+          var x = rk * sa, y = rk * ca; if (Math.hypot(x - hx, y - hy) > lim) continue;
+          var sum = 0; for (var di = -1; di <= 1; di++) for (var dg = -1; dg <= 1; dg++) sum += val(R[(i + di + n) % n], g + dg);
+          var mean = sum / 9; if (!best || mean > best.dbz) best = { dbz: mean, peak: v, x: x, y: y, az: r.az, rk: rk };
+        }
+      }
+      if (!best || best.dbz < (minDbz == null ? 35 : minDbz)) return null;
+      var ll = function (x, y) { return [lo0 + x / (KM * cl), la0 + y / KM]; }, ux = Math.sin(best.az * D2R), uy = Math.cos(best.az * D2R), h = 15 * 1.609344;
+      return { dbz: best.dbz, peak: best.peak, core: ll(best.x, best.y), a: ll(best.x - ux * h, best.y - uy * h), b: ll(best.x + ux * h, best.y + uy * h), at: f.at,
+               mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
+    });
+  }
+  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
