@@ -648,6 +648,20 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.waitForFunction(() => TVM._EX.at, null, { timeout: 30000 }).catch(() => null);
     const wn = await seg('winter', () => { const s = document.querySelector('#tvEl .tv-win'); return s && s.querySelectorAll('.tv-fact').length >= 2 && s.querySelector('.tv-win-big').textContent + '; ' + s.querySelectorAll('.tv-fact').length + ' facts'; });
     if (wn) ok('Terminal TV: snow and cold', wn); else fail('Terminal TV: snow and cold', 'nothing in 30 s');
+    /* v3.150.0: a skyline behind Right now; cameras live (never road cameras); the radar comes on screen already drawn */
+    const sky = await seg('now', () => { const k = document.querySelector('#tvEl .tv-now .tv-sky svg'); return k && k.querySelectorAll('rect').length >= 20 && k.querySelectorAll('rect').length + ' shapes'; });
+    if (sky) ok('Terminal TV: a skyline behind Right now', sky); else fail('Terminal TV: a skyline behind Right now', 'none in 30 s');
+    const cam = await seg('cams', () => { const c = document.querySelector('#tvEl .tv-cams'), m = document.querySelector('#tvEl .tv-msg'); if (m) return 'none'; if (!c) return false;
+      const who = [...c.querySelectorAll('figcaption i')].map(i => i.textContent); return (c.classList.contains('live') ? 'live: ' : 'stills: ') + who.join(', '); }, 45000);
+    if (cam === 'none') skip('Terminal TV: cameras live, never road cameras', 'no camera near the place');
+    else if (cam && !/WisDOT|DOT|511/.test(cam)) ok('Terminal TV: cameras live, never road cameras', cam); else fail('Terminal TV: cameras live, never road cameras', String(cam));
+    const warm = await page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._CFG.fast = false; /* full-length segments, so the one before the radar is still on air when it is stepped on */ const l = TVM._rundown(), i = l.findIndex(s => s.id === 'radar'); if (i < 1) { res('no radar'); return; }
+      TVM._S.prev = l[i - 2 >= 0 ? i - 2 : l.length - 1]; TVM.go(1);
+      setTimeout(() => { TVM.go(1); const t0 = Date.now(), iv = setInterval(() => { const st = document.querySelector('#tvEl .tv-stage'), hs = st.querySelector('.hr-stage'), ly = hs && hs.querySelector('.hr-layers');
+        if (TVM._S.cur.id === 'radar' && !st.classList.contains('out')) { clearInterval(iv); res(ly && ly.children.length ? 'drawn as it came on, ' + (Date.now() - t0) + ' ms' : 'blank as it came on'); }
+        else if (Date.now() - t0 > 40000) { clearInterval(iv); res('not on screen in 40 s'); } }, 50); }, 9000); }));
+    await page.evaluate(() => { TVM._CFG.fast = true; TVM._CFG.seg = 'forecast'; TVM.go(0); });
+    if (/^drawn/.test(warm)) ok('Terminal TV: the radar comes on screen drawn', warm); else fail('Terminal TV: the radar comes on screen drawn', warm);
     const md = await page.evaluate(() => { const keep = TVM._S.alerts; TVM._S.alerts = [{ id: 'tw', event: 'Tornado Watch', ends: Date.now() + 36e5, status: 'Actual' }]; const r = [TVM._mood(), TVM._rundown().map(s => s.id)]; TVM._CFG.seg = ''; r.push(TVM._rundown().map(s => s.id)); TVM._S.alerts = keep; return r; });
     if (md[0] === 'storm' && md[2].indexOf('velocity') >= 0 && md[2].indexOf('almanac') < 0) ok('Terminal TV: a storm day turns the rundown to the radar', md[2].join(', ')); else fail('Terminal TV: a storm day turns the rundown to the radar', JSON.stringify(md));
     const vel = await seg('velocity', () => { const t = document.querySelector('#tvEl .tv-stage #hrMap-radar .hr-stage'); const l = t && t.querySelector('.hr-layers'); return l && l.children.length && /Radar Pro: velocity/.test(t.textContent) && 'drawn'; }, 60000);

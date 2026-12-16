@@ -60,10 +60,14 @@
 .tv-stage .regmap-stage { border-radius: 10px; overflow: hidden; }
 .tv-stage .regmap-zoom, .tv-stage .hr-zoom, .tv-stage .hr-beam, .tv-stage .map-pop, .tv-stage .regmap-save, .tv-stage .regmap-range, .tv-stage .hr-home { display: none !important; }
 .tv-stage .regmap-stage, .tv-stage .regmap-stage * { pointer-events: none; }
-.tv-park { display: none; }
+.tv-park { position: absolute; left: -10000px; top: 0; width: 1284px; height: 754px; overflow: hidden; visibility: hidden; pointer-events: none; container-type: size; }   /* v3.150.0: laid out off screen, so a map set up here draws before its turn */
+.tv-park .card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
+.tv-park #regMapCard { width: min(100cqw, 100cqh * 1000 / 620); }
+.tv-park #hrMap-radar { width: min(100cqw, 100cqh * 1000 / 640); }
+.tv-park #regMapCard > :not(.regmap-wrap), .tv-park .regmap-wrap > :not(#regMapStage), .tv-park #hrMap-radar > :not(.hr-stage) { display: none !important; }
 
 /* ---- Right now ---- */
-.tv-now { height: 100%; display: grid; grid-template-columns: 760px 1fr; grid-template-rows: 1fr auto auto; column-gap: 72px; }
+.tv-now { position: relative; height: 100%; display: grid; grid-template-columns: 760px 1fr; grid-template-rows: 1fr auto auto; column-gap: 72px; }
 .tv-now-main { align-self: center; }
 .tv-now-t { font: 400 330px/0.82 var(--tv-cond); letter-spacing: -0.02em; }
 .tv-now-t sup { font-size: 140px; vertical-align: top; position: relative; top: 0.12em; margin-left: 4px; }
@@ -77,6 +81,16 @@
 .tv-now-next p { margin: 0; font: 400 28px/1.3 var(--tv-ui); color: var(--tv-t1); }
 .tv-now-next b { display: block; font: 500 21px/1.3 var(--tv-ui); color: var(--tv-amber); margin-bottom: 4px; }
 .tv-now .tv-stamp { grid-column: 1 / -1; }
+/* v3.150.0: the skyline behind it, from the bottom of the screen up */
+.tv-now > :not(.tv-sky) { position: relative; z-index: 1; }
+.tv-sky { position: absolute; left: -48px; right: -48px; bottom: -26px; height: 520px; z-index: 0; pointer-events: none; overflow: hidden; }
+.tv-sky svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tv-fall { position: absolute; inset: 0; }
+.tv-fall i { position: absolute; top: -12px; width: 6px; height: 6px; border-radius: 50%; background: #E8EEF6; animation: tv-snow 7s linear infinite; }
+.tv-sky.rain .tv-fall i { width: 2px; height: 26px; border-radius: 1px; background: #8FB4D8; animation-name: tv-rain; }
+@keyframes tv-snow { from { transform: translate(0, 0); } to { transform: translate(-40px, 540px); } }
+@keyframes tv-rain { from { transform: translate(0, 0) rotate(12deg); } to { transform: translate(-110px, 540px) rotate(12deg); } }
+.tv-now-next { background: linear-gradient(rgba(11, 22, 40, 0.0), rgba(11, 22, 40, 0.55)); }
 
 /* ---- The week ahead ---- */
 .tv-week { display: grid; grid-template-columns: repeat(7, 1fr); height: 640px; }
@@ -160,6 +174,13 @@
 .tv-cam figcaption b { font: 600 32px/1.1 var(--tv-cond); }
 .tv-cam figcaption span { font: 400 19px/1.3 var(--tv-ui); color: var(--tv-t2); }
 .tv-cam figcaption i { font: 400 16px/1.3 var(--tv-ui); font-style: normal; color: var(--tv-t3); }
+/* v3.150.0: live cameras, playing */
+.tv-cams.live { height: 100%; grid-template-rows: auto; align-content: center; }
+.tv-cams.live.n1 { grid-template-columns: minmax(0, 1300px); justify-content: center; }
+.tv-cams.live .tv-cam { aspect-ratio: 16 / 9; background: #000; }
+.tv-cam iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.tv-cam figcaption { pointer-events: none; }
+.tv-live { display: inline-block; margin-right: 12px; padding: 3px 10px 2px; border-radius: 4px; background: var(--tv-red); color: #fff; font: 700 22px/1.1 var(--tv-cond); font-style: normal; letter-spacing: 0.04em; vertical-align: 4px; }
 
 /* ---- Almanac ---- */
 .tv-alm { display: grid; grid-template-columns: 1.2fr 1fr; column-gap: 120px; padding-top: 30px; }
@@ -227,4 +248,5 @@
 @media (prefers-reduced-motion: reduce) {
   .tv-stage, .tv-rail, .tv-prog i { transition: none; }
   .tv-crawl-track.go, .tv-tick-track.go { animation-duration: 180s !important; }
+  .tv-fall { display: none; }
 }

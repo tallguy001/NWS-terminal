@@ -7413,7 +7413,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.149.1';
+var APP_VERSION = '3.150.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10149,6 +10149,24 @@ var CAMS = (function () {
       return { vid: vid, title: String(u.title || 'Live stream').slice(0, 160), channel: String(u.channel || 'YouTube'), channelUrl: httpsURL(u.channelUrl) };
     }).filter(Boolean);
   }
+  /* v3.150.0, for Terminal TV: the live cameras near a place, nearest first, whatever radius the app's Webcams screen is set to:
+     YouTube cameras streaming now (/api/livecams) and the stations' Weather Vision cameras. Kept 15 minutes. Road cameras are
+     stills and not live, so they are not here. */
+  var tvLiveC = { key: '', at: 0, p: null };
+  function tvLive(la, lo, km) {
+    var key = la.toFixed(3) + ',' + lo.toFixed(3) + ',' + km;
+    if (tvLiveC.key === key && Date.now() - tvLiveC.at < 15 * 60000 && tvLiveC.p) return tvLiveC.p;
+    var within = function (c) { return haversine(la, lo, c.lat, c.lon) * 1.609344 <= km; };
+    var yt = Promise.race([netFetch('/api/livecams?lat=' + la.toFixed(4) + '&lon=' + lo.toFixed(4) + '&r=' + km, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : { cams: [] }; }).then(function (j) { return liveCams(j).filter(function (c) { return c.live !== false; }); }, function () { return []; }),
+      new Promise(function (res) { setTimeout(function () { res([]); }, 10000); })]);   // no answer in 10 s: the station cameras alone
+    var p = yt.then(function (ys) {
+      /* a station's Weather Vision camera plays only where the browser plays its stream (Safari, every iPad browser) */
+      return ys.concat(HLS ? WVCAMS : []).filter(within).map(function (c) { return { c: c, d: haversine(la, lo, c.lat, c.lon) }; }).sort(function (a, b) { return a.d - b.d; });
+    });
+    tvLiveC = { key: key, at: Date.now(), p: p }; p.then(function (v) { if (!v.length) tvLiveC.at = 0; });
+    return p;
+  }
   /* v3.100.0: cameras that stream live on YouTube (/api/livecams: the Worker finds the stream each one is on now) */
   function liveJob(o) {
     return netFetch('/api/livecams?lat=' + o.lat.toFixed(4) + '&lon=' + o.lon.toFixed(4) + '&r=' + radius, { cache: 'no-store' })
@@ -10564,7 +10582,7 @@ var CAMS = (function () {
       return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
-  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, _data: function () { return data; },   // _data: v3.142.0, Terminal TV's camera tour
+  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, tvLive: tvLive, _data: function () { return data; },   // _data: v3.142.0, Terminal TV's camera tour
            loadStates: stLoad, ensureStates: function () { stLoad(false); }, describeStates: stDescribe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
 })();
 
