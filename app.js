@@ -6297,6 +6297,11 @@ async function fetchCurrentObservation(lat, lon, seq) {
     });
     if (!stRes.ok) throw new Error('Stations: HTTP ' + stRes.status);
     var stData = await stRes.json();
+    /* v3.151.0: api.weather.gov has been seen answering this list empty for one request form while the same list with ?limit
+       is whole (2026-12-16, MKX 68,67): an empty answer is asked once more that way before it counts as "no stations". */
+    if (!((stData.features || []).length || (stData.observationStations || []).length)) {
+      try { var st2 = await netFetch((await nwsStationsURL(lat, lon)) + '?limit=50', { headers: { 'Accept': 'application/geo+json' } }); if (st2.ok) stData = await st2.json(); } catch (e) { /* the first answer stands */ }
+    }
 
     var stations = stData.features || stData.observationStations || [];
     if (typeof stations[0] === 'string') {
@@ -7413,7 +7418,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.150.0';
+var APP_VERSION = '3.151.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {

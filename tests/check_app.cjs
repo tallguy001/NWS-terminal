@@ -649,8 +649,19 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const wn = await seg('winter', () => { const s = document.querySelector('#tvEl .tv-win'); return s && s.querySelectorAll('.tv-fact').length >= 2 && s.querySelector('.tv-win-big').textContent + '; ' + s.querySelectorAll('.tv-fact').length + ' facts'; });
     if (wn) ok('Terminal TV: snow and cold', wn); else fail('Terminal TV: snow and cold', 'nothing in 30 s');
     /* v3.150.0: a skyline behind Right now; cameras live (never road cameras); the radar comes on screen already drawn */
-    const sky = await seg('now', () => { const k = document.querySelector('#tvEl .tv-now .tv-sky svg'); return k && k.querySelectorAll('rect').length >= 20 && k.querySelectorAll('rect').length + ' shapes'; });
-    if (sky) ok('Terminal TV: a skyline behind Right now', sky); else fail('Terminal TV: a skyline behind Right now', 'none in 30 s');
+    /* v3.151.0: the sky and the skyline sit behind every segment, not only Right now */
+    const sky = await seg('now', () => { const k = document.querySelector('#tvEl .tv-bg .tv-sky svg'), a = document.querySelector('#tvEl .tv-bg .tv-air'); return k && a && k.querySelectorAll('rect').length >= 20 && k.querySelectorAll('rect').length + ' shapes, sky ' + document.querySelector('#tvEl').getAttribute('data-sky'); });
+    if (sky) ok('Terminal TV: the sky and skyline behind the segments', sky); else fail('Terminal TV: the sky and skyline behind the segments', 'none in 30 s');
+    /* v3.151.0: the cycle opens with the story, a headline written from the data */
+    const story = await seg('open', () => { const h = document.querySelector('#tvEl .tv-open-h'); return h && h.textContent.length > 8 && document.querySelectorAll('#tvEl .tv-open-pt').length >= 2 && h.textContent; });
+    if (story) ok('Terminal TV: the story opens the show', story); else fail('Terminal TV: the story opens the show', 'no headline in 30 s');
+    /* v3.151.0: a new block comes in behind the wipe; the next segment of the same block (the Weather maps) does not */
+    const flow = await page.evaluate(() => new Promise(res => {
+      const w = document.querySelector('#tvEl .tv-wipe'), seen = [];
+      const watch = (id, k) => { w.classList.remove('go'); TVM._CFG.seg = id; TVM.go(0); setTimeout(() => { seen.push(id + ':' + (w.classList.contains('go') ? 'wipe' : 'none')); k(); }, 120); };
+      watch('almanac', () => setTimeout(() => watch('temps', () => setTimeout(() => watch('surface', () => res(seen.join(', '))), 9000)), 3000));
+    }));
+    if (flow === 'almanac:wipe, temps:wipe, surface:none') ok('Terminal TV: wipes between blocks, not inside one', flow); else fail('Terminal TV: wipes between blocks, not inside one', flow);
     const cam = await seg('cams', () => { const c = document.querySelector('#tvEl .tv-cams'), m = document.querySelector('#tvEl .tv-msg'); if (m) return 'none'; if (!c) return false;
       const who = [...c.querySelectorAll('figcaption i')].map(i => i.textContent); return (c.classList.contains('live') ? 'live: ' : 'stills: ') + who.join(', '); }, 45000);
     if (cam === 'none') skip('Terminal TV: cameras live, never road cameras', 'no camera near the place');
