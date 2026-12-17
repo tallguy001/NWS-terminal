@@ -33,3 +33,23 @@ window.__bulletin = function () {
   TVM._LIVE.news.unshift({ key: 'demo1', t: Date.now() - 4 * 6e4, text: 'Snow reports (demo): Hartland 2.1 in, Sussex 1.8 in, Delafield 1.5 in' }, { key: 'demo2', t: Date.now() - 9 * 6e4, text: 'Forecaster update (demo): snow rates increased for the overnight hours' });
   TVM._S.sinceB = 2;
 };
+// v3.155.0: made-up model runs for the storm from __storm, so the "What the models say" segment has something to show in the demo and tests.
+// Each model's hourly snow follows the storm's shape, scaled; HRRR stops 6 hours before the storm ends. The ensemble's 51 runs spread around 5.5 in.
+window.__models = function (opt) {
+  opt = opt || {};
+  var e = TVM._event(); if (!e) return null;
+  var H = 3600e3, t0 = Math.floor(Date.now() / H) * H, n = 120, a = e.W[0], b = e.W[1], len = (b - a) / H;
+  var shape = function (t) { if (t <= a || t > b) return 0; var k = (t - a) / H - 0.5; return 1 - Math.abs(k - len / 2) / (len / 2) + 0.15; };
+  var norm = 0; for (var t = a + H; t <= b; t += H) norm += shape(t);
+  var mk = function (tot, stop) { var rows = []; for (var i = 0; i < n; i++) { var tt = t0 + i * H; if (stop && tt > stop) break; var s = tot * shape(tt) / norm; rows.push({ t: tt, T: 25, P: s / 10, S: s }); } return rows; };
+  var M = [['NBM', '#F5C451', 5.6], ['GFS', '#5BA4FF', 4.1], ['ECMWF', '#7CD992', 6.3], ['GEM', '#E58BFF', 7.4], ['ICON', '#FF8A5C', 5.0], ['UKMO', '#4FD1C5', 4.8], ['HRRR', '#FF5C8A', 6.8]];
+  var run = t0 - 3 * H;
+  var res = { t: [], s: M.map(function (m) { return { m: ['x', m[0], m[1]], rows: mk(m[2], m[0] === 'HRRR' ? b - 6 * H : 0), src: 'gs', newest: run }; }), now: t0 };
+  var et = [], runs = []; for (var j = 0; j < n; j++) et.push(t0 + j * H);
+  for (var r = 0; r < 51; r++) { var tot = 5.5 * Math.exp(0.55 * Math.sin(r * 2.399) * Math.sqrt(r / 50 + 0.02) * 1.6) - (r % 9 === 0 ? 4 : 0); if (tot < 0) tot = 0;
+    var S = et.map(function (tt) { return tot * shape(tt) / norm; }); runs.push({ T: S.map(function () { return 25; }), P: S.map(function (x) { return x / 10; }), S: S }); }
+  var ens = { t: et, runs: runs, now: t0 };
+  MODX.cmpData = function () { return Promise.resolve(res); }; MODX.ensData = function () { return Promise.resolve(ens); };
+  TVM._SPR.key = ''; TVM._SPR.d = null;
+  return TVM._spread(e);
+};

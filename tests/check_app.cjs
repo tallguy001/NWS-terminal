@@ -722,6 +722,19 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       for (const o of [{ start: 2, len: 4 }, { start: 3, len: 10 }, { start: 10, len: 16 }, { start: 40, len: 30 }]) { const p = await TVM._plan(__storm(o)); out.push(p ? p.src + (p.full ? '' : '~') : '-'); }
       REGMAP.tvFrPlan = keep; return out.join(' ');
     });
+    /* v3.155.0: the models' spread and the odds for the storm's own window, against made-up runs (__models) */
+    const mdl = await page.evaluate(async () => { __storm({ start: 10, len: 16 }); const d = await __models(); if (!d) return 'no spread';
+      const r = { n: d.n, short: d.models.filter(m => m.short).map(m => m.name).join(), lo: +d.lo.toFixed(1), hi: +d.hi.toFixed(1), p50: +d.ens.p50.toFixed(1), odds: d.ens.odds.map(x => x[1]).join('/'), agree: d.agree };
+      TVM._CFG.seg = ''; const ru = TVM._rundown().map(s => s.id); r.order = ru.indexOf('models') > ru.indexOf('snow') ? 'after the snow map' : 'misplaced'; return r; });
+    if (mdl.n === 6 && mdl.short === 'HRRR' && mdl.lo >= 4 && mdl.hi <= 7.5 && mdl.lo < mdl.hi && mdl.p50 > 4 && mdl.p50 < 7 && /^\d+\/\d+\/\d+$/.test(mdl.odds) && mdl.order === 'after the snow map')
+      ok('Terminal TV: the models\u2019 spread and odds for the storm', mdl.n + ' models over the whole window (HRRR stops short, left out), most ' + mdl.lo + '\u2013' + mdl.hi + ' in, ensemble middle ' + mdl.p50 + ' in, odds of 1/3/6 in ' + mdl.odds + '%'); else fail('Terminal TV: the models\u2019 spread and odds for the storm', JSON.stringify(mdl));
+    const mseg = await seg('models', () => { const s = document.querySelector('#tvEl .md-svg'); return s && s.querySelectorAll('.md-bar').length >= 6 && document.querySelector('#tvEl .md-band') && document.querySelector('#tvEl .md-odds') &&
+      s.querySelectorAll('.md-bar').length + ' bars with the NWS line first: ' + s.querySelector('.md-lab.nws').textContent + ' ' + s.querySelector('.md-bar.nws').nextSibling.textContent + '; ' + document.querySelector('#tvEl .tv-lead').textContent.slice(0, 70); });
+    if (mseg && /NWS forecast/.test(mseg)) ok('Terminal TV: What the models say', mseg); else fail('Terminal TV: What the models say', String(mseg));
+    const mph = await page.evaluate(async () => { const e = __storm({ start: 60, len: 16 }); await __models(); return e.phase; });
+    const mout = await seg('models', () => { const l = document.querySelector('#tvEl .tv-lead'); return document.querySelector('#tvEl .md-svg') && l && /^Days out/.test(l.textContent) && l.textContent; }) || ('phase ' + mph + ', lead never turned to the odds: ' + await page.evaluate(() => (document.querySelector('#tvEl .tv-lead') || {}).textContent));
+    if (mout && /^Days out, so odds: \d+% chance of 1 inch or more/.test(mout)) ok('Terminal TV: a storm days out leads with the odds', mout); else fail('Terminal TV: a storm days out leads with the odds', String(mout));
+    await page.evaluate(() => { __storm({ start: 10, len: 16 }); });
     if (plans === 'q h r r~') ok('Terminal TV: future radar picks the run that covers the storm', plans); else fail('Terminal TV: future radar picks the run that covers the storm', plans + ' (wanted q h r r~)');
     await page.evaluate(() => { TVM._CFG.nofresh = false; TVM._EVT.dirty = true; });
     const warm = await page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._CFG.fast = false; /* full-length segments, so the one before the radar is still on air when it is stepped on */ const l = TVM._rundown(), i = l.findIndex(s => s.id === 'radar'); if (i < 1) { res('no radar'); return; }

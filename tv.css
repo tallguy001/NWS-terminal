@@ -108,7 +108,7 @@
 /* ---- v3.153.0: The storm, a timeline of the event ---- */
 .tl { height: calc(100% - 36px); display: grid; grid-template-columns: 1fr 420px; gap: 40px; align-items: center; }
 .tl-chart { min-width: 0; }
-.tl-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.tl-svg { width: 100%; height: auto; max-height: 640px; display: block; overflow: visible; }   /* v3.155.0: a long storm made the chart tall enough to run into the source line */
 .tl-svg text { font-family: var(--tv-ui); }
 .tl-rush { fill: rgba(255, 255, 255, 0.055); }
 .tl-rush-t { font: 500 17px var(--tv-ui); fill: rgba(226, 235, 246, 0.7); }
@@ -172,6 +172,31 @@
 .bl-list i { font: 400 22px/1.3 var(--tv-ui); font-style: normal; color: var(--tv-t2); grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; }
 .tv-tick-k.news { background: #FFB23E; }
 .tv-news b { font: 600 32px/1 var(--tv-cond) !important; color: #FFD08A; }
+
+/* ---- v3.155.0: What the models say ---- */
+.md { height: calc(100% - 36px); display: grid; grid-template-columns: 1fr 440px; gap: 44px; align-items: center; }
+.md-svg { width: 100%; height: auto; display: block; }
+.md-grid { stroke: rgba(255, 255, 255, 0.1); stroke-width: 1.5; }
+.md-tick { font: 500 20px var(--tv-ui); fill: var(--tv-t2); }
+.md-lab { font: 600 30px var(--tv-cond); fill: var(--tv-t1); }
+.md-lab.nws { fill: var(--acc); }
+.md-bar { fill-opacity: 0.88; }
+.md-bar.nws { fill: var(--acc); }
+.md-val { font: 600 30px var(--tv-cond); fill: var(--tv-t1); font-variant-numeric: tabular-nums; }
+.md-band { fill: var(--acc); fill-opacity: 0.25; stroke: var(--acc); stroke-opacity: 0.6; stroke-width: 2; }
+.md-mid { stroke: var(--acc); stroke-width: 4; }
+.md-band-t { font: 500 24px var(--tv-ui); fill: var(--tv-t2); }
+.md-facts { display: flex; flex-direction: column; gap: 26px; }
+.md-odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 16px; }
+.md-odds > .tv-k, .md-odds > p { grid-column: 1 / -1; }
+.md-odds > p { margin: 4px 0 0; font: 400 19px/1.3 var(--tv-ui); color: var(--tv-t2); }
+.md-odds div { display: grid; gap: 2px; }
+.md-odds b { font: 600 84px/0.95 var(--tv-cond); font-variant-numeric: tabular-nums; }
+.md-odds small { font: 600 34px var(--tv-cond); color: var(--tv-t2); margin-left: 3px; }
+.md-odds i { font: 400 20px/1.2 var(--tv-ui); font-style: normal; color: var(--tv-t2); }
+.tv-go .md-bar { transform-box: fill-box; transform-origin: 0 50%; animation: tv-growx 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: 0.3s; }
+.tv-go .md-val, .tv-go .md-band, .tv-go .md-mid, .tv-go .md-band-t { animation: tv-fade 0.6s ease 0.9s both; }
+@keyframes tv-growx { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 /* ---- The story ---- */
 .tv-open { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 0 24px; }
@@ -396,7 +421,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tv-stage, .tv-rail, .tv-prog i { transition: none; }
-  .tv-b, .tv-slab.in *, .tv-hr-line, .tv-hr-t *, .tv-hr-p rect, .tl-svg * { animation: none !important; }
+  .tv-b, .tv-slab.in *, .tv-hr-line, .tv-hr-t *, .tv-hr-p rect, .tl-svg *, .md-svg * { animation: none !important; }
   .tv-wipe { display: none; }
   .tv-cloud i { animation: none; }
   .tv-crawl-track.go, .tv-tick-track.go { animation-duration: 180s !important; }

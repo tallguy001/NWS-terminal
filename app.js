@@ -7418,7 +7418,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.154.0';
+var APP_VERSION = '3.155.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -22108,14 +22108,15 @@ var MODX = (function () {
       'Where a model steps every 3 or 6 hours, its temperature is drawn straight between steps and a step’s rain spread evenly over its hours; for the ECMWF and the Met Office model, the day’s warmest and coldest include each step’s own highest and lowest.' +
       (o.some(function (n) { return n !== 'GEM' && n !== 'ICON'; }) ? ' GribStream did not answer for ' + list(o.filter(function (n) { return n !== 'GEM' && n !== 'ICON'; })) + ' this time, so Open-Meteo stands in.' : '');
   }
-  function cmpShow(force) {
-    if (!currentLat || !currentLon) return;
+  /* v3.155.0: the models' data apart from the screen, so Terminal TV can read it without opening Compare. cmpFetch resolves to
+     cmp.res (null when a newer fetch has taken its place); cmpShow is Compare's screen over it, as before. */
+  function cmpFetch(force) {
+    if (!currentLat || !currentLon) return Promise.resolve(null);
     var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3), lat = currentLat, lon = currentLon;
-    if (!force && cmp.key === key && cmp.res && Date.now() - cmp.at < 15 * 60000) { if (!gsDataCache.compare) cmpRender(); return; }
-    if (cmp.p && cmp.key === key && !force) return;
+    if (!force && cmp.key === key && cmp.res && Date.now() - cmp.at < 15 * 60000) return Promise.resolve(cmp.res);
+    if (cmp.p && cmp.key === key && !force) return cmp.p;
     cmp.key = key; cmp.res = null; cmp.why = ''; gsDataCache.compare = null;
     var now = Date.now(), E = Math.floor(now / HR) * HR + 12 * DAY, useGs = gsAvailable();
-    $('mcmpContent').classList.add('hidden'); loading('mcmpLoading', useGs ? 'Fetching the models: NBM, GFS, HRRR, ECMWF and UKMO from GribStream, GEM and ICON from Open-Meteo...' : 'Fetching seven models from Open-Meteo...');
     var gsList = CMP.filter(function (m) { return m[6]; }), omOwn = CMP.filter(function (m) { return !m[6]; }).map(function (m) { return m[0]; });
     var om1 = omAsk(lat, lon, useGs ? omOwn : CMP.map(function (m) { return m[0]; })).catch(function (e) { return { _err: e }; });
     var q = gsQueue(), gsAll = Promise.all(gsList.map(function (m) {
@@ -22128,7 +22129,7 @@ var MODX = (function () {
       var om2 = useGs && failed.length ? omAsk(lat, lon, failed.map(function (g) { return g.m[0]; })).catch(function (e) { return { _err: e }; }) : Promise.resolve({});
       return om2.then(function (o2) { return { om: om, om2: o2, gs: gs }; });
     }).then(function (d) {
-      if (cmp.p !== p) return; cmp.p = null;
+      if (cmp.p !== p) return null; cmp.p = null;
       var t0 = Date.now(), byGs = {}; d.gs.forEach(function (g) { if (g.r) byGs[g.m[0]] = g.r; });
       var omRows = function (n) { return (d.om && d.om[n]) || (d.om2 && d.om2[n]) || null; };
       var s = CMP.map(function (m) {
@@ -22139,9 +22140,22 @@ var MODX = (function () {
       if (errs.length) cmp.why = 'Open-Meteo: ' + (errs[0].message || errs[0]);
       var T = {}; s.forEach(function (x) { x.rows.forEach(function (r) { T[r.t] = 1; }); });
       cmp.res = { t: Object.keys(T).map(Number).sort(function (a, b) { return a - b; }), s: s, now: Math.floor(t0 / HR) * HR }; cmp.at = Date.now();
-      if (!s.some(function (x) { return x.rows.length; })) { loading('mcmpLoading', 'No model data came for this place' + (cmp.why ? ' (' + cmp.why + ')' : '') + '. Try Refresh in a minute.', true); cmp.key = null; return; }
+      if (!s.some(function (x) { return x.rows.length; })) cmp.key = null;
+      return cmp.res;
+    });
+    p.catch(function () { if (cmp.p === p) { cmp.p = null; cmp.key = null; } });
+    return p;
+  }
+  function cmpShow(force) {
+    if (!currentLat || !currentLon) return;
+    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
+    if (!force && cmp.key === key && cmp.res && Date.now() - cmp.at < 15 * 60000) { if (!gsDataCache.compare) cmpRender(); return; }
+    $('mcmpContent').classList.add('hidden'); loading('mcmpLoading', gsAvailable() ? 'Fetching the models: NBM, GFS, HRRR, ECMWF and UKMO from GribStream, GEM and ICON from Open-Meteo...' : 'Fetching seven models from Open-Meteo...');
+    cmpFetch(force).then(function (res) {
+      if (!res) return;
+      if (!res.s.some(function (x) { return x.rows.length; })) { loading('mcmpLoading', 'No model data came for this place' + (cmp.why ? ' (' + cmp.why + ')' : '') + '. Try Refresh in a minute.', true); return; }
       cmpRender(); srcNote();
-    }).catch(function (e) { if (cmp.p !== p) return; cmp.p = null; cmp.key = null; loading('mcmpLoading', 'The models could not be loaded (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
+    }, function (e) { loading('mcmpLoading', 'The models could not be loaded (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-mcmp]'); if (!b) return;
@@ -22175,17 +22189,25 @@ var MODX = (function () {
     if (runs.length < 40) throw new Error('Open-Meteo sent only ' + runs.length + ' of the 51 runs');
     return { t: t, runs: runs, now: now };
   }
+  function ensFetch(force) {   // v3.155.0: the 51 runs apart from the screen, for Terminal TV; resolves to ens.data
+    if (!currentLat || !currentLon) return Promise.resolve(null);
+    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
+    if (!force && ens.key === key && ens.data && Date.now() - ens.at < 30 * 60000) return Promise.resolve(ens.data);
+    if (!force && ens.p && ens.key === key) return ens.p;
+    ens.key = key; ens.data = null; gsDataCache.ecens = null;
+    var p = ens.p = getJson(ensUrl(currentLat, currentLon), 2).then(function (j) {
+      if (ens.p !== p) return null; ens.p = null; ens.data = ensParse(j); ens.at = Date.now(); return ens.data;
+    });
+    p.catch(function () { if (ens.p === p) { ens.p = null; ens.key = null; } });
+    return p;
+  }
   function ensShow(force) {
     if (!currentLat || !currentLon) return;
     var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
     if (!force && ens.key === key && ens.data && Date.now() - ens.at < 30 * 60000) { if (!gsDataCache.ecens) loadVendor('chart').then(function () { ensRender(); }, function () {}); return; }
-    if (!force && ens.p && ens.key === key) return;
-    ens.key = key; ens.data = null; gsDataCache.ecens = null;
     $('ecensContent').classList.add('hidden'); loading('ecensLoading', 'Fetching the 51 runs of the ECMWF ensemble from Open-Meteo...');
-    var p = ens.p = getJson(ensUrl(currentLat, currentLon), 2).then(function (j) {
-      if (ens.p !== p) return; ens.p = null; ens.data = ensParse(j); ens.at = Date.now();
-      return loadVendor('chart').then(function () { ensRender(); });
-    }).catch(function (e) { if (ens.p !== p && ens.p) return; ens.p = null; ens.key = null; loading('ecensLoading', 'The ECMWF ensemble could not be loaded: Open-Meteo did not answer (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
+    ensFetch(force).then(function (d) { if (!d) return; return loadVendor('chart').then(function () { ensRender(); }); })
+      .catch(function (e) { loading('ecensLoading', 'The ECMWF ensemble could not be loaded: Open-Meteo did not answer (' + (e && e.message ? e.message : e) + '). Try Refresh in a minute.', true); });
   }
   function ensRender() {
     var c = ens.data; if (!c) return;
@@ -22258,7 +22280,7 @@ var MODX = (function () {
       var l = $(x[0]), c = $(x[1]); if (l) { l.textContent = x[2]; l.style.color = ''; l.classList.remove('hidden'); } if (c) c.classList.add('hidden');
     });
   }
-  return { compare: cmpShow, ensemble: ensShow, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
+  return { compare: cmpShow, ensemble: ensShow, cmpData: cmpFetch, ensData: ensFetch, zRun: zRun, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
 })();
 
 var GSRUNS = (function () {

@@ -18,7 +18,7 @@
 
    Options in the address: &loc=<place>, &seg=<id> (show one segment only, kept fresh), &music=0 (start with the music off), &broadcast=1 (leaves out anything the
    Terminal has no right to rebroadcast: the camera tour and the paid lightning feed), &fast=1 (short segments, for tests).
-   Segment ids: open, event, event2, now, hourly, radar, satellite, snow, rain, velocity, xsec, winter, temps, surface, future, snow, storms, forecast, forecaster, cams, almanac, national, radar2.
+   Segment ids: open, event, event2, models, now, hourly, radar, satellite, snow, rain, velocity, xsec, winter, temps, surface, future, snow, storms, forecast, forecaster, cams, almanac, national, radar2.
    Which run, and in what order, the weather decides (see "the weather sets the rundown"). */
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
@@ -191,10 +191,10 @@ var TVM = (function () {
   }
   var ORDER = {
     storm: ['open', 'now', 'radar', 'velocity', 'xsec', 'storms', 'satellite', 'hourly', 'event', 'future', 'forecast', 'forecaster', 'radar2'],
-    wevent: ['open', 'event', 'now', 'radar', 'snow', 'future', 'hourly', 'satellite', 'event2', 'winter', 'cams', 'forecast', 'forecaster', 'temps', 'surface', 'almanac', 'national'],
-    revent: ['open', 'event', 'now', 'radar', 'rain', 'future', 'hourly', 'satellite', 'event2', 'storms', 'forecast', 'forecaster', 'temps', 'surface', 'cams', 'almanac', 'national'],
-    winter: ['open', 'event', 'now', 'hourly', 'radar', 'satellite', 'winter', 'snow', 'future', 'temps', 'cams', 'forecast', 'forecaster', 'surface', 'almanac', 'national'],
-    quiet: ['open', 'event', 'now', 'hourly', 'radar', 'satellite', 'temps', 'surface', 'future', 'snow', 'storms', 'forecast', 'forecaster', 'cams', 'almanac', 'national']
+    wevent: ['open', 'event', 'now', 'radar', 'snow', 'models', 'future', 'hourly', 'satellite', 'event2', 'winter', 'cams', 'forecast', 'forecaster', 'temps', 'surface', 'almanac', 'national'],
+    revent: ['open', 'event', 'now', 'radar', 'rain', 'models', 'future', 'hourly', 'satellite', 'event2', 'storms', 'forecast', 'forecaster', 'temps', 'surface', 'cams', 'almanac', 'national'],
+    winter: ['open', 'event', 'models', 'now', 'hourly', 'radar', 'satellite', 'winter', 'snow', 'future', 'temps', 'cams', 'forecast', 'forecaster', 'surface', 'almanac', 'national'],
+    quiet: ['open', 'event', 'models', 'now', 'hourly', 'radar', 'satellite', 'temps', 'surface', 'future', 'snow', 'storms', 'forecast', 'forecaster', 'cams', 'almanac', 'national']
   };
 
   /* ---- Hour by hour: the next 12 hours, drawn ---- */
@@ -320,6 +320,7 @@ var TVM = (function () {
     }
     return out;
   }
+  function eventSpread() { var e = event(); if (e && e.phase !== 'after') spreadFor(e); }
   function event() {   // the event that leads the show: the first within 72 hours (ongoing or just over first), else the biggest in the week
     if (EVT.dirty || Date.now() - EVT.at > 5 * MIN) { try { EVT.list = findEvents(); } catch (e) { console.warn('[TV] events: ' + e.message); EVT.list = []; } EVT.dirty = false; EVT.at = Date.now(); }
     if (CFG.evt) return CFG.evt;   // tests
@@ -523,7 +524,7 @@ var TVM = (function () {
   function buildIn(st, r) {   // the segment's facts arrive one after another (borrowed map cards are left as they draw themselves)
     [st, r].forEach(function (root) {
       var k = 0;
-      root.querySelectorAll('.tl-total, .tl-times, .tl-facts .tv-fact, .tl-key, .tv-open-h, .tv-open-note, .tv-open-pt, .tv-now-main, .tv-now-grid .tv-fact, .tv-now-next p, .tv-fact, .tv-day, .tv-week-lead, .tv-afd p, .tv-cam, .tv-ev, .tv-rail-h, .tv-quiet, .tv-hr-row, .tv-win-l > *, .tv-warn-do').forEach(function (e) {
+      root.querySelectorAll('.md-odds, .md-facts .tv-fact, .tl-total, .tl-times, .tl-facts .tv-fact, .tl-key, .tv-open-h, .tv-open-note, .tv-open-pt, .tv-now-main, .tv-now-grid .tv-fact, .tv-now-next p, .tv-fact, .tv-day, .tv-week-lead, .tv-afd p, .tv-cam, .tv-ev, .tv-rail-h, .tv-quiet, .tv-hr-row, .tv-win-l > *, .tv-warn-do').forEach(function (e) {
         if (e.closest('.card') || e.classList.contains('tv-b')) return; e.classList.add('tv-b'); e.style.setProperty('--i', Math.min(k++, 14)); });
       replay(root, 'tv-go');
     });
@@ -576,7 +577,7 @@ var TVM = (function () {
       var amt = evAmount(ev), w = TYPE_WORD[ev.kind === 'thunder' ? 'rain' : ev.kind] || 'Rain';
       h = ev.phase === 'ongoing' ? w + ' now, until about ' + evWhen(ev.b) : (ev.phase === 'outlook' ? w + ' possible ' : w + ' ') + dayPhrase(ev.a) + (amt ? ': ' + amt : '');
       note = ev.phase === 'ongoing' ? (amt ? amt.charAt(0).toUpperCase() + amt.slice(1) + ' for the whole ' + (evWinter(ev) ? 'storm' : 'event') + ', the National Weather Service forecast.' : '')
-           : 'From ' + evWhen(ev.a) + ' to ' + evWhen(ev.b) + (ev.pk[0] ? ', heaviest ' + evClock(ev.pk[0]) + ' to ' + evClock(ev.pk[1]) : '') + (ev.phase === 'outlook' ? '. An early forecast: amounts will change.' : '.');
+           : 'From ' + evWhen(ev.a) + ' to ' + evWhen(ev.b) + (ev.pk[0] ? ', heaviest ' + evClock(ev.pk[0]) + ' to ' + evClock(ev.pk[1]) : '') + (ev.phase === 'outlook' ? '. An early forecast: amounts will change' + (SPR.d && SPR.d.ens && SPR.d.a === ev.W[0] ? '; ' + SPR.d.ens.odds[0][1] + '% of the ECMWF ensemble\u2019s runs bring ' + (evWinter(ev) ? '1 inch or more' : 'a quarter inch or more') : '') + '.' : '.');
     }
     else if (evLive && ev.phase === 'after') { h = (TYPE_WORD[ev.kind] || 'Rain') + ' over: it ended ' + dayPhrase(ev.b).replace(/^tonight$/, 'this evening'); }
     else if (mood() === 'storm' && d1 && d1.n >= 1) h = 'Storms possible: ' + d1.words.replace(/,.*/, '').toLowerCase() + ' today';
@@ -784,6 +785,92 @@ var TVM = (function () {
     return Promise.all([pd, it.geom || it.rep ? outlineMap(it) : '']).then(function (res) { draw(res[0] || {}, res[1]); });
   }
 
+  /* ════ v3.155.0: the models' spread and the odds ════
+     For the storm's own window, each model's total at the place, from the app's Compare data (NBM, GFS, HRRR, ECMWF and UKMO
+     from GribStream, run by run; GEM and ICON from Open-Meteo; snow at 10 to 1), beside the NWS forecast, and the ECMWF
+     ensemble's 51 runs (Open-Meteo): their middle, their 10th to 90th percentile range, and the share reaching 1, 3 and 6
+     inches of snow (or a quarter, half and one inch of rain). A model is shown only if it reaches the window's end; one that
+     stops short is named as stopping short, never counted. Model output is never called the forecast: the NWS line is. */
+  var SPR = { key: '', at: 0, d: null, busy: null, was: {} };
+  function spreadFor(e) {
+    if (!e || typeof MODX === 'undefined' || !MODX.cmpData) return Promise.resolve(null);
+    var key = Math.round(e.W[0] / 36e5) + ':' + Math.round(e.W[1] / 36e5) + ':' + (+currentLat).toFixed(2);
+    if (SPR.key === key && SPR.d && Date.now() - SPR.at < 20 * MIN) return Promise.resolve(SPR.d);
+    if (SPR.busy && SPR.key === key) return SPR.busy;
+    SPR.key = key;
+    var win = evWinter(e), a = e.W[0], b = e.W[1], field = win ? 'S' : 'P';
+    return (SPR.busy = Promise.all([MODX.cmpData(false).catch(function () { return null; }), MODX.ensData(false).catch(function () { return null; })]).then(function (res) {
+      SPR.busy = null; var cm = res[0], en = res[1], models = [];
+      ((cm && cm.s) || []).forEach(function (x) {
+        var rows = x.rows || [], last = rows.length ? rows[rows.length - 1].t : 0, sum = 0, ok = true, any = false;
+        rows.forEach(function (r) { if (r.t > a && r.t <= b) { any = true; if (r[field] == null) ok = false; else sum += r[field]; } });
+        var reach = last >= b; models.push({ name: x.m[1], col: x.m[2], v: reach && ok && any ? sum : null, short: !reach, last: last, run: x.newest || null, src: x.src });
+      });
+      var ens = null;
+      if (en && en.t && en.runs) {
+        var idx = []; en.t.forEach(function (t, i) { if (t > a && t <= b) idx.push(i); });
+        if (idx.length && en.t[en.t.length - 1] >= b) {
+          var tot = en.runs.map(function (r) { var s2 = 0; idx.forEach(function (i) { var v = win ? r.S[i] : r.P[i]; if (v != null) s2 += v; }); return s2; }).sort(function (x, y) { return x - y; });
+          var pc = function (p) { var i = (tot.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return tot[lo] + (tot[hi] - tot[lo]) * (i - lo); };
+          var th = win ? [1, 3, 6] : [0.25, 0.5, 1];
+          ens = { n: tot.length, p10: pc(0.1), p50: pc(0.5), p90: pc(0.9), odds: th.map(function (x) { return [x, Math.round(100 * tot.filter(function (v) { return v >= x; }).length / tot.length)]; }) };
+        }
+      }
+      var have = models.filter(function (m) { return m.v != null; });
+      var d = { win: win, a: a, b: b, models: models, ens: ens, nws: win ? e.sn : e.q, n: have.length, at: Date.now() };
+      if (have.length >= 3) { var v = have.map(function (m) { return m.v; }).sort(function (x, y) { return x - y; }), lo = v[Math.floor(v.length / 6)], hi = v[Math.ceil(v.length * 5 / 6) - 1]; d.lo = lo; d.hi = hi; d.min = v[0]; d.max = v[v.length - 1];
+        var mid = v[v.length >> 1]; d.agree = d.max - d.min <= (win ? Math.max(1, mid * 0.4) : Math.max(0.25, mid * 0.4)) ? 'close' : d.max - d.min <= (win ? Math.max(3, mid) : Math.max(0.75, mid)) ? 'some' : 'far'; }
+      /* a new run that moves its total: into the ticker as "Just in" (0.5 in of snow or 30%, 0.25 in of rain) */
+      have.forEach(function (m) { var w = SPR.was[m.name]; if (w && m.run && w.run && m.run > w.run) { var dv = m.v - w.v, big = win ? Math.abs(dv) >= 0.5 && Math.abs(dv) >= 0.3 * Math.max(w.v, 0.5) : Math.abs(dv) >= 0.25;
+          if (big) liveNews('run' + m.name + m.run, Date.now(), MODX.zRun(m.run).replace(/ .*/, '') + ' ' + m.name + ': ' + amt(m.v, win) + ' for the storm, ' + (dv > 0 ? 'up' : 'down') + ' from ' + amt(w.v, win)); }
+        SPR.was[m.name] = { v: m.v, run: m.run }; });
+      SPR.d = d; SPR.at = Date.now(); return d;
+    }, function () { SPR.busy = null; return null; }));
+  }
+  function amt(v, win) { return v == null ? '\u2013' : win ? (v < 0.05 ? '0' : v.toFixed(1)) + ' in' : v.toFixed(2) + ' in'; }
+  function spreadLine(d) {   // "Models: 1.2 to 3.4 in; ECMWF ensemble middle 2.0 in" in one sentence
+    if (!d) return ''; var parts = [];
+    if (d.lo != null) parts.push('Most models: ' + (Math.abs(d.hi - d.lo) < (d.win ? 0.15 : 0.03) ? 'about ' + amt(d.lo, d.win) : amt(d.lo, d.win).replace(' in', '') + ' to ' + amt(d.hi, d.win)));
+    if (d.ens) parts.push((d.ens.odds[0][1]) + '% of the ECMWF ensemble\u2019s runs bring ' + (d.win ? '1 inch or more' : 'a quarter inch or more'));
+    return parts.join('; ');
+  }
+  /* ---- the segment: What the models say ---- */
+  function segModels(st) {
+    var e = event(); if (!e || e.phase === 'after') return false;
+    var my = S.seq;
+    return spreadFor(e).then(function (d) {
+      if (my !== S.seq) return; if (!d || (d.n < 2 && !d.ens)) return false;
+      layout('full');
+      head('What the models say', 'For the whole ' + (d.win ? 'storm' : 'event') + ', ' + when(d.a) + ' to ' + when(d.b) + '. Model output, not the forecast; the NWS line is the forecast');
+      /* days out (the outlook phase), the odds lead and the models' amounts follow; closer in, the amounts lead */
+      var line = spreadLine(d);
+      if (e.phase === 'outlook' && d.ens) { var od = d.ens.odds; line = 'Days out, so odds: ' + od[0][1] + '% chance of ' + (d.win ? '1 inch or more, ' + od[1][1] + '% of 3, ' + od[2][1] + '% of 6' : 'a quarter inch or more, ' + od[1][1] + '% of half an inch, ' + od[2][1] + '% of an inch') + ', from the ECMWF ensemble'; }
+      lead(line);
+      var rows = [{ name: 'NWS forecast', v: d.nws, nws: true }].concat(d.models.filter(function (m) { return m.v != null; }).sort(function (x, y) { return y.v - x.v; }));
+      var short = d.models.filter(function (m) { return m.short; });
+      var top = Math.max.apply(null, rows.map(function (r) { return r.v || 0; }).concat(d.ens ? [d.ens.p90] : []).concat([d.win ? 2 : 0.5])) * 1.08;
+      var W = 1180, L = 230, X = function (v) { return L + Math.max(0, Math.min(1, v / top)) * (W - L - 110); }, RH = 54, y0 = d.ens ? 112 : 20, H = y0 + rows.length * RH + 40;
+      var o = [];
+      var ticks = d.win ? [0, 1, 2, 3, 4, 6, 8, 10, 12, 18, 24].filter(function (t) { return t <= top; }) : [0, 0.25, 0.5, 1, 1.5, 2, 3].filter(function (t) { return t <= top; });
+      ticks.forEach(function (t) { o.push('<line class="md-grid" x1="' + X(t) + '" x2="' + X(t) + '" y1="' + (y0 - 14) + '" y2="' + (H - 30) + '"/><text class="md-tick" x="' + X(t) + '" y="' + (H - 6) + '" text-anchor="middle">' + (d.win ? t : t.toFixed(2).replace(/0$/, '')) + '\u2033</text>'); });
+      if (d.ens) { var E2 = d.ens;
+        /* the band is the ensemble's 10th to 90th percentile; its words go above it, where they cannot run off the card */
+        o.push('<text class="md-lab" x="' + (L - 18) + '" y="72" text-anchor="end">ECMWF ensemble</text><text class="md-band-t" x="' + X(E2.p10) + '" y="24">Most runs ' + amt(E2.p10, d.win).replace(' in', '') + '\u2013' + amt(E2.p90, d.win) + ', middle ' + amt(E2.p50, d.win) + '</text>' +
+               '<rect class="md-band" x="' + X(E2.p10) + '" y="46" width="' + Math.max(4, X(E2.p90) - X(E2.p10)) + '" height="36" rx="6"/><line class="md-mid" x1="' + X(E2.p50) + '" x2="' + X(E2.p50) + '" y1="40" y2="88"/>'); }
+      rows.forEach(function (r, i) { var y = y0 + i * RH, w = Math.max(3, X(r.v || 0) - L);
+        o.push('<text class="md-lab' + (r.nws ? ' nws' : '') + '" x="' + (L - 18) + '" y="' + (y + 32) + '" text-anchor="end">' + esc(r.name) + '</text>' +
+               '<rect class="md-bar' + (r.nws ? ' nws' : '') + '" x="' + L + '" y="' + (y + 10) + '" width="' + w.toFixed(1) + '" height="32" rx="5"' + (r.nws ? '' : ' style="fill:' + r.col + '"') + '/>' +
+               '<text class="md-val" x="' + (L + w + 12).toFixed(1) + '" y="' + (y + 35) + '">' + amt(r.v, d.win) + '</text>'); });
+      var svg = '<svg class="md-svg" viewBox="0 0 ' + W + ' ' + H + '">' + o.join('') + '</svg>';
+      var facts = [];
+      if (d.ens) facts.push('<div class="md-odds"><span class="tv-k">Chance of at least</span>' + d.ens.odds.map(function (x) { return '<div><span><b data-count="' + x[1] + '">' + x[1] + '</b><small>%</small></span><i>' + (d.win ? x[0] + (x[0] === 1 ? ' inch' : ' inches') : (x[0] === 0.25 ? 'a quarter inch' : x[0] === 0.5 ? 'half an inch' : '1 inch')) + '</i></div>'; }).join('') + '<p>The share of the ECMWF ensemble\u2019s ' + d.ens.n + ' runs that reach it</p></div>');
+      if (d.agree) facts.push(fact('The models', { close: 'Close together', some: 'Some spread', far: 'Far apart' }[d.agree], d.min != null ? 'From ' + amt(d.min, d.win) + ' to ' + amt(d.max, d.win) : ''));
+      if (short.length) facts.push(fact('Not reaching the end yet', '<span class="tv-p">' + esc(short.map(function (m) { return m.name; }).join(', ')) + '</span>', 'Their newest runs stop before the storm ends'));
+      st.innerHTML = '<div class="md"><div class="md-chart">' + svg + '</div><div class="md-facts">' + facts.join('') + '</div></div>' +
+        stamp('NBM, GFS, HRRR, ECMWF and UKMO from GribStream, newest runs; GEM and ICON and the ECMWF ensemble from Open-Meteo. Snow at 10 to 1. Read ' + clock(d.at) + '.');
+    });
+  }
+
   /* ════ segments ════ */
   var SEGS = [
     { id: 'open', title: 'The story', show: segOpen, len: 14 },
@@ -798,6 +885,7 @@ var TVM = (function () {
     { id: 'surface', title: 'Surface map', show: function () { return segReg('sfcmap'); }, len: 15 },
     { id: 'event', title: 'The storm', show: segEvent, len: 22, when: function () { return !!event(); } },
     { id: 'event2', title: 'The storm', show: segEvent, len: 18, when: function () { return !!event(); } },
+    { id: 'models', title: 'What the models say', show: segModels, len: 20, when: function () { var e = event(); return !!(e && e.phase !== 'after'); } },
     { id: 'future', title: 'Future radar', show: function () { return segReg('fradar', 'future'); }, len: 20, when: function () { var e = event(); return wetSoon(18) || !!(e && /coming|imminent|ongoing/.test(e.phase) && e.a < Date.now() + 60 * 36e5); } },
     { id: 'snow', title: 'Snow forecast', show: function () { return segReg('fcsnow', 'snow'); }, len: 16, when: function () { var e = event(); return e && evWinter(e) ? e.phase !== 'after' && (e.sn || 0) >= 0.1 : inForecast(/snow/i, 6, 40); } },
     { id: 'rain', title: 'Rain forecast', show: function () { return segReg('fcrain', 'rain'); }, len: 16, when: function () { var e = event(); return !!(e && !evWinter(e) && e.phase !== 'after' && (e.q || 0) >= 0.1); } },
@@ -1424,9 +1512,10 @@ var TVM = (function () {
         readTicker(); readAlerts();
         /* v3.153.0: #tv&demo=storm plays a made-up snowstorm (tests/tv-storm-fixture.js) through event mode, for a look at it on
            a dry day. Every segment carries a "Demo" label, and the storm's numbers are not a forecast. */
-        if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); if (window.__bulletin) window.__bulletin(); q('#tvEl').classList.add('demo'); ticker(); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
+        if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); if (window.__models) window.__models(); if (window.__bulletin) window.__bulletin(); q('#tvEl').classList.add('demo'); ticker(); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
         else readExtras();
-        setInterval(readAlerts, MIN); setTimeout(readLive, 8000); setInterval(readLive, 2 * MIN);   // v3.154.0: the live desk setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
+        setInterval(readAlerts, MIN); setTimeout(readLive, 8000); setInterval(readLive, 2 * MIN);   // v3.154.0: the live desk
+        setTimeout(eventSpread, 15000); setInterval(eventSpread, 10 * MIN);   // v3.155.0: the models for a storm, read ahead and kept current setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
         if (CFG.seg) setInterval(function () { if (!S.paused) go(0); }, 5 * MIN);   // one segment only: drawn afresh every 5 minutes
         awake(); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { awake(); readAlerts(); } });
         go(1);
@@ -1437,6 +1526,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { location.hash = '#tv&loc=' + encodeURIComponent(v) + (CFG.broadcast ? '&broadcast=1' : ''); location.reload(); } });
   }
 
-  return { start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
