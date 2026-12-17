@@ -678,6 +678,28 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const who = [...c.querySelectorAll('figcaption i')].map(i => i.textContent); return (c.classList.contains('live') ? 'live: ' : 'stills: ') + who.join(', '); }, 45000);
     if (cam === 'none') skip('Terminal TV: cameras live, never road cameras', 'no camera near the place');
     else if (cam && !/WisDOT|DOT|511/.test(cam)) ok('Terminal TV: cameras live, never road cameras', cam); else fail('Terminal TV: cameras live, never road cameras', String(cam));
+    /* v3.153.0: event mode, with a made-up snowstorm (tests/tv-storm-fixture.js): the finder, the event-led rundown, the
+       timeline, the snow map over the storm's own window, and the future radar plans against stand-in model runs */
+    await page.addScriptTag({ path: require('path').join(__dirname, 'tv-storm-fixture.js') });
+    const evf = await page.evaluate(() => { TVM._CFG.seg = ''; const e = __storm({ start: 10, len: 16 }), d = n => new Date(n).getTime() - Date.now();
+      return { mood: TVM._mood(), run: TVM._rundown().slice(0, 3).map(s => s.id).join(','), phase: e.phase, kind: e.kind, a: Math.round(d(e.a) / 36e5), b: Math.round(d(e.b) / 36e5), sn: Math.round(e.sn * 10) / 10, pk: !!e.pk[0], line: TVM._evLine(e) }; });
+    if (evf.mood === 'wevent' && evf.run === 'open,event,now' && evf.kind === 'snow' && evf.phase === 'imminent' && evf.a >= 9 && evf.a <= 10 && evf.b >= 25 && evf.b <= 26 && evf.sn > 5 && evf.sn < 7 && evf.pk)
+      ok('Terminal TV: the event finder and the storm-led rundown', evf.line); else fail('Terminal TV: the event finder and the storm-led rundown', JSON.stringify(evf));
+    const tl = await seg('event', () => { const s = document.querySelector('#tvEl .tl-svg'); return s && s.querySelectorAll('.tl-bar').length >= 10 && s.querySelectorAll('.tl-rib').length >= 10 && document.querySelector('#tvEl .tl-big') &&
+      s.querySelectorAll('.tl-bar').length + ' hourly bars, total ' + document.querySelector('#tvEl .tl-big [data-count]').getAttribute('data-count') + ' in'; });
+    if (tl) ok('Terminal TV: the storm timeline', tl); else fail('Terminal TV: the storm timeline', 'nothing in 30 s');
+    const sw = await seg('snow', () => { const w = REGMAP._tvw(), t = document.querySelector('#regMapStage svg.regmap-svg'), e = TVM._event(); if (!w || !t || !e) return false;
+      const lab = [...t.querySelectorAll('text')].map(x => x.textContent).filter(x => /^Forecast snow, /.test(x))[0]; return lab ? (w.a === e.W[0] && w.b === e.W[1] ? 'window = the storm\u2019s; ' : 'window differs; ') + lab : false; }, 40000);
+    if (sw && /^window = /.test(sw)) ok('Terminal TV: the snow map covers the storm\u2019s own window', sw); else if (sw === null) skip('Terminal TV: the snow map covers the storm\u2019s own window', 'the NWS forecast map did not draw in 40 s'); else fail('Terminal TV: the snow map covers the storm\u2019s own window', String(sw));
+    const plans = await page.evaluate(async () => {
+      const H = 36e5, M = { q: [9e5, 59], h: [H, 18], r: [H, 60] }, keep = REGMAP.tvFrPlan;
+      REGMAP.tvFrPlan = c => Promise.resolve({ src: c, t0: Math.ceil(Date.now() / M[c][0]) * M[c][0], step: M[c][0], max: M[c][1], short: c === 'r' ? 'RRFS' : 'HRRR', label: c });
+      const out = [];
+      for (const o of [{ start: 2, len: 4 }, { start: 3, len: 10 }, { start: 10, len: 16 }, { start: 40, len: 30 }]) { const p = await TVM._plan(__storm(o)); out.push(p ? p.src + (p.full ? '' : '~') : '-'); }
+      REGMAP.tvFrPlan = keep; return out.join(' ');
+    });
+    if (plans === 'q h r r~') ok('Terminal TV: future radar picks the run that covers the storm', plans); else fail('Terminal TV: future radar picks the run that covers the storm', plans + ' (wanted q h r r~)');
+    await page.evaluate(() => { TVM._CFG.nofresh = false; TVM._EVT.dirty = true; });
     const warm = await page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._CFG.fast = false; /* full-length segments, so the one before the radar is still on air when it is stepped on */ const l = TVM._rundown(), i = l.findIndex(s => s.id === 'radar'); if (i < 1) { res('no radar'); return; }
       TVM._S.prev = l[i - 2 >= 0 ? i - 2 : l.length - 1]; TVM.go(1);
       setTimeout(() => { TVM.go(1); const t0 = Date.now(), iv = setInterval(() => { const st = document.querySelector('#tvEl .tv-stage'), hs = st.querySelector('.hr-stage'), ly = hs && hs.querySelector('.hr-layers');

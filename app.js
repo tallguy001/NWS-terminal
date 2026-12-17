@@ -7418,7 +7418,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.152.0';
+var APP_VERSION = '3.153.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12181,8 +12181,18 @@ var REGMAP = (function () {
     if (end - t0 > 24 * HOUR) out.push({ id: 't', a: t0, b: end, label: 'Total to ' + gsLocal(end).wd + ' ' + hr(end) });
     return out;
   }
+  /* v3.153.0: Terminal TV's event window. While TV shows an event's rain or snow it sets { a, b }, and the forecast totals
+     cover the NWS forecast periods that touch it (6-hour blocks, so the edges are the blocks' edges) in place of the chosen
+     window. It is never saved and TV takes it away when the map leaves the screen. */
+  var TVW = null;
+  function tvWin(w) { TVW = w && +w.b > +w.a ? { a: +w.a, b: +w.b } : null; }
   function pcpWin(key) {   // the chosen window for this amount, falling back to the first when the choice is not offered
     var T = (D.ndfd && D.ndfd.pT && D.ndfd.pT[key]) || [], wins = pcpWindows(T);
+    if (TVW && T.length) {
+      var ea = null, eb = null; T.forEach(function (p) { if (p.e > TVW.a && p.s < TVW.b && p.e > Date.now()) { if (ea == null || p.s < ea) ea = p.s; if (eb == null || p.e > eb) eb = p.e; } });
+      if (ea != null) return { T: T, wins: wins, w: { id: 'tv', a: ea, b: eb, label: 'Event', short: eb < TVW.b } };   // short: the forecast periods end before the event does
+      return { T: T, wins: wins, w: null };   // the event lies past the forecast's amounts: no map, rather than some other window under the event's name
+    }
     var w = wins.filter(function (x) { return x.id === String(st.pw); })[0] || wins[0] || null;
     if (w) st.pw = w.id;
     return { T: T, wins: wins, w: w };
@@ -13062,6 +13072,32 @@ var REGMAP = (function () {
     return { key: 'fi', name: 'Time', min: 0, max: frMax(), value: Math.min(cur, frMax()), play: true,
              label: function (v) { var fb = Math.floor(v / 12), c = frBlock(fb), t = (c && c.frames ? c.times : frTimes(fb))[v % 12], lead = Math.round((t - Math.floor(Date.now() / HOUR) * HOUR) / HOUR); return hrDay(t) + (S.step === HOUR && lead >= 1 ? ' \u00B7 +' + lead + ' h' : ''); },
              liveAt: function (v) { var c = frBlock(Math.floor(v / 12)); return !!(c && c.frames); }, same: function (v) { return v === cur; }, apply: function (v) { st.fb = Math.floor(v / 12); st.ff = v % 12; } };
+  }
+  /* v3.153.0: Terminal TV plays future radar over an event: a source (FRS) and the frames from i0 to i1 (every stride-th),
+     each block of twelve fetched as the loop reaches it. tvFrPlan(src) says what a source reaches now. */
+  var TVF = null, tvFrT = null;
+  function tvFrPlan(src) {
+    var S = FRS[src]; if (!S || !gsAvailable()) return Promise.resolve(null);
+    return (GSFRESH.need(S.model) ? GSFRESH.load(S.model) : Promise.resolve()).then(function () {
+      var sv = st.fs; st.fs = src; var m = frMax(); st.fs = sv;
+      return { src: src, t0: Math.ceil(Date.now() / S.step) * S.step, step: S.step, max: m, short: S.short, label: S.label };
+    }, function () { return null; });
+  }
+  function tvFr(o) {
+    clearInterval(tvFrT); tvFrT = null; frStop();
+    if (!o) { TVF = null; return; }
+    st.fs = o.src; TVF = { i0: o.i0, i1: Math.max(o.i0, o.i1), stride: Math.max(1, o.stride || 1), k: 0 }; st.fb = Math.floor(o.i0 / 12); st.ff = o.i0 % 12;
+  }
+  function tvFrPlay(on) {
+    clearInterval(tvFrT); tvFrT = null; if (!on || !TVF) return;
+    tvFrT = setInterval(function () {
+      if (!TVF || st.layer !== 'fradar' || !document.getElementById('regMapStage') || document.hidden) return;
+      var n = Math.floor((TVF.i1 - TVF.i0) / TVF.stride) + 1; if (n < 2) return;
+      var k = (TVF.k + 1) % n, v = TVF.i0 + k * TVF.stride, fb = Math.floor(v / 12), c = FR && FR.src === frSrc() ? FR.blk[fb] : null;
+      if (!(c && c.frames)) { if (!(c && c.p)) { st.fb = fb; st.ff = v % 12; TVF.k = k; load(false); } return; }   // the next block is fetched; the loop waits for it
+      TVF.k = k; st.fb = fb; st.ff = v % 12; if (D.stn && geo) draw();
+    }, k0());
+    function k0() { return TVF.stride > 1 ? 750 : 600; }
   }
   function frInfo() { var c = frBlock(), t = c && c.frames ? c.times : frTimes(), i = Math.max(0, Math.min(11, +st.ff || 0)); return { n: 12, i: i, t: t[i], label: hrDay(t[i]) }; }
   function frStop() { if (!frTimer) return; clearInterval(frTimer); frTimer = null; var b = document.getElementById('regMapPlay'); if (b) { b.textContent = 'Play'; b.classList.remove('active'); b.setAttribute('aria-pressed', 'false'); } }
@@ -15338,7 +15374,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvWin: tvWin, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 

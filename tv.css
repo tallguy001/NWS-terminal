@@ -16,7 +16,8 @@
    The sky is the set: the hour and the weather at the place paint it (tv.js paintSky), the town's skyline stands at the
    bottom, and every segment sits on it. Graphics float on glass; Right now sits straight on the sky. */
 .tv { --acc: #F5C451; }
-.tv[data-mood="winter"] { --acc: #9ED9FF; }
+.tv[data-mood="winter"], .tv[data-mood="wevent"] { --acc: #9ED9FF; }
+.tv[data-mood="revent"] { --acc: #6FB7FF; }
 .tv[data-mood="storm"] { --acc: #FF8A3D; }
 .tv[data-mood="alert"] { --acc: #E5383B; }
 .tv-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; }
@@ -103,6 +104,45 @@
 .tv-next.on { clip-path: inset(0 0 0 0); }
 .tv-next span { font: 500 24px/1 var(--tv-ui); }
 .tv-next b { font: 700 40px/1 var(--tv-cond); }
+
+/* ---- v3.153.0: The storm, a timeline of the event ---- */
+.tl { height: calc(100% - 36px); display: grid; grid-template-columns: 1fr 420px; gap: 40px; align-items: center; }
+.tl-chart { min-width: 0; }
+.tl-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.tl-svg text { font-family: var(--tv-ui); }
+.tl-rush { fill: rgba(255, 255, 255, 0.055); }
+.tl-rush-t { font: 500 17px var(--tv-ui); fill: rgba(226, 235, 246, 0.7); }
+.tl-peak { fill: var(--acc); fill-opacity: 0.12; }
+.tl-day { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.5; }
+.tl-day-t { font: 600 26px var(--tv-cond) !important; fill: var(--tv-t1); }
+.tl-hr { font-size: 19px; fill: var(--tv-t2); font-variant-numeric: tabular-nums; }
+.tl-32 { stroke: #9ED9FF; stroke-width: 1.5; stroke-dasharray: 6 6; opacity: 0.7; }
+.tl-32-t { font: 600 20px var(--tv-cond) !important; fill: #9ED9FF; }
+.tl-temp { fill: none; stroke: #F4F8FD; stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.tl-temp-t { font: 600 30px var(--tv-cond) !important; }
+.tl-rib { shape-rendering: crispEdges; }
+.tl-rib-t { font: 600 24px var(--tv-cond) !important; fill: #0A1424; }
+.tl-bar { shape-rendering: crispEdges; }
+.tl-blk { font: 600 26px var(--tv-cond) !important; fill: var(--tv-t1); font-variant-numeric: tabular-nums; }
+.tl-base { stroke: rgba(255, 255, 255, 0.3); stroke-width: 1.5; }
+.tl-span { stroke: var(--acc); stroke-width: 5; stroke-linecap: round; }
+.tl-now { stroke: var(--acc); stroke-width: 3; }
+.tl-now-t { font: 700 22px var(--tv-cond) !important; fill: var(--acc); }
+.tl-key { margin: 18px 0 0 50px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font: 400 19px/1.3 var(--tv-ui); color: var(--tv-t2); }
+.tl-key i { display: inline-block; width: 22px; height: 14px; border-radius: 3px; margin-right: -10px; }
+.tl-key span { flex-basis: 100%; color: var(--tv-t3, rgba(226, 235, 246, 0.6)); font-size: 18px; }
+.tl-facts { display: flex; flex-direction: column; gap: 22px; }
+.tl-total { display: grid; gap: 4px; }
+.tl-big { font: 600 112px/0.95 var(--tv-cond); font-variant-numeric: tabular-nums; }
+.tl-big small { font-size: 0.42em; margin-left: 8px; color: var(--tv-t2); }
+.tl-times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 16px 0; border-top: 1px solid var(--tv-line); border-bottom: 1px solid var(--tv-line); }
+.tl-times div { display: grid; gap: 2px; }
+.tl-times b { font: 600 36px/1.05 var(--tv-cond); }
+.tl-times i { font: 400 18px/1.2 var(--tv-ui); font-style: normal; color: var(--tv-t2); }
+.tv-go .tl-temp { stroke-dasharray: 1 1; animation: tv-draw 1.6s cubic-bezier(0.3, 0.6, 0.2, 1) 0.2s both; }
+.tv-go .tl-rib { animation: tv-fade 0.5s ease both; animation-delay: 0.5s; }
+.tv-go .tl-bar { transform-box: fill-box; transform-origin: 50% 100%; animation: tv-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.9s both; }
+.tv-go .tl-blk, .tv-go .tl-rib-t, .tv-go .tl-temp-t { animation: tv-fade 0.6s ease 1.4s both; }
 
 /* ---- The story ---- */
 .tv-open { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 0 24px; }
@@ -327,7 +367,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tv-stage, .tv-rail, .tv-prog i { transition: none; }
-  .tv-b, .tv-slab.in *, .tv-hr-line, .tv-hr-t *, .tv-hr-p rect { animation: none !important; }
+  .tv-b, .tv-slab.in *, .tv-hr-line, .tv-hr-t *, .tv-hr-p rect, .tl-svg * { animation: none !important; }
   .tv-wipe { display: none; }
   .tv-cloud i { animation: none; }
   .tv-crawl-track.go, .tv-tick-track.go { animation-duration: 180s !important; }
