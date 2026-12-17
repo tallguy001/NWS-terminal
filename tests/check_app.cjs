@@ -222,6 +222,14 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   await page.goto(link('regional'), { waitUntil: 'domcontentloaded' });
   try {
     await page.waitForFunction(() => typeof REGMAP !== 'undefined' && typeof currentLat !== 'undefined' && currentLat && REGMAP._obs(), null, { timeout: 90000 });
+    /* v3.151.0: on 2026-12-16 the airport feed went thin (5 current reports in a box that holds about 100) and the regional maps
+       showed one or two cities. With a thin feed, the nearest NWS stations' own latest observations fill the map. */
+    const nr = await page.evaluate(() => { var r = REGMAP._nwsRec({ temperature: { value: -1 }, dewpoint: { value: -8 }, windSpeed: { value: 14.832, unitCode: 'wmoUnit:km_h-1' }, windDirection: { value: 190 },
+      barometricPressure: { value: 101760.98 }, visibility: { value: 16093.44 }, cloudLayers: [{ base: { value: 1219 }, amount: 'OVC' }], rawMessage: '' }, Date.now());
+      return [Math.round(r.t * 10) / 10, Math.round(r.d * 10) / 10, Math.round(r.w), r.dir, r.alt, Math.round(r.vis), r.ceil].join(' '); });
+    if (nr === '30.2 17.6 9 190 30.05 10 4000') ok('Regional maps: an NWS observation reads as a station report', nr); else fail('Regional maps: an NWS observation reads as a station report', nr);
+    const fill = await page.evaluate(() => REGMAP._nwsFill([]).then(l => l.length + ' stations, ' + l.filter(o => /Milwaukee|Madison/.test(o.city)).map(o => o.city).join(', ')), null).catch(e => 'error ' + e.message);
+    if (/^([5-9]|\d\d+) stations/.test(fill)) ok('Regional maps: a thin airport feed is filled from api.weather.gov', fill); else if (/^0 stations/.test(fill)) skip('Regional maps: a thin airport feed is filled from api.weather.gov', 'api.weather.gov sent no current observations'); else fail('Regional maps: a thin airport feed is filled from api.weather.gov', fill);
     await page.evaluate(() => { var F = REGMAP._fams().fcrainF, i = F.members.findIndex(m => m[0] === 'gqpf' && m[1] === 'GFS'); REGMAP._st.tt = 40; REGMAP.pick(null, 'fcrainF', i); REGMAP.load(); });
     const gt = await page.waitForFunction(() => { var v = REGMAP._view(), sg = document.getElementById('regMapStage'); if (!sg) return false;
       if (v && /^GFS rain total, /.test(v.title || '') && !sg.classList.contains('is-loading')) return v.empty ? 'down: ' + v.empty : 'ok';

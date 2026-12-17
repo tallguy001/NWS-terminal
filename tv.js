@@ -73,8 +73,10 @@ var TVM = (function () {
     window.addEventListener('resize', fit); fit();
     return el;
   }
-  function fit() { var c = q('#tvEl .tv-c'); if (!c) return; var k = Math.min(window.innerWidth / W, window.innerHeight / H);
-    c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(4) + ')'; }
+  function fit() {   // v3.151.0: a screen taller than 16:9 (an iPad is 4:3) gets a taller canvas, filled, instead of black bands above and below
+    var c = q('#tvEl .tv-c'); if (!c) return; var k = Math.min(window.innerWidth / W, window.innerHeight / H), h = H;
+    if (window.innerHeight / window.innerWidth > H / W + 0.01) { k = window.innerWidth / W; h = Math.min(1600, Math.round(window.innerHeight / k)); }
+    c.style.height = h + 'px'; c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(4) + ')'; }
   function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; c.classList.add('on'); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); }, 5000); }
   function leave() {   // v3.148.0: back to the app. Changing only the address's #part does not load a page, and the app ignores it while TV is on, so the new address is loaded afresh
     var u = location.pathname + (place() ? '#loc=' + encodeURIComponent((typeof _lastLoc !== 'undefined' && _lastLoc) || place()) : '');
@@ -536,16 +538,25 @@ var TVM = (function () {
       lead(wc.length === 2 ? 'Warmest nearby: ' + wc[0][1] + '. Coldest: ' + wc[1][1] + '.' : ''); }
     else if (layer === 'fradar' || layer === 'fcsnow') lead(nextPrecip());
     railNotes(r, notes);
-    return waitFor(function () { var s = $('regMapStage'); return s && q('svg.regmap-svg', s) && !s.classList.contains('is-loading'); }, 25000).then(function () {
+    var my = S.seq;
+    /* v3.151.0: a map that fails (a source down, a key missing) or has not drawn in 25 seconds is skipped, not left on air blank
+       or showing its error; and an answer that arrives after its segment has gone writes nothing into the next one */
+    return waitFor(function () {
+      var s = $('regMapStage'); if (!s || s.classList.contains('is-loading')) return false;
+      if (q('svg.regmap-svg', s)) return 'ok';
+      var m = q('.state-load', s); return m && !/^Loading/.test(m.textContent.trim()) ? 'fail' : false;
+    }, 25000).then(function (res) {
+      if (my !== S.seq) return;
+      if (res === 'fail') { console.warn('[TV] ' + layer + ' map: ' + q('#regMapStage .state-load').textContent.trim()); return false; }
       var sv = q('#regMapStage svg.regmap-svg'), lab = sv && sv.getAttribute('aria-label');
       var sub = q('#regMapStage .regmap-title-sub') || null;
       var stamps = sv ? Array.prototype.map.call(sv.querySelectorAll('text'), function (t) { return t.textContent; }).filter(function (t) { return /^(Observed|Valid|Issued|Forecast|From|Stations)\s.*\d/.test(t); }) : [];
       if (stamps[0]) r.insertAdjacentHTML('beforeend', stamp(stamps[0]));
-    }, function () { /* the card says why it did not draw */ });
+    }, function () { if (my === S.seq) return false; });
   }
   function regionNotes(layer) {   // the warmest and coldest of the ticker's cities, and the place itself
     var o = typeof _nowObs !== 'undefined' ? _nowObs : null, x = (o && o.x) || {}, out = [];
-    if (o && o.tempF != null) out.push([city() + ' now', o.tempF + '°' + (o.desc ? ', ' + o.desc.toLowerCase() : '')]);
+    if (o && o.tempF != null && !(x.obsT && Date.now() - x.obsT > 90 * MIN)) out.push([city() + ' now', o.tempF + '°' + (o.desc ? ', ' + o.desc.toLowerCase() : '')]);   // v3.151.0: not a stale report
     var t = S.tick.filter(function (c) { return c.tf != null && c.near; }).slice().sort(function (a, b) { return b.tf - a.tf; });
     if (layer === 'temp' && t.length > 2) { out.push(['Warmest nearby', t[0].city + ', ' + Math.round(t[0].tf) + '°']); out.push(['Coldest nearby', t[t.length - 1].city + ', ' + Math.round(t[t.length - 1].tf) + '°']); }
     if (layer === 'sfcmap') { if (x.pressure) out.push(['Pressure here', x.pressure + ' in']); if (o && o.wind) out.push(['Wind here', o.wind]); out.push(['Next 6 hours', next6()]); }

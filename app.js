@@ -11775,11 +11775,65 @@ var REGMAP = (function () {
   }
   function loadStations() {
     return askStations(0).then(function (a) {
-      if (a.stn.length && Date.now() - a.newest <= STALE_MS) return a.stn;
+      if (a.stn.length >= THIN && Date.now() - a.newest <= STALE_MS) return a.stn;
       var nudge = 0.004 + (Math.floor(Date.now() / 60000) % 50) * 0.0002;   // a few hundred yards, different each minute
       return new Promise(function (res) { setTimeout(res, 1200); }).then(function () { return askStations(nudge); })
         .then(function (b) { return b.newest > a.newest || b.stn.length > a.stn.length ? b.stn : a.stn; }, function () { return a.stn; });
+    }, function (e) { return { err: e }; }).then(function (stn) {
+      if (stn && stn.err) return nwsFill([]).then(function (x) { if (!x.length) throw stn.err; return x; });
+      return stn.length >= THIN ? stn : nwsFill(stn);
     });
+  }
+
+  /* v3.151.0: when the Aviation Weather Center's feed is thin. On 2026-12-16 from about 22Z the airport reports stopped reaching
+     aviationweather.gov and the Iowa Mesonet alike (5 current reports in a box that holds about 100), while api.weather.gov still
+     had current observations for many of the same stations. So with fewer than THIN current stations in the frame, the nearest
+     NWS observation stations to the place (the 50 api.weather.gov lists for it) are each asked for their latest observation, and
+     those within the frame and under MAX_AGE_MS old join the map. Kept 8 minutes for the place. */
+  var THIN = 15, NWSF = { key: '', at: 0, list: null };
+  function nwsRec(p, at) {   // an api.weather.gov observation in parseMetar's shape (the airport report itself, when it came with one)
+    if (p.rawMessage && /\d{2}\/(M?\d{2})?\s/.test(p.rawMessage + ' ')) { var r0 = parseMetar(String(p.rawMessage), at); if (r0.t != null) return r0; }
+    var v = function (o) { return o && o.value != null && isFinite(+o.value) ? +o.value : null; };
+    var tc = v(p.temperature), dc = v(p.dewpoint), ws = v(p.windSpeed), wg = v(p.windGust), wu = String((p.windSpeed && p.windSpeed.unitCode) || '');
+    var mph = function (x) { return x == null ? null : /km_h/.test(wu) ? x * 0.621371 : /m_s/.test(wu) ? x * 2.23694 : x; };
+    var r = { at: at, raw: '', t: null, d: null, rh: null, w: mph(ws), g: mph(wg), dir: v(p.windDirection), vis: v(p.visibility) != null ? v(p.visibility) / 1609.344 : null, ceil: null,
+              alt: v(p.barometricPressure) != null ? Math.round(v(p.barometricPressure) / 33.8639) / 100 : null, pk: null, p1: null, p6: null, p24: null, mx6: null, mn6: null, tend: null, ao2: false, chill: null, heat: null };
+    (p.cloudLayers || []).forEach(function (c) { var b = v(c.base); if (b != null && /BKN|OVC|VV/.test(c.amount || '')) { var ft = Math.round(b * 3.28084 / 100) * 100; if (r.ceil == null || ft < r.ceil) r.ceil = ft; } });
+    if (tc == null) return r;
+    r.t = c2f(tc); if (dc != null) { r.d = c2f(dc); r.rh = Math.max(0, Math.min(100, 100 * Math.exp((17.625 * dc) / (243.04 + dc)) / Math.exp((17.625 * tc) / (243.04 + tc)))); }
+    r.chill = r.w != null ? windChill(r.t, r.w) : r.t; r.heat = heatIndex(r.t, r.rh);
+    return r;
+  }
+  function nwsFill(have) {
+    if (!currentLat || !currentLon) return Promise.resolve(have);
+    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3), now = Date.now();
+    var merge = function (extra) {
+      var by = {}; have.forEach(function (o) { by[o.id] = o; });
+      extra.forEach(function (o) { if (!by[o.id] || o.rec.at > by[o.id].rec.at) by[o.id] = o; });
+      return Object.keys(by).map(function (k) { return by[k]; });
+    };
+    if (NWSF.key === key && now - NWSF.at < 8 * 60000 && NWSF.list) return Promise.resolve(merge(NWSF.list));
+    var b = projector(1000, 620).bbox, padLon = (b[2] - b[0]) * 0.12, padLat = (b[3] - b[1]) * 0.25;
+    var inBox = function (la, lo) { return lo >= b[0] - padLon && lo <= b[2] + padLon && la >= b[1] - padLat && la <= b[3] + padLat; };
+    return nwsStationsURL(+currentLat, +currentLon).then(function (u) { return getJSON(u + '?limit=50', { headers: { Accept: 'application/geo+json' } }); }).then(function (j) {
+      var fresh = {}; have.forEach(function (o) { if (now - o.rec.at < 75 * 60000) fresh[o.id] = 1; });
+      var todo = (j.features || []).map(function (f) { var pr = f.properties || {}, g = f.geometry && f.geometry.coordinates; return g ? { id: pr.stationIdentifier, name: pr.name, lon: +g[0], lat: +g[1], elev: pr.elevation && pr.elevation.value } : null; })
+        .filter(function (x) { return x && x.id && !fresh[x.id] && inBox(x.lat, x.lon); });
+      var out = [], i = 0;
+      var one = function () {
+        if (i >= todo.length) return Promise.resolve(); var x = todo[i++];
+        return netFetch('https://api.weather.gov/stations/' + x.id + '/observations/latest', { headers: { Accept: 'application/geo+json' }, signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(9000) : undefined })
+          .then(function (r) { return r.ok ? r.json() : null; }).then(function (k) {
+            var pr = k && k.properties; if (!pr) return; var at = Date.parse(pr.timestamp); if (!at || Date.now() - at > MAX_AGE_MS || at > Date.now() + 10 * 60000) return;
+            var rec = nwsRec(pr, at); if (rec.t == null) return;
+            rec.cover = (pr.cloudLayers || []).length ? String(pr.cloudLayers[pr.cloudLayers.length - 1].amount || '') : (/clear|fair/i.test(pr.textDescription || '') ? 'CLR' : '');
+            rec.wx = (pr.presentWeather || []).map(function (w) { return w.rawString || ''; }).join(' ').trim(); rec.slp = null;
+            var nm = cleanName(String(x.name || '').replace(/,\s*/, '/'), x.id), tier = KALSHI[x.id]   // "Milwaukee, General Mitchell International Airport" read as the airport feed's "Milwaukee/Mitchell Intl" ? 4 : /\bIntl\b|International/i.test(x.name || '') ? 3 : /\bRgnl\b|Regional/i.test(x.name || '') ? 2 : 1;
+            out.push({ id: x.id, city: nm.city, alt: nm.alt, lat: x.lat, lon: x.lon, tier: tier, k: KALSHI[x.id] || null, rec: rec, elev: x.elev != null && isFinite(+x.elev) ? +x.elev : null, nws: true });
+          }, function () { /* that station stays off the map */ }).then(one);
+      };
+      return Promise.all([one(), one(), one(), one(), one(), one()]).then(function () { NWSF = { key: key, at: Date.now(), list: out }; return merge(out); });
+    }).catch(function () { return have; });
   }
 
   /* 25 hours of reports for the stations in and around the frame, one request. */
@@ -15283,7 +15337,7 @@ var REGMAP = (function () {
       box._sndP = x.P; box._sndLabel = SPM[sm.m].label + ' sounding for ' + (o.alt || o.id || '') + (isFinite(init) ? ', ' + String(new Date(init).getUTCHours()).padStart(2, '0') + 'z run' : '') + (isFinite(valid) ? ', valid ' + hrDay(valid) : '');
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
-  return { futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
+  return { futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
            _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
