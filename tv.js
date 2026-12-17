@@ -604,6 +604,186 @@ var TVM = (function () {
       }).join('') + '</div></div>';
   }
 
+  /* ════ v3.154.0: the live desk ════
+     Every 2 minutes TV looks for what has just been issued about the place, and how close it is:
+       SPC mesoscale discussions and WPC heavy-rain discussions (IEM, api/1/nws/spc_mcd and wpc_mpd: outlines, "concerning",
+       the chance of a watch; the text from IEM's NWS text service), SPC watch outlines (IEM, api/1/spc_watch_outline),
+       storm reports within 50 miles in the last 3 hours (IEM's LSR feed), and from the NWS office: the Short Term Forecast
+       (NOW, when its zones take in the place), a discussion UPDATE, and the snowfall and storm report summaries (PNS).
+       New alerts other than warnings (watches, advisories, Special Weather Statements) come from the alert feed TV reads anyway.
+     Three tiers. A warning takes the screen at once, as before (tier 1). A discussion, watch, Short Term Forecast, new alert or
+     significant storm report over the place or within 50 miles breaks in at the next segment change (tier 2), once each, as
+     "Just in". The rest (discussions 50 to 100 miles off, snow reports, a discussion update, the SPC risk changing here) run
+     in the ticker under "Just in" for 45 minutes (tier 3). Each says how long ago it was issued. */
+  var LIVE = { items: {}, at: 0, busy: false, news: [], spcWas: null, afdWas: 0, seen: {} };
+  try { LIVE.seen = JSON.parse(lsGet('tv_seen', '{}')) || {}; } catch (e) { LIVE.seen = {}; }
+  function liveSeen(k) { return !!LIVE.seen[k]; }
+  function liveMark(k) { LIVE.seen[k] = Date.now(); var cut = Date.now() - 2 * 864e5; Object.keys(LIVE.seen).forEach(function (x) { if (LIVE.seen[x] < cut) delete LIVE.seen[x]; }); try { lsSet('tv_seen', JSON.stringify(LIVE.seen)); } catch (e) {} }
+  var IEMA = 'https://mesonet.agron.iastate.edu';
+  function miles(la1, lo1, la2, lo2) { var R = 3958.8, r = Math.PI / 180, a = Math.sin((la2 - la1) * r / 2), b = Math.sin((lo2 - lo1) * r / 2); return 2 * R * Math.asin(Math.sqrt(a * a + Math.cos(la1 * r) * Math.cos(la2 * r) * b * b)); }
+  function relTo(g) {   // where an outline stands from the place: over it, or the miles to its nearest edge point
+    var la = +currentLat, lo = +currentLon; if (!g) return { over: false, mi: 1e9 };
+    if (inGeom(lo, la, g)) return { over: true, mi: 0 };
+    var best = 1e9, polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    polys.forEach(function (p) { (p[0] || []).forEach(function (c, i, ring) { var n = ring[(i + 1) % ring.length]; for (var k = 0; k <= 4; k++) { var x = c[0] + (n[0] - c[0]) * k / 4, y = c[1] + (n[1] - c[1]) * k / 4, d = miles(la, lo, y, x); if (d < best) best = d; } }); });
+    return { over: false, mi: best };
+  }
+  function titleCase(s) { return String(s || '').toLowerCase().replace(/\.\.\./g, ', ').replace(/\s+/g, ' ').trim().replace(/^./, function (c) { return c.toUpperCase(); }); }
+  function parseDisc(txt) {   // an SPC or WPC discussion's parts
+    var t = String(txt || '').replace(/\r/g, ''), g = function (re) { var m = re.exec(t); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; };
+    return { areas: g(/Areas affected\.\.\.([\s\S]+?)\n\s*\n/i), concerning: g(/Concerning\.\.\.([\s\S]+?)\n\s*\n/i), summary: g(/SUMMARY\.\.\.([\s\S]+?)\n\s*\n/i),
+             watch: g(/Probability of Watch Issuance\.\.\.\s*(\d+)\s*percent/i), valid: g(/Valid\s+(\d{6}Z\s*-\s*\d{6}Z)/i) };
+  }
+  function ugcHas(txt, codes) {   // whether a product's UGC lines (WIZ046-047-056>060-...) take in any of the codes
+    var lines = String(txt || '').split('\n'), on = false, buf = '';
+    lines.forEach(function (l) { if (/^[A-Z]{2}[CZ]\d{3}[->]/.test(l) || (on && /^\d{3}[->]/.test(l))) { on = true; buf += l.trim(); } else if (on && !/-\s*$/.test(buf)) on = false; else if (on) on = false; });
+    var out = [], st = '', ty = '';
+    buf.split('-').forEach(function (p) { var m = /^([A-Z]{2})([CZ])(\d{3})(?:>(\d{3}))?$/.exec(p) || /^(\d{3})(?:>(\d{3}))?$/.exec(p);
+      if (!m) return; var a, b; if (m.length === 5 && /^[A-Z]{2}$/.test(m[1])) { st = m[1]; ty = m[2]; a = +m[3]; b = m[4] ? +m[4] : a; } else { a = +m[1]; b = m[2] ? +m[2] : a; }
+      for (var k = a; k <= b && st; k++) out.push(st + ty + ('00' + k).slice(-3)); });
+    return codes.some(function (c) { return out.indexOf(c) >= 0; });
+  }
+  function homeCodes() { var p = typeof _nwsPoints !== 'undefined' && _nwsPoints ? _nwsPoints : {}, tail = function (u) { return String(u || '').split('/').pop(); }; return [tail(p.forecastZone), tail(p.county), tail(p.fireWeatherZone)].filter(Boolean); }
+  function office() { var p = typeof _nwsPoints !== 'undefined' && _nwsPoints ? _nwsPoints : {}; return p.cwa || p.gridId || ''; }
+  function liveAdd(it) {   // keep the newest copy of each item; the break-in queue reads from here
+    var o = LIVE.items[it.key]; if (o && o.t >= it.t) { Object.keys(it).forEach(function (k) { if (o[k] == null) o[k] = it[k]; }); return; }
+    LIVE.items[it.key] = it;
+  }
+  function liveNews(key, t, text) { if (liveSeen('n:' + key)) return; liveMark('n:' + key); LIVE.news.unshift({ key: key, t: t, text: text }); LIVE.news = LIVE.news.slice(0, 8); ticker(); }
+  var LSR_SEV = /TORNADO|FUNNEL|HAIL|TSTM WND|WIND DMG|NON-TSTM WND|FLASH FLOOD|FLOOD|SNOW SQUALL|BLIZZARD|ICE STORM|FREEZING RAIN/;
+  function readLive() {
+    if (!currentLat || !currentLon || LIVE.busy || (CFG.nofresh && !CFG.demo)) return Promise.resolve();
+    LIVE.busy = true; var la = +currentLat, lo = +currentLon, now = Date.now(), iso = function (x) { return new Date(x).toISOString().slice(0, 16) + 'Z'; };
+    var disc = function (kind, path, who) {
+      return getJSON(IEMA + '/api/1/nws/' + path + '.geojson').then(function (j) {
+        (j.features || []).forEach(function (f) {
+          var p = f.properties || {}, exp = Date.parse(p.expire), t = Date.parse(p.issue); if (!t || (exp && exp < now)) return;
+          var rel = relTo(f.geometry); if (rel.mi > 100) return;
+          liveAdd({ key: kind + p.year + '-' + p.num, kind: kind, t: t, exp: exp, num: p.num, pid: p.product_id, geom: f.geometry, rel: rel, who: who,
+                    tier: rel.mi <= 50 ? 2 : 3, title: (kind === 'md' ? 'SPC mesoscale discussion ' : 'WPC heavy-rain discussion ') + p.num, concerning: titleCase(p.concerning), conf: p.watch_confidence });
+          if (rel.mi > 50) liveNews(kind + p.num, t, (kind === 'md' ? 'SPC discussion ' : 'WPC heavy-rain discussion ') + p.num + ' (' + titleCase(p.concerning || '') + '), ' + Math.round(rel.mi) + ' mi away');
+        });
+      }, function () { /* that feed is down; the next pass tries again */ });
+    };
+    var watches = getJSON(IEMA + '/api/1/spc_watch_outline.geojson').then(function (j) {
+      (j.features || []).forEach(function (f) {
+        var p = f.properties || {}, exp = Date.parse(p.utc_expired), t = Date.parse(p.utc_issued); if (!t || (exp && exp < now)) return;
+        var rel = relTo(f.geometry); if (rel.mi > 75) return;
+        liveAdd({ key: 'w' + p.num + '-' + new Date(t).getUTCFullYear(), kind: 'watch', t: t, exp: exp, num: p.num, geom: f.geometry, rel: rel, tier: 2,
+                  title: (p.type === 'TOR' ? 'Tornado Watch ' : 'Severe Thunderstorm Watch ') + p.num, wtype: p.type });
+      });
+    }, function () {});
+    var lsr = getJSON(IEMA + '/geojson/lsr.geojson?sts=' + iso(now - 3 * 36e5) + '&ets=' + iso(now + 6e4)).then(function (j) {
+      var near = (j.features || []).map(function (f) { var p = f.properties || {}, y = +p.lat, x = +p.lon; if (!isFinite(y)) return null; var d = miles(la, lo, y, x); if (d > 50) return null;
+        return { t: Date.parse(p.valid), type: String(p.typetext || '').toUpperCase(), mag: p.magnitude, unit: p.unit || '', city: titleCase(p.city || ''), st: p.st || p.state || '', remark: p.remark || '', la: y, lo: x, mi: d }; }).filter(Boolean)
+        .sort(function (a, b) { return b.t - a.t; });
+      if (!near.length) return;
+      var sev = near.filter(function (r) { return LSR_SEV.test(r.type) && !(/HAIL/.test(r.type) && +r.mag < 1) && !(/WND/.test(r.type) && r.mag && +r.mag < 58); });
+      var snow = near.filter(function (r) { return /SNOW/.test(r.type) && !/SQUALL/.test(r.type) && r.mag != null; });
+      if (sev.length) liveAdd({ key: 'lsr' + sev[0].t + sev.length, kind: 'lsr', t: sev[0].t, rep: sev.slice(0, 8), tier: 2, title: 'Storm reports near you', rel: { over: false, mi: sev[0].mi } });
+      if (snow.length) { var top = snow.slice().sort(function (a, b) { return +b.mag - +a.mag; }).slice(0, 3);
+        liveNews('snow' + snow[0].t, snow[0].t, 'Snow reports: ' + top.map(function (r) { return r.city + ' ' + (+r.mag).toFixed(1) + ' in'; }).join(', '));
+        liveAdd({ key: 'snowrep' + Math.floor(snow[0].t / (3 * 36e5)), kind: 'lsr', t: snow[0].t, rep: snow.slice(0, 8), tier: 3, title: 'Snow reports near you', rel: { over: false, mi: snow[0].mi } }); }
+    }, function () {});
+    var off = office(), codes = homeCodes();
+    var prod = function (type) { return off ? getJSON('https://api.weather.gov/products/types/' + type + '/locations/' + off, { Accept: 'application/ld+json' }).then(function (j) { var g = (j['@graph'] || [])[0]; return g && Date.now() - Date.parse(g.issuanceTime) < 3 * 36e5 ? getJSON('https://api.weather.gov/products/' + g.id, { Accept: 'application/ld+json' }) : null; }, function () { return null; }) : Promise.resolve(null); };
+    var now1 = prod('NOW').then(function (p) {
+      if (!p || !p.productText || !ugcHas(p.productText, codes)) return;
+      var body = p.productText.split(/\n\s*\n/).slice(2).join('\n\n').replace(/\$\$[\s\S]*$/, '').replace(/^\.NOW\.\.\.\s*/m, '').trim();
+      liveAdd({ key: 'now' + p.id, kind: 'now', t: Date.parse(p.issuanceTime), tier: 2, title: 'Short Term Forecast', text: body, who: p.issuingOffice });
+    });
+    var afd = prod('AFD').then(function (p) {
+      if (!p || !p.productText) return; var t = Date.parse(p.issuanceTime); if (t <= LIVE.afdWas) return; var first = !LIVE.afdWas; LIVE.afdWas = t; if (first && now - t > 45 * 6e4) return;
+      var m = /\n\.UPDATE[^\n]*\n([\s\S]+?)\n\s*(?:&&|\n\.)/i.exec(p.productText); if (!m) return;
+      liveNews('afd' + p.id, t, 'Forecaster update: ' + clip(m[1].replace(/\s+/g, ' ').trim(), 150));
+    });
+    var pns = prod('PNS').then(function (p) {
+      if (!p || !p.productText) return; var m = /\.\.\.([A-Z][A-Z ,\-\/]{8,}?)\.\.\./.exec(p.productText); if (!m) return;
+      liveNews('pns' + p.id, Date.parse(p.issuanceTime), 'NWS ' + (p.issuingOffice || '').replace(/^K/, '') + ': ' + titleCase(m[1]));
+    });
+    /* alerts other than warnings, new since they were last seen: watches, advisories, statements */
+    S.alerts.forEach(function (a) {
+      if (isWarn(a) || !a.sent || now - a.sent > 2 * 36e5 || /Tornado Watch|Severe Thunderstorm Watch/.test(a.event || '')) return;   // SPC's watch outline brings those, with the map
+      liveAdd({ key: 'al' + a.id, kind: 'alert', t: a.sent, exp: a.ends, tier: 2, title: a.event, alert: a, rel: { over: true, mi: 0 } });
+    });
+    /* the SPC risk here changing */
+    var d1 = EX.spc && EX.spc[0]; if (d1 && LIVE.spcWas != null && d1.n !== LIVE.spcWas && d1.n >= 1) liveNews('spc' + d1.n + (d1.issued || ''), Date.now(), 'SPC ' + (d1.n > LIVE.spcWas ? 'raised' : 'lowered') + ' today\u2019s risk here to ' + d1.words);
+    if (d1) LIVE.spcWas = d1.n;
+    return Promise.all([disc('md', 'spc_mcd', 'Storm Prediction Center'), disc('mpd', 'wpc_mpd', 'Weather Prediction Center'), watches, lsr, now1, afd, pns]).then(function () {
+      Object.keys(LIVE.items).forEach(function (k) { var it = LIVE.items[k]; if ((it.exp && it.exp < Date.now()) || Date.now() - it.t > 6 * 36e5) delete LIVE.items[k]; });
+      LIVE.news = LIVE.news.filter(function (n) { return Date.now() - n.t < 45 * 6e4; });
+      LIVE.at = Date.now(); LIVE.busy = false; ticker();
+    }, function () { LIVE.busy = false; });
+  }
+  function nextBulletin() {   // the next unseen tier-2 item: over the place first, then nearest, then newest
+    return Object.keys(LIVE.items).map(function (k) { return LIVE.items[k]; }).filter(function (it) { return it.tier === 2 && !liveSeen(it.key); })
+      .sort(function (a, b) { return (b.rel && b.rel.over ? 1 : 0) - (a.rel && a.rel.over ? 1 : 0) || ((a.rel ? a.rel.mi : 99) - (b.rel ? b.rel.mi : 99)) || b.t - a.t; })[0] || null;
+  }
+  var BULLETIN = { id: 'bulletin', title: 'Just in', show: segBulletin, len: 20 };
+
+  /* the outline map: the item's area over state and county lines, the place, and the Great Lakes */
+  function outlineMap(it) {
+    if (typeof REGMAP === 'undefined' || !REGMAP.geo) return Promise.resolve('');
+    return Promise.all([REGMAP.geo(), typeof BASEMAP !== 'undefined' && BASEMAP.lakes ? BASEMAP.lakes().catch(function () { return null; }) : null]).then(function (res) {
+      var G = res[0], LK = res[1], la = +currentLat, lo = +currentLon, b = [lo, la, lo, la];
+      var grow = function (x, y) { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; };
+      var polys = it.geom ? (it.geom.type === 'Polygon' ? [it.geom.coordinates] : it.geom.type === 'MultiPolygon' ? it.geom.coordinates : []) : [];
+      polys.forEach(function (p) { (p[0] || []).forEach(function (c) { grow(c[0], c[1]); }); });
+      (it.rep || []).forEach(function (r) { grow(r.lo, r.la); });
+      var W = 900, H = 640, cy = (b[1] + b[3]) / 2, kx = Math.cos(cy * Math.PI / 180), sp = Math.max((b[2] - b[0]) * kx, (b[3] - b[1]) * W / H, 2.2) * 1.3, cx = (b[0] + b[2]) / 2;
+      var s = W / sp, P = function (x, y) { return [W / 2 + (x - cx) * kx * s, H / 2 - (y - cy) * s]; }, box = [cx - sp / 2 / kx, cy - sp * H / W / 2, cx + sp / 2 / kx, cy + sp * H / W / 2];
+      var ring = function (r) { return r.map(function (c, i) { var p = P(c[0], c[1]); return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('') + 'Z'; };
+      var arcPath = function (shape) { return shape.rings.map(function (rg) { var d = ''; rg.forEach(function (ai, n) { var A = G.arcs[ai < 0 ? ~ai : ai].pts, len = A.length / 2; for (var i = 0; i < len; i++) { var j = ai < 0 ? len - 1 - i : i, p = P(A[j * 2], A[j * 2 + 1]); d += (d && (n || i) ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); } }); return d + 'Z'; }).join(''); };
+      var inB = function (sh) { return !(sh.b[2] < box[0] || sh.b[0] > box[2] || sh.b[3] < box[1] || sh.b[1] > box[3]); };
+      var out = ['<rect width="' + W + '" height="' + H + '" fill="#0B2239"/>'];
+      G.states.filter(inB).forEach(function (sh) { out.push('<path d="' + arcPath(sh) + '" class="om-st"/>'); });
+      G.counties.filter(inB).forEach(function (sh) { out.push('<path d="' + arcPath(sh) + '" class="om-co"/>'); });
+      if (LK && LK.length) LK.forEach(function (l) { (l.rings || [l.ring || l]).forEach(function (r) { if (r && r.length > 2 && r[0].length === 2) out.push('<path d="' + ring(r) + '" class="om-lake"/>'); }); });
+      var col = it.kind === 'watch' ? (it.wtype === 'TOR' ? '#FF4D4D' : '#FFD23F') : it.kind === 'mpd' ? '#3DD68C' : '#4FA3FF';
+      polys.forEach(function (p) { out.push('<path d="' + ring(p[0]) + '" class="om-area" style="stroke:' + col + ';fill:' + col + '"/>'); });
+      (it.rep || []).forEach(function (r) { var p = P(r.lo, r.la), c = /TORNADO|FUNNEL/.test(r.type) ? '#FF4D4D' : /HAIL/.test(r.type) ? '#5AB4FF' : /WND/.test(r.type) ? '#E8C547' : /FLOOD/.test(r.type) ? '#22C55E' : '#DCEBFA';
+        out.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="9" fill="' + c + '" stroke="#081222" stroke-width="2"/>'); });
+      /* towns for bearings: the regional map's stations, the bigger ones first, none crowding another or the place */
+      var D0 = REGMAP._D ? REGMAP._D() : null, used = [P(lo, la)];
+      ((D0 && D0.stn) || []).slice().sort(function (a, c) { return (c.tier || 0) - (a.tier || 0); }).forEach(function (o) {
+        if (used.length > 9 || !(o.lon > box[0] && o.lon < box[2] && o.lat > box[1] && o.lat < box[3])) return; var p = P(o.lon, o.lat);
+        if (p[0] < 40 || p[0] > W - 140 || p[1] < 30 || p[1] > H - 20 || used.some(function (u) { return Math.abs(u[0] - p[0]) < 150 && Math.abs(u[1] - p[1]) < 40; })) return;
+        used.push(p); out.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="5" class="om-town"/><text x="' + (p[0] + 10).toFixed(1) + '" y="' + (p[1] + 7).toFixed(1) + '" class="om-town-t">' + esc(o.city) + '</text>');
+      });
+      var h = P(lo, la); out.push('<circle cx="' + h[0].toFixed(1) + '" cy="' + h[1].toFixed(1) + '" r="10" class="om-home"/><text x="' + (h[0] + 16).toFixed(1) + '" y="' + (h[1] + 8).toFixed(1) + '" class="om-home-t">' + esc(city()) + '</text>');
+      return '<svg class="om" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(it.title) + ' and ' + esc(city()) + '">' + out.join('') + '</svg>';
+    }).catch(function () { return ''; });
+  }
+  function segBulletin(st) {
+    var it = S.bul; if (!it) return false;
+    layout('full'); head(it.title, (it.who ? it.who + ', ' : '') + 'issued ' + clock(it.t) + ' (' + ago(it.t) + ')' + (it.exp ? ', until ' + clock(it.exp) : ''));
+    var where = it.rel ? (it.rel.over ? 'Over ' + city() : Math.round(it.rel.mi) + ' miles from ' + city()) : '';
+    var facts = [], my = S.seq;
+    var text = function (d) {
+      var rows = [];
+      if (it.kind === 'md' || it.kind === 'mpd') {
+        if (it.concerning || d.concerning) rows.push(fact('Concerning', esc(titleCase(d.concerning || it.concerning))));
+        if (d.watch) rows.push(fact('Chance of a watch', esc(d.watch + '%')));
+        if (d.areas) rows.push(fact('Areas', '<span class="tv-p">' + esc(clip(d.areas, 90)) + '</span>'));
+        return { rows: rows, body: d.summary ? clip(d.summary, 420) : '' };
+      }
+      if (it.kind === 'watch') { rows.push(fact('From here', esc(where))); if (it.exp) rows.push(fact('Until', esc(clock(it.exp)))); return { rows: rows, body: it.rel.over ? 'This watch includes ' + city() + '. Conditions are favorable for ' + (it.wtype === 'TOR' ? 'tornadoes and severe thunderstorms' : 'severe thunderstorms with damaging wind and large hail') + '. Be ready to act if a warning is issued.' : 'The watch is ' + Math.round(it.rel.mi) + ' miles from ' + city() + '.' }; }
+      if (it.kind === 'lsr') return { rows: [], list: it.rep };
+      if (it.kind === 'now') return { rows: [], body: clip(it.text.replace(/\s+/g, ' '), 520) };
+      if (it.kind === 'alert') { var a = it.alert, B = alertParts(a.desc); if (a.ends) rows.push(fact('Until', esc(until(a).replace(/^until /, '')))); return { rows: rows, body: clip(String(B.WHAT || a.headline || a.desc || '').replace(/\s+/g, ' '), 380) + (B.WHEN ? ' ' + clip(B.WHEN.replace(/\s+/g, ' '), 140) : '') }; }
+      return { rows: [], body: '' };
+    };
+    var draw = function (d, svg) {
+      if (my !== S.seq) return;
+      var x = text(d), list = x.list ? '<ul class="bl-list">' + x.list.map(function (r) { return '<li><b>' + esc(r.city) + (r.st ? ', ' + esc(r.st) : '') + '</b><span>' + esc(titleCase(r.type)) + (r.mag != null && r.mag !== '' ? ', ' + esc(String(r.mag)) + ' ' + esc(String(r.unit).toLowerCase().replace('inch', 'in').replace('mph', 'mph')) : '') + '</span><i>' + esc(clock(r.t)) + ', ' + Math.round(r.mi) + ' mi</i></li>'; }).join('') + '</ul>' : '';
+      lead(where && it.kind !== 'lsr' ? where : it.kind === 'lsr' ? it.rep.length + ' report' + (it.rep.length === 1 ? '' : 's') + ' within 50 miles in the last 3 hours' : '');
+      st.innerHTML = '<div class="bl' + (svg ? '' : ' nomap') + '">' + (svg ? '<div class="bl-map">' + svg + '</div>' : '') + '<div class="bl-txt"><p class="bl-new">New, ' + esc(ago(it.t)) + '</p>' + x.rows.join('') + (x.body ? '<p class="bl-body">' + esc(x.body) + '</p>' : '') + list + '</div></div>';
+      buildIn(st, rail());
+    };
+    var pd = it.txt ? Promise.resolve(parseDisc(it.txt)) : (it.kind === 'md' || it.kind === 'mpd') && it.pid ? netFetch(IEMA + '/api/1/nwstext/' + it.pid).then(function (r) { return r.ok ? r.text() : ''; }).then(parseDisc, function () { return {}; }) : Promise.resolve({});
+    return Promise.all([pd, it.geom || it.rep ? outlineMap(it) : '']).then(function (res) { draw(res[0] || {}, res[1]); });
+  }
+
   /* ════ segments ════ */
   var SEGS = [
     { id: 'open', title: 'The story', show: segOpen, len: 14 },
@@ -630,7 +810,7 @@ var TVM = (function () {
     { id: 'radar2', title: 'Radar', show: segRadar, len: 26 }
   ];
   var ALERT = { id: 'alert', title: 'Warning', show: segAlert, len: 20 };
-  function byId(id) { return id === 'alert' ? ALERT : SEGS.filter(function (s) { return s.id === id; })[0]; }
+  function byId(id) { return id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
   function rundown() {
     if (CFG.seg && byId(CFG.seg)) return [byId(CFG.seg)];
     return ORDER[mood()].map(byId).filter(function (s) { if (!s || (CFG.broadcast && s.rights)) return false; try { return !s.when || s.when(); } catch (e) { return false; } });
@@ -640,23 +820,25 @@ var TVM = (function () {
     clearTimeout(S.timer); if (!S.on) return;
     var list = rundown(), my = ++S.seq, seg;
     var warns = S.alerts.filter(isWarn);
+    var bul = !CFG.seg && step > 0 && S.cur !== BULLETIN && S.cur !== ALERT && (S.sinceB == null || S.sinceB >= 2) ? nextBulletin() : null;
     if (warns.length && !CFG.seg && step > 0 && S.cur !== ALERT && (S.warnShown === 0 || S.since >= 2)) { seg = ALERT; S.since = 0; S.warnShown = Date.now(); }
+    else if (bul) { seg = BULLETIN; S.bul = bul; liveMark(bul.key); S.sinceB = 0; }   // v3.154.0: the live desk breaks in
     else {
       /* where the rundown stands: the last regular segment shown (a warning is not a place in it). A segment that has dropped out
          of the rundown since (the rain ended) counts as the one before it, so the order carries on. */
       var cur = S.prev, at = cur ? list.indexOf(cur) : -1;
       var ord = ORDER[mood()];   // v3.149.0: the mood's order (a segment not in it, after the mood changed, starts the rundown over)
       if (at < 0 && cur) at = ord.indexOf(cur.id) < 0 ? -1 : list.filter(function (s) { return ord.indexOf(s.id) < ord.indexOf(cur.id); }).length - 1;
-      S.i = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; seg = list[S.i]; S.prev = seg; S.since++;
+      S.i = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; seg = list[S.i]; S.prev = seg; S.since++; S.sinceB = (S.sinceB == null ? 2 : S.sinceB + 1);
     }
     var tv = q('#tvEl'); tv.classList.toggle('alerting', seg === ALERT);
     MUSIC.duck(seg === ALERT);   // the music steps aside while a warning is on air
     if (seg === list[0] && seg.id !== 'alert') maybeReload();
     /* v3.151.0: segments that share a picture (the radar's, or the Weather maps') are one block: inside a block the picture stays
        and only what is on it changes; a new block comes in behind a wipe, with the title slab drawn afresh. */
-    var soft = !!S.cur && S.cur !== ALERT && seg !== ALERT && blockOf(S.cur) === blockOf(seg) && S.cur !== seg;
+    var soft = !!S.cur && S.cur !== ALERT && seg !== ALERT && seg !== BULLETIN && S.cur !== BULLETIN && blockOf(S.cur) === blockOf(seg) && S.cur !== seg;
     S.cur = seg; hideNext();
-    tv.setAttribute('data-mood', seg === ALERT ? 'alert' : mood()); tv.setAttribute('data-seg', seg.id);
+    tv.setAttribute('data-mood', seg === ALERT ? 'alert' : seg === BULLETIN ? 'bulletin' : mood()); tv.setAttribute('data-seg', seg.id);
     paintSky();
     var st = stage(), r = rail();
     if (!soft) wipe();
@@ -802,8 +984,8 @@ var TVM = (function () {
       plan = pl; if (my !== S.seq || id !== 'future') return;
       if (!pl) return;
       head('Future radar', pl.short + ' forecast radar, not observed: ' + pl.label.replace(/^HRRR |^RRFS /, '').toLowerCase() + ' frames, ' + when(pl.a) + ' to ' + when(pl.b));
-      if (pl.wet) lead(pl.full ? 'The whole ' + (evWinter(e) ? 'storm' : 'event') + ' as the ' + pl.short + ' sees it, ' + when(e.a) + ' to ' + when(e.b)
-                               : 'The ' + pl.short + '\u2019s newest run reaches ' + when(pl.b) + '; the ' + (evWinter(e) ? 'snow' : 'rain') + ' goes on to about ' + when(e.b));
+      if (pl.wet) lead(pl.full ? 'The whole ' + (evWinter(e) ? 'storm' : 'event') + ' as the ' + pl.short + ' sees it, ' + evWhen(e.a) + ' to ' + evWhen(e.b)
+                               : 'The ' + pl.short + '\u2019s newest run reaches ' + evWhen(pl.b) + '; the ' + (evWinter(e) ? 'snow' : 'rain') + ' goes on to about ' + evWhen(e.b));
     });
     /* v3.151.0: a map that fails (a source down, a key missing) or has not drawn in 25 seconds is skipped, not left on air blank
        or showing its error; and an answer that arrives after its segment has gone writes nothing into the next one */
@@ -1081,6 +1263,7 @@ var TVM = (function () {
       WARNG.paint(q('.tv-wg', st), g);
     });
   }
+  function alertParts(desc) { var B = {}; String(desc || '').split(/(?:^|\n)\s*\*\s+/).forEach(function (part) { var m = part.match(/^([A-Z][A-Z ]+?)\.\.\.([\s\S]*)$/); if (m) B[m[1].trim()] = m[2].replace(/\s+/g, ' ').trim(); }); return B; }
   function warnRail(r, w) {   // the warning's own words: its WHAT (or HAZARD), WHERE and WHEN bullets, and what to do
     var B = {}; String(w.desc || '').split(/(?:^|\n)\s*\*\s+/).forEach(function (part) { var m = part.match(/^([A-Z][A-Z ]+?)\.\.\.([\s\S]*)$/); if (m) B[m[1].trim()] = m[2].replace(/\s+/g, ' ').trim(); });
     var what = B.WHAT || B.HAZARD, where = B.WHERE, when = B.WHEN;
@@ -1121,8 +1304,12 @@ var TVM = (function () {
     return s.replace(/\b([A-Z])([A-Z]+)\b/g, function (m, a, b) { return a + b.toLowerCase(); }) || n;
   }
   function ticker() {
-    var tr = q('#tvEl .tv-tick-track'); if (!tr || !S.tick.length) return;
-    var html = S.tick.map(function (c, i) {
+    var tr = q('#tvEl .tv-tick-track'); if (!tr) return;
+    var news = LIVE.news.filter(function (n) { return Date.now() - n.t < 45 * 6e4; }), key = q('#tvEl .tv-tick-k');
+    if (key) { key.textContent = news.length ? 'Just in' : 'Around the region'; key.classList.toggle('news', !!news.length); }
+    if (!S.tick.length && !news.length) return;
+    var nhtml = news.map(function (n) { return '<span class="tv-ti tv-news"><b>' + esc(n.text) + '</b><i>' + esc(ago(n.t)) + '</i></span>'; }).join('') + (news.length && S.tick.length ? '<span class="tv-tg">Around the region</span>' : '');
+    var html = nhtml + S.tick.map(function (c, i) {
       var gap = i > 0 && !c.near && S.tick[i - 1].near ? '<span class="tv-tg">Around the country</span>' : '';
       return gap + '<span class="tv-ti"><b>' + esc(c.city) + '</b><span class="tv-tt" style="color:' + tcol(c.tf) + '">' + Math.round(c.tf) + '°</span>' + (c.sky ? '<i>' + esc(c.sky) + '</i>' : '') + '</span>';
     }).join('');
@@ -1237,9 +1424,9 @@ var TVM = (function () {
         readTicker(); readAlerts();
         /* v3.153.0: #tv&demo=storm plays a made-up snowstorm (tests/tv-storm-fixture.js) through event mode, for a look at it on
            a dry day. Every segment carries a "Demo" label, and the storm's numbers are not a forecast. */
-        if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); q('#tvEl').classList.add('demo'); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
+        if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); if (window.__bulletin) window.__bulletin(); q('#tvEl').classList.add('demo'); ticker(); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
         else readExtras();
-        setInterval(readAlerts, MIN); setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
+        setInterval(readAlerts, MIN); setTimeout(readLive, 8000); setInterval(readLive, 2 * MIN);   // v3.154.0: the live desk setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
         if (CFG.seg) setInterval(function () { if (!S.paused) go(0); }, 5 * MIN);   // one segment only: drawn afresh every 5 minutes
         awake(); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { awake(); readAlerts(); } });
         go(1);
@@ -1250,6 +1437,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { location.hash = '#tv&loc=' + encodeURIComponent(v) + (CFG.broadcast ? '&broadcast=1' : ''); location.reload(); } });
   }
 
-  return { start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

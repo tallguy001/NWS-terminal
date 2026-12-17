@@ -356,7 +356,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
         btn.hidden = false; btn.click(); await wait(80); out.n++;
         const a = (e.go || '').split(':'); let ok = false, got = '';
         if (e.layer) { ok = _currentSection === 'regional' && REGMAP._st.layer === e.layer; got = _currentSection + '/' + REGMAP._st.layer; }
-        else if (a[0] === 'hr' && a[1] === 'future') { const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && !!(s.wantFut || s.ftimer); got = _currentSection; }
+        else if (a[0] === 'hr' && a[1] === 'future') { for (let w = 0; w < 30; w++) { const s = HRMAP._state('radar'); if (_currentSection === 'radar' && (s.wantFut || s.ftimer)) break; await wait(100); }   // v3.154.0: it starts once the radar has loaded (a live run once looked too early)
+          const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && !!(s.wantFut || s.ftimer); got = _currentSection; }
         else if (a[0] === 'hr') { const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && s.base === a[1] && (a[2] !== 'ltg' || s.ltg); got = _currentSection + '/' + s.base; }
         else if (a[0] === 'ol') { const s = OLMAP._state(a[1]); ok = _currentSection === a[1] && OLMAP._products[a[1]][s.g][1][s.p].id === a[2]; got = _currentSection + '/' + OLMAP._products[a[1]][s.g][1][s.p].id; }
         else if (a[0] === 'ua') { ok = _currentSection === 'upper' && UAMAP._S.lev === a[1]; got = _currentSection + '/' + UAMAP._S.lev; }
@@ -678,6 +679,29 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const who = [...c.querySelectorAll('figcaption i')].map(i => i.textContent); return (c.classList.contains('live') ? 'live: ' : 'stills: ') + who.join(', '); }, 45000);
     if (cam === 'none') skip('Terminal TV: cameras live, never road cameras', 'no camera near the place');
     else if (cam && !/WisDOT|DOT|511/.test(cam)) ok('Terminal TV: cameras live, never road cameras', cam); else fail('Terminal TV: cameras live, never road cameras', String(cam));
+    /* v3.154.0: the live desk. A discussion's text read into its parts (SPC MD 2556, tests/md-2556-heavy-snow.txt), a
+       product's UGC zones, and a made-up discussion over the place breaking in once, with its outline on the map */
+    const mdTxt = require('fs').readFileSync(require('path').join(__dirname, 'md-2556-heavy-snow.txt'), 'utf8');
+    const pd = await page.evaluate(t => { const d = TVM._parseDisc(t), u = TVM._ugcHas;
+      return [d.concerning, d.areas, d.valid, d.summary.slice(0, 32), u('WIZ046-047-056>060-062-063-171200-', ['WIZ058']), u('WIZ046-047-056>060-062-063-171200-', ['WIZ061']), u('ILZ003-WIZ063-171200-', ['WIZ063'])].join(' | '); }, mdTxt);
+    if (pd === 'Heavy snow | portions of New England | 162017Z - 170215Z | A strong upper trough and surfac | true | false | true') ok('Terminal TV: a discussion and its zones read', pd); else fail('Terminal TV: a discussion and its zones read', pd);
+    const bl = await page.evaluate(t => new Promise(res => {
+      const la = +currentLat, lo = +currentLon; TVM._CFG.seg = ''; TVM._S.sinceB = 2;
+      TVM._liveAdd({ key: 'test-md-' + Date.now(), kind: 'md', t: Date.now() - 4 * 6e4, exp: Date.now() + 36e5, num: 2556, txt: t, tier: 2, title: 'SPC mesoscale discussion 2556', concerning: 'Heavy snow', who: 'Storm Prediction Center',
+        geom: { type: 'Polygon', coordinates: [[[lo - 1, la - 0.6], [lo + 0.6, la - 0.6], [lo + 0.6, la + 0.6], [lo - 1, la + 0.6], [lo - 1, la - 0.6]]] }, rel: { over: true, mi: 0 } });
+      const nb = TVM._nextBulletin(), why = 'next ' + (nb ? nb.kind : 'none') + ', seg "' + TVM._CFG.seg + '", cur ' + TVM._S.cur.id + ', sinceB ' + TVM._S.sinceB + ', alerts ' + TVM._S.alerts.length + '; ';
+      TVM.go(1);
+      let n = 0, got = null; const iv = setInterval(() => {   // TV may run fast in tests: watch the bulletin while it is on
+        const on = TVM._S.cur.id === 'bulletin', area = !!document.querySelector('#tvEl .om-area'), body = (document.querySelector('#tvEl .bl-body') || {}).textContent || '';
+        if (on && area && /upper trough/.test(body)) got = 'bulletin, outline true, text true'; if (++n < 60 && !got) return; clearInterval(iv);
+        if (!got) return res(why + TVM._S.cur.id + ', outline ' + area + ', text ' + /upper trough/.test(body));
+        TVM.go(1); setTimeout(() => res(got + ', then ' + TVM._S.cur.id), 1500);
+      }, 150);
+    }), mdTxt);
+    if (/^bulletin, outline true, text true, then (?!bulletin)/.test(bl)) ok('Terminal TV: a discussion over the place breaks in once', bl); else fail('Terminal TV: a discussion over the place breaks in once', bl);
+    const lv = await page.evaluate(() => TVM._readLive().then(() => TVM._LIVE.at ? Object.keys(TVM._LIVE.items).length + ' items, ' + TVM._LIVE.news.length + ' in the ticker' : 'no pass'));
+    if (/items/.test(lv)) ok('Terminal TV: the live desk reads its feeds', lv); else fail('Terminal TV: the live desk reads its feeds', lv);
+
     /* v3.153.0: event mode, with a made-up snowstorm (tests/tv-storm-fixture.js): the finder, the event-led rundown, the
        timeline, the snow map over the storm's own window, and the future radar plans against stand-in model runs */
     await page.addScriptTag({ path: require('path').join(__dirname, 'tv-storm-fixture.js') });

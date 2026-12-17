@@ -24,3 +24,12 @@ window.__storm = function (opt) {
   TVM._EVT.dirty = true; TVM._CFG.nofresh = true;
   return TVM._event();
 };
+// v3.154.0: a made-up SPC discussion over the place, and two made-up ticker items, for the live desk in the demo and tests
+window.__bulletin = function () {
+  var la = +currentLat, lo = +currentLon;
+  TVM._liveAdd({ key: 'demo-md-' + Date.now(), kind: 'md', t: Date.now() - 6 * 6e4, exp: Date.now() + 3 * 36e5, num: 2999, tier: 2, who: 'Storm Prediction Center (demo)', title: 'SPC mesoscale discussion 2999',
+    txt: 'Areas affected...southern Wisconsin into northern Illinois\n\nConcerning...Heavy snow\n\nValid 170300Z - 170900Z\n\nSUMMARY...Demo text, not a real discussion. Bands of heavy snow with rates of 1 to 2 inches an hour are possible across southern Wisconsin through the overnight hours, heaviest along and east of a line from Madison to Fond du Lac.\n\n',
+    geom: { type: 'Polygon', coordinates: [[[lo - 1.9, la - 0.7], [lo + 0.5, la - 1.0], [lo + 0.9, la + 0.3], [lo - 0.1, la + 1.0], [lo - 2.0, la + 0.5], [lo - 1.9, la - 0.7]]] }, rel: { over: true, mi: 0 } });
+  TVM._LIVE.news.unshift({ key: 'demo1', t: Date.now() - 4 * 6e4, text: 'Snow reports (demo): Hartland 2.1 in, Sussex 1.8 in, Delafield 1.5 in' }, { key: 'demo2', t: Date.now() - 9 * 6e4, text: 'Forecaster update (demo): snow rates increased for the overnight hours' });
+  TVM._S.sinceB = 2;
+};

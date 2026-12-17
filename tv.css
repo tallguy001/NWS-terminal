@@ -147,6 +147,32 @@
 .tv-demo { display: none; position: absolute; z-index: 6; right: 48px; bottom: 112px; padding: 8px 22px; border-radius: 8px; background: #E5383B; color: #fff; font: 700 24px/1 var(--tv-cond); letter-spacing: 0.02em; pointer-events: none; }
 .tv.demo .tv-demo { display: block; }
 
+/* ---- v3.154.0: the live desk: "Just in" break-ins and ticker news ---- */
+.tv[data-mood="bulletin"] { --acc: #FFB23E; }
+.bl { height: calc(100% - 10px); display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 44px; align-items: center; }
+.bl.nomap { grid-template-columns: 1fr; max-width: 1500px; }
+.bl-map { min-width: 0; }
+.om { width: 100%; height: auto; display: block; border-radius: 14px; }
+.om-st { fill: #182A44; stroke: rgba(226, 235, 246, 0.55); stroke-width: 1.6; }
+.om-co { fill: none; stroke: rgba(226, 235, 246, 0.14); stroke-width: 0.8; }
+.om-lake { fill: #0B2239; stroke: rgba(158, 217, 255, 0.35); stroke-width: 1; }
+.om-area { fill-opacity: 0.2; stroke-width: 4; stroke-linejoin: round; }
+.om-town { fill: rgba(226, 235, 246, 0.8); }
+.om-town-t { font: 500 22px var(--tv-ui); fill: rgba(226, 235, 246, 0.85); paint-order: stroke; stroke: #0B1A2E; stroke-width: 4px; }
+.om-home { fill: #fff; stroke: #081222; stroke-width: 3; }
+.om-home-t { font: 600 28px var(--tv-cond); fill: #fff; paint-order: stroke; stroke: #081222; stroke-width: 5px; }
+.bl-txt { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.bl-new { margin: 0; font: 700 30px/1 var(--tv-cond); color: var(--acc); }
+.bl-body { margin: 6px 0 0; font: 400 30px/1.42 var(--tv-ui); color: var(--tv-t1); max-width: 62ch; }
+.bl.nomap .bl-body { font-size: 36px; }
+.bl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.bl-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 20px; padding-bottom: 10px; border-bottom: 1px solid var(--tv-line); }
+.bl-list b { font: 600 32px/1.1 var(--tv-cond); }
+.bl-list span { font: 400 24px/1.3 var(--tv-ui); color: var(--tv-t2); grid-column: 1; }
+.bl-list i { font: 400 22px/1.3 var(--tv-ui); font-style: normal; color: var(--tv-t2); grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; }
+.tv-tick-k.news { background: #FFB23E; }
+.tv-news b { font: 600 32px/1 var(--tv-cond) !important; color: #FFD08A; }
+
 /* ---- The story ---- */
 .tv-open { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 0 24px; }
 .tv-open-h { margin: 0; max-width: 1560px; font: 600 116px/1.0 var(--tv-cond); letter-spacing: -0.005em; text-wrap: balance; }

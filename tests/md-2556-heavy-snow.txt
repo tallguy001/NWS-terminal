@@ -1,0 +1,57 @@
+651 
+ACUS11 KWNS 162017
+SWOMCD
+SPC MCD 162017 
+MEZ000-NHZ000-VTZ000-MAZ000-NYZ000-170215-
+
+Mesoscale Discussion 2556
+NWS Storm Prediction Center Norman OK
+0217 PM CST Wed Dec 16 2026
+
+Areas affected...portions of New England
+
+Concerning...Heavy snow 
+
+Valid 162017Z - 170215Z
+
+SUMMARY...A strong upper trough and surface cyclone will deepen over
+the western Atlantic with the potential for heavy banded snowfall
+through tonight. Rates of 1-2 inches/hr are possible across parts of
+the White Mountains and New England Upland.
+
+DISCUSSION...Afternoon WV imagery showed a compact shortwave trough
+intensifying along the Atlantic Coast. A fragmented precipitation
+field with several incipient bands was evident on regional Radar
+coincident with the strong mid-level ascent and a 990 mb surface
+cyclone north of Cape Cod.
+
+Across much of southern New England, surface temperatures remain
+somewhat marginal (upper 30s and low 40s) across lower elevations
+and into portions of central ME where a mix of rain and snow is
+being observed. Mid-level ascent is forecast to increase as the
+upper trough becomes increasingly negatively tilted and the surface
+cyclone matures over the next several hours.
+
+With time, REFS guidance and observational trends show the expanding
+precipitation shield and banding within should result in profile
+saturation/wet bulbing concurrent with intensifying low-level CAA
+from the upstream air mass in eastern Ontario. A change over to snow
+across much of the MCD area is likely into the evening and
+overnight. This should result in increasing precipitation coverage
+and some banding as slantwise and vertical instability are released.
+Regions of heavy snowfall with sporadic lightning and snowfall rates
+of 1-2 inches/hr are possible along the lee of the Green Mountains
+and across much of the White Mountains, into the New England Upland
+tonight. Strong northwest surface gusts of 30-40 mph may also result
+in some blowing/drifting of snow. Please see additional NWS winter
+weather products for more information.
+
+..Lyons.. 12/16/2026
+
+...Please see www.spc.noaa.gov for graphic product...
+
+ATTN...WFO...CAR...GYX...BOX...BTV...ALY...
+
+LAT...LON   43737311 44857285 46277069 47626916 47356779 46236799
+            45476877 44277118 43917147 43137182 42907210 42737247
+            42597288 42687333 43737311
