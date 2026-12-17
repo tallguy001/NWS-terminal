@@ -130,17 +130,17 @@
 /* ---- borrowed map cards: the map alone, its own title card and key kept, its controls left out ---- */
 .tv-stage .card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
 .tv-stage #regMapCard { width: min(100cqw, 100cqh * 1000 / 620); }
-.tv-stage #hrMap-radar { width: min(100cqw, 100cqh * 1000 / 640); }
+.tv-stage #hrMap-radar, .tv-stage #hrMap-satellite { width: min(100cqw, 100cqh * 1000 / 640); }
 .tv-stage #regMapCard > :not(.regmap-wrap), .tv-stage .regmap-wrap > :not(#regMapStage) { display: none !important; }
-.tv-stage #hrMap-radar > :not(.hr-stage) { display: none !important; }
+.tv-stage #hrMap-radar > :not(.hr-stage), .tv-stage #hrMap-satellite > :not(.hr-stage) { display: none !important; }
 .tv-stage .regmap-stage { border-radius: 10px; overflow: hidden; }
 .tv-stage .regmap-zoom, .tv-stage .hr-zoom, .tv-stage .hr-beam, .tv-stage .map-pop, .tv-stage .regmap-save, .tv-stage .regmap-range, .tv-stage .hr-home { display: none !important; }
 .tv-stage .regmap-stage, .tv-stage .regmap-stage * { pointer-events: none; }
 .tv-park { position: absolute; left: -10000px; top: 0; width: 1284px; height: 754px; overflow: hidden; visibility: hidden; pointer-events: none; container-type: size; }   /* v3.150.0: laid out off screen, so a map set up here draws before its turn */
 .tv-park .card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
 .tv-park #regMapCard { width: min(100cqw, 100cqh * 1000 / 620); }
-.tv-park #hrMap-radar { width: min(100cqw, 100cqh * 1000 / 640); }
-.tv-park #regMapCard > :not(.regmap-wrap), .tv-park .regmap-wrap > :not(#regMapStage), .tv-park #hrMap-radar > :not(.hr-stage) { display: none !important; }
+.tv-park #hrMap-radar, .tv-park #hrMap-satellite { width: min(100cqw, 100cqh * 1000 / 640); }
+.tv-park #regMapCard > :not(.regmap-wrap), .tv-park .regmap-wrap > :not(#regMapStage), .tv-park #hrMap-radar > :not(.hr-stage), .tv-park #hrMap-satellite > :not(.hr-stage) { display: none !important; }
 
 /* ---- Right now ---- */
 .tv-now { position: relative; height: 100%; display: grid; grid-template-columns: 760px 1fr; grid-template-rows: 1fr auto auto; column-gap: 72px; }

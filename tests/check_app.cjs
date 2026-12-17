@@ -660,6 +660,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     /* v3.151.0: the sky and the skyline sit behind every segment, not only Right now */
     const sky = await seg('now', () => { const k = document.querySelector('#tvEl .tv-bg .tv-sky svg'), a = document.querySelector('#tvEl .tv-bg .tv-air'); return k && a && k.querySelectorAll('rect').length >= 20 && k.querySelectorAll('rect').length + ' shapes, sky ' + document.querySelector('#tvEl').getAttribute('data-sky'); });
     if (sky) ok('Terminal TV: the sky and skyline behind the segments', sky); else fail('Terminal TV: the sky and skyline behind the segments', 'none in 30 s');
+    /* v3.152.0: the satellite loop, GOES-19 GeoColor over the region, playing */
+    const sat = await seg('satellite', () => { const c = document.querySelector('#tvEl .tv-stage #hrMap-satellite'), sl = c && c.querySelector('.hr-slider'), b = c && c.querySelector('[data-play]');
+      return c && sl && +sl.max > 0 && c.querySelector('.hr-layers') && c.querySelector('.hr-layers').children.length && b && /pause|stop/i.test(b.textContent) && (+sl.max + 1) + ' frames, playing'; }, 45000);
+    if (sat) ok('Terminal TV: the satellite loop', sat); else fail('Terminal TV: the satellite loop', 'no looping satellite picture in 45 s');
     /* v3.151.0: the cycle opens with the story, a headline written from the data */
     const story = await seg('open', () => { const h = document.querySelector('#tvEl .tv-open-h'); return h && h.textContent.length > 8 && document.querySelectorAll('#tvEl .tv-open-pt').length >= 2 && h.textContent; });
     if (story) ok('Terminal TV: the story opens the show', story); else fail('Terminal TV: the story opens the show', 'no headline in 30 s');

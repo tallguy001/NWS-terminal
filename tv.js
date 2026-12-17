@@ -18,7 +18,7 @@
 
    Options in the address: &loc=<place>, &seg=<id> (show one segment only, kept fresh), &music=0 (start with the music off), &broadcast=1 (leaves out anything the
    Terminal has no right to rebroadcast: the camera tour and the paid lightning feed), &fast=1 (short segments, for tests).
-   Segment ids: open, now, hourly, radar, velocity, xsec, winter, temps, surface, future, snow, storms, forecast, forecaster, cams, almanac, national, radar2.
+   Segment ids: open, now, hourly, radar, satellite, velocity, xsec, winter, temps, surface, future, snow, storms, forecast, forecaster, cams, almanac, national, radar2.
    Which run, and in what order, the weather decides (see "the weather sets the rundown"). */
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
@@ -98,7 +98,8 @@ var TVM = (function () {
   function rail() { return q('#tvEl .tv-rail'); }
   function layout(kind) { q('#tvEl .tv-main').setAttribute('data-l', kind); }
   function park(next) {   // the borrowed cards go back to the TV's own drawer when another segment takes the stage
-    var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && e.parentNode !== pk && e.closest('#tvEl')) pk.appendChild(e); });
+    var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'hrMap-satellite', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && e.parentNode !== pk && e.closest('#tvEl')) pk.appendChild(e); });
+    if (typeof HRMAP !== 'undefined' && !(next && next.id === 'satellite' && S.warm && S.warm.id === 'satellite')) HRMAP.leave('satellite');   // v3.152.0
     var keep = next && S.warm && S.warm.id === next.id;   // v3.150.0: a radar loaded ahead for the next segment is left as it is
     if (typeof HRMAP !== 'undefined' && !keep) { HRMAP.leave('radar'); if (HRMAP.xsSet) HRMAP.xsSet('radar', null); }   // the loop stops while it is not on screen; a cross-section goes with its segment
     var sg = stage(); if (sg) sg.classList.remove('tv-xs');
@@ -182,9 +183,9 @@ var TVM = (function () {
     return 'quiet';
   }
   var ORDER = {
-    storm: ['open', 'now', 'radar', 'velocity', 'xsec', 'storms', 'hourly', 'future', 'forecast', 'forecaster', 'radar2'],
-    winter: ['open', 'now', 'hourly', 'radar', 'winter', 'snow', 'future', 'temps', 'cams', 'forecast', 'forecaster', 'surface', 'almanac', 'national'],
-    quiet: ['open', 'now', 'hourly', 'radar', 'temps', 'surface', 'future', 'snow', 'storms', 'forecast', 'forecaster', 'cams', 'almanac', 'national']
+    storm: ['open', 'now', 'radar', 'velocity', 'xsec', 'storms', 'satellite', 'hourly', 'future', 'forecast', 'forecaster', 'radar2'],
+    winter: ['open', 'now', 'hourly', 'radar', 'satellite', 'winter', 'snow', 'future', 'temps', 'cams', 'forecast', 'forecaster', 'surface', 'almanac', 'national'],
+    quiet: ['open', 'now', 'hourly', 'radar', 'satellite', 'temps', 'surface', 'future', 'snow', 'storms', 'forecast', 'forecaster', 'cams', 'almanac', 'national']
   };
 
   /* ---- Hour by hour: the next 12 hours, drawn ---- */
@@ -405,6 +406,7 @@ var TVM = (function () {
     { id: 'velocity', title: 'Velocity', show: segVelocity, len: 22 },
     { id: 'xsec', title: 'Inside the storm', show: segXsec, len: 22 },
     { id: 'winter', title: 'Snow and cold', show: segWinter, len: 20 },
+    { id: 'satellite', title: 'Satellite', show: segSat, len: 22 },
     { id: 'temps', title: 'Temperatures across the region', show: function () { return segReg('temp'); }, len: 15 },
     { id: 'surface', title: 'Surface map', show: function () { return segReg('sfcmap'); }, len: 15 },
     { id: 'future', title: 'Future radar', show: function () { return segReg('fradar'); }, len: 18, when: function () { return wetSoon(18); } },
@@ -521,6 +523,25 @@ var TVM = (function () {
       var iv = setInterval(function () { if (my !== S.seq) { clearInterval(iv); return; } upd(); }, 500);
       head('Radar', pro ? 'Radar Pro: the radar\u2019s own data, the newest scan minutes old' : 'The last two hours, looping');
     });
+  }
+
+  /* ---- v3.152.0: Satellite: the app's own satellite card, GOES-19 GeoColor over the region, looping ----
+     GeoColor is NOAA's (made by CIRA): true colour by day; at night, clouds from infrared over the lights of the towns. A frame
+     about 600 miles across, centred on the place. A loop that has not drawn in 25 seconds is skipped, not put on air blank. */
+  function satWant() { return { base: 'geo', focus: currentLat ? { la: +currentLat, lo: +currentLon, half: 300 } : null }; }
+  function segSat(st, r) {
+    if (typeof HRMAP === 'undefined' || !$('hrMap-satellite')) return false;
+    var card = $('hrMap-satellite'); st.appendChild(card);
+    if (!warmed('satellite', 'hrMap-satellite')) { HRMAP.pick('satellite', satWant()); HRMAP.show('satellite'); }
+    railNotes(r, [['Next 6 hours', next6()]]);
+    var night = skyFor().night, my = S.seq;
+    return waitFor(function () { return drawn(card); }, 25000).then(function () {
+      if (my !== S.seq) return;
+      var b = q('[data-play]', card); if (b && !/pause|stop|loading/i.test(b.textContent)) b.click();
+      head('Satellite', night ? 'GOES-19 GeoColor: clouds by infrared over the lights of the towns' : 'GOES-19 GeoColor: the clouds as they look from space');
+      var t = q('.hr-time', card); r.insertAdjacentHTML('beforeend', stamp(''));
+      var iv = setInterval(function () { if (my !== S.seq) { clearInterval(iv); return; } var s2 = q('#tvEl .tv-rail .tv-stamp'); if (s2 && t && t.textContent) s2.textContent = 'Frame ' + t.textContent; }, 500);
+    }, function () { return my === S.seq ? false : undefined; });
   }
 
   /* ---- the Weather maps: temperatures, surface map, future radar, snow, storms ---- */
@@ -715,13 +736,14 @@ var TVM = (function () {
     var sl = q('.hr-slider', card), hs = q('.hr-stage', card), ly = hs && q('.hr-layers', hs);
     return sl && +sl.max > 0 && hs && !hs.classList.contains('is-loading') && ly && ly.children.length;
   }
-  function warmed(id) { var w = S.warm; S.warm = null; return !!(w && w.id === id && Date.now() - w.at < 3 * MIN && $('hrMap-radar') && drawn($('hrMap-radar'))); }
+  function warmed(id, cardId) { var w = S.warm, c = $(cardId || 'hrMap-radar'); S.warm = null; return !!(w && w.id === id && Date.now() - w.at < 3 * MIN && c && drawn(c)); }
   function prewarm(list) {
     var cur = S.cur, nx = list[(S.i + 1) % list.length]; if (!nx || !cur || cur === ALERT || nx === cur) return;
     var my = S.seq;
     setTimeout(function () {
       if (my !== S.seq) return;
-      var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && pk && !e.closest('#tvEl')) pk.appendChild(e); });   // a card still in the app's own page, the first time round
+      var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'hrMap-satellite', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && pk && !e.closest('#tvEl')) pk.appendChild(e); });   // a card still in the app's own page, the first time round
+      if (nx.id === 'satellite' && typeof HRMAP !== 'undefined' && $('hrMap-satellite') && $('hrMap-satellite').closest('.tv-park')) { HRMAP.pick('satellite', satWant()); HRMAP.show('satellite'); S.warm = { id: 'satellite', at: Date.now() }; return; }
       if (RADAR_SEGS[nx.id] && !RADAR_SEGS[cur.id] && typeof HRMAP !== 'undefined' && $('hrMap-radar') && $('hrMap-radar').closest('.tv-park')) { HRMAP.pick('radar', radarWant(nx.id)); HRMAP.show('radar'); S.warm = { id: nx.id, at: Date.now() }; }
       else if (REG_SEGS[nx.id] && !REG_SEGS[cur.id] && typeof REGMAP !== 'undefined' && $('regMapCard') && $('regMapCard').closest('.tv-park')) { REGMAP.pick(REG_SEGS[nx.id]); REGMAP.ensure(); }
     }, 1500);
