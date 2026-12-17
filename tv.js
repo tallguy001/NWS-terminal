@@ -23,7 +23,7 @@
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
-  var CFG = { loc: P.get('loc') || '', seg: P.get('seg') || '', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
+  var CFG = { loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
   var S = { on: false, i: -1, cur: null, timer: null, paused: false, at: 0, dur: 0, since: 0, warnShown: 0, alerts: [], alertsAt: 0, tick: [], tickAt: 0,
             loadedAt: 0, started: Date.now(), seq: 0, ctlT: null, lock: null, pageT: null };
 
@@ -53,6 +53,7 @@ var TVM = (function () {
           '<div class="tv-when"><span class="tv-clock"></span><span class="tv-place"></span><span class="tv-brand">' + LOGO + '<span>Terminal <b>TV</b></span></span></div></div></header>' +
       '<main class="tv-main"><div class="tv-stage"><div class="tv-msg">Loading ' + esc(CFG.loc || 'the weather') + '…</div></div><aside class="tv-rail" aria-live="off"></aside></main>' +
       '<div class="tv-next" aria-hidden="true"><span>Coming up</span><b></b></div>' +
+      '<div class="tv-demo">Demo: a made-up storm, not a forecast</div>' +
       '<div class="tv-wipe" aria-hidden="true"><i></i><i></i></div>' +
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
@@ -1233,7 +1234,11 @@ var TVM = (function () {
       .then(function () {
         if (!currentLat) { q('#tvEl .tv-msg').textContent = 'The weather for ' + loc + ' did not load. Check the place name, or leave TV and search for it.'; return; }
         try { history.replaceState(null, '', location.pathname + location.search + '#tv&loc=' + encodeURIComponent(_lastLoc) + (CFG.seg ? '&seg=' + CFG.seg : '') + (CFG.broadcast ? '&broadcast=1' : '') + (CFG.fast ? '&fast=1' : '')); } catch (e) { /* the address keeps its form */ }
-        readTicker(); readAlerts(); readExtras();
+        readTicker(); readAlerts();
+        /* v3.153.0: #tv&demo=storm plays a made-up snowstorm (tests/tv-storm-fixture.js) through event mode, for a look at it on
+           a dry day. Every segment carries a "Demo" label, and the storm's numbers are not a forecast. */
+        if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); q('#tvEl').classList.add('demo'); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
+        else readExtras();
         setInterval(readAlerts, MIN); setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
         if (CFG.seg) setInterval(function () { if (!S.paused) go(0); }, 5 * MIN);   // one segment only: drawn afresh every 5 minutes
         awake(); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { awake(); readAlerts(); } });
