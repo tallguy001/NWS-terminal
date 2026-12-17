@@ -757,8 +757,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!core) skip('Terminal TV: the 45 dBZ core only with a 45 dBZ storm', 'no slice drawn');
     else if (!core.c45 || core.se >= 45) ok('Terminal TV: the 45 dBZ core only with a 45 dBZ storm', 'strongest ' + core.se + ' dBZ, core named: ' + core.c45); else fail('Terminal TV: the 45 dBZ core only with a 45 dBZ storm', JSON.stringify(core));
     await page.evaluate(() => { TVM._CFG.xsmin = 35; });
-    const warn = await page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._S.alerts = [{ id: 'test', event: 'Winter Storm Warning', ends: Date.now() + 36e5, area: 'Test County', desc: '* WHAT...Heavy snow.\n\n* WHERE...Test County.', status: 'Actual' }];
-      TVM._S.warnShown = 0; TVM._crawl(); TVM.go(1); setTimeout(() => res([TVM._S.cur.id, document.getElementById('tvEl').classList.contains('alerting'), document.querySelector('#tvEl .tv-h').textContent, !document.querySelector('#tvEl .tv-crawl').classList.contains('hidden')]), 2500); }));
+    /* TV reads the real alerts once a minute; a read that lands in the 2.5 s below puts the real list back, so the made-up warning
+       is gone before the check. When that happened (the list no longer holds it), the check is made once more. */
+    const warnTry = () => page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._S.alerts = [{ id: 'test', event: 'Winter Storm Warning', ends: Date.now() + 36e5, area: 'Test County', desc: '* WHAT...Heavy snow.\n\n* WHERE...Test County.', status: 'Actual' }];
+      TVM._S.warnShown = 0; TVM._crawl(); TVM.go(1); setTimeout(() => res([TVM._S.cur.id, document.getElementById('tvEl').classList.contains('alerting'), document.querySelector('#tvEl .tv-h').textContent, !document.querySelector('#tvEl .tv-crawl').classList.contains('hidden'), TVM._S.alerts.some(a => a.id === 'test')]), 2500); }));
+    let warn = await warnTry(); if (!warn[4]) warn = await warnTry();
     if (warn[0] === 'alert' && warn[1] && warn[2] === 'Winter Storm Warning' && warn[3]) ok('Terminal TV: a warning takes the screen and the crawl');
     else fail('Terminal TV: a warning takes the screen and the crawl', JSON.stringify(warn));
     await tvOpen('&broadcast=1');
