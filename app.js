@@ -7418,7 +7418,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.156.0';
+var APP_VERSION = '3.157.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20103,6 +20103,9 @@ var NOWX = (function () {
 
   /* ---------- status lines ---------- */
   function setAlerts(list) { S.alerts = list || []; status(); }
+  /* v3.157.0: words that sit mid-sentence: "by midnight", "Monday night", "tonight" (the hour labels and period names are capitalised for headings) */
+  function midLc(x) { return x === 'Midnight' || x === 'Noon' ? x.toLowerCase() : x; }
+  function midName(n) { n = String(n || ''); return /^(Today|Tonight|Overnight|This |Late )/.test(n) ? n.toLowerCase() : n.replace(/ Night$/, ' night').replace(/ Afternoon$/, ' afternoon'); }
   function nextPrecip() {
     var hp = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods ? _hourlyPeriods : null, now = Date.now();
     if (hp) {
@@ -20110,8 +20113,8 @@ var NOWX = (function () {
         var p = hp[i], v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value, t = Date.parse(p.startTime);
         if (v != null && v >= 30 && t + HOUR > now) {
           var kind = /snow|flurr/i.test(p.shortForecast) ? (/rain/i.test(p.shortForecast) ? 'rain or snow' : 'snow') : 'rain';
-          var when = t <= now ? 'now' : (dayName(t) === dayName(now) ? 'today' : dayLong(t)) + ' around ' + hourLabel(t);
-          if (t <= now) return 'Rain chance ' + v + '% this hour';
+          var when = t <= now ? 'now' : (dayName(t) === dayName(now) ? 'today' : dayLong(t)) + ' around ' + midLc(hourLabel(t));
+          if (t <= now) return kind.charAt(0).toUpperCase() + kind.slice(1) + ' chance ' + v + '% this hour';   // v3.157.0: snow says snow
           return 'Next ' + kind + ': ' + v + '% chance ' + when;
         }
       }
@@ -20119,7 +20122,7 @@ var NOWX = (function () {
     var fp = typeof forecastPeriods !== 'undefined' ? forecastPeriods : [];
     for (var j = 0; j < fp.length; j++) {
       var q = fp[j], w = q.probabilityOfPrecipitation && q.probabilityOfPrecipitation.value;
-      if (w != null && w >= 30) return 'Next ' + (/snow/i.test(q.shortForecast) ? 'snow' : 'rain') + ': ' + q.name + ', ' + w + '% chance';
+      if (w != null && w >= 30) return 'Next ' + (/snow/i.test(q.shortForecast) ? 'snow' : 'rain') + ': ' + midName(q.name) + ', ' + w + '% chance';
     }
     return fp.length ? 'No rain or snow in the seven-day forecast' : '';
   }
@@ -20135,14 +20138,14 @@ var NOWX = (function () {
       .filter(function (o) { return isFinite(o.t) && isFinite(o.f) && now - o.t < 90 * 60000; }).sort(function (a, b) { return b.t - a.t; })[0];
     var hx = typeof NEXTPX !== 'undefined' ? NEXTPX.next6() : null, pop = H.reduce(function (m, p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return v != null && v > m.v ? { v: v, p: p } : m; }, { v: 0, p: null });
     if (hx && hx.wet) parts.push(hx.text.charAt(0).toUpperCase() + hx.text.slice(1));
-    else if (hx) parts.push('Dry' + (pop.v >= 40 ? ' in the HRRR; NWS has a ' + pop.v + '% chance by ' + hourLabel(Date.parse(pop.p.startTime)) : ''));
-    else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% by ' + hourLabel(Date.parse(pop.p.startTime)));
+    else if (hx) parts.push('Dry' + (pop.v >= 40 ? ' in the HRRR; NWS has a ' + pop.v + '% chance by ' + midLc(hourLabel(Date.parse(pop.p.startTime))) : ''));
+    else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% by ' + midLc(hourLabel(Date.parse(pop.p.startTime))));
     else parts.push('Dry');
     /* v3.156.0: with a fresh observation, the hour already under way is that observation, not its forecast (at 6:35 PM, 51° observed
        is not "up to 55°" because the 6 PM hour's forecast said 55) */
     var Hf = lastObs ? H.filter(function (p) { return Date.parse(p.startTime) > now; }) : H; if (!Hf.length) Hf = H;
     var t0 = lastObs ? Math.round(lastObs.f) : +H[0].temperature, tl = H[H.length - 1], t1 = +tl.temperature, temps = Hf.map(function (p) { return +p.temperature; }), hi = Math.max.apply(null, temps.concat([t0])), lo = Math.min.apply(null, temps.concat([t0]));
-    var endL = hourLabel(Date.parse(tl.startTime) + HOUR);
+    var endL = midLc(hourLabel(Date.parse(tl.startTime) + HOUR));
     if (Math.abs(t1 - t0) <= 2 && hi - lo <= 3) parts.push('steady near ' + t0 + '°');
     else if (hi > Math.max(t0, t1) + 2) parts.push(t0 + '° now, up to ' + hi + '°, ' + t1 + '° by ' + endL);
     else if (lo < Math.min(t0, t1) - 2) parts.push(t0 + '° now, down to ' + lo + '°, ' + t1 + '° by ' + endL);

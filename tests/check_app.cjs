@@ -731,19 +731,35 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const mseg = await seg('models', () => { const s = document.querySelector('#tvEl .md-svg'); return s && s.querySelectorAll('.md-bar').length >= 6 && document.querySelector('#tvEl .md-band') && document.querySelector('#tvEl .md-odds') &&
       s.querySelectorAll('.md-bar').length + ' bars with the NWS line first: ' + s.querySelector('.md-lab.nws').textContent + ' ' + s.querySelector('.md-bar.nws').nextSibling.textContent + '; ' + document.querySelector('#tvEl .tv-lead').textContent.slice(0, 70); });
     if (mseg && /NWS forecast/.test(mseg)) ok('Terminal TV: What the models say', mseg); else fail('Terminal TV: What the models say', String(mseg));
-    /* v3.156.0: the opener's title is about now, so its headline is too (3.155.0 put "This evening in Dothan" over next Tuesday's
-       rain); one way of saying when (a week on is "next Thursday", never a weekday beside a date); headlines round the amount */
-    const words = await page.evaluate(() => { const H = 36e5, now = Date.now(), r = {};
-      __storm({ start: 60, len: 16 }); const far = TVM._story(); r.farH = far.h; r.farNote = far.note;
-      __storm({ start: 10, len: 16 }); const near = TVM._story(); r.nearH = near.h;
-      const wk = now + 7 * 864e5, day = new Date(wk).toLocaleDateString('en-US', { weekday: 'long', timeZone: TVM._CFG.tz || undefined });
-      r.span = TVM._evSpan(now + 4 * 864e5, wk); r.wkDay = day;
+    /* v3.157.0: the show leads with what is near. A storm under way or within a day (two for a big one) opens it; one to three
+       days out gets one "Coming up" line under a headline about tonight; further out, the opener leaves it, and its card and the
+       models come after The week ahead (3.155.0 opened "This evening in Dothan" with rain five days off). Times are said one way:
+       the clock when near, parts of the day beyond ("Tuesday morning through early Thursday"), never "next Thursday" or a date. */
+    const words = await page.evaluate(() => { const r = {}, ids = () => { TVM._CFG.seg = ''; return TVM._rundown().map(s => s.id); };
+      __storm({ start: 10, len: 16 }); r.nearH = TVM._story().h; r.nearRun = ids().slice(0, 3).join(',');
+      __storm({ start: 60, len: 16 }); const s60 = TVM._story(); r.soonH = s60.h; r.soonNote = s60.note; const i60 = ids(); r.soonOrder = i60.indexOf('event') > i60.indexOf('forecast') && i60.indexOf('event') > 0;
+      __storm({ start: 84, len: 8 }); const e84 = TVM._event(); r.far = !!e84; if (e84) { const s84 = TVM._story(); r.farText = s84.h + ' | ' + s84.note; const i84 = ids(); r.farOrder = i84.indexOf('event') > i84.indexOf('forecast'); }
+      const H = 36e5, d0 = new Date(); d0.setHours(6, 0, 0, 0); const a = d0.getTime() + 4 * 864e5, b = d0.getTime() + 6 * 864e5;
+      r.span = TVM._evSpan(a, b); r.near = TVM._evSpan(Date.now() + 5 * H, Date.now() + 15 * H);
       return r; });
-    const wOk = /^Dry until /.test(words.farH) && !/\d+(\.\d+)? in/.test(words.farH) && /^From /.test(words.farNote) && /National Weather Service forecast has/.test(words.farNote)
-      && !/^Dry until/.test(words.nearH) && /: (around|about) /.test(words.nearH) && !/\.\d\d in/.test(words.nearH)
-      && / next [A-Z][a-z]+day$/.test(words.span) && !/, [A-Z][a-z]{2} \d/.test(words.span);
-    if (wOk) ok('Terminal TV: the opener stays on now, and says when one way', words.farH + ' / ' + words.nearH + ' / ' + words.span);
-    else fail('Terminal TV: the opener stays on now, and says when one way', JSON.stringify(words));
+    const wProbs = [];
+    if (!/: (around|about) /.test(words.nearH) || !/event/.test(words.nearRun)) wProbs.push('a storm 10 h out does not lead');
+    if (/inch|Sunday|Monday|Coming up/.test(words.soonH) || !/^Coming up: snow /.test(words.soonNote) || !words.soonOrder) wProbs.push('a storm 60 h out is not a Coming up line with its card after The week ahead');
+    if (words.far && (/inch|Coming up|Monday|Tuesday/.test(words.farText) || !words.farOrder)) wProbs.push('a storm 84 h out is in the opener or before The week ahead');
+    if (/next |, [A-Z][a-z]{2} \d|\d (AM|PM)/.test(words.span) || !/through/.test(words.span)) wProbs.push('a span days out is not in parts of the day: ' + words.span);
+    if (!/\d (AM|PM)|midnight|noon/.test(words.near)) wProbs.push('a span within a day is not by the clock: ' + words.near);
+    if (!wProbs.length) ok('Terminal TV: leads with what is near, and says when like a forecaster', words.nearH + ' / ' + words.soonNote + ' / ' + words.span + ' / ' + words.near);
+    else fail('Terminal TV: leads with what is near, and says when like a forecaster', wProbs.join('; ') + ' ' + JSON.stringify(words));
+    /* v3.157.0: on a quiet night the headline says what tonight holds (frost here), and a period that has ended is not the forecast
+       (3.155.0 said "Sunny this afternoon" at 6 PM in Phoenix) */
+    const quiet = await page.evaluate(() => { __storm({ start: 84, len: 8 }); const H = 36e5, now = Date.now(), iso = t => new Date(t).toISOString(), keep = { fp: window.forecastPeriods, al: TVM._S.alerts };
+      const P = (name, a, b, day, t, sf) => ({ name, startTime: iso(a), endTime: iso(b), isDaytime: day, temperature: t, temperatureUnit: 'F', shortForecast: sf, detailedForecast: sf + '.', windSpeed: '5 mph', probabilityOfPrecipitation: { value: 0 } });
+      window.forecastPeriods = [P('This Afternoon', now - 6 * H, now - H, true, 72, 'Sunny'), P('Tonight', now - H, now + 11 * H, false, 34, 'Clear then Patchy Frost'),
+        P('Friday', now + 11 * H, now + 23 * H, true, 58, 'Sunny'), P('Friday Night', now + 23 * H, now + 35 * H, false, 33, 'Patchy Frost')];
+      TVM._S.alerts = []; const h = TVM._story().h, k = TVM._story().pts[0].k;
+      window.forecastPeriods = keep.fp; TVM._S.alerts = keep.al; return h + ' | first tile ' + k; });
+    if (/^Patchy frost tonight and Friday night, lows 34° and 33° \| first tile Tonight$/.test(quiet)) ok('Terminal TV: a quiet night says what tonight holds', quiet);
+    else fail('Terminal TV: a quiet night says what tonight holds', quiet);
     /* v3.156.0: the hour under way is the observation, not its forecast (3.155.0 said "up to 55°" at 6:35 PM with 51° observed) */
     await page.evaluate(() => { window.__obsWas = window._nowObs; window._nowObs = { tempF: 99, desc: 'Test', x: { obsT: Date.now() - 60000 } }; });
     const hrl = await seg('hourly', () => { const l = document.querySelector('#tvEl .tv-lead'); return l && /^99/.test(l.textContent) && l.textContent; });
