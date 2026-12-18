@@ -731,6 +731,24 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const mseg = await seg('models', () => { const s = document.querySelector('#tvEl .md-svg'); return s && s.querySelectorAll('.md-bar').length >= 6 && document.querySelector('#tvEl .md-band') && document.querySelector('#tvEl .md-odds') &&
       s.querySelectorAll('.md-bar').length + ' bars with the NWS line first: ' + s.querySelector('.md-lab.nws').textContent + ' ' + s.querySelector('.md-bar.nws').nextSibling.textContent + '; ' + document.querySelector('#tvEl .tv-lead').textContent.slice(0, 70); });
     if (mseg && /NWS forecast/.test(mseg)) ok('Terminal TV: What the models say', mseg); else fail('Terminal TV: What the models say', String(mseg));
+    /* v3.156.0: the opener's title is about now, so its headline is too (3.155.0 put "This evening in Dothan" over next Tuesday's
+       rain); one way of saying when (a week on is "next Thursday", never a weekday beside a date); headlines round the amount */
+    const words = await page.evaluate(() => { const H = 36e5, now = Date.now(), r = {};
+      __storm({ start: 60, len: 16 }); const far = TVM._story(); r.farH = far.h; r.farNote = far.note;
+      __storm({ start: 10, len: 16 }); const near = TVM._story(); r.nearH = near.h;
+      const wk = now + 7 * 864e5, day = new Date(wk).toLocaleDateString('en-US', { weekday: 'long', timeZone: TVM._CFG.tz || undefined });
+      r.span = TVM._evSpan(now + 4 * 864e5, wk); r.wkDay = day;
+      return r; });
+    const wOk = /^Dry until /.test(words.farH) && !/\d+(\.\d+)? in/.test(words.farH) && /^From /.test(words.farNote) && /National Weather Service forecast has/.test(words.farNote)
+      && !/^Dry until/.test(words.nearH) && /: (around|about) /.test(words.nearH) && !/\.\d\d in/.test(words.nearH)
+      && / next [A-Z][a-z]+day$/.test(words.span) && !/, [A-Z][a-z]{2} \d/.test(words.span);
+    if (wOk) ok('Terminal TV: the opener stays on now, and says when one way', words.farH + ' / ' + words.nearH + ' / ' + words.span);
+    else fail('Terminal TV: the opener stays on now, and says when one way', JSON.stringify(words));
+    /* v3.156.0: the hour under way is the observation, not its forecast (3.155.0 said "up to 55°" at 6:35 PM with 51° observed) */
+    await page.evaluate(() => { window.__obsWas = window._nowObs; window._nowObs = { tempF: 99, desc: 'Test', x: { obsT: Date.now() - 60000 } }; });
+    const hrl = await seg('hourly', () => { const l = document.querySelector('#tvEl .tv-lead'); return l && /^99/.test(l.textContent) && l.textContent; });
+    if (hrl && /^99° now, down to \d+° by /.test(hrl)) ok('Terminal TV: Hour by hour starts from the observation', hrl); else fail('Terminal TV: Hour by hour starts from the observation', String(hrl));
+    await page.evaluate(() => { window._nowObs = window.__obsWas; TVM._CFG.seg = ''; });
     const mph = await page.evaluate(async () => { const e = __storm({ start: 60, len: 16 }); await __models(); return e.phase; });
     const mout = await seg('models', () => { const l = document.querySelector('#tvEl .tv-lead'); return document.querySelector('#tvEl .md-svg') && l && /^Days out/.test(l.textContent) && l.textContent; }) || ('phase ' + mph + ', lead never turned to the odds: ' + await page.evaluate(() => (document.querySelector('#tvEl .tv-lead') || {}).textContent));
     if (mout && /^Days out, so odds: \d+% chance of 1 inch or more/.test(mout)) ok('Terminal TV: a storm days out leads with the odds', mout); else fail('Terminal TV: a storm days out leads with the odds', String(mout));

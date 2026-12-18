@@ -7418,7 +7418,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.155.0';
+var APP_VERSION = '3.156.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20138,7 +20138,10 @@ var NOWX = (function () {
     else if (hx) parts.push('Dry' + (pop.v >= 40 ? ' in the HRRR; NWS has a ' + pop.v + '% chance by ' + hourLabel(Date.parse(pop.p.startTime)) : ''));
     else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% by ' + hourLabel(Date.parse(pop.p.startTime)));
     else parts.push('Dry');
-    var t0 = lastObs ? Math.round(lastObs.f) : +H[0].temperature, tl = H[H.length - 1], t1 = +tl.temperature, temps = H.map(function (p) { return +p.temperature; }), hi = Math.max.apply(null, temps.concat([t0])), lo = Math.min.apply(null, temps.concat([t0]));
+    /* v3.156.0: with a fresh observation, the hour already under way is that observation, not its forecast (at 6:35 PM, 51° observed
+       is not "up to 55°" because the 6 PM hour's forecast said 55) */
+    var Hf = lastObs ? H.filter(function (p) { return Date.parse(p.startTime) > now; }) : H; if (!Hf.length) Hf = H;
+    var t0 = lastObs ? Math.round(lastObs.f) : +H[0].temperature, tl = H[H.length - 1], t1 = +tl.temperature, temps = Hf.map(function (p) { return +p.temperature; }), hi = Math.max.apply(null, temps.concat([t0])), lo = Math.min.apply(null, temps.concat([t0]));
     var endL = hourLabel(Date.parse(tl.startTime) + HOUR);
     if (Math.abs(t1 - t0) <= 2 && hi - lo <= 3) parts.push('steady near ' + t0 + '°');
     else if (hi > Math.max(t0, t1) + 2) parts.push(t0 + '° now, up to ' + hi + '°, ' + t1 + '° by ' + endL);
