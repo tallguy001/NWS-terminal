@@ -704,7 +704,7 @@ var TVM = (function () {
       var span = first === last ? dn(days[first]) : last === first + 1 ? dn(days[first]) + ' and ' + dn(days[last]) : dn(days[first]) + ' through ' + dn(days[last]);
       out = first === 0 ? cap(what(days[0])) + ' ' + span : 'Dry through ' + dn(days[first - 1]) + ', then ' + what(days[first]) + ' ' + span; }
     var hd = days.filter(function (x) { return x.d; }); if (hd.length >= 3) { var w = hd.reduce(function (a, b) { return tF(b.d) > tF(a.d) ? b : a; }), c = hd.reduce(function (a, b) { return tF(b.d) < tF(a.d) ? b : a; });
-      if (tF(w.d) - tF(c.d) >= 8) out += '; warmest ' + dn(w) + ' at ' + tF(w.d) + '\u00B0, coolest ' + dn(c) + ' at ' + tF(c.d) + '\u00B0'; }
+      if (tF(w.d) - tF(c.d) >= 8 && out.length < 52) out += '; warmest ' + dn(w) + ' at ' + tF(w.d) + '\u00B0'; }   // one line: the warmest only, and only when it fits
     return out;
   }
   function pname(p) {   // a period's name as it reads mid-sentence: "tonight", "this afternoon", "Friday night"
@@ -1078,8 +1078,9 @@ var TVM = (function () {
     if (out.front && out.front.mi < 700) { var fw = FRONT_WORD[out.front.k] || 'front'; out.frontTxt = out.front.mi < 35 ? 'A ' + fw + ' is over ' + city() + ' now' : 'A ' + fw + ' ' + where(out.front); ph.push(out.frontTxt); }
     else ph.push('No front within 700 miles');
     var cen = [out.hi && { w: 'high pressure', c: out.hi }, out.lo && { w: 'low pressure', c: out.lo }].filter(Boolean).sort(function (a, b) { return a.c.mi - b.c.mi; });
-    cen.slice(0, out.front && out.front.mi < 700 ? 1 : 2).forEach(function (x) { ph.push(cap(x.w) + ', ' + x.c.p + ' mb, ' + (x.c.mi < 35 ? 'over ' + city() : where(x.c).replace(/^(\d+ miles \w+)/, '$1'))); });
-    out.line = ph.join('. ');
+    /* one line: the front with its distance; the nearest high or low only by its direction (the rail beside gives its pressure and distance) */
+    cen.slice(0, out.front && out.front.mi < 700 ? 1 : 2).forEach(function (x) { ph.push(x.w + (x.c.mi < 35 ? ' over ' + city() : ' to the ' + compass(la, lo, x.c.la, x.c.lo))); });
+    out.line = cap(ph.join('; '));
     out.where = where;
     return out;
   }
