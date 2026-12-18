@@ -43,8 +43,16 @@
 .tv-lead:empty { display: none; }
 .tv-sub { margin: 8px 0 0; font: 400 20px/1.2 var(--tv-ui); color: rgba(226, 235, 246, 0.74); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv-sub:empty { display: none; }
-.tv-prog { grid-column: 2; margin-top: 14px; width: 520px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-.tv-prog i { display: block; height: 100%; width: 0; background: var(--acc); transition: width 1s linear; }
+/* v3.158.0: the act rail: where the show is, in its four or five acts; the lit act's bar is the way through it */
+.tv-acts { grid-column: 2; margin-top: 16px; display: flex; gap: 22px; }
+.tv-acts:empty { display: none; }
+.tv-act { display: grid; gap: 7px; min-width: 96px; }
+.tv-act b { font: 600 17px/1 var(--tv-ui); color: rgba(226, 235, 246, 0.5); white-space: nowrap; transition: color 0.4s ease; }
+.tv-act i { display: block; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.tv-act u { display: block; height: 100%; width: 0; background: var(--acc); transition: width 1s linear; }
+.tv-act.done b { color: rgba(226, 235, 246, 0.72); }
+.tv-act.done u { width: 100% !important; background: rgba(226, 235, 246, 0.42); }
+.tv-act.on b { color: #F4F8FD; }
 .tv-slab.in .tv-slab-bar { animation: tv-bar 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .tv-slab.in .tv-title > * { animation: tv-slide 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .tv-slab.in .tv-title > :nth-child(2) { animation-delay: 0.1s; }
@@ -427,3 +435,21 @@
   .tv-crawl-track.go, .tv-tick-track.go { animation-duration: 180s !important; }
   .tv-fall { display: none; }
 }
+
+/* ---- v3.158.0: the surface map ---- */
+.sf-wrap { width: min(100cqw, 100cqh * 1000 / 690); display: grid; gap: 14px; }
+.sf-svg { width: 100%; height: auto; aspect-ratio: 560 / 347; display: block; border-radius: 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08); background: #0B2239; }
+.sf-radar { opacity: 0.9; }
+.sf-key { display: flex; flex-wrap: wrap; gap: 8px 26px; font: 500 18px/1 var(--tv-ui); color: rgba(226, 235, 246, 0.8); }
+.sf-key span { display: inline-flex; align-items: center; gap: 9px; }
+.sf-key i { display: inline-block; width: 30px; height: 5px; border-radius: 3px; }
+.sf-key .k-cold { background: #3B82F6; } .sf-key .k-warm { background: #EF4444; } .sf-key .k-oc { background: #A855F7; }
+.sf-key .k-st { background: linear-gradient(90deg, #3B82F6 0 50%, #EF4444 50% 100%); }
+.sf-key .k-tr { background: repeating-linear-gradient(90deg, #F59E0B 0 7px, transparent 7px 11px); }
+.sf-key b { font: 800 22px/1 var(--tv-cond); } .sf-key .k-h { color: #5AA7FF; } .sf-key .k-l { color: #FF6B6B; margin-right: 2px; }
+.tv-go .sf-front { animation: tv-fade 0.7s ease both; }
+.tv-go .sf-cen { animation: sf-pop 0.55s cubic-bezier(0.2, 0.8, 0.25, 1.25) both; }
+.tv-go .sf-iso { animation: tv-fade 0.8s ease 0.2s both; }
+.tv-go .sf-city { animation: tv-fade 0.6s ease 1.4s both; }
+@keyframes sf-pop { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .sf-svg * { animation: none !important; } }

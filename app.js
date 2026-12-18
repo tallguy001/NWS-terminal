@@ -7418,7 +7418,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.157.0';
+var APP_VERSION = '3.158.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -13088,6 +13088,17 @@ var REGMAP = (function () {
     if (!o) { TVF = null; return; }
     st.fs = o.src; TVF = { i0: o.i0, i1: Math.max(o.i0, o.i1), stride: Math.max(1, o.stride || 1), k: 0 }; st.fb = Math.floor(o.i0 / 12); st.ff = o.i0 % 12;
   }
+  /* v3.158.0: every frame of a Terminal TV future-radar loop, fetched before it goes on air, so it plays as a loop from its first
+     second (one block of twelve at a time, as the loop reached it, left it sitting on one frame while the next block came). Resolves
+     true when all are in, false when a block failed, 'nolayout' when the map has not been laid out yet (then the loop fetches as it
+     plays, as before). */
+  function tvFrLoadAll(o) {
+    if (!o || !gsAvailable()) return Promise.resolve(false);
+    if (typeof frame === 'undefined' || !frame || !frame.W) return Promise.resolve('nolayout');
+    st.fs = o.src; var b0 = Math.floor(o.i0 / 12), b1 = Math.floor(Math.max(o.i0, o.i1) / 12), chain = Promise.resolve(), sv = st.fb;
+    for (var fb = b0; fb <= b1; fb++) (function (k) { chain = chain.then(function () { st.fb = k; var pr = loadFradar(frame.W, frame.H); st.fb = sv; return pr; }); })(fb);
+    return chain.then(function () { st.fb = sv; for (var k2 = b0; k2 <= b1; k2++) { var c = FR && FR.blk[k2]; if (!(c && c.frames)) return false; } return true; });
+  }
   function tvFrPlay(on) {
     clearInterval(tvFrT); tvFrT = null; if (!on || !TVF) return;
     tvFrT = setInterval(function () {
@@ -15374,7 +15385,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvWin: tvWin, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 
@@ -21226,6 +21237,17 @@ var USNOW = (function () {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   /* v3.135.0: the events list drives the map: select outlines an event and flies to it; null clears the outline */
+  /* v3.158.0: Terminal TV's surface map draws from this map's own pieces: the outlines and basemap, WPC's fronts and centres, the
+     RAP's sea-level pressure (isobars) and temperature, the radar mosaic and the airport reports, each through the same loaders and
+     caches, so nothing is asked for twice. Resolves with whatever loaded. */
+  function tvSfc() {
+    return base().then(function (B) {
+      return Promise.all([need('sfc', 30 * MIN, loadSfc), need('radar', 5 * MIN, loadRadar), need('rap', 15 * MIN, loadRap), need('obs', 10 * MIN, loadObs)]).then(function () {
+        return { W: W, H: H, B: B, GRID: GRID, sfc: S.d.sfc || null, radar: S.d.radar || null, rap: S.d.rap || null, obs: S.d.obs || null, err: S.err,
+                 nearCity: function (la, lo) { return nearCity(la, lo); }, BASEMAP: typeof BASEMAP !== 'undefined' ? BASEMAP : null };
+      });
+    });
+  }
   function select(ev, fly) { S.sel = ev ? { b: ev.b, col: ev.col } : null; if (ev && fly !== false) flyTo(ev.b, { max: ev.zmax || 6 }); else if (S.on) draw(); }
   function warnings() { return S.d.warn || null; }
   /* v3.136.0: 'us' (the US map with its events) or 'severe' (Severe live); each keeps its own choice of layers */
@@ -21236,7 +21258,7 @@ var USNOW = (function () {
   }
   function center(lo, la) { if (!S.base) return; var q = S.base.V.proj(lo, la), Z = S.z, z = Math.max(Z.z, 5); setZ({ z: z, ox: q[0] - W / z / 2, oy: q[1] - H / z / 2 }, true); }
   function needWarn(force) { return need('warn', 2 * MIN, loadWarn, force).then(function () { return S.d.warn || []; }); }
-  return { mode: mode, center: center, redraw: function () { if (S.on && S.base) draw(); }, radarRefresh: function () { if (S.on && on.radar) need('radar', 0, loadRadar, true); }, chipsNow: function () { var r = document.getElementById('homeEl'); if (r) chips(r); },
+  return { tvSfc: tvSfc, mode: mode, center: center, redraw: function () { if (S.on && S.base) draw(); }, radarRefresh: function () { if (S.on && on.radar) need('radar', 0, loadRadar, true); }, chipsNow: function () { var r = document.getElementById('homeEl'); if (r) chips(r); },
            show: show, leave: leave, remember: remember, touch: touch, mini: mini, _state: S, flyTo: flyTo, nearCity: function (la, lo) { return S.base ? nearCity(la, lo) : null; }, base: base, go: go, select: select, setZ: setZ, warnings: warnings, needWarn: needWarn, viewBounds: function () { return S.base ? viewBounds() : null; }, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
 })();
 

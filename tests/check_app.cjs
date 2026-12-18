@@ -672,9 +672,9 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const flow = await page.evaluate(() => new Promise(res => {
       const w = document.querySelector('#tvEl .tv-wipe'), seen = [];
       const watch = (id, k) => { w.classList.remove('go'); TVM._CFG.seg = id; TVM.go(0); setTimeout(() => { seen.push(id + ':' + (w.classList.contains('go') ? 'wipe' : 'none')); k(); }, 120); };
-      watch('almanac', () => setTimeout(() => watch('temps', () => setTimeout(() => watch('surface', () => res(seen.join(', '))), 9000)), 3000));
+      watch('almanac', () => setTimeout(() => watch('temps', () => setTimeout(() => watch('snow', () => res(seen.join(', '))), 9000)), 3000));   // v3.158.0: the surface map is a picture of its own now; the snow map shares the Weather maps' picture
     }));
-    if (flow === 'almanac:wipe, temps:wipe, surface:none') ok('Terminal TV: wipes between blocks, not inside one', flow); else fail('Terminal TV: wipes between blocks, not inside one', flow);
+    if (flow === 'almanac:wipe, temps:wipe, snow:none') ok('Terminal TV: wipes between blocks, not inside one', flow); else fail('Terminal TV: wipes between blocks, not inside one', flow);
     const cam = await seg('cams', () => { const c = document.querySelector('#tvEl .tv-cams'), m = document.querySelector('#tvEl .tv-msg'); if (m) return 'none'; if (!c) return false;
       const who = [...c.querySelectorAll('figcaption i')].map(i => i.textContent); return (c.classList.contains('live') ? 'live: ' : 'stills: ') + who.join(', '); }, 45000);
     if (cam === 'none') skip('Terminal TV: cameras live, never road cameras', 'no camera near the place');
@@ -707,7 +707,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.addScriptTag({ path: require('path').join(__dirname, 'tv-storm-fixture.js') });
     const evf = await page.evaluate(() => { TVM._CFG.seg = ''; const e = __storm({ start: 10, len: 16 }), d = n => new Date(n).getTime() - Date.now();
       return { mood: TVM._mood(), run: TVM._rundown().slice(0, 3).map(s => s.id).join(','), phase: e.phase, kind: e.kind, a: Math.round(d(e.a) / 36e5), b: Math.round(d(e.b) / 36e5), sn: Math.round(e.sn * 10) / 10, pk: !!e.pk[0], line: TVM._evLine(e) }; });
-    if (evf.mood === 'wevent' && evf.run === 'open,event,now' && evf.kind === 'snow' && evf.phase === 'imminent' && evf.a >= 9 && evf.a <= 10 && evf.b >= 25 && evf.b <= 26 && evf.sn > 5 && evf.sn < 7 && evf.pk)
+    if (evf.mood === 'wevent' && evf.run === 'open,event,snow' && evf.kind === 'snow' && evf.phase === 'imminent' && evf.a >= 9 && evf.a <= 10 && evf.b >= 25 && evf.b <= 26 && evf.sn > 5 && evf.sn < 7 && evf.pk)
       ok('Terminal TV: the event finder and the storm-led rundown', evf.line); else fail('Terminal TV: the event finder and the storm-led rundown', JSON.stringify(evf));
     const tl = await seg('event', () => { const s = document.querySelector('#tvEl .tl-svg'); return s && s.querySelectorAll('.tl-bar').length >= 10 && s.querySelectorAll('.tl-rib').length >= 10 && document.querySelector('#tvEl .tl-big') &&
       s.querySelectorAll('.tl-bar').length + ' hourly bars, total ' + document.querySelector('#tvEl .tl-big [data-count]').getAttribute('data-count') + ' in'; });
@@ -750,6 +750,30 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!/\d (AM|PM)|midnight|noon/.test(words.near)) wProbs.push('a span within a day is not by the clock: ' + words.near);
     if (!wProbs.length) ok('Terminal TV: leads with what is near, and says when like a forecaster', words.nearH + ' / ' + words.soonNote + ' / ' + words.span + ' / ' + words.near);
     else fail('Terminal TV: leads with what is near, and says when like a forecaster', wProbs.join('; ') + ' ' + JSON.stringify(words));
+    /* v3.158.0: Future radar is a loop or it is off the air (3.157.0 showed Seattle one frame for the whole segment while the rest
+       of its frames loaded), and a segment that cannot be made ready is passed over without its title ever showing */
+    const fut = await page.evaluate(async () => { const keep = { plan: REGMAP.tvFrPlan, all: REGMAP.tvFrLoadAll, fr: REGMAP.tvFr }, H = 36e5, r = {};
+      __storm({ start: 10, len: 16 }); REGMAP.tvFr = function () {};
+      REGMAP.tvFrPlan = () => Promise.resolve(null); r.none = await TVM._prepFuture();
+      REGMAP.tvFrPlan = c => Promise.resolve({ src: c, t0: Math.ceil(Date.now() / H) * H, step: c === 'q' ? 9e5 : H, max: 47, short: c === 'r' ? 'RRFS' : 'HRRR', label: c });
+      REGMAP.tvFrLoadAll = () => Promise.resolve(false); r.failed = await TVM._prepFuture();
+      REGMAP.tvFrLoadAll = () => Promise.resolve(true); r.ok = await TVM._prepFuture(); const pl = TVM._S.fut && TVM._S.fut.pl; r.frames = pl ? (pl.i1 - pl.i0) / pl.stride + 1 : 0;
+      /* now the skip: with no plan, stepping on from the segment before Future radar never shows its title */
+      REGMAP.tvFrPlan = () => Promise.resolve(null); TVM._S.preps = {}; TVM._S.fut = null; TVM._CFG.seg = '';
+      const l = TVM._rundown(), i = l.findIndex(x => x.id === 'future'); r.inList = i >= 0;
+      if (i > 0) { const seen = []; const ob = new MutationObserver(() => { const h = document.querySelector('#tvEl .tv-h'); if (h) seen.push(h.textContent); }); ob.observe(document.querySelector('#tvEl .tv-h'), { childList: true, characterData: true, subtree: true });
+        TVM._S.prev = l[i - 1]; TVM.go(1); await new Promise(res => setTimeout(res, 2500)); ob.disconnect(); r.titles = seen.filter((x, k) => seen.indexOf(x) === k).join(' / '); r.after = TVM._S.cur && TVM._S.cur.id; }
+      REGMAP.tvFrPlan = keep.plan; REGMAP.tvFrLoadAll = keep.all; REGMAP.tvFr = keep.fr; TVM._S.preps = {}; return r; });
+    if (fut.none === false && fut.failed === false && fut.ok === true && fut.frames > 3 && fut.frames <= 24 && fut.inList && !/Future radar/.test(fut.titles || '') && fut.after && fut.after !== 'future')
+      ok('Terminal TV: Future radar is a loop or off the air', fut.frames + ' frames when it loops; no plan or no frames, it is passed over (on to ' + fut.after + ')');
+    else fail('Terminal TV: Future radar is a loop or off the air', JSON.stringify(fut));
+    /* v3.158.0: the surface map at the scale weather happens: fronts, highs and lows, isobars, radar, cities, and a line naming the nearest */
+    const sfc = await seg('surface', () => { const sv = document.querySelector('#tvEl .sf-svg'), l = document.querySelector('#tvEl .tv-lead');
+      return sv && sv.querySelectorAll('.sf-front').length && l && l.textContent.length > 10 && [sv.querySelectorAll('.sf-front').length + ' fronts', sv.querySelectorAll('.sf-cen').length + ' highs and lows', sv.querySelector('.sf-iso') ? 'isobars' : 'no isobars', sv.querySelector('.sf-radar') ? 'radar' : 'no radar', sv.querySelectorAll('.sf-city').length + ' cities', l.textContent].join(', '); });
+    if (sfc && /isobars, radar/.test(sfc) && /(front|trough) .*miles|is over|No front within/i.test(sfc)) ok('Terminal TV: the surface map', sfc.slice(0, 200)); else if (!sfc) skip('Terminal TV: the surface map', 'the fronts bulletin or the US map did not load'); else fail('Terminal TV: the surface map', String(sfc));
+    /* v3.158.0: the act rail says where the show is */
+    const actsOk = await page.evaluate(() => { TVM._CFG.seg = ''; const l = TVM._rundown(), a = []; l.forEach(x => { const k = TVM._actOf(x.id); if (a.indexOf(k) < 0) a.push(k); }); let back = false, last = -1; l.forEach(x => { const k = a.indexOf(TVM._actOf(x.id)); if (k < last) back = true; last = k; }); return a.join(' > ') + (back ? ' (goes back)' : ''); });
+    if (!/goes back/.test(actsOk) && actsOk.split(' > ').length >= 3) ok('Terminal TV: the rundown runs in acts, in order', actsOk); else fail('Terminal TV: the rundown runs in acts, in order', actsOk);
     /* v3.157.0: on a quiet night the headline says what tonight holds (frost here), and a period that has ended is not the forecast
        (3.155.0 said "Sunny this afternoon" at 6 PM in Phoenix) */
     const quiet = await page.evaluate(() => { __storm({ start: 84, len: 8 }); const H = 36e5, now = Date.now(), iso = t => new Date(t).toISOString(), keep = { fp: window.forecastPeriods, al: TVM._S.alerts };
