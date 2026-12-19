@@ -402,6 +402,19 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       return S.view === 'us' && S.lite && w && !w.classList.contains('is-loading') && document.querySelector('.hm-fills path') ? JSON.stringify({ n: S.lite.zones.length, paths: document.querySelectorAll('.hm-fills path').length, hash: location.hash }) : false; }, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
     const H0 = home && !isDown(home) ? JSON.parse(home) : null;
     if (H0 && H0.n > 3900 && H0.paths > 3500 && H0.hash === '') ok('The home page opens on the country by forecast zone', H0.n + ' zones'); else fail('The home page opens on the country by forecast zone', String(home).slice(0, 200));
+    /* v3.162.1: every state's two letters sit inside that state (or, for the small ones and the islands, over open water with a
+       line to the state), none overlapping, at iPad sizes both ways round and on a phone; and every state is labelled on an iPad.
+       In v3.162.0 they went at an average of the zones' middles, which put California's on the Nevada line and Virginia's in its far west. */
+    const sizes = [[1180, 900], [820, 1180], [1366, 1024], [1024, 768], [390, 844]], bad = [];
+    for (const [w, h] of sizes) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(700);   // the map redraws its names 180 ms after a resize
+      const c = await page.evaluate(() => ZONEMAP._t.labelCheck());
+      const phoneSize = w < 600, problems = c.outside.concat(c.overlap.map((x) => x + ' overlap')).concat(phoneSize ? (c.missing.length > 3 ? ['missing ' + c.missing.join(',')] : []) : c.missing.map((x) => x + ' missing'));
+      if (problems.length) bad.push(w + 'x' + h + ': ' + problems.join(', '));
+    }
+    await page.setViewportSize({ width: 1180, height: 900 }); await page.waitForTimeout(400);
+    if (bad.length) fail('Each state\'s label sits inside it, none overlapping', bad.join(' | ').slice(0, 300)); else ok('Each state\'s label sits inside it, none overlapping', sizes.length + ' screen sizes; the small states called out over water');
     const P = await page.evaluate(async () => {
       const sts = [...document.querySelectorAll('#hmPick option')].map(o => o.value).filter(v => v && !/^(PR|VI|GU|AS|MP|FM|MH|PW)$/.test(v)), empty = [];
       for (const st of sts) { const l = await STATEPLACES.get(st); if (!l || !l.length) empty.push(st); }

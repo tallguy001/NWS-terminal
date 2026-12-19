@@ -7422,7 +7422,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.0';
+var APP_VERSION = '3.162.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -25662,7 +25662,7 @@ var ZONEMAP = (function () {
   var OUT = { AK: 1, HI: 1, PR: 1, VI: 1, GU: 1, AS: 1, MP: 1, FM: 1, MH: 1, PW: 1 };   // not in the lower 48's projection
   var INSET = { AK: { box: [-508, -232, 222, 160], b: [-188.6, 51.1, -129.6, 71.5] }, HI: { box: [-272, -126, 118, 76], b: [-160.4, 18.8, -154.7, 22.3] }, PR: { box: [372, -118, 116, 46], b: [-67.4, 17.85, -64.5, 18.55] } };
   INSET.VI = INSET.PR;
-  var US_BOX = [-526, -712, 1030, 688];   // x, y, width, height: the lower 48 and the insets
+  var US_BOX = [-526, -712, 1060, 688];   // x, y, width, height: the lower 48 and the insets
   var S = { on: false, view: 'us', st: '', zone: '', hl: '', lite: null, liteP: null, idx: null, idxP: null, files: {}, al: { at: 0, list: null, err: '', p: null }, info: {}, off: {},
             radar: { us: false, state: false, zone: true }, rt: null, rseq: 0, seq: 0, timer: null, vb: null, W: null, datas: [], P: null, geo: null, ov: null, places: null, towns: {}, bm: {}, anim: 0, fcAll: '' };
   try { var rs = JSON.parse(lsGet('zm_radar2', 'null')); if (rs && typeof rs === 'object') ['us', 'state', 'zone'].forEach(function (k) { if (k in rs) S.radar[k] = !!rs[k]; }); } catch (e) { /* the defaults */ }
@@ -25713,14 +25713,9 @@ var ZONEMAP = (function () {
   function lite() {   // every zone in the country, coarse: the country's map
     if (S.lite) return Promise.resolve(S.lite);
     return S.liteP || (S.liteP = fetch('/geo/zones/us.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (t) { var D = decode(t, ''); D.zones.forEach(function (z) { z.st = stOf(z.id); }); S.lite = D; labelPoints(D); return D; }, function (e) { S.liteP = null; throw e; }));
+      .then(function (t) { var D = decode(t, ''); D.zones.forEach(function (z) { z.st = stOf(z.id); }); S.lite = D; return D; }, function (e) { S.liteP = null; throw e; }));
   }
-  function labelPoints(D) {   // where each state's two letters go on the country's map: the middle of its zones, weighted by their size
-    var acc = {}; D.zones.forEach(function (z) { var a = Math.max(1e-4, (z.b[2] - z.b[0]) * (z.b[3] - z.b[1])), o = acc[z.st] || (acc[z.st] = [0, 0, 0]); o[0] += z.c[0] * a; o[1] += z.c[1] * a; o[2] += a; });
-    S.stLab = {}; Object.keys(acc).forEach(function (k) { var o = acc[k]; S.stLab[k] = [o[0] / o[2], o[1] / o[2]]; });
-    var fix = { FL: [-81.6, 28.3], MI: [-84.7, 43.6], LA: [-92.4, 31.0], MD: [-76.8, 39.3], VA: [-78.6, 37.6], KY: [-85.3, 37.6], NY: [-75.4, 42.9], MA: [-71.9, 42.3], ID: [-114.6, 44.0], CA: [-119.6, 37.2], TX: [-99.0, 31.3], HI: [-157.0, 20.6], AK: [-152.0, 64.0] };
-    Object.keys(fix).forEach(function (k) { S.stLab[k] = fix[k]; });
-  }
+
 
   /* ---------- the alerts in force (the whole country, one feed) ---------- */
   function norm(f) {
@@ -25924,6 +25919,143 @@ var ZONEMAP = (function () {
   }
   function setVB(vb) { S.vb = vb; var sv = root() && root().querySelector('.hm-world'); if (sv) sv.setAttribute('viewBox', vb.map(function (x) { return x.toFixed(3); }).join(' ')); }
 
+  /* ---------- the states' two letters on the country's map (v3.162.1) ----------
+     Each state's label goes at the point of the state farthest from its own edges (the "pole of inaccessibility", found on the
+     state's outline as drawn, in the map's projection), so it sits inside the state whatever the state's shape: a centroid or an
+     average of zone middles lands on a border for California, Virginia, Florida or Michigan. Where the two letters do not fit
+     inside at the map's size (Rhode Island, Delaware, Hawaii's islands, and more of New England on a phone), they go just outside,
+     over the water where there is some, with a short line to the state. DC is not labelled on the country's map. */
+  function shapeRings(geo, sh) {
+    return sh.rings.map(function (ring) { var pts = []; ring.forEach(function (ai, k) { var rev = ai < 0, a = geo.arcs[rev ? ~ai : ai].pts, n = a.length / 2; for (var j = k ? 1 : 0; j < n; j++) { var i2 = rev ? n - 1 - j : j; pts.push([a[i2 * 2], a[i2 * 2 + 1]]); } }); return pts; });
+  }
+  function ringArea(r) { var a = 0; for (var i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; }
+  function inRingsXY(rings, x, y) {   // even-odd over every ring (holes and islands alike)
+    var c = false; for (var k = 0; k < rings.length; k++) { var r = rings[k]; for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } } return c;
+  }
+  function edgeDist(rings, x, y) {
+    var m = Infinity; for (var k = 0; k < rings.length; k++) { var r = rings[k]; for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+      var ax = r[j][0], ay = r[j][1], dx = r[i][0] - ax, dy = r[i][1] - ay, t = dx || dy ? ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy) : 0; if (t < 0) t = 0; else if (t > 1) t = 1;
+      var ex = ax + t * dx - x, ey = ay + t * dy - y, d = ex * ex + ey * ey; if (d < m) m = d; } }
+    return Math.sqrt(m);
+  }
+  function poleOf(rings, body, prec) {   // polylabel (after Mapbox's): the inside point farthest from every edge, searched over the body's box
+    var b = [1e9, 1e9, -1e9, -1e9]; body.forEach(function (p) { if (p[0] < b[0]) b[0] = p[0]; if (p[1] < b[1]) b[1] = p[1]; if (p[0] > b[2]) b[2] = p[0]; if (p[1] > b[3]) b[3] = p[1]; });
+    var sd = function (x, y) { var d = edgeDist(rings, x, y); return inRingsXY(rings, x, y) ? d : -d; };
+    var cell = function (x, y, h) { var d = sd(x, y); return { x: x, y: y, h: h, d: d, max: d + h * Math.SQRT2 }; };
+    var w = b[2] - b[0], ht = b[3] - b[1], size = Math.min(w, ht), h = size / 2, q = [];
+    if (!size) return { x: b[0], y: b[1], r: 0 };
+    for (var x = b[0]; x < b[2]; x += size) for (var y = b[1]; y < b[3]; y += size) q.push(cell(x + h, y + h, h));
+    var best = cell(b[0] + w / 2, b[1] + ht / 2, 0), n = 0;
+    while (q.length && n++ < 4000) {
+      var bi = 0; for (var i = 1; i < q.length; i++) if (q[i].max > q[bi].max) bi = i;
+      var c = q[bi]; q[bi] = q[q.length - 1]; q.pop();
+      if (c.d > best.d) best = c;
+      if (c.max - best.d <= prec) continue;
+      var h2 = c.h / 2; q.push(cell(c.x - h2, c.y - h2, h2), cell(c.x + h2, c.y - h2, h2), cell(c.x - h2, c.y + h2, h2), cell(c.x + h2, c.y + h2, h2));
+    }
+    return { x: best.x, y: best.y, r: Math.max(0, best.d) };
+  }
+  function statePts() {   // once: each state's outline on the country's map (map units), its label point and that point's room
+    if (S.stPts || !S.geo) return S.stPts || null;
+    var P = {};
+    S.geo.states.forEach(function (sh) {
+      var st = stByFips(sh.id); if (!st || st === 'DC' || st === 'VI' || (OUT[st] && !INSET[st])) return; var proj = projIn(CONUS, st); if (!proj) return;
+      var rings = shapeRings(S.geo, sh).map(function (r) { return r.map(function (p) { return proj(p[0], p[1]); }); }).filter(function (r) { return r.length > 3; });
+      if (!rings.length) return; var body = rings[0], ba = 0;
+      rings.forEach(function (r) { var a = Math.abs(ringArea(r)); if (a > ba) { ba = a; body = r; } });   // the main body: Michigan's lower peninsula, Hawaii's Big Island
+      var pole = poleOf(rings, body, 0.25), bb = [1e9, 1e9, -1e9, -1e9];
+      rings.forEach(function (r) { r.forEach(function (p) { if (p[0] < bb[0]) bb[0] = p[0]; if (p[1] < bb[1]) bb[1] = p[1]; if (p[0] > bb[2]) bb[2] = p[0]; if (p[1] > bb[3]) bb[3] = p[1]; }); });
+      P[st] = { x: pole.x, y: pole.y, r: pole.r, rings: rings, b: bb };
+    });
+    return (S.stPts = P);
+  }
+  var CALL_UP = { HI: 1, PR: 1 };   // islands in an inset: their letters go above them first
+  var SMALL = { VT: 1, NH: 1, MA: 1, RI: 1, CT: 1, NJ: 1, DE: 1, MD: 1, HI: 1, PR: 1 };   // their letters may stand well outside them; any other state's only just outside (a phone's Louisiana), or not at all
+  function overLand(P, vbm, bx, k, own) {   // does a label box (screen px) touch any state's land (but own's)? sampled on a grid of 3 by 3 points
+    for (var a = 0; a <= 2; a++) for (var c = 0; c <= 2; c++) {
+      var x = vbm[0] + (bx[0] + (bx[2] - bx[0]) * a / 2) / k, y = vbm[1] + (bx[1] + (bx[3] - bx[1]) * c / 2) / k;
+      for (var st in P) { if (st === own) continue; var b = P[st].b; if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && inRingsXY(P[st].rings, x, y)) return st; }
+    }
+    return '';
+  }
+  function inInset(bx, vbm, k) {   // a box near Alaska, Hawaii or Puerto Rico stays inside that state's inset frame
+    var x = vbm[0] + (bx[0] + bx[2]) / 2 / k, y = vbm[1] + (bx[1] + bx[3]) / 2 / k;
+    for (var key in INSET) { var f = INSET[key].box; if (x >= f[0] - 8 && x <= f[0] + f[2] + 8 && y >= f[1] - 8 && y <= f[1] + f[3] + 8) return [vbm[0] + bx[0] / k >= f[0] && vbm[1] + bx[1] / k >= f[1] && vbm[0] + bx[2] / k <= f[0] + f[2] && vbm[1] + bx[3] / k <= f[1] + f[3]]; }
+    return null;
+  }
+  function stateLabels(boxes, Wp, Hp) {
+    var P = statePts(); S.labs = []; if (!P) return '';
+    var vb = S.vb, k = Wp / vb[2], fs = Wp >= 600 ? 12 : 9.5, out = [], calls = [], T = 'Public Sans, system-ui, sans-serif', N = ';pointer-events:none';
+    var scr = function (x, y) { return [(x - vb[0]) * k, (y - vb[1]) * k]; };
+    var dims = function (st, size) { return [st.length * size * 0.33 + 2, size * 0.62]; };
+    var boxAt = function (st, cx, cy, size) { var d = dims(st, size); return [cx - d[0], cy - d[1], cx + d[0], cy + d[1]]; };
+    var free = function (bx) { return bx[0] >= 2 && bx[1] >= 2 && bx[2] <= Wp - 2 && bx[3] <= Hp - 2 && !clash(bx, boxes); };
+    var draw = function (st, bx, size) {
+      boxes.push(bx); var cx = (bx[0] + bx[2]) / 2, cy = (bx[1] + bx[3]) / 2;
+      out.push('<text x="' + cx.toFixed(1) + '" y="' + (cy + size * 0.36).toFixed(1) + '" style="font:700 ' + size + 'px ' + T + ';fill:rgba(232,240,250,0.9);text-anchor:middle;' + HALO + ';stroke-width:3' + N + '">' + st + '</text>');
+    };
+    // inside the state, where the letters fit in the room around its label point (the box's corners within that room)
+    Object.keys(P).sort(function (a, b) { return P[b].r - P[a].r; }).forEach(function (st) {   // the roomiest states first
+      var L = P[st], q = scr(L.x, L.y), room = L.r * k, done = false;
+      if (q[0] < 0 || q[1] < 0 || q[0] > Wp || q[1] > Hp) return;
+      [fs, fs - 1.5].forEach(function (size) {
+        if (done) return; var d = dims(st, size); if (room < Math.sqrt(d[0] * d[0] + d[1] * d[1]) + 0.5) return;
+        var bx = boxAt(st, q[0], q[1], size); if (!free(bx)) return; draw(st, bx, size); S.labs.push({ st: st, x: q[0], y: q[1], box: bx, call: false }); done = true;
+      });
+      if (!done && !SMALL[st]) {   // a narrow state (Florida, Louisiana, Tennessee on a phone): centred on its point, spilling only onto water
+        var bx2 = boxAt(st, q[0], q[1], fs - 1.5);
+        if (free(bx2) && !overLand(P, [vb[0], vb[1]], bx2, k, st)) { draw(st, bx2, fs - 1.5); S.labs.push({ st: st, x: q[0], y: q[1], box: bx2, call: false, spill: true }); done = true; }
+      }
+      if (!done) calls.push(st);
+    });
+    // the rest: the nearest spot over water, to the east, south-east, south or north (islands), with a line to the state; on a phone's
+    // small map only a near one (a state with no water close by goes unlabelled there rather than at the end of a long line)
+    var size = Wp >= 600 ? fs - 1.5 : fs, vbm = [vb[0], vb[1]];
+    // New England and the mid-Atlantic: a column each, just off the coast, in the order of the states from north to south (so the
+    // lines do not cross), each label sliding south past any land; anything left, and the islands, by the nearest open water
+    var COLS = [['VT', 'NH', 'MA', 'RI', 'CT'], ['NJ', 'DE', 'MD']], colOf = {}, colX = [];
+    COLS.forEach(function (g, gi) { var r = -1e9; g.forEach(function (st) { colOf[st] = gi; if (P[st] && P[st].b[2] > r) r = P[st].b[2]; }); colX[gi] = r; });
+    var colBottom = {};
+    calls.sort(function (a, b) { return P[a].y - P[b].y; }).forEach(function (st) {
+      var L = P[st], q = scr(L.x, L.y), best = null, angs, how = 'ray';
+      if (colOf[st] != null) {
+        var gi = colOf[st], d = dims(st, size), cx = Math.min(scr(colX[gi], 0)[0] + d[0] + 8, Wp - d[0] - 4), y0 = Math.max(q[1], (colBottom[gi] || -1e9) + d[1] + 2);
+        for (var y = y0; y <= y0 + 140 && !best; y += 2) { var bx = boxAt(st, cx, y, size); if (free(bx) && !overLand(P, vbm, bx, k)) best = bx; }
+        if (best) { colBottom[gi] = best[3]; how = 'col'; }
+      }
+      angs = CALL_UP[st] ? [-90, -60, -120, -30, -150, 0, 180] : [0, 25, 50, 75, -25, 100, 125, -50];
+      for (var dist = 10, far = SMALL[st] ? (Wp >= 600 ? 150 : 40) : 30; !best && dist <= far; dist += 4) for (var i = 0; i < angs.length && !best; i++) {
+        var t = angs[i] * Math.PI / 180, bx = boxAt(st, q[0] + Math.cos(t) * dist, q[1] + Math.sin(t) * dist, size);
+        if (!free(bx) || overLand(P, vbm, bx, k)) continue;
+        var ins = inInset(bx, vbm, k); if (ins && !ins[0]) continue;
+        best = bx;
+      }
+      if (!best) return;
+      draw(st, best, size);
+      var ex = Math.max(best[0], Math.min(q[0], best[2])), ey = Math.max(best[1], Math.min(q[1], best[3]));   // the line ends at the box's nearest side
+      out.push('<line x1="' + q[0].toFixed(1) + '" y1="' + q[1].toFixed(1) + '" x2="' + ex.toFixed(1) + '" y2="' + ey.toFixed(1) + '" style="stroke:rgba(232,240,250,0.6);stroke-width:1' + N + '"></line><circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="1.8" style="fill:rgba(232,240,250,0.9)' + N + '"></circle>');
+      S.labs.push({ st: st, x: q[0], y: q[1], box: best, call: how });
+    });
+    return out.join('');
+  }
+  /* for tests/: every state labelled on the country's map, each label inside its own state unless it is a call-out, none overlapping */
+  function labelCheck() {
+    var P = statePts(), vb = S.vb, s = stage(), k = s.clientWidth / vb[2], res = { want: P ? Object.keys(P).length : 0, placed: (S.labs || []).length, calls: [], missing: [], outside: [], overlap: [] };
+    if (!P) return res;
+    var mu = function (x, y) { return [vb[0] + x / k, vb[1] + y / k]; }, have = {};
+    (S.labs || []).forEach(function (L) {
+      have[L.st] = 1; var R2 = P[L.st].rings, a = mu(L.x, L.y);
+      if (!inRingsXY(R2, a[0], a[1])) res.outside.push(L.st + ' (its point)');
+      if (L.call) { res.calls.push(L.st); var land = overLand(P, [vb[0], vb[1]], L.box, k); if (land) res.outside.push(L.st + ' (call-out over ' + land + ')'); return; }
+      if (L.spill) { var o = overLand(P, [vb[0], vb[1]], L.box, k, L.st); if (o) res.outside.push(L.st + ' (over ' + o + ')'); return; }
+      var b = L.box, pts = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]], [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]];
+      if (pts.some(function (p) { var m = mu(p[0], p[1]); return !inRingsXY(R2, m[0], m[1]); })) res.outside.push(L.st);
+    });
+    Object.keys(P).forEach(function (st) { if (!have[st]) res.missing.push(st); });
+    var L2 = S.labs || []; for (var i = 0; i < L2.length; i++) for (var j = i + 1; j < L2.length; j++) { var p = L2[i].box, q = L2[j].box; if (p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]) res.overlap.push(L2[i].st + '/' + L2[j].st); }
+    return res;
+  }
+
   /* ---------- the names, highways and towns: drawn in screen pixels once the map is still ---------- */
   function toScreen() { var s = stage(), vb = S.vb, k = s.clientWidth / vb[2]; return function (lo, la, proj) { var q = (proj || S.W.proj)(lo, la); return [(q[0] - vb[0]) * k, (q[1] - vb[1]) * k]; }; }
   function overlay() {
@@ -25939,12 +26071,8 @@ var ZONEMAP = (function () {
         '<text x="' + (q[0] + (side === 0 ? 0 : side * (dot ? 6 : 0))).toFixed(1) + '" y="' + (q[1] + (side === 0 ? fs * 0.35 : fs * 0.34)).toFixed(1) + '" style="font:' + wt + ' ' + fs + 'px ' + T + ';fill:' + fill + ';text-anchor:' + (side === 0 ? 'middle' : side > 0 ? 'start' : 'end') + ';' + HALO + ';stroke-width:3' + (anchor === 'caps' ? ';letter-spacing:0.06em' : '') + N + '">' + esc(text) + '</text>');
       return true;
     };
-    if (S.view === 'us') {
-      Object.keys(S.stLab || {}).forEach(function (st) {
-        if (OUT[st] && !INSET[st]) return; if (st === 'VI') return; var L = S.stLab[st], proj = projIn(CONUS, st); if (!proj) return;
-        var q = sp(L[0], L[1], proj); if (!inV(q, 4)) return; label(q, st, 12, 700, 'rgba(232,240,250,0.88)', 'middle');
-      });
-    } else {
+    if (S.view === 'us') out.push(stateLabels(boxes, Wp, Hp));
+    else {
       // highways (up close)
       if (S.view === 'zone' && S.ov && S.ov.roads && typeof ROADLOOK !== 'undefined') {
         var big = '', small = '', cand = {}, mid = [Wp / 2, Hp / 2];
@@ -26345,7 +26473,7 @@ var ZONEMAP = (function () {
   function isOn() { return S.on && typeof LAND !== 'undefined' && LAND.on(); }
   return { open: open, look: look, home: home, attach: attach, off: off, on: isOn, leaveFor: leaveFor, snap: snap, fromHash: fromHash, bootHash: bootHash,
            NAME: NAME, _S: S, _t: { decode: decode, inRings: inRings, placeAlerts: placeAlerts, zoneAlerts: zoneAlerts, norm: norm, rank: rank, color: color, file: file, zoneAt: zoneAt,
-             screenOf: function (lo, la, st) { var s = stage(), r = s.getBoundingClientRect(), q = toScreen()(lo, la, st ? projIn(S.W, st) : null); return [r.left + q[0], r.top + q[1]]; } } };
+             labelCheck: labelCheck, overLand: function (bx) { var s0 = stage(), k = s0.clientWidth / S.vb[2]; return overLand(statePts(), [S.vb[0], S.vb[1]], bx, k); }, screenOf: function (lo, la, st) { var s = stage(), r = s.getBoundingClientRect(), q = toScreen()(lo, la, st ? projIn(S.W, st) : null); return [r.left + q[0], r.top + q[1]]; } } };
 })();
 
 /* ══════════════════════════════════════════════════════════════════

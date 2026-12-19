@@ -3773,7 +3773,7 @@ html.stv-open { overflow: hidden; }
   .hm-rail { max-height: none; overflow: visible; }
 }
 @media (max-width: 640px) {
-  .hm[data-view="us"] .hm-stage { height: auto; aspect-ratio: 1030 / 700; }   /* a phone: the country is wider than tall, so its map is too */
+  .hm[data-view="us"] .hm-stage { height: auto; aspect-ratio: 1060 / 700; }   /* a phone: the country is wider than tall, so its map is too */
   .hm-head { align-items: stretch; }
   .hm-tools { width: 100%; }
   .hm-pick { flex: 1 1 auto; } .hm-pick select { width: 100%; max-width: none; }
