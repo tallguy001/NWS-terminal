@@ -391,32 +391,39 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (bad.length) fail('The finder\'s box finds maps', bad.join('; ')); else ok('The finder\'s box finds maps', S.browse + ' to browse, more on request');
   } catch (e) { fail('Find a map', 'the finder did not load: ' + String(e.message || e).slice(0, 100)); }
 
-  /* The start page's Pick a place (v3.115.0): every state tile lists towns, Alaska and Hawaii included (the Places panel listed none
-     for either until v3.115.0, since the city list behind it is the lower 48's), the Places panel lists them too, and a tap on an
-     Alaska town opens it at its own spot. v3.161.0: a tile opens the state's zone map, and the towns are listed beside it. */
+  /* The home page (v3.162.0): it opens on the country by forecast zone (the coarse national file, every zone drawn); every state
+     lists its towns, Alaska and Hawaii included (the Places panel listed none for either until v3.115.0, since the city list behind it
+     is the lower 48's), the Places panel lists them too, a tap on Alaska's inset opens Alaska's zone map, and a tap on an Alaska town
+     there opens it at its own spot. Until v3.162.0 the page was a search, a small picture of the country and a grid of state tiles. */
   try {
     await page.goto(base + '/', { waitUntil: 'domcontentloaded' }); await page.evaluate(() => { try { localStorage.removeItem('nws_last'); } catch (e) {} }); await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#ldTiles .ld-tile', { timeout: 30000 });
+    const home = await page.waitForFunction(() => { if (typeof ZONEMAP === 'undefined' || !ZONEMAP.on()) return false; const S = ZONEMAP._S, w = document.querySelector('.hm-world');
+      if (/did not load/.test((document.getElementById('hmStatus') || {}).textContent || '')) return 'down: ' + document.getElementById('hmStatus').textContent;
+      return S.view === 'us' && S.lite && w && !w.classList.contains('is-loading') && document.querySelector('.hm-fills path') ? JSON.stringify({ n: S.lite.zones.length, paths: document.querySelectorAll('.hm-fills path').length, hash: location.hash }) : false; }, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
+    const H0 = home && !isDown(home) ? JSON.parse(home) : null;
+    if (H0 && H0.n > 3900 && H0.paths > 3500 && H0.hash === '') ok('The home page opens on the country by forecast zone', H0.n + ' zones'); else fail('The home page opens on the country by forecast zone', String(home).slice(0, 200));
     const P = await page.evaluate(async () => {
-      const tiles = [...document.querySelectorAll('#ldTiles .ld-tile')].map(b => b.dataset.st), empty = [];
-      for (const st of tiles) { const l = await STATEPLACES.get(st); if (!l || !l.length) empty.push(st); }
+      const sts = [...document.querySelectorAll('#hmPick option')].map(o => o.value).filter(v => v && !/^(PR|VI|GU|AS|MP|FM|MH|PW)$/.test(v)), empty = [];
+      for (const st of sts) { const l = await STATEPLACES.get(st); if (!l || !l.length) empty.push(st); }
       PLACES.open(); const sel = document.getElementById('placesState'), panel = {};
       for (const k of ['AK', 'HI']) { sel.value = k; sel.dispatchEvent(new Event('change')); for (let i = 0; i < 40 && document.getElementById('placesCity').options.length < 2; i++) await new Promise(z => setTimeout(z, 250)); panel[k] = document.getElementById('placesCity').options.length - 1; }
-      PLACES.close(); return { tiles: tiles.length, empty, panel };
+      PLACES.close(); return { sts: sts.length, empty, panel };
     });
-    if (P.tiles !== 51) fail('Pick a place has a tile for every state and DC', P.tiles + ' tiles'); else if (P.empty.length) fail('Every state lists its towns', 'none for ' + P.empty.join(', '));
-    else ok('Every state lists its towns', (P.tiles - 1) + ' states and DC');
+    if (P.sts !== 51) fail('The home page lists every state and DC', P.sts + ' listed'); else if (P.empty.length) fail('Every state lists its towns', 'none for ' + P.empty.join(', '));
+    else ok('Every state lists its towns', (P.sts - 1) + ' states and DC');
     if (P.panel.AK > 20 && P.panel.HI > 20) ok('Places lists Alaska and Hawaii', P.panel.AK + ' and ' + P.panel.HI + ' towns'); else fail('Places lists Alaska and Hawaii', JSON.stringify(P.panel));
-    await page.click('#ldTiles [data-st="AK"]'); await page.waitForSelector('#zmTowns [data-zm-go]', { timeout: 30000 });
-    if (await page.evaluate(() => location.hash) !== '#state=AK') fail('A state\'s tile opens its zone map', await page.evaluate(() => location.hash)); else ok('A state\'s tile opens its zone map', 'Alaska, with its towns beside it');
+    await page.evaluate(() => document.getElementById('hmMap').scrollIntoView());
+    const ak = await page.evaluate(() => ZONEMAP._t.screenOf(-150, 63, 'AK')); await page.mouse.click(ak[0], ak[1]);
+    await page.waitForSelector('#zmTowns [data-zm-go]', { timeout: 30000 });
+    if (await page.evaluate(() => location.hash) !== '#state=AK') fail('A tap on Alaska\'s inset opens its zone map', await page.evaluate(() => location.hash)); else ok('A tap on Alaska\'s inset opens its zone map', 'with its towns beside it');
     await page.click('#zmTowns [data-zm-go]:text-is("Juneau")');
     const got = await page.waitForFunction(() => !document.documentElement.classList.contains('landing') && !(typeof ZONEMAP !== 'undefined' && ZONEMAP.on()) && !document.getElementById('resultsEl').classList.contains('hidden') && typeof currentLat !== 'undefined' && currentLat ? { la: +currentLat, lo: +currentLon, tz: locTimezone } :
       (/is-bad/.test((document.getElementById('ldMsg') || {}).className) ? { msg: document.getElementById('ldMsg').textContent } : false), null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
-    if (!got) skip('A town tapped on the start page opens', 'Juneau did not load in a minute (the forecast source)');
-    else if (got.msg) notLoaded('A town tapped on the start page opens', got.msg, 'the forecast source');
-    else if (Math.abs(got.la - 58.3) < 0.2 && Math.abs(got.lo + 134.42) < 0.3) ok('A town tapped on the start page opens', 'Juneau, ' + got.tz);
-    else fail('A town tapped on the start page opens', 'Juneau opened at ' + got.la + ', ' + got.lo);
-  } catch (e) { fail('Pick a place', String(e.message || e).slice(0, 120)); }
+    if (!got) skip('A town tapped on the home page\'s map opens', 'Juneau did not load in a minute (the forecast source)');
+    else if (got.msg) notLoaded('A town tapped on the home page\'s map opens', got.msg, 'the forecast source');
+    else if (Math.abs(got.la - 58.3) < 0.2 && Math.abs(got.lo + 134.42) < 0.3) ok('A town tapped on the home page\'s map opens', 'Juneau, ' + got.tz);
+    else fail('A town tapped on the home page\'s map opens', 'Juneau opened at ' + got.la + ', ' + got.lo);
+  } catch (e) { fail('The home page', String(e.message || e).slice(0, 120)); }
 
   // v3.116.0: the sounding window's Bufkit source, from the Iowa Environmental Mesonet (free, no key). The window opens only
   // with GribStream, which the test server lacks, so the check says it has a token; Bufkit itself needs none.
@@ -745,31 +752,38 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (r === 'ok') ok('The Radar screen moves to a newer scan by itself'); else if (isDown(r)) notLoaded('The Radar screen moves to a newer scan by itself', r, 'NOAA\'s radar server'); else fail('The Radar screen moves to a newer scan by itself', r); }
   } catch (e) { fail('The Radar screen moves to a newer scan by itself', String(e.message || e).slice(0, 120)); }
 
-  /* v3.161.0: the zone maps. A state's map opens from its address with every zone drawn; a tap on a zone opens its card;
-     "Closer look" opens the zone up close; Back returns to the state with the zone still picked. Alerts are placed as the
-     Weather Service issues them, checked here on made-up alerts: by zone code, by county code (a watch, drawn as the county)
-     and a storm-based warning by its polygon, never by the counties its codes list. */
+  /* v3.161.0, on the home page's map since v3.162.0: a tap on a state flies the map to it, every zone drawn; a tap on a zone opens
+     its card; "Closer look" flies in to the zone; the browser's Back steps out to the state with the zone still picked. Alerts are
+     placed as the Weather Service issues them, checked here on made-up alerts: by zone code, by county code (a watch, drawn as the
+     county) and a storm-based warning by its polygon, never by the counties its codes list. */
   try {
-    await page.goto(base + '/#state=WI', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
-    const up = await page.waitForFunction(() => { if (typeof ZONEMAP === 'undefined' || !ZONEMAP.on()) return false; const st = document.querySelector('.zm-stage'); if (!st || st.classList.contains('is-loading')) return false;
-      const f = st.querySelector('.zm-fail'); if (f) return 'down: ' + f.textContent; const S = ZONEMAP._S; return S.datas[0] ? JSON.stringify({ n: S.datas[0].zones.length, paths: st.querySelectorAll('.zm-under path').length, rail: (document.querySelector('.zm-rail') || {}).textContent || '' }) : false; }, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
-    if (!up) fail('A state\'s zone map opens', 'Wisconsin\'s map did not draw within a minute');
-    else if (isDown(up)) fail('A state\'s zone map opens', up);   // the zone files are the app's own: a failure here is the app's
+    const still = () => page.waitForFunction(() => { const r = document.getElementById('hmMap'), w = document.querySelector('.hm-world'); return r && !r.classList.contains('is-moving') && w && !w.classList.contains('is-loading'); }, null, { timeout: 30000 }).catch(() => {});
+    await page.goto(base + '/', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof ZONEMAP !== 'undefined' && ZONEMAP.on() && ZONEMAP._S.lite && ZONEMAP._S.vb, null, { timeout: 60000 }); await still();
+    await page.evaluate(() => document.getElementById('hmMap').scrollIntoView());
+    const wi = await page.evaluate(() => ZONEMAP._t.screenOf(-89.8, 44.6)); await page.mouse.click(wi[0], wi[1]);
+    const up = await page.waitForFunction(() => { const S = ZONEMAP._S, w = document.querySelector('.hm-world'), r = document.getElementById('hmMap'); if (!w || w.classList.contains('is-loading') || r.classList.contains('is-moving')) return false;
+      if (/did not load/.test(document.getElementById('hmStatus').textContent)) return 'down: ' + document.getElementById('hmStatus').textContent;
+      return S.view === 'state' && S.datas[0] && S.datas[0].st === 'WI' ? JSON.stringify({ n: S.datas[0].zones.length, w: Math.round(S.vb[2]), hash: location.hash, rail: (document.querySelector('.zm-rail') || {}).textContent || '' }) : false; }, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
+    if (!up) fail('A tap on a state flies to its zone map', 'Wisconsin\'s map did not draw within a minute');
+    else if (isDown(up)) fail('A tap on a state flies to its zone map', up);   // the zone files are the app's own: a failure here is the app's
     else {
       const u = JSON.parse(up);
-      if (u.n === 74 && u.paths > 70 && /Alerts in Wisconsin/.test(u.rail)) ok('A state\'s zone map opens', '74 zones drawn'); else fail('A state\'s zone map opens', up.slice(0, 200));
-      const pt = await page.evaluate(() => { const S = ZONEMAP._S, F = S.F, q = F.proj(-88.50, 43.11), r = document.querySelector('.zm-stage').getBoundingClientRect(), k = Math.min(r.width / F.W, r.height / F.H); return [r.left + (r.width - F.W * k) / 2 + q[0] * k, r.top + (r.height - F.H * k) / 2 + q[1] * k]; });
+      if (u.n === 74 && u.hash === '#state=WI' && u.w < 300 && /Alerts in Wisconsin/.test(u.rail)) ok('A tap on a state flies to its zone map', '74 zones, ' + u.w + ' units across'); else fail('A tap on a state flies to its zone map', up.slice(0, 200));
+      const pt = await page.evaluate(() => ZONEMAP._t.screenOf(-88.50, 43.11));
       await page.mouse.click(pt[0], pt[1]);
       const card = await page.waitForFunction(() => { const r = document.querySelector('.zm-rail'); return ZONEMAP._S.zone && r && /Forecast zone/.test(r.textContent) ? location.hash + '|' + r.querySelector('h3').textContent : false; }, null, { timeout: 15000 }).then(h => h.jsonValue(), () => null);
       if (card === '#state=WI&zone=WIZ065|Waukesha') ok('A tap on a zone opens its card', 'Oconomowoc is in Waukesha, WIZ065'); else fail('A tap on a zone opens its card', String(card));
       const fc = await page.waitForFunction(() => { const I = ZONEMAP._S.info.WIZ065; if (!I) return false; if (I.fc) return 'ok: ' + I.fc.periods.length + ' periods'; return I.err.fc ? 'down: ' + I.err.fc : false; }, null, { timeout: 30000 }).then(h => h.jsonValue(), () => null);
       if (!fc) skip('The zone card has the zone forecast', 'no answer in 30 seconds'); else if (isDown(fc)) notLoaded('The zone card has the zone forecast', fc, 'api.weather.gov'); else if (/^ok: [1-9]/.test(fc)) ok('The zone card has the zone forecast', fc.slice(4)); else fail('The zone card has the zone forecast', fc);
       await page.locator('.zm-rail [data-zm="look"]').click();
-      const look = await page.waitForFunction(() => { const S = ZONEMAP._S, st = document.querySelector('.zm-stage'); return S.view === 'zone' && st && !st.classList.contains('is-loading') && S.F ? JSON.stringify({ hash: location.hash, w: +(S.F.box[2] - S.F.box[0]).toFixed(2), sts: S.sts, title: document.querySelector('.zm-title').textContent }) : false; }, null, { timeout: 30000 }).then(h => h.jsonValue(), () => null);
+      const look = await page.waitForFunction(() => { const S = ZONEMAP._S, w = document.querySelector('.hm-world'), r = document.getElementById('hmMap'); if (S.view !== 'zone' || !w || w.classList.contains('is-loading') || r.classList.contains('is-moving')) return false;
+        const a = S.W.inv(S.vb[0], S.vb[1] + S.vb[3] / 2), b = S.W.inv(S.vb[0] + S.vb[2], S.vb[1] + S.vb[3] / 2);
+        return JSON.stringify({ hash: location.hash, w: +(b[0] - a[0]).toFixed(2), title: document.getElementById('hmTitle').textContent, towns: document.querySelectorAll('.hm-over text').length }); }, null, { timeout: 30000 }).then(h => h.jsonValue(), () => null);
       const L = look ? JSON.parse(look) : null;
-      if (L && L.hash === '#zone=WIZ065' && L.title === 'Waukesha' && L.w > 0.5 && L.w < 3) ok('"Closer look" opens the zone up close', L.w + ' degrees across'); else fail('"Closer look" opens the zone up close', String(look).slice(0, 200));
-      await page.locator('#backTrail [data-bt="back"]').click().catch(() => {});
-      const back = await page.waitForFunction(() => ZONEMAP._S.view === 'state' && !document.querySelector('.zm-stage.is-loading') ? location.hash : false, null, { timeout: 20000 }).then(h => h.jsonValue(), () => null);
+      if (L && L.hash === '#zone=WIZ065' && L.title === 'Waukesha' && L.w > 0.5 && L.w < 3 && L.towns > 10) ok('"Closer look" flies in to the zone', L.w + ' degrees across, ' + L.towns + ' names'); else fail('"Closer look" flies in to the zone', String(look).slice(0, 200));
+      await page.goBack();
+      const back = await page.waitForFunction(() => ZONEMAP._S.view === 'state' && !document.getElementById('hmMap').classList.contains('is-moving') ? location.hash : false, null, { timeout: 20000 }).then(h => h.jsonValue(), () => null);
       if (back === '#state=WI&zone=WIZ065') ok('Back from a zone up close returns to its state, the zone still picked'); else fail('Back from a zone up close returns to its state, the zone still picked', String(back));
       /* a link to a place followed while the way back holds the zone map opens that place, not the zone map again (the Back
          control took the link's popstate for its own back until v3.161.0) */

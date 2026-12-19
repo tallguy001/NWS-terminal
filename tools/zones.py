@@ -16,6 +16,8 @@ What it does:
   4. Gives each zone its id (WIZ065), name (n), short name where the file has a different one (s), offices (w: every office
      the file lists for it), label point (c: the file's own) and time-zone letters (tz), and each file its bounding box.
   5. Writes geo/zones/index.json: per state, the number of zones (n), the bounding box (b) and the size in KB (kb).
+  6. Writes geo/zones/us.json (v3.162.0): every zone of the 50 states, DC, Puerto Rico and the Virgin Islands in one coarse file
+     (points closer than 6 km dropped), for the home page's map of the country. Ids only; no names.
 """
 import collections, json, os, shutil, subprocess, sys, tempfile, zipfile
 
@@ -31,6 +33,36 @@ def mapshaper(shp, interval, outdir):
                     '-simplify', 'interval=%d' % interval, 'keep-shapes',
                     '-filter-fields', 'STATE_ZONE,STATE,NAME,SHORTNAME,TIME_ZONE',
                     '-split', 'STATE', '-o', outdir + '/', 'format=topojson', 'singles', 'quantization=20000'], check=True)
+
+
+def national(shp, work):
+    out = os.path.join(work, 'us')
+    os.makedirs(out, exist_ok=True)
+    subprocess.run(['npx', 'mapshaper', '-i', shp, '-proj', 'wgs84',
+                    '-filter', '["GU","AS","MP","FM","MH","PW"].indexOf(STATE) < 0',
+                    '-dissolve2', 'STATE_ZONE',
+                    '-simplify', 'interval=6000', 'keep-shapes',
+                    '-o', out + '/us.json', 'format=topojson', 'quantization=20000'], check=True)
+    t = json.load(open(os.path.join(out, 'us.json')))
+    o = list(t['objects'].values())[0]
+    for g in o['geometries']:
+        z = g['properties']['STATE_ZONE']
+        g['id'] = z[:2] + 'Z' + z[2:]
+        del g['properties']
+    t['objects'] = {'zones': {'type': 'GeometryCollection', 'geometries': o['geometries']}}
+    t['source'] = 'NWS public forecast zones; coarse, for the map of the country (topology kept)'
+    sx, sy = t['transform']['scale']
+    tx, ty = t['transform']['translate']
+    xs, ys = [], []
+    for a in t['arcs']:
+        x = y = 0
+        for q in a:
+            x += q[0]; y += q[1]
+            xs.append(x * sx + tx); ys.append(y * sy + ty)
+    t['bbox'] = [round(min(xs), 3), round(min(ys), 3), round(max(xs), 3), round(max(ys), 3)]
+    s = json.dumps(t, separators=(',', ':'))
+    open(os.path.join(OUT, 'us.json'), 'w').write(s)
+    return len(o['geometries']), len(s)
 
 
 def main(src):
@@ -79,7 +111,10 @@ def main(src):
             s = json.dumps(t, separators=(',', ':'))
             open(os.path.join(OUT, st + '.json'), 'w').write(s)
             idx[st] = {'n': len(geoms), 'b': t['bbox'], 'kb': round(len(s) / 1024)}
+        idx = {k: idx[k] for k in sorted(idx)}
         json.dump(idx, open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))
+        n, size = national(shp, work)
+        print('us.json: %d zones, %d KB' % (n, round(size / 1024)))
         print('%d files, %d zones' % (len(idx), sum(v['n'] for v in idx.values())))
     finally:
         shutil.rmtree(work, ignore_errors=True)

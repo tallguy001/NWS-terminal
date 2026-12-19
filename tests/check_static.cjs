@@ -94,6 +94,20 @@ check('the forecast-zone files are whole', () => {
   return sts.length + ' files, ' + n + ' zones, ' + Math.round(bytes / 1024) + ' KB';
 });
 
+/* v3.162.0: the home page's map of the country reads geo/zones/us.json, every zone of the states, DC, Puerto Rico and the Virgin
+   Islands in one coarse file (tools/zones.py writes it with the state files). Each state's zones must all be in it, under the same
+   codes, or a tap there lands on nothing; and it is the first thing the home page loads, so it must stay small. */
+check('the national zone file matches the state files', () => {
+  const raw = read('geo/zones/us.json'), t = JSON.parse(raw), g = t.objects && t.objects.zones && t.objects.zones.geometries, idx = JSON.parse(read('geo/zones/index.json'));
+  must(t.type === 'Topology' && t.transform && Array.isArray(t.arcs) && Array.isArray(g) && t.bbox, 'us.json is not a whole topology');
+  const have = {}; g.forEach((z) => { must(/^[A-Z]{2}Z\d{3}$/.test(z.id) && z.arcs && z.arcs.length, 'us.json has a zone ' + z.id + ' with no shape'); have[z.id] = 1; });
+  let want = 0;
+  Object.keys(idx).filter((s) => !/^(GU|AS|MP|FM|MH|PW)$/.test(s)).forEach((s) => { JSON.parse(read('geo/zones/' + s + '.json')).objects.zones.geometries.forEach((z) => { want++; must(have[z.id], z.id + ' is missing from us.json'); }); });
+  must(g.length === want, 'us.json has ' + g.length + ' zones, the state files ' + want);
+  must(raw.length < 800e3, 'us.json has grown to ' + Math.round(raw.length / 1024) + ' KB');
+  return g.length + ' zones, ' + Math.round(raw.length / 1024) + ' KB';
+});
+
 /* Until v3.92.3 the highways came from a 2010 map and lacked every interstate opened since, I-41 through Wisconsin among
    them. tools/roads.py builds them from the Census Bureau's current file; this is the check that it was run and kept. */
 check('the interstates are current', () => {
