@@ -79,6 +79,25 @@ const slice = (src, start) => { const i = src.indexOf(start); if (i < 0) throw n
     must(M.VEL && M.VEL.rads.length === 720, 'velocity: ' + (M.VEL ? M.VEL.rads.length : 'no') + ' radials of 720');
     return 'first radials at 0.69 and 0.70 degrees: 720 radials of each';
   });
+  /* v3.160.0, Storm view: one piece of the live feed read by itself (L2.rec). The fixture is cut into the pieces the live feed
+     holds: the volume header with the first record, then a record each. A piece must say which cut its radials belong to and
+     where in the cut they fall, and its values must be the ones read() finds in the whole file. */
+  await check('one piece of the live feed, read by itself (Storm view)', () => {
+    const top = new DataView(buf.buffer, buf.byteOffset, buf.length), pieces = []; let off = 24;
+    while (off + 4 <= buf.length) { const n = Math.abs(top.getInt32(off)); if (!n || off + 4 + n > buf.length) break; pieces.push(new Uint8Array(buf.subarray(pieces.length ? off : 0, off + 4 + n))); off += 4 + n; }
+    must(pieces.length >= 9, 'only ' + pieces.length + ' whole records in the fixture');
+    const p1 = ctx.L2.rec(pieces[0], ['REF', 'VEL']), p2 = ctx.L2.rec(pieces[1], ['REF', 'VEL']), p8 = ctx.L2.rec(pieces[7], ['REF', 'VEL']);
+    must(String(p1.angles) === String(WANT.angles), 'the first piece gives the angles ' + p1.angles);
+    must(p1.cuts && p1.cuts.length > p1.angles.length && p1.cuts[0] === 0.5 && p1.cuts[1] === 0.5 && p1.cuts[2] === 0.9, 'the cut list starts ' + (p1.cuts || []).slice(0, 4).join(' '));
+    const a = p2.rads[0], d = p8.rads[0];
+    must(p2.rads.length === 120 && a.e === 1 && a.st === 3 && a.w === 0.5, 'piece 2: ' + p2.rads.length + ' radials, cut ' + (a && a.e) + ', status ' + (a && a.st));
+    must(a.m.REF && a.m.REF.n === 1832 && a.m.ZDR === null && !('VEL' in a.m), 'piece 2 should hold the surveillance cut: reflectivity read, ZDR named and not read, no velocity');
+    must(Math.abs(p2.lat - 42.968) < 0.01 && p2.vcp === WANT.vcp, 'piece 2 places the radar at ' + p2.lat + ', VCP ' + p2.vcp);
+    must(d && d.e === 2 && d.st === 0 && d.m.VEL && d.m.VEL.n === 1192, 'piece 8 should start the Doppler cut: cut ' + (d && d.e) + ', status ' + (d && d.st));
+    const whole = vol.cut.mom.REF, same = whole.rads.filter((r) => r.az === a.az)[0];
+    must(same && same.v.length === a.m.REF.v.length && Array.prototype.every.call(same.v, (x, i) => x === a.m.REF.v[i]), 'a radial read from its piece differs from the same radial read from the whole file');
+    return pieces.length + ' pieces; cut 1 then cut 2, 120 radials a piece';
+  });
   results.forEach((r) => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
   const bad = results.filter((r) => !r[0]).length;
   console.log(bad ? 'l2: ' + bad + ' of ' + results.length + ' failed' : 'l2: all ' + results.length + ' pass');

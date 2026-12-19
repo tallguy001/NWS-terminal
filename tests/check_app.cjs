@@ -675,7 +675,56 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       } else fail('A warning\'s text is in its detail', String(txt).slice(0, 120));
     }
   } catch (e) { fail('Severe live\'s repairs', String(e.message || e).slice(0, 160)); }
-  /*SV-END*/
+  /* v3.160.0: Storm view. Follow opens it on the test warning: two panes centred on the storm, the nearest radar chosen and
+     its lowest sweeps drawn when NOAA's radar buckets answer, the places the warning names listed, and the way back leaves
+     the storm followed. */
+  try {
+    if (!(await page.evaluate(() => typeof STORMV !== 'undefined' && typeof SEVL !== 'undefined' && SEVL.on() && SEVL._S.list.length === 1))) skip('Follow opens Storm view', 'the test warning is not on the list');
+    else {
+      await page.evaluate(() => SEVL.follow('ktae-tow-0057'));
+      const up = await page.waitForFunction(() => { const S = STORMV._S, el = document.getElementById('stormView'); if (!STORMV.on() || !el || el.hidden || !S.V || !S.site) return false;
+        return JSON.stringify({ hash: location.hash, mi: Math.round(S.site.mi), site: S.site.id, panes: Array.prototype.filter.call(el.querySelectorAll('.stv-pane'), (p) => !p.hidden && p.getBoundingClientRect().width > 200).length, title: (el.querySelector('.stv-title') || {}).textContent || '', over: el.querySelectorAll('.stv-pane .stv-over svg').length }); }, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
+      const u = up ? JSON.parse(up) : null;
+      if (!u) fail('Follow opens Storm view', 'it did not open on the test warning within a minute');
+      else if (u.hash === '#storm=ktae-tow-0057' && u.panes === 2 && /Tornado Warning/.test(u.title) && u.mi < 150 && u.over === 2) ok('Follow opens Storm view', 'reflectivity beside velocity, ' + u.site.toUpperCase() + ' ' + u.mi + ' mi from the storm');
+      else fail('Follow opens Storm view', up.slice(0, 200));
+      if (u) {
+        // the radar: its newest low sweeps, from the live feed or the archive
+        const rd = await page.waitForFunction(() => { const S = STORMV._S; if (S.frames.length && !S.radBusy) { const f = S.frames[S.idx]; let v; try { v = STORMV._t.valueAt(f, 'REF', S.pos[0], S.pos[1]); } catch (e) { return 'fault: ' + (e.message || e); }
+            return JSON.stringify({ n: S.frames.length, live: S.frames.filter((x) => x.live).length, age: Math.round((Date.now() - f.t) / 60000), cap: (document.querySelector('#stormView .stv-pane[data-m="REF"] .stv-cap') || {}).textContent || '', ref: !!f.mom.REF, vel: !!f.mom.VEL }); }
+          return S.radErr && !S.radBusy ? 'down: ' + S.radErr : false; }, null, { timeout: 90000 }).then(h => h.jsonValue(), () => null);
+        if (!rd) skip('Storm view draws the radar\'s lowest sweeps', 'no sweep after 90 seconds');
+        else if (isDown(rd)) notLoaded('Storm view draws the radar\'s lowest sweeps', rd, 'NOAA\'s radar buckets');
+        else if (/^fault/.test(rd)) fail('Storm view draws the radar\'s lowest sweeps', rd);
+        else { const r = JSON.parse(rd); if (r.n >= 1 && r.ref && /0\.5/.test(r.cap) && r.age < 60) ok('Storm view draws the radar\'s lowest sweeps', r.n + ' sweeps (' + r.live + ' from the live feed), the newest ' + r.age + ' min old' + (r.vel ? '' : ', no velocity in it')); else fail('Storm view draws the radar\'s lowest sweeps', rd.slice(0, 200)); }
+        // the places the warning names, read from its text ("St. Marys" is one place; the last "and" joins two)
+        const nm = await page.evaluate(() => ({ names: STORMV._t.named(SEVL._S.list[0]).map((n) => n.name).join('|'), rail: (document.querySelector('#stormView .stv-rail') || {}).textContent || '' }));
+        if (nm.names === 'Colquitt|St. Marys|Damascus' && /In the path/i.test(nm.rail) && /St\. Marys/.test(nm.rail)) ok('Storm view lists the places the warning names'); else fail('Storm view lists the places the warning names', (nm.names + ' / ' + nm.rail).slice(0, 220));
+        /* a radar that scans its lowest angle three times a set (KMLB, 14 December 2026: one surveillance cut, two Doppler
+           cuts) and opens its volume with the dish still settling: one sweep comes of the set, whole, and the 0.9 degree
+           cut is left alone */
+        const sw = await page.evaluate(() => { const T = STORMV._t, vm = { key: 'TEST/1', t: 0, urls: [], end: false, next: 0, read: 0, cuts: [], by: {}, angles: null, lat: null, lon: null, regular: true, hop: false, busy: null, err: '' };
+          const piece = (e, k, vel, el) => { const rads = []; for (let i = 0; i < 120; i++) { const j = k * 120 + i, m = { REF: { n: 4, r0: 2125, dr: 250, sc: 2, of: 66, ws: 8, v: new Uint8Array([0, 80, 90, 100]) } }; if (vel) m.VEL = { n: 4, r0: 2125, dr: 250, sc: 2, of: 129, ws: 8, v: new Uint8Array([0, 120, 130, 140]) };
+            rads.push({ e: e, el: j < 3 ? el : 0.48, az: j * 0.5, w: 0.5, st: j === 0 ? (e === 1 ? 3 : 0) : j === 719 ? 2 : 1, t: 1e12 + e * 20000 + j * 25, m: m }); } return { rads: rads, angles: null, cuts: null, lat: null, lon: null }; };
+          let i = 0; for (let e = 1; e <= 3; e++) for (let k = 0; k < 6; k++) { const r = piece(e, k, e > 1, e === 1 ? 0.7 : 0.48); if (!i) { r.angles = [0.5, 0.9]; r.cuts = [0.5, 0.5, 0.5, 0.9, 0.9, 0.9]; r.lat = 28.1; r.lon = -80.6; } T.feed(vm, r, i++); }
+          T.feed(vm, piece(4, 0, false, 0.6), i++);
+          const made = T.sweeps(vm), again = T.sweeps(vm), f = made[0] || { mom: {} };
+          return { made: made.length, again: again.length, ref: f.mom.REF ? f.mom.REF.rads.length : 0, vel: f.mom.VEL ? f.mom.VEL.rads.length : 0, t: f.t === 1e12 + 20000, low: [1, 2, 3, 4].map((e) => vm.by[e].low ? 'L' : '-').join(''), kept4: vm.by[4].rads === null }; });
+        if (sw.made === 1 && sw.again === 0 && sw.ref === 720 && sw.vel === 720 && sw.t && sw.low === 'LLL-' && sw.kept4) ok('Storm view pairs a radar\'s cuts into sweeps', 'three cuts at the lowest angle make one sweep; a settling dish does not lose it');
+        else fail('Storm view pairs a radar\'s cuts into sweeps', JSON.stringify(sw));
+        // upright, as an iPad is held: the top bar is one line or two, and the panes stack
+        await page.setViewportSize({ width: 820, height: 1180 }); await page.waitForTimeout(700);
+        const pt = await page.evaluate(() => { const el = document.getElementById('stormView'), p = Array.prototype.map.call(el.querySelectorAll('.stv-pane'), (x) => x.getBoundingClientRect()); return { top: Math.round(el.querySelector('.stv-top').getBoundingClientRect().height), stacked: p.length === 2 && Math.abs(p[0].left - p[1].left) < 2 && p[1].top > p[0].bottom - 2, h: Math.round(p[0].height), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 }; });
+        await page.setViewportSize({ width: 1180, height: 900 }); await page.waitForTimeout(400);
+        if (pt.top < 130 && pt.stacked && pt.h > 250 && pt.wide) ok('Storm view fits an upright tablet', 'top bar ' + pt.top + ' px, panes stacked, ' + pt.h + ' px each'); else fail('Storm view fits an upright tablet', JSON.stringify(pt));
+        // back to the board: Storm view closes, the storm is still followed, and the way back in is offered
+        await page.evaluate(() => document.querySelector('#stormView [data-stv="close"]').click()); await page.waitForTimeout(500);
+        const bk = await page.evaluate(() => ({ on: STORMV.on(), hash: location.hash, follow: SEVL._S.follow && SEVL._S.follow.key, btn: !!document.querySelector('#usnEvents [data-sv-storm]'), stop: !!document.querySelector('#usnEvents [data-sv-unfollow]') }));
+        if (!bk.on && bk.hash === '#severe' && bk.follow === 'ktae-tow-0057' && bk.btn && bk.stop) ok('Back from Storm view keeps the storm followed'); else fail('Back from Storm view keeps the storm followed', JSON.stringify(bk));
+        await page.evaluate(() => { const b = document.querySelector('#usnEvents [data-sv-unfollow]'); if (b) b.click(); });
+      }
+    }
+  } catch (e) { fail('Storm view', String(e.message || e).slice(0, 160)); }
   await page.unroute(/api\.weather\.gov\/alerts\/active/, svRoute).catch(() => {});
   /* v3.159.0: the Radar screen takes each new scan as it is published, on every product, not only on Radar Pro */
   try {
