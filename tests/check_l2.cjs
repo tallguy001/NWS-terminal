@@ -61,6 +61,24 @@ const slice = (src, start) => { const i = src.indexOf(start); if (i < 0) throw n
     must(!bad.length, 'the lowest beam differs at ' + bad.slice(0, 3).join('; '));
     return v.cuts.length + ' angles: ' + v.cuts.map((c) => c.el.toFixed(1)).join(', ');
   });
+  /* v3.159.0: a dish still settling into the volume's first cut. KMLB's volume of 00:13 UTC on 15 December 2026 opened at 0.69
+     then 0.70 degrees on its way to 0.5. The reader gave each radial to the listed angle nearest the one the dish reported,
+     took the second radial for the 0.9 degree beam and stopped with one radial of the lowest beam, so Radar Pro drew nothing
+     from that radar. Here the fixture's first radials are made to report those angles: the beam must still be whole,
+     because the radar's own cut list says which beam a radial belongs to. */
+  await check('a dish still settling into the first cut does not end the lowest beam', async () => {
+    for (const k in ctx.L2._mem) delete ctx.L2._mem[k];
+    const real = ctx.BZ2.decode, said = [0.69, 0.70, 0.72, 0.71, 0.66, 0.59]; let n = 0, v;
+    ctx.BZ2.decode = (r) => { const b = real(r), dv = new DataView(b.buffer, b.byteOffset, b.byteLength); let pos = 0;
+      while (pos + 28 <= b.length) { if (b[pos + 15] !== 31) { pos += 2432; continue; } if (n < said.length) dv.setFloat32(pos + 28 + 24, said[n++]); pos += 12 + dv.getUint16(pos + 12) * 2; }
+      return b; };
+    try { v = await ctx.L2.read('kmkx-settling', { angle: 0, moments: ['REF', 'VEL'] }); } finally { ctx.BZ2.decode = real; }
+    must(n === said.length, 'the test did not reach the radials');
+    const M = (v.cut && v.cut.mom) || {};
+    must(M.REF && M.REF.rads.length === 720, 'reflectivity: ' + (M.REF ? M.REF.rads.length : 'no') + ' radials of 720');
+    must(M.VEL && M.VEL.rads.length === 720, 'velocity: ' + (M.VEL ? M.VEL.rads.length : 'no') + ' radials of 720');
+    return 'first radials at 0.69 and 0.70 degrees: 720 radials of each';
+  });
   results.forEach((r) => console.log((r[0] ? '  ok    ' : '  FAIL  ') + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
   const bad = results.filter((r) => !r[0]).length;
   console.log(bad ? 'l2: ' + bad + ' of ' + results.length + ' failed' : 'l2: all ' + results.length + ' pass');

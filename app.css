@@ -3543,10 +3543,13 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .ld-events .ev-card { width: 270px; }
 @media (max-width: 560px) { .ev-card { width: 215px; } .ev-nav { margin-left: 0; } }
 
-/* the US map with its events: side by side on a wide screen, the list above the map on a narrow one */
+/* the US map with its events: side by side on a wide screen, the list above the map on a narrow one.
+   v3.159.0: side by side from 1180 pixels, not 980. An iPad held upright is 1,032 wide: beside the navigation and the list
+   the map was 602 by 385 pixels there, a sixth of the screen, and the list was cut to the map's height, so a selected
+   warning's detail pushed every other warning out of sight. Upright, the list now runs above a full-width map. */
 .usn-split { display: flex; flex-direction: column; }
 .usn-split > .ev-rail-map { order: -1; }
-@media (min-width: 980px) {
+@media (min-width: 1180px) {
   .usn-split { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 12px; align-items: start; }
   .usn-split > .ev-rail-map { order: 0; margin: 0; display: flex; flex-direction: column; max-height: var(--usn-h, 640px); min-height: 0; }
   .ev-rail-map .ev-head { flex-direction: column; align-items: stretch; gap: 6px; margin-top: 0; }
@@ -3572,6 +3575,9 @@ html.mf-on, html.mf-on body { overflow: hidden; }
 .sv-go { border-color: rgba(255,45,45,.55) !important; color: #FCA5A5 !important; }
 .sv-err { color: var(--danger, #F87171); font-weight: 600; }
 .sv-none { padding: 8px 2px; }
+.sv-txt { margin-top: 8px; }
+.sv-txt summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+.sv-txt pre { max-height: 240px; }
 .usn-loopt { position: absolute; left: 12px; bottom: 12px; z-index: 5; padding: 4px 9px; border-radius: 6px; background: rgba(9,14,26,.88); border: 1px solid rgba(255,255,255,.16); font: 600 13px/1.2 var(--font-ui); color: #E5E7EB; font-variant-numeric: tabular-nums; pointer-events: none; }
 .hr-zoom [data-uz="loop"] .uz-stop { display: none; }
 .hr-zoom [data-uz="loop"].on .uz-play { display: none; }

@@ -14,7 +14,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.158.0';
+const VERSION = '3.159.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -112,7 +112,7 @@ async function proxy(kind, rest, request) {
       !/^eventdriven\/rest\/services\/radar\/radar_base_reflectivity_time\/ImageServer(\/exportImage|\/query)?$/.test(rest) &&   // query: the mosaic's own frame times (v3.91.0)
       !/^tropical\/rest\/services\/tropical\/NHC_tropical_weather\/MapServer(\/\d+\/query)?$/.test(rest)) return new Response('Unsupported path', { status: 404 });   // v3.79.0: the Tropical screen
   if (kind === 'nowcoast' && rest !== 'geoserver/satellite/wms' && rest !== 'geoserver/observations/lightning_detection/ows') return new Response('Unsupported path', { status: 404 });
-  if (kind === 'opengeo' && !/^geoserver\/[a-z]{4}\/ows$/.test(rest)) return new Response('Unsupported path', { status: 404 });
+  if (kind === 'opengeo' && !/^geoserver\/(?:[a-z]{4}|conus\/conus_bref_qcd)\/ows$/.test(rest)) return new Response('Unsupported path', { status: 404 });   // conus_bref_qcd: the national mosaic for the US map and Severe live (v3.159.0)
   if (kind === 'cocorahs' && rest !== 'export/exportreports.aspx') return new Response('Unsupported path', { status: 404 });
   if (kind === 'faa' && rest !== 'api/airport-status-information') return new Response('Unsupported path', { status: 404 });
   if (kind === 'nmss' && !/^snapshots\/[A-Za-z0-9_.-]+\.jpg$/.test(rest)) return new Response('Unsupported path', { status: 404 });

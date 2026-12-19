@@ -22,6 +22,25 @@ check('the version is the same in all four places', () => {
   return app;
 });
 
+/* v3.159.0: the US map and Severe live draw NOAA's national radar mosaic from opengeo, through the Worker, which passes only
+   the paths it names. If its rule loses this one the map falls back to the slower mosaic and says only that the radar is old. */
+check('the Worker passes the national radar mosaic, and only named radar paths', () => {
+  const m = /kind === 'opengeo' && !\/(.+?)\/\.test\(rest\)/.exec(read('_worker.js')); must(m, 'the opengeo rule is not where it was in _worker.js');
+  const re = new RegExp(m[1]);
+  must(re.test('geoserver/conus/conus_bref_qcd/ows'), 'the national mosaic is refused');
+  must(re.test('geoserver/kmkx/ows'), 'a single radar is refused');
+  ['geoserver/conus/conus_cref_qcd/ows', 'geoserver/conus/ows', 'geoserver/web/', 'geoserver/kmkx/ows/x', 'geoserver/rest/workspaces'].forEach((p) => must(!re.test(p), 'the rule now passes ' + p));
+  must(read('app.js').indexOf('/geoserver/conus/conus_bref_qcd/ows') >= 0, 'app.js no longer asks for the national mosaic');
+});
+
+/* v3.159.0: the Radar and Satellite screens look for a newer scan every minute. The Worker and the browser each keep a map
+   server's answer for two minutes, so the list of scan times is asked for with the half-minute in its address; without it
+   the screen learns of a scan up to four minutes late. */
+check('the lists of radar and satellite times are asked for fresh', () => {
+  const n = (read('app.js').match(/request=GetCapabilities&_=' \+ Math\.floor\(Date\.now\(\) \/ \d+\)/g) || []).length;
+  must(n >= 3, 'only ' + n + ' of the three lists (one radar, the satellite, the national mosaic) carry the time in their address');
+});
+
 /* v3.142.0: Terminal TV's two files are not named in index.html: app.js fetches them, with its version, only for #tv. */
 check('tv.js parses, and Terminal TV\'s files are where app.js asks for them', () => {
   execFileSync(process.execPath, ['--check', path.join(root, 'tv.js')], { stdio: 'pipe' });

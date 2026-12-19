@@ -637,6 +637,64 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     } else skip('Back from a town to Severe live', 'no warnings in force');
   } catch (e) { fail('Severe live lists the warnings', String(e.message || e).slice(0, 120)); }
 
+  /* v3.159.0: Severe live's repairs. For the rest of the Severe live checks a warning made here (a copy of the Tallahassee
+     Tornado Warning used above, its storm placed five minutes ago) stands in for the alert feed, so the list holds one
+     warning whatever the weather is. */
+  const svFeed = () => { const t0 = new Date(Date.now() - 5 * 60000).toISOString();
+    return { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-85.03, 31.18], [-84.93, 31.28], [-84.8, 31.17], [-84.94, 31.12], [-84.99, 31.13], [-85.03, 31.18]]] },
+      properties: { id: 'test-tor', event: 'Tornado Warning', messageType: 'Update', sent: t0, effective: t0, onset: t0, ends: '2099-12-04T16:45:00-05:00', expires: '2099-12-04T16:45:00-05:00', senderName: 'NWS Tallahassee FL', areaDesc: 'Early, GA; Miller, GA', severity: 'Extreme', certainty: 'Observed', urgency: 'Immediate', status: 'Actual',
+        headline: 'Tornado Warning', description: 'At 405 PM EST, a severe thunderstorm capable of producing a tornado was located near Blakely, moving northeast at 20 mph.\n\nHAZARD...Tornado.\n\nLocations impacted include...\nColquitt, St. Marys and Damascus.', instruction: 'TAKE COVER NOW!', references: [],
+        parameters: { VTEC: ['/O.CON.KTAE.TO.W.0057.000000T0000Z-261204T2145Z/'], tornadoDetection: ['RADAR INDICATED'], maxHailSize: ['0.00'], eventMotionDescription: [t0.slice(0, 19) + '-00:00...storm...230DEG...16KT...31.17,-84.95'] } } }] }; };
+  const svRoute = async (r) => { if (/[?&]point=/.test(r.request().url())) return r.continue(); return r.fulfill({ status: 200, contentType: 'application/geo+json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(svFeed()) }); };
+  try {
+    await page.route(/api\.weather\.gov\/alerts\/active/, svRoute);
+    await page.goto(base + '/#severe', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+    const one = await page.waitForFunction(() => typeof SEVL !== 'undefined' && SEVL.on() && SEVL._S.list && SEVL._S.list.length === 1 && SEVL._S.list[0].key === 'ktae-tow-0057', null, { timeout: 60000 }).then(() => true, () => false);
+    if (!one) fail('Severe live takes the test warning', 'the list never showed it');
+    else {
+      // the board's reports are the thunderstorm's: a gust on a windy day with no storm is not one
+      const kinds = await page.evaluate(() => ['NON-TSTM WND GST', 'NON-TSTM WND DMG', 'TSTM WND GST', 'TSTM WND DMG', 'TORNADO', 'WATERSPOUT', 'HAIL', 'FLASH FLOOD', 'HEAVY SNOW'].map((t) => { const k = SEVL._lsrKind(t); return k ? k[1] : '-'; }).join(''));
+      if (kinds === '--WWTTHF-') ok('Severe live counts thunderstorm reports only', 'non-thunderstorm gusts and snow left out'); else fail('Severe live counts thunderstorm reports only', kinds);
+      // the national mosaic's list of times, and the two addresses a picture can come from
+      const nr = await page.evaluate(() => { const x = '<Layer><Name>conus_bref_qcd</Name><Dimension name="time" units="ISO8601">2026-12-19T03:40:00.000Z,2026-12-19T03:44:00.000Z,2026-12-19T03:42:00.000Z,2026-12-19T03:42:00.000Z</Dimension></Layer>';
+        const v = NATRAD._parse(x); let threw = false; try { NATRAD._parse('<Layer><Name>other</Name></Layer>'); } catch (e) { threw = true; }
+        return { n: v.length, up: v[0] < v[1] && v[1] < v[2], threw: threw, near: NATRAD.nearest(v, [v[2] - 30000, v[0] - 999999]).length, og: NATRAD.url('og', '1,2,3,4', [10, 20], v[2]), ms: NATRAD.url('ms', '1,2,3,4', [10, 20], v[2]) }; });
+      if (nr.n === 3 && nr.up && nr.threw && nr.near === 2 && /conus_bref_qcd/.test(nr.og) && /time=2026-12-19T03%3A44/.test(nr.og) && /radar_base_reflectivity_time/.test(nr.ms)) ok('The national radar: its times are read and both sources are addressed');
+      else fail('The national radar: its times are read and both sources are addressed', JSON.stringify(nr).slice(0, 220));
+      // the map's radar says where it came from and how old it is
+      const rad = await page.waitForFunction(() => { const U = USNOW._state, st = document.querySelector('.usn-status'); if (!U || !U.d || !st) return false; if (U.d.radar && /Radar .*\(\d+ min old/.test(st.textContent)) return U.d.radar.src + '|' + /Radar[^·]*/.exec(st.textContent)[0].trim(); return /radar could not|Radar: /.test(st.textContent) && !U.busy ? 'down: ' + st.textContent.slice(-120) : false; }, null, { timeout: 90000 }).then(h => h.jsonValue(), () => null);
+      if (!rad) skip('The US map\'s radar says its age', 'no radar picture after 90 seconds');
+      else if (isDown(rad)) notLoaded('The US map\'s radar says its age', rad, 'NOAA\'s radar mosaics');
+      else if (/^(og|ms)\|/.test(rad)) ok('The US map\'s radar says its age', (rad.slice(0, 2) === 'og' ? 'the fast mosaic' : 'the slower mosaic (the fast one did not answer)') + ': ' + rad.slice(3)); else fail('The US map\'s radar says its age', rad);
+      // the warning's own words are in its detail, and stay open through a refresh of the list
+      await page.evaluate(() => SEVL.pick('ktae-tow-0057', false));
+      const txt = await page.waitForFunction(() => { const d = document.querySelector('#usnEvents details.sv-txt'); return d ? d.querySelector('pre').textContent : false; }, null, { timeout: 20000 }).then(h => h.jsonValue(), () => null);
+      if (txt && /located near Blakely/.test(txt) && /TAKE COVER NOW/.test(txt)) {
+        const kept = await page.evaluate(() => { document.querySelector('#usnEvents details.sv-txt').open = true; SEVL.rail(); const d = document.querySelector('#usnEvents details.sv-txt'); return !!(d && d.open); });
+        if (kept) ok('A warning\'s text is in its detail', 'and stays open when the list redraws'); else fail('A warning\'s text is in its detail', 'it closed when the list redrew');
+      } else fail('A warning\'s text is in its detail', String(txt).slice(0, 120));
+    }
+  } catch (e) { fail('Severe live\'s repairs', String(e.message || e).slice(0, 160)); }
+  /*SV-END*/
+  await page.unroute(/api\.weather\.gov\/alerts\/active/, svRoute).catch(() => {});
+  /* v3.159.0: the Radar screen takes each new scan as it is published, on every product, not only on Radar Pro */
+  try {
+    await open('radar');
+    const has = await page.waitForFunction(() => typeof HRMAP !== 'undefined' && typeof HRMAP._newer === 'function', null, { timeout: 30000 }).then(() => true, () => false);
+    if (!has) fail('The Radar screen moves to a newer scan by itself', 'HRMAP._newer is gone');
+    else {
+      /* The newest scan is taken off the screen's list, so that the list NOAA sends holds a scan newer than the one on show,
+         as it does a few minutes after any scan: the screen must end on that scan. A first build found the newer scan, redrew,
+         and stayed on the scan it had. */
+      let rdy; try { rdy = await stageReady('#hrMap-radar .hr-stage'); } catch (e) { rdy = 'down: timeout'; }
+      const r = isDown(rdy) ? rdy : await page.evaluate(async () => { const s = HRMAP._state('radar'); if (!s.frames || s.frames.length < 3 || s.idx !== s.frames.length - 1) return 'down: too few scans listed';
+        const newest = s.frames[s.frames.length - 1].at; s.frames = s.frames.slice(0, -1); s.idx = s.frames.length - 1;
+        try { HRMAP._newer('satellite'); HRMAP._newer('radar'); } catch (e) { return 'threw: ' + (e.message || e); }
+        for (let i = 0; i < 120; i++) { await new Promise((res) => setTimeout(res, 250)); const t = HRMAP._state('radar'); if (!t.loading && t.frames.length && t.idx === t.frames.length - 1 && t.frames[t.idx].at >= newest) return 'ok'; }
+        const t = HRMAP._state('radar'), z = (f) => f ? new Date(f.at).toISOString().slice(11, 19) : 'none'; return 'on show ' + z(t.frames[t.idx]) + ', newest listed ' + z(t.frames[t.frames.length - 1]) + ', wanted ' + new Date(newest).toISOString().slice(11, 19); });
+      if (r === 'ok') ok('The Radar screen moves to a newer scan by itself'); else if (isDown(r)) notLoaded('The Radar screen moves to a newer scan by itself', r, 'NOAA\'s radar server'); else fail('The Radar screen moves to a newer scan by itself', r); }
+  } catch (e) { fail('The Radar screen moves to a newer scan by itself', String(e.message || e).slice(0, 120)); }
+
   /* v3.142.0. Terminal TV (#tv): it loads the place, steps through its segments on its own (fast mode: 5 seconds each) with the
      app's own radar and Weather maps on its stage, and a warning takes the screen. Broadcast mode leaves the camera tour out. */
   try {
