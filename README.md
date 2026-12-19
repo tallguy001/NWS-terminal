@@ -12,6 +12,8 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `tests/run.sh` checks a build before it is pushed: the release's files agree with each other, every map frame draws cleanly, and the app works end to end. `tests/README.md` says what is checked and what is not. The tests are not part of the app.
 
+`tools/zones.py <zone zip>` rebuilds `geo/zones/`, the forecast zones behind the state and zone maps, from the Weather Service's public forecast zone file (https://www.weather.gov/gis/PublicZones). The file in use is of 16 April 2026; the Weather Service replaces it a few times a year.
+
 `tools/star_offsets.py --check` re-measures how far NOAA's cloud-type and fire satellite pictures sit from where they belong, against the table the radar screen corrects them by (`ST_FIX` in `app.js`), and exits 1 if NOAA has changed them. Run it now and then, and whenever those pictures look out of place against the map's lines.
 
 ## Keys

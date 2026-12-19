@@ -73,6 +73,27 @@ check('the map data files are whole', () => {
   return ov.roads.length + ' roads, ' + ov.cities.length + ' cities';
 });
 
+/* v3.161.0: the zone maps read one file a state under geo/zones/, built by tools/zones.py from the Weather Service's zone file.
+   A state the start page offers must have its file, every zone code must be one the Weather Service uses (two letters, Z,
+   three digits) and the index must agree with the files, or the state's map opens empty. */
+check('the forecast-zone files are whole', () => {
+  const dir = path.join(root, 'geo/zones'), idx = JSON.parse(read('geo/zones/index.json')), sts = Object.keys(idx);
+  const need = 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR'.split(' ');
+  need.forEach((s) => must(idx[s] && fs.existsSync(path.join(dir, s + '.json')), 'no zone file for ' + s));
+  let n = 0, bytes = 0;
+  sts.forEach((s) => {
+    const raw = fs.readFileSync(path.join(dir, s + '.json'), 'utf8'), t = JSON.parse(raw), g = t.objects && t.objects.zones && t.objects.zones.geometries; bytes += raw.length;
+    must(t.type === 'Topology' && t.transform && Array.isArray(t.arcs) && Array.isArray(g) && t.bbox, s + '.json is not a whole topology');
+    must(g.length === idx[s].n, s + '.json has ' + g.length + ' zones, the index says ' + idx[s].n);
+    g.forEach((z) => { must(new RegExp('^' + s + 'Z\\d{3}$').test(z.id), s + '.json has a zone named ' + z.id); must(z.properties && z.properties.n && z.arcs && z.arcs.length, z.id + ' has no name or no shape'); });
+    n += g.length;
+  });
+  const wi = JSON.parse(read('geo/zones/WI.json')).objects.zones.geometries.filter((z) => z.id === 'WIZ065')[0];
+  must(wi && wi.properties.n === 'Waukesha' && wi.properties.w.indexOf('MKX') >= 0, 'WIZ065 is not Waukesha under MKX');
+  must(bytes < 4.5e6, 'the zone files have grown to ' + Math.round(bytes / 1024) + ' KB');
+  return sts.length + ' files, ' + n + ' zones, ' + Math.round(bytes / 1024) + ' KB';
+});
+
 /* Until v3.92.3 the highways came from a 2010 map and lacked every interstate opened since, I-41 through Wisconsin among
    them. tools/roads.py builds them from the Census Bureau's current file; this is the check that it was run and kept. */
 check('the interstates are current', () => {
