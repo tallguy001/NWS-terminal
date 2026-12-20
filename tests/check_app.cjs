@@ -815,6 +815,18 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       await page.goto(link('forecast'), { waitUntil: 'domcontentloaded' });
       const lk = await page.waitForFunction(() => !document.getElementById('resultsEl').classList.contains('hidden') && /Oconomowoc/.test(document.getElementById('locName').textContent) ? 'ok' : (ZONEMAP.on() ? 'zone map: ' + location.hash : false), null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
       if (lk === 'ok') ok('A place\'s link followed with a way back kept opens that place'); else fail('A place\'s link followed with a way back kept opens that place', String(lk));
+      /* v3.162.4. A state's map opened from a place keeps its address all the way: the start page used to clear it before
+         the map wrote its own, and a reload caught in between opened the country instead (this check's next step failed
+         two runs in five on v3.162.3). Every address written on the way is recorded; none may drop the #state=. */
+      const kept = await page.evaluate(() => new Promise((res) => {
+        const seen = [], rs = history.replaceState;
+        history.replaceState = function (s, t, u) { seen.push(String(u)); return rs.apply(history, arguments); };
+        location.hash = '#state=WI'; const t0 = Date.now();
+        (function wait() { if ((window.ZONEMAP && ZONEMAP.on() && ZONEMAP._S.st === 'WI' && /^#state=WI/.test(location.hash)) || Date.now() - t0 > 15000) { history.replaceState = rs; res({ seen, hash: location.hash }); } else setTimeout(wait, 50); })();
+      }));
+      const blank = kept.seen.filter((u) => !/#state=WI/.test(u));
+      if (kept.hash === '#state=WI' && !blank.length) ok('A state\'s map opened from a place keeps its address throughout', kept.seen.length + ' addresses written, each #state=WI');
+      else fail('A state\'s map opened from a place keeps its address throughout', JSON.stringify(kept).slice(0, 200));
       await page.goto(base + '/#state=WI', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => ZONEMAP.on() && ZONEMAP._S.datas[0] && ZONEMAP._S.geo, null, { timeout: 60000 });
       const pl = await page.evaluate(() => {
@@ -835,21 +847,21 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
      largest cities of Massachusetts, Wisconsin and Texas are named, on an iPad and on a phone, and no neighbourhood of a city
      shown (Dorchester, in Boston) is named beside it. */
   try {
-    const want = { MA: ['Boston', 'Worcester', 'Springfield'], WI: ['Milwaukee', 'Madison', 'Green Bay'], TX: ['Houston', 'San Antonio', 'Dallas'] }, bad = [], seen = [];
+    const { inspect, expected } = require('./check_state_labels.cjs');
+    const bad = [], seen = [];
     for (const [w, h] of [[1180, 900], [390, 844]]) {
       await page.setViewportSize({ width: w, height: h });
-      for (const st of Object.keys(want)) {
+      for (const st of ['MA','WI','TX','UT','NM']) {   // UT and NM have long zone names against the edge
         await page.goto(base + '/#state=' + st, { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction((st) => typeof ZONEMAP !== 'undefined' && ZONEMAP._S.view === 'state' && ZONEMAP._S.st === st && ZONEMAP._S.datas[0] && !document.getElementById('hmMap').classList.contains('is-moving') && ZONEMAP._S.cityLabs, st, { timeout: 60000 });
-        const names = await page.evaluate(() => ZONEMAP._t.labs().cities.map((c) => c.name));
-        const miss = want[st].filter((n) => names.indexOf(n) < 0); if (miss.length) bad.push(w + ' px ' + st + ': no ' + miss.join(', ') + ' (named: ' + names.join(', ') + ')');
-        if (st === 'MA' && names.indexOf('Dorchester') >= 0) bad.push(w + ' px MA: Dorchester named beside Boston');
+        await page.waitForFunction((st) => typeof ZONEMAP !== 'undefined' && ZONEMAP._S.view === 'state' && ZONEMAP._S.st === st && ZONEMAP._S.datas[0]?.st === st && !document.getElementById('hmMap').classList.contains('is-moving') && ZONEMAP._S.cityLabs && +getComputedStyle(document.querySelector('#hmMap .hm-over')).opacity > 0, st, { timeout: 60000 });
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        const { names, errors } = await page.evaluate(inspect, { st, want: expected[st] });
+        if (errors.length) bad.push(w + ' px ' + st + ': ' + errors.join(', '));
         seen.push(st + ' ' + names.length);
       }
     }
-    await page.setViewportSize({ width: 1180, height: 900 });
     if (bad.length) fail('A state\'s map names its largest cities', bad.join(' | ').slice(0, 300)); else ok('A state\'s map names its largest cities', 'cities named, iPad then phone: ' + seen.join(', '));
-  } catch (e) { fail('A state\'s map names its largest cities', String(e.message || e).slice(0, 160)); }
+  } catch (e) { fail('A state\'s map names its largest cities', String(e.message || e).slice(0, 160)); } finally { await page.setViewportSize({ width: 1180, height: 900 }); }
 
   /* v3.142.0. Terminal TV (#tv): it loads the place, steps through its segments on its own (fast mode: 5 seconds each) with the
      app's own radar and Weather maps on its stage, and a warning takes the screen. Broadcast mode leaves the camera tour out. */

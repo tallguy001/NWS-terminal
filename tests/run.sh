@@ -2,7 +2,7 @@
 # The checks to run on a build before it is pushed. From the repository, on any machine with Node, Python 3 and Chrome:
 #
 #   tests/run.sh                 quick: the files agree, the live-camera code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 4 minutes)
-#   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, the app for two places  (about 10)
+#   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, every state's map at 12 sizes, the app for two places  (about 20)
 #   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
 #   tests/run.sh live [url]      after a push: the live site reports this version and works end to end
 #
@@ -77,6 +77,7 @@ case "$MODE" in
     step "Map frames, desktop width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, tablet width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 760 --json "$OUT/frames-760.json"
     step "Map frames, phone width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 390 --json "$OUT/frames-390.json"
+    step "State maps: names and dots at 12 sizes (every map, 708 layouts)" node "$ROOT/tests/check_state_labels.cjs" "$BASE"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "The app end to end (Boston)" node "$ROOT/tests/check_app.cjs" "$BASE" "Boston, MA"
     ;;

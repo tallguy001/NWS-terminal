@@ -7422,7 +7422,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.3';
+var APP_VERSION = '3.162.4';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -18711,7 +18711,7 @@ var STATEPLACES = (function () {
           if (seen[x[0]]) return;
           var k = Math.cos(x[1] * Math.PI / 180);
           if (out.some(function (o) { var dy = (o.la - x[1]) * 69.05, dx = (o.lo - x[2]) * 69.05 * k; return dx * dx + dy * dy < 2.25; })) return;
-          seen[x[0]] = 1; out.push({ name: x[0], q: x[1].toFixed(3) + ', ' + x[2].toFixed(3), pop: x[3], la: x[1], lo: x[2] });
+          seen[x[0]] = 1; out.push({ name: x[0], q: x[1].toFixed(3) + ', ' + x[2].toFixed(3), pop: x[3], la: x[1], lo: x[2], kind: x[4] || '' });
         });
       return out.length ? out : null;
     });
@@ -21605,7 +21605,9 @@ var LAND = (function () {
     var sb = el('sidebar'); if (sb) sb.classList.remove('open');
     isOn = true; intent = ''; html().classList.add('landing');
     if (!warm) { warm = true; try { var pc = document.createElement('link'); pc.rel = 'preconnect'; pc.href = 'https://geocoding-api.open-meteo.com'; pc.crossOrigin = 'anonymous'; document.head.appendChild(pc); } catch (e) { /* the first list is a little slower */ } }
-    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ }
+    // The start page has no address of its own. With keepMap the zone map is about to write its own (#state=..., #zone=...),
+    // so the address is left alone: cleared in between, a reload or a share caught in that moment lost the map (v3.162.4)
+    if (!opts.keepMap) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ } }
     setBusy(false); say(''); seed(); places(); word(); storms(nStorms); fit(); if (typeof EVENTS !== 'undefined') EVENTS.show();
     if (typeof ZONEMAP !== 'undefined') { if (opts.keepMap) ZONEMAP.attach(); else ZONEMAP.home(); }   // v3.162.0: the country by forecast zone
     var v = el('ldVer'); if (v && typeof APP_VERSION !== 'undefined') v.textContent = 'Version ' + APP_VERSION;
@@ -26080,23 +26082,74 @@ var ZONEMAP = (function () {
     var Wp = s.clientWidth, Hp = s.clientHeight, sp = toScreen(), boxes = [], out = [], N = ';pointer-events:none', T = 'Public Sans, system-ui, sans-serif';
     var box = (function () { var pts = corners(); var lo = [], la = []; pts.forEach(function (p) { var q = S.W.id === 'conus' ? A().invAlbers(p[0] * MPU, -p[1] * MPU) : S.W.inv(p[0], p[1]); lo.push(q[0]); la.push(q[1]); }); return [Math.min.apply(0, lo) - 0.3, Math.min.apply(0, la) - 0.3, Math.max.apply(0, lo) + 0.3, Math.max.apply(0, la) + 0.3]; })();
     var inV = function (q, m) { m = m || 0; return q[0] > m && q[0] < Wp - m && q[1] > m && q[1] < Hp - m; };
-    var label = function (q, text, fs, wt, fill, anchor, dot) {
-      var tw = text.length * fs * 0.56, side = anchor === 'middle' ? 0 : (q[0] + 6 + tw > Wp - 6 ? -1 : 1);
-      // a name beside a dot tries the dot's other side, then above it and below it, before it gives up (v3.162.3); dy is where the
-      // name's middle sits from the dot (0 beside it)
-      var dy = 0, boxOf = function (sd, d) { return sd === 0 ? [q[0] - tw / 2 - 2, q[1] + d - fs * 0.75, q[0] + tw / 2 + 2, q[1] + d + fs * 0.5] : sd > 0 ? [q[0] - 3, q[1] - fs * 0.75, q[0] + tw + 9, q[1] + fs * 0.45] : [q[0] - tw - 9, q[1] - fs * 0.75, q[0] + 3, q[1] + fs * 0.45]; };
-      var bx = boxOf(side, 0);
-      if (clash(bx, boxes)) {
-        if (side === 0) return false;
-        var tries = [[-side, 0], [0, -(fs * 0.9 + 3)], [0, fs * 1.05 + 3]], hit = null;
-        for (var ti = 0; ti < tries.length && !hit; ti++) { var b2 = boxOf(tries[ti][0], tries[ti][1]); if (b2[0] >= 2 && b2[2] <= Wp - 2 && b2[1] >= 2 && b2[3] <= Hp - 2 && !clash(b2, boxes)) hit = [tries[ti], b2]; }
-        if (!hit) return false; side = hit[0][0]; dy = hit[0][1]; bx = hit[1];
+    // Keep the dot and the text separate. Moving the text above or below must not free its dot.
+    var pen, widths = Object.create(null);
+    var dotBox = function (q, r) { r += 0.55; return [q[0] - r, q[1] - r, q[0] + r, q[1] + r]; };
+    function fits(b) {
+      // Two pixels inside the stage, including its rounded corners (14 px with a 1 px border).
+      var x = Math.min(b[0], Wp - b[2]), y = Math.min(b[1], Hp - b[3]);
+      return x >= 2 && y >= 2 && (x >= 13 || y >= 13 || Math.hypot(13 - x, 13 - y) <= 11);
+    }
+    function measure(font, text) {
+      var key = font + '|' + text;
+      if (!widths[key]) {
+        if (!pen) pen = document.createElement('canvas').getContext('2d');
+        pen.font = font;
+        widths[key] = pen.measureText(text);
       }
-      boxes.push(bx);
-      out.push((dot ? '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="' + dot + '" style="fill:#F1F5F9;stroke:rgba(7,11,20,0.9);stroke-width:1' + N + '"></circle>' : '') +
-        '<text x="' + (q[0] + (side === 0 ? 0 : side * (dot ? 6 : 0))).toFixed(1) + '" y="' + (q[1] + dy + (side === 0 ? fs * 0.35 : fs * 0.34)).toFixed(1) + '" style="font:' + wt + ' ' + fs + 'px ' + T + ';fill:' + fill + ';text-anchor:' + (side === 0 ? 'middle' : side > 0 ? 'start' : 'end') + ';' + HALO + ';stroke-width:3' + (anchor === 'caps' ? ';letter-spacing:0.06em' : '') + N + '">' + esc(text) + '</text>');
-      return true;
-    };
+      return widths[key];
+    }
+    function distanceTo(b, p) {
+      return Math.hypot(Math.max(0, b[0] - p[0], p[0] - b[2]), Math.max(0, b[1] - p[1], p[1] - b[3]));
+    }
+    function label(q, text, fs, wt, fill, dot, city) {
+      var held = city && city.held, shared = city && city.shared;
+      var mark = dot && !shared ? dotBox(q, dot) : null;
+      if (mark && (!fits(mark) || clash(mark, boxes))) return null;
+      // Use the SVG's font, advance and overhangs. Include the 3 px halo and rounding to 0.1 px.
+      var font = wt + ' ' + fs + 'px ' + T, m = measure(font, text), tw = m.width;
+      var left = Math.max(0, m.actualBoundingBoxLeft || 0) + 2, right = Math.max(tw, m.actualBoundingBoxRight || 0) + 2;
+      // A name beside a dot keeps the font's full height, so names line up; a zone's name, all capitals, keeps only its
+      // letters' own height (v3.162.4: a phone's zone close-up had lost one zone name in five to the empty room below them)
+      var top = (dot ? Math.max(m.fontBoundingBoxAscent || fs * 1.1, m.actualBoundingBoxAscent || 0) : (m.actualBoundingBoxAscent || fs * 1.1)) + 2;
+      var bottom = (dot ? Math.max(m.fontBoundingBoxDescent || fs * 0.35, m.actualBoundingBoxDescent || 0) : (m.actualBoundingBoxAscent ? m.actualBoundingBoxDescent || 0 : fs * 0.35)) + 2;
+      var x = q[0] - tw / 2, y = q[1] + fs * 0.35, tries = [[x, y]];
+      if (dot) {
+        var east = q[0] + 4 + left, west = q[0] - 4 - right;
+        var above = q[1] - 4 - bottom, below = q[1] + 4 + top;
+        x = Math.max(3 + left, Math.min(Wp - 3 - right, x));
+        tries = [[east, y], [west, y], [x, above], [x, below],
+                 [east, above], [west, above], [east, below], [west, below],
+                 [x, above - 8], [x, below + 8], [east, above - 8], [west, above - 8], [east, below + 8], [west, below + 8]];
+        // Two names on one marker read as one label of two lines: under the first name, or over it, lined up with it
+        // (Burlington and South Burlington, against the lake on a phone, had room for nothing else; v3.162.4)
+        if (shared && shared.box) tries.unshift([shared.box[0] + left, shared.box[3] + top], [shared.box[0] + left, shared.box[1] - bottom]);
+      }
+      // Rank by the first smaller city whose dot would be covered, keeping the original order on ties.
+      var options = [];
+      tries.forEach(function (p) {
+        var b = [p[0] - left, p[1] - top, p[0] + right, p[1] + bottom];
+        if (!fits(b) || clash(b, boxes)) return;
+        // Do not swap the apparent owners of two close labels (Overland Park and Kansas City).
+        if (city && city.neighbours.some(function (pt) { return distanceTo(b, pt) + 0.1 < distanceTo(b, q); })) return;
+        var n = 0;
+        while (held && n < held.length && !clash(b, [held[n]])) n++;
+        options.push({ x: p[0], y: p[1], box: b, clear: n });
+      });
+      if (held) options.sort(function (a, b) { return b.clear - a.clear; });
+      for (var i = 0; i < options.length; i++) {
+        var opt = options[i], nb = boxes.length, no = out.length;
+        if (mark) {
+          boxes.push(mark);
+          out.push('<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="' + dot + '" style="fill:#F1F5F9;stroke:rgba(7,11,20,0.9);stroke-width:1' + N + '"></circle>');
+        }
+        boxes.push(opt.box);
+        out.push('<text x="' + opt.x.toFixed(1) + '" y="' + opt.y.toFixed(1) + '" style="font:' + font + ';fill:' + fill + ';text-anchor:start;' + HALO + ';stroke-width:3' + N + '">' + esc(text) + '</text>');
+        if (!city || city.accept(opt.box)) return opt.box;
+        boxes.length = nb; out.length = no;
+      }
+      return null;
+    }
     if (S.view === 'us') out.push(stateLabels(boxes, Wp, Hp));
     else {
       // highways (up close)
@@ -26120,35 +26173,54 @@ var ZONEMAP = (function () {
         var pl = S.places.filter(function (c) { return c[2] > box[0] && c[2] < box[2] && c[1] > box[1] && c[1] < box[3] && !/\/| - /.test(c[0]); }).sort(function (a, b) { return b[3] - a[3]; });
         var shown = 0, seenN = {};
         for (var i = 0; i < pl.length && shown < 46; i++) { var c = pl[i], q = sp(c[2], c[1]); if (!inV(q, 12)) continue; if (seenN[c[0]] && Math.hypot(seenN[c[0]][0] - q[0], seenN[c[0]][1] - q[1]) < 60) continue;
-          if (label(q, c[0], c[3] >= 50 ? 13.5 : c[3] >= 8 ? 12 : 11, c[3] >= 50 ? 700 : 600, '#F1F5F9', 'start', 2.3)) { shown++; seenN[c[0]] = q; } }
+          if (label(q, c[0], c[3] >= 50 ? 13.5 : c[3] >= 8 ? 12 : 11, c[3] >= 50 ? 700 : 600, '#F1F5F9', 2.3)) { shown++; seenN[c[0]] = q; } }
       }
       // a state: its cities, largest first, before the zones' names (v3.162.3). Until then seven were drawn after the zone names and
       // lost every clash with them, so Massachusetts showed Lowell, Cambridge and Worcester but not Boston or Springfield. How many
       // goes by the map's size (4 to 12); a city whose name would touch another's is passed over for the next, and so is a place
       // within 10 km of a city three times its size already shown (Dorchester, which is part of Boston; North Chicopee).
       S.cityLabs = [];
-      if (S.view === 'state' && S.ov && S.ov.cities) {
-        var maxC = Math.max(4, Math.min(12, Math.round(Wp * Hp / 55000))), placedC = 0, shownC = [];
+      var cities = S.st === 'AK' || S.st === 'HI' ? S.gazCities : S.ov && S.ov.cities;
+      if (S.view === 'state' && cities) {
+        var maxC = Math.max(4, Math.min(12, Math.round(Wp * Hp / 55000)));
         // the dots of the next few cities are kept clear first, so a big city's name does not land on a smaller one's dot (on a phone,
         // Milwaukee's name covered Madison)
         var candC = [];
-        S.ov.cities.filter(function (c) { return c[4] === S.st; }).forEach(function (c) {
+        cities.filter(function (c) { return c[4] === S.st; }).forEach(function (c) {
           if (candC.length >= maxC + 4) return; var q = sp(c[2], c[1]); if (!inV(q, 10)) return;
-          if (candC.some(function (e) { var d = e[0], km = Math.hypot((d[2] - c[2]) * Math.cos(c[1] * D2R), d[1] - c[1]) * 111; return (d[3] >= 3 * c[3] && km < 10) || (km < 15 && c[0].indexOf(d[0]) >= 0); })) return;   // a neighbourhood, or a part named for the city (North La Crosse)
+          // a neighbourhood, or a part named for the city (North La Crosse). A Census place (c[5]: an incorporated place, a town
+          // with a government of its own or a CDP; tools/cities.py) is a city of its own wherever it is: North Las Vegas, Cambridge
+          if (!c[5] && candC.some(function (e) { var d = e[0], km = Math.hypot((d[2] - c[2]) * Math.cos(c[1] * D2R), d[1] - c[1]) * 111; return (d[3] >= 3 * c[3] && km < 10) || (km < 15 && c[0].indexOf(d[0]) >= 0); })) return;
           candC.push([c, q]);
         });
-        var dotBox = function (q) { return [q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4]; }, held = candC.map(function (e) { return dotBox(e[1]); });
-        candC.forEach(function (e, i) {
-          if (placedC >= maxC) return; var c = e[0], q = e[1], big = c[3] >= 250, mid = c[3] >= 50;
-          var others = held.filter(function (h, j) { return j > i && h; }), keep = boxes.length; Array.prototype.push.apply(boxes, others);
-          var n0 = boxes.length, fsC = big ? 13.5 : mid ? 12.5 : 11.5, ok = label(q, c[0], fsC, big || mid ? 700 : 600, '#F8FAFC', 'start', big ? 3 : 2.5), lb = ok ? boxes[n0] : null;
-          boxes.splice(keep, boxes.length - keep);
-          if (!lb) { if (label(q, c[0], fsC, big || mid ? 700 : 600, '#F8FAFC', 'start', big ? 3 : 2.5)) { lb = boxes.pop(); } }   // with no room clear of the smaller cities' dots, a larger city goes over them
-          if (lb) { boxes.push(lb); placedC++; S.cityLabs.push({ name: c[0], box: lb }); }
-          held[i] = null;
-        });
+        var held = candC.map(function (e) { return dotBox(e[1], e[0][3] >= 250 ? 3 : 2.5); });
+        // Only the first three may revisit an earlier choice. Later candidates cannot displace them.
+        function putCity(i, end) {
+          if (i === end) return true;
+          var c = candC[i][0], q = candC[i][1], big = c[3] >= 250, mid = c[3] >= 50;
+          // Norfolk and Chesapeake can be a pixel apart. If two priority markers overlap,
+          // keep the larger city's marker at its true location and fit both names around it.
+          var shared = S.cityLabs.find(function (d) { return clash(held[i], [d.dot]); });
+          if (shared && i >= 3) return false;
+          if (shared) q = shared.point;
+          function accept(b) {
+            S.cityLabs.push({ name: c[0], box: b, point: q, dot: shared ? shared.dot : held[i] });
+            if (putCity(i + 1, end)) return true;
+            S.cityLabs.pop();
+            return false;
+          }
+          var neighbours = S.cityLabs.map(function (d) { return d.point; });
+          for (var j = i + 1; j < end; j++) {
+            if (!clash(held[j], [shared ? shared.dot : held[i]])) neighbours.push(candC[j][1]);
+          }
+          return !!label(q, c[0], big ? 13.5 : mid ? 12.5 : 11.5, mid ? 700 : 600, '#F8FAFC', big ? 3 : 2.5,
+                         { held: held.slice(i + 1), shared: shared, accept: accept, neighbours: neighbours });
+        }
+        var first = Math.min(3, candC.length);
+        if (!putCity(0, first)) first = 0;   // no joint fit: keep the largest that fit, in order
+        for (var ci = first; ci < candC.length && S.cityLabs.length < maxC; ci++) putCity(ci, ci + 1);
       }
-      // the zones' own names, the picked one first; a name that would touch a city's tries just above or below its middle, still inside the zone
+      // the zones' own names, the picked one first; try nearby centres only if they still belong to this zone
       var fromScreen = function (x, y) { var u = unrot(S.vb[0] + x * S.vb[2] / Wp, S.vb[1] + y * S.vb[2] / Wp); return S.W.inv(u[0], u[1]); };
       S.zoneLabs = [];
       var zl = [];
@@ -26157,11 +26229,17 @@ var ZONEMAP = (function () {
       zl.forEach(function (e) {
         var z = e[0], q = e[1], nm = (z.s || z.n).replace(/ County$/i, '').toUpperCase(), pick = z.id === S.zone, zb = wbox(z, S.W, S.rot), zw = zb ? (zb[2] - zb[0]) * Wp / S.vb[2] : 0;
         var fs = pick ? 11.5 : 9.6, tw = nm.length * fs * 0.66; if (!pick && zw < tw * 0.75) { fs = 8.2; tw = nm.length * fs * 0.66; } if (!pick && zw < tw * 0.62) return;
-        var col = pick ? '#FFFFFF' : z.st === S.st || S.view === 'zone' ? 'rgba(226,234,245,0.8)' : 'rgba(200,212,228,0.5)', offs = [0, fs + 5, -(fs + 5), 2 * fs + 8, -(2 * fs + 8)];
+        var col = pick ? '#FFFFFF' : z.st === S.st || S.view === 'zone' ? 'rgba(226,234,245,0.8)' : 'rgba(200,212,228,0.5)', step = fs + 6;
+        var offs = [[0, 0], [0, step], [0, -step], [0, 2 * fs + 8], [0, -(2 * fs + 8)],
+                    [fs, 0], [-fs, 0], [fs, step], [-fs, step], [fs, -step], [-fs, -step]];
+        var half = measure((pick ? 800 : 700) + ' ' + fs + 'px ' + T, nm).width / 2 + 5;
+        var x = Math.max(half, Math.min(Wp - half, q[0]));
         for (var oi = 0; oi < offs.length; oi++) {
-          var qq = [q[0], q[1] + offs[oi]];
-          if (oi) { var ll = fromScreen(qq[0], qq[1]); if (!inRings(z.rings, ll[0], ll[1])) continue; }
-          var n1 = boxes.length; if (label(qq, nm, fs, pick ? 800 : 700, col, 'middle')) { S.zoneLabs.push({ id: z.id, box: boxes[n1] }); break; }
+          // Keep the centre inside the zone, even when an edge pushes the text inward.
+          var qq = [x + offs[oi][0], q[1] + offs[oi][1]];
+          if (oi || x !== q[0]) { var ll = fromScreen(qq[0], qq[1]); if (!inRings(z.rings, ll[0], ll[1])) continue; }
+          var lb = label(qq, nm, fs, pick ? 800 : 700, col);
+          if (lb) { S.zoneLabs.push({ id: z.id, box: lb }); break; }
         }
       });
     }
@@ -26384,6 +26462,10 @@ var ZONEMAP = (function () {
     setHash(); crumbs(); rail(); status();
     var sts = view === 'us' ? [] : [st];
     var need = [lite(), Promise.resolve(BASEMAP.load()).catch(function () { return null; }), REGMAP.geo().then(function (gg) { S.geo = gg; return gg; }), usOverlay().then(function (o) { S.ov = o; return o; })].concat(sts.map(function (k) { return loadState(k); }));
+    // The overlay covers the lower 48 and DC. Reuse the same ranked gazetteer as the state panel.
+    if (view === 'state' && (st === 'AK' || st === 'HI')) need.push(STATEPLACES.get(st).then(function (list) {
+      if (mine === S.seq) S.gazCities = (list || []).map(function (c) { return [c.name, c.la, c.lo, c.pop, st, c.kind || '']; });
+    }));
     if (view === 'zone') need.push(usPlaces().then(function (p) { S.places = p && p.places || null; }), index().catch(function () { return null; }));
     alerts(false).then(function () { if (mine === S.seq && S.on) { S.P = null; fills(); rail(); crumbs(); status(); } });
     Promise.all(need.map(function (p) { return p.catch(function (e) { return { err: e }; }); })).then(function (res) {
@@ -26527,6 +26609,10 @@ var ZONEMAP = (function () {
     // a "this state's zones" button anywhere else in the app (the US map's pop-ups)
     document.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-zm-state]') : null; if (!b || (root() && root().contains(b))) return; e.preventDefault(); open(b.getAttribute('data-zm-state')); });
     var rz = null; window.addEventListener('resize', function () { if (!S.on) return; clearTimeout(rz); rz = setTimeout(function () { var to = targetVB(S.rot); if (to) { setVB(to); overlay(); radar().then(function () { if (S.on) status(); }); } }, 180); });
+    // A web font can replace the fallback after the first draw. Measure again on the current, settled view.
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () {
+      if (S.on && S.view !== 'us' && root() && !root().classList.contains('is-moving')) overlay();
+    });
     window.addEventListener('hashchange', function () { if (bootHash() && location.hash !== (S.view === 'zone' ? '#zone=' + S.zone : '#state=' + S.st + (S.zone ? '&zone=' + S.zone : ''))) fromHash(); });
     document.addEventListener('visibilitychange', function () { if (S.on && !document.hidden) tick(); });
   }
