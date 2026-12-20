@@ -118,7 +118,8 @@ var TVM = (function () {
   function park(next) {   // the borrowed cards go back to the TV's own drawer when another segment takes the stage
     var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'hrMap-satellite', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && e.parentNode !== pk && e.closest('#tvEl')) pk.appendChild(e); });
     if (typeof HRMAP !== 'undefined' && !(next && next.id === 'satellite' && S.warm && S.warm.id === 'satellite')) HRMAP.leave('satellite');   // v3.152.0
-    var keep = next && S.warm && S.warm.id === next.id;   // v3.150.0: a radar loaded ahead for the next segment is left as it is
+    if (S.warm && (!next || S.warm.id !== next.id)) S.warm = null;
+    var keep = next && RADAR_SEGS[next.id] && S.warm && S.warm.id === next.id;   // v3.150.0: a radar loaded ahead for the next segment is left as it is
     if (typeof HRMAP !== 'undefined' && !keep) { HRMAP.leave('radar'); if (HRMAP.xsSet) HRMAP.xsSet('radar', null); }   // the loop stops while it is not on screen; a cross-section goes with its segment
     var sg = stage(); if (sg) sg.classList.remove('tv-xs');
     if (typeof REGMAP !== 'undefined' && REGMAP.tvWin) { REGMAP.tvFrPlay(false); if (!(next && REG_SEGS[next.id])) { REGMAP.tvWin(null); REGMAP.tvFr(null); } }   // v3.153.0
@@ -584,7 +585,7 @@ var TVM = (function () {
       warnNotes().concat([['Reading it', 'Bright green right beside bright red, tight together, is rotation. Broad areas of one colour are the wind itself.']]));
     if (!p) return false;
     var my = S.seq;
-    return p.then(function (card) { if (my !== S.seq) return; var b = q('[data-play]', card); if (b && !/pause|stop|loading/i.test(b.textContent)) b.click(); });
+    return p.then(function (card) { if (my === S.seq) return radarPlayback(card, r); });
   }
   function segXsec(st, r) {
     var la = +currentLat, lo = +currentLon, my = S.seq;
@@ -1251,6 +1252,9 @@ var TVM = (function () {
 
   function go(step) {
     clearTimeout(S.timer); if (!S.on) return;
+    S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
+    if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; }
+    S.loopPending = false;
     var list = rundown(), my = ++S.seq, seg;
     var warns = S.alerts.filter(isWarn);
     var bul = !CFG.seg && step > 0 && S.cur !== BULLETIN && S.cur !== ALERT && (S.sinceB == null || S.sinceB >= 2) ? nextBulletin() : null;
@@ -1309,7 +1313,7 @@ var TVM = (function () {
           S.timer = setTimeout(function () { go(list.length > 1 ? 1 : 0); }, list.length > 1 ? 400 : 60000); return; }
         S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len);
         fitHead(); buildIn(st, r);
-        if (!S.paused) { S.timer = setTimeout(function () { go(1); }, S.dur); upNext(list, seg); }
+        if (!S.paused) { scheduleAdvance(); upNext(list, seg); }
         if (!CFG.seg && !CFG.nowarm) prewarm(list);   // v3.150.0
       }, function (e) {
         if (my !== S.seq) return;
@@ -1319,10 +1323,21 @@ var TVM = (function () {
       });
     }, soft ? 300 : 420);   // a wipe covers the frame at 420 ms
   }
+  function scheduleAdvance() {
+    var my = S.seq, limit = S.at + S.dur + 15000;
+    function advance() {
+      if (my !== S.seq || S.paused) return;
+      // End on the newest scan after a full visible pass, even on a slow tablet.
+      // The deadline also releases a frozen renderer. Manual skips and alerts bypass it.
+      if (S.loopPending && Date.now() < limit) { S.timer = setTimeout(advance, 100); return; }
+      go(1);
+    }
+    S.timer = setTimeout(advance, S.dur);
+  }
   function pause(v) {
     S.paused = v; var b = q('#tvEl [data-tv="pause"]'); if (b) b.textContent = v ? 'Play' : 'Pause';
     clearTimeout(S.timer); hideNext();
-    if (!v) { S.at = Date.now(); S.timer = setTimeout(function () { go(1); }, S.dur || dur(15)); }
+    if (!v && S.dur) { S.at = Date.now(); scheduleAdvance(); }
   }
 
   /* ---- Right now ---- */
@@ -1352,21 +1367,66 @@ var TVM = (function () {
   }
 
   /* ---- Radar: the app's own radar card, looping ---- */
+  function startRadarLoop(card) {
+    var s = HRMAP._state('radar'), play = q('[data-play]', card);
+    if (play && !s.timer && !s.loading && drawn(card)) play.click();
+  }
+
+  // HRMAP draws the newest still first. Play then loads a separate set of smaller
+  // frames. Only runLoop installs the frame timer and advances the map timestamp.
+  function radarPlayback(card, r) {
+    var my = S.seq, map = HRMAP._state('radar'), t = q('.hr-time', card);
+    var note = document.createElement('p'); note.className = 'tv-stamp'; r.appendChild(note);
+    stage().classList.remove('out'); r.classList.remove('out'); fitHead();
+    startRadarLoop(card);
+    return waitFor(function () {
+      if (my !== S.seq || map.timer) return true;
+      note.textContent = t.textContent + ' · ' + (map.prog || 'Loading loop…');
+      return !map.loading;
+    }, 30000).catch(function () { /* Keep the still if a download stalls. */ }).then(function () {
+      if (my !== S.seq) return;
+      if (!map.timer) {
+        if (map.loading) HRMAP.leave('radar');
+        q('#tvEl .tv-sub').textContent = (map.base === 'vel' ? 'Velocity' : 'Reflectivity') + ' · Latest scan only';
+        note.textContent = t.textContent;
+        return;
+      }
+      // A warmed loop may already be halfway through. Count only an oldest-to-newest
+      // pass on stage. HRMAP.label updates the timestamp on each frame, even on zoom.
+      S.loopPending = true;
+      var first = false, frames;
+      function frame() {
+        if (my !== S.seq) return;
+        note.textContent = 'Frame ' + t.textContent;
+        if (frames !== map.frames || document.hidden) { frames = map.frames; first = false; }
+        if (map.timer && !document.hidden && map.idx === 0) first = true;
+        S.loopPending = !first || map.idx !== frames.length - 1;
+      }
+      S.loopWatch = new MutationObserver(frame);
+      S.loopWatch.observe(t, {childList: true});
+      frame();
+    });
+  }
+
   function segRadar(st, r) {
     if (typeof HRMAP === 'undefined' || !$('hrMap-radar')) return false;
     var card = $('hrMap-radar'); st.appendChild(card);
-    var pro = mood() === 'storm';   // v3.149.0: storm days get Radar Pro, the radar's own data minutes old; other days the setting kept for the app
-    if (!warmed(S.cur ? S.cur.id : 'radar')) { HRMAP.pick('radar', radarWant(S.cur ? S.cur.id : 'radar')); HRMAP.show('radar'); }
-    if (S.cur !== ALERT) { railNotes(r, [['Next 6 hours', next6()]]); lead(radarLine()); }
-    var my = S.seq;
-    return waitFor(function () { return drawn(card); }, 20000).catch(function () { /* on air anyway: the card says what it is waiting for */ }).then(function () {
+    var id = S.cur.id, warning = S.cur === ALERT, my = S.seq;
+    if (!warmed(id)) { HRMAP.pick('radar', radarWant(id)); HRMAP.show('radar'); }
+    if (!warning) {
+      railNotes(r, [['Next 6 hours', next6()]]); lead(radarLine());
+      head('Radar', 'Loading the latest scan…'); r.classList.remove('out'); fitHead();
+    }
+    return waitFor(function () { return my !== S.seq || drawn(card, true); }, 20000).then(function () {
       if (my !== S.seq) return;
-      var b = q('[data-play]', card); if (b && !/pause|stop|loading/i.test(b.textContent)) b.click();
-      if (S.cur === ALERT) return;
-      var t = q('.hr-time', card), upd = function () { var s = q('#tvEl .tv-rail .tv-stamp'); if (s && t && t.textContent) s.textContent = 'Frame ' + t.textContent; };
-      r.insertAdjacentHTML('beforeend', stamp(''));
-      var iv = setInterval(function () { if (my !== S.seq) { clearInterval(iv); return; } upd(); }, 500);
-      head('Radar', pro ? 'Radar Pro: the radar\u2019s own data, the newest scan minutes old' : 'The last two hours, looping');
+      if (warning) { startRadarLoop(card); return; }   // Never delay or retitle a warning.
+      var map = HRMAP._state('radar');
+      head('Radar', (map.pro ? 'Radar Pro · ' : '') + 'Reflectivity · ' + map.frames.length + ' scans');
+      return radarPlayback(card, r);
+    }, function () {
+      // A pinned radar retries. Keep its card when the retry message replaces the stage.
+      if (my === S.seq && !warning) q('#tvEl .tv-park').appendChild(card);
+      return false;
     });
   }
 
@@ -1631,11 +1691,17 @@ var TVM = (function () {
     if (id === 'xsec') return Object.assign(w, { pro: true });
     return Object.assign(w, { pro: mood() === 'storm' ? true : 'saved' });   // storm days get Radar Pro; other days the setting kept for the app
   }
-  function drawn(card) {   // the radar card with its first picture drawn (not only its base map)
+  function drawn(card, allowStill) {   // the radar card with its first picture drawn (not only its base map)
     var sl = q('.hr-slider', card), hs = q('.hr-stage', card), ly = hs && q('.hr-layers', hs);
-    return sl && +sl.max > 0 && hs && !hs.classList.contains('is-loading') && ly && ly.children.length;
+    return sl && (allowStill || +sl.max > 0) && hs && !hs.classList.contains('is-loading') && ly && ly.children.length;
   }
-  function warmed(id, cardId) { var w = S.warm, c = $(cardId || 'hrMap-radar'); S.warm = null; return !!(w && w.id === id && Date.now() - w.at < 3 * MIN && c && drawn(c)); }
+  function warmed(id, cardId) {
+    var w = S.warm, c = $(cardId || 'hrMap-radar'); S.warm = null;
+    if (!w || w.id !== id || !c || Date.now() - w.at >= 3 * MIN) return false;
+    // An in-flight still is useful too. Calling show again would cancel the work.
+    if (w.loop) return w.pro === radarWant(id).pro && w.city === city();
+    return !!drawn(c);
+  }
   function prewarm(list) {
     var cur = S.cur, nx = list[(S.i + 1) % list.length]; if (!nx || !cur || cur === ALERT || nx === cur) return;
     var my = S.seq;
@@ -1644,7 +1710,15 @@ var TVM = (function () {
       if (my !== S.seq) return;
       var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'hrMap-satellite', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && pk && !e.closest('#tvEl')) pk.appendChild(e); });   // a card still in the app's own page, the first time round
       if (nx.id === 'satellite' && typeof HRMAP !== 'undefined' && $('hrMap-satellite') && $('hrMap-satellite').closest('.tv-park')) { HRMAP.pick('satellite', satWant()); HRMAP.show('satellite'); S.warm = { id: 'satellite', at: Date.now() }; return; }
-      if (RADAR_SEGS[nx.id] && !RADAR_SEGS[cur.id] && typeof HRMAP !== 'undefined' && $('hrMap-radar') && $('hrMap-radar').closest('.tv-park')) { HRMAP.pick('radar', radarWant(nx.id)); HRMAP.show('radar'); S.warm = { id: nx.id, at: Date.now() }; }
+      var card = $('hrMap-radar');
+      if (RADAR_SEGS[nx.id] && !RADAR_SEGS[cur.id] && typeof HRMAP !== 'undefined' && card && card.closest('.tv-park')) {
+        var want = radarWant(nx.id);
+        HRMAP.pick('radar', want); HRMAP.show('radar');
+        var w = S.warm = { id: nx.id, at: Date.now(), loop: nx.id !== 'xsec', pro: want.pro, city: city() };
+        if (w.loop) waitFor(function () { return my !== S.seq || drawn(card); }, 20000).then(function () {
+          if (my === S.seq && S.warm === w && card.closest('.tv-park')) startRadarLoop(card);
+        }, function () { /* The on-air segment has its own deadline. */ });
+      }
       else if (REG_SEGS[nx.id] && !REG_SEGS[cur.id] && typeof REGMAP !== 'undefined' && $('regMapCard') && $('regMapCard').closest('.tv-park')) regSetup(nx.id);   // v3.153.0: the event's window and frames, as the segment will ask
     }, 1500);
   }
