@@ -11234,8 +11234,8 @@ var ROADLOOK = (function () {
      three-digit branches, then US routes. The shields are small enough to sit on the place itself, where the weather that
      matters most is, and to stack where two routes run side by side. So a spot is looked for off the place and off the other
      shields first, then off the other shields only. An interstate with neither is marked by the old rule (the clear spot
-     nearest the middle, of the 14 nearest), so none loses its marker to the tidying; a US route with neither goes unmarked,
-     as one whose tag had no room always has. */
+     nearest the middle, of the 14 nearest), then at any clear spot along it, so none loses its marker to the tidying or to a
+     frame full of town names (v3.162.4); a US route with neither goes unmarked, as one whose tag had no room always has. */
   function markers(cand, o) {
     var out = '', marked = [], pad = o.pad == null ? 56 : o.pad, rank = function (r) { return main(r.c, r.n) ? 0 : r.c === 'i' ? 1 : 2; };
     Object.keys(cand).filter(function (key) { return marks(cand[key].c, cand[key].n); }).sort(function (a, b) { return rank(cand[a]) - rank(cand[b]) || cand[b].pts.length - cand[a].pts.length; }).slice(0, o.max).forEach(function (key) {
@@ -11253,7 +11253,8 @@ var ROADLOOK = (function () {
         }
         return false;
       };
-      if (!put(true, true, 120) && !put(false, true, 120) && r.c === 'i') put(false, false, 14);
+      // v3.162.4: then anywhere along it that is clear (I-78 on Boston's map, I-41 on Minneapolis's had no marker at all)
+      if (!put(true, true, 120) && !put(false, true, 120) && r.c === 'i' && !put(false, false, 14)) put(false, false, pts.length);
     });
     return out;
   }
