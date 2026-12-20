@@ -71,6 +71,7 @@ case "$MODE" in
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
     step "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
+    step "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
     ;;
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
@@ -86,6 +87,7 @@ case "$MODE" in
     step "The app end to end (Boston)" node "$ROOT/tests/check_app.cjs" "$BASE" "Boston, MA"
     step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
     step "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
+    step "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
     ;;
   compare)
     REF="${2:-origin/main}"

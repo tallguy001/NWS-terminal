@@ -585,7 +585,7 @@ var TVM = (function () {
       warnNotes().concat([['Reading it', 'Bright green right beside bright red, tight together, is rotation. Broad areas of one colour are the wind itself.']]));
     if (!p) return false;
     var my = S.seq;
-    return p.then(function (card) { if (my === S.seq) return radarPlayback(card, r); });
+    return p.then(function (card) { if (my === S.seq) return mapPlayback('radar', card, r); });
   }
   function segXsec(st, r) {
     var la = +currentLat, lo = +currentLon, my = S.seq;
@@ -1254,7 +1254,7 @@ var TVM = (function () {
     clearTimeout(S.timer); if (!S.on) return;
     S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
     if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; }
-    S.loopPending = false;
+    S.loopPending = false; S.loopProgress = 0;
     var list = rundown(), my = ++S.seq, seg;
     var warns = S.alerts.filter(isWarn);
     var bul = !CFG.seg && step > 0 && S.cur !== BULLETIN && S.cur !== ALERT && (S.sinceB == null || S.sinceB >= 2) ? nextBulletin() : null;
@@ -1309,7 +1309,7 @@ var TVM = (function () {
         if (my !== S.seq) return;
         st.classList.remove('out'); r.classList.remove('out');
         if (ok === false) {   // nothing to show: on to the next (a single segment asked for says so and tries again in a minute)
-          if (list.length === 1) { layout('full'); st.innerHTML = '<div class="tv-msg">Nothing to show here for ' + esc(city()) + ' right now. Trying again in a minute.</div>'; }
+          if (list.length === 1) { park(null); layout('full'); st.innerHTML = '<div class="tv-msg">Nothing to show here for ' + esc(city()) + ' right now. Trying again in a minute.</div>'; }
           S.timer = setTimeout(function () { go(list.length > 1 ? 1 : 0); }, list.length > 1 ? 400 : 60000); return; }
         S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len);
         fitHead(); buildIn(st, r);
@@ -1324,12 +1324,14 @@ var TVM = (function () {
     }, soft ? 300 : 420);   // a wipe covers the frame at 420 ms
   }
   function scheduleAdvance() {
-    var my = S.seq, limit = S.at + S.dur + 15000;
+    var my = S.seq, due = S.at + S.dur;
     function advance() {
       if (my !== S.seq || S.paused) return;
-      // End on the newest scan after a full visible pass, even on a slow tablet.
-      // The deadline also releases a frozen renderer. Manual skips and alerts bypass it.
-      if (S.loopPending && Date.now() < limit) { S.timer = setTimeout(advance, 100); return; }
+      // End on the last frame. Extend the grace period only for genuine progress,
+      // so a slow renderer can finish and a frozen one cannot hold the channel.
+      if (S.loopPending && (document.hidden || Date.now() < Math.max(due, S.loopProgress) + 15000)) {
+        S.timer = setTimeout(advance, document.hidden ? 1000 : 100); return;
+      }
       go(1);
     }
     S.timer = setTimeout(advance, S.dur);
@@ -1367,44 +1369,71 @@ var TVM = (function () {
   }
 
   /* ---- Radar: the app's own radar card, looping ---- */
-  function startRadarLoop(card) {
-    var s = HRMAP._state('radar'), play = q('[data-play]', card);
+  // Both map players update the DOM after drawing each frame. Count consecutive
+  // frames on the visible stage, never a pass that started off screen.
+  function watchLoop(target, read, stop) {
+    var my = S.seq, last = -1, best = -1, series;
+    function reset() { last = best = -1; S.loopPending = true; S.loopProgress = Date.now(); }
+    function frame() {
+      if (my !== S.seq || document.hidden) return;
+      var f = read();
+      if (!f || f.series !== series) { last = -1; series = f && f.series; }
+      if (!f) { S.loopPending = true; return; }
+      if (f.index === 0 && last === f.count - 1) best = -1;   // another pass started before the slot ended
+      if (f.index === 0 || f.index === last + 1) last = f.index;
+      else if (f.index !== last) last = -1;
+      if (last > best) { best = last; S.loopProgress = Date.now(); }
+      S.loopPending = last !== f.count - 1;
+    }
+    var observer = new MutationObserver(frame);
+    observer.observe(target, {childList: true});
+    document.addEventListener('visibilitychange', reset);
+    S.loopWatch = { disconnect: function () {
+      observer.disconnect(); document.removeEventListener('visibilitychange', reset);
+      // go() may leave this picture on screen while the next segment prepares.
+      stop();
+    } };
+    reset(); frame();
+  }
+
+  function startMapLoop(kind, card) {
+    var s = HRMAP._state(kind), play = q('[data-play]', card);
     if (play && !s.timer && !s.loading && drawn(card)) play.click();
   }
 
   // HRMAP draws the newest still first. Play then loads a separate set of smaller
   // frames. Only runLoop installs the frame timer and advances the map timestamp.
-  function radarPlayback(card, r) {
-    var my = S.seq, map = HRMAP._state('radar'), t = q('.hr-time', card);
+  function mapPlayback(kind, card, r) {
+    var my = S.seq, map = HRMAP._state(kind), t = q('.hr-time', card);
     var note = document.createElement('p'); note.className = 'tv-stamp'; r.appendChild(note);
     stage().classList.remove('out'); r.classList.remove('out'); fitHead();
-    startRadarLoop(card);
+    startMapLoop(kind, card);
     return waitFor(function () {
       if (my !== S.seq || map.timer) return true;
       note.textContent = t.textContent + ' · ' + (map.prog || 'Loading loop…');
       return !map.loading;
     }, 30000).catch(function () { /* Keep the still if a download stalls. */ }).then(function () {
       if (my !== S.seq) return;
+      // A failed GOES download leaves an empty frame in the player. Use the
+      // newest still instead of counting the empty frame as a satellite image.
+      if (kind === 'satellite' && map.timer && card.querySelectorAll('.hr-frame .hr-sat').length < map.frames.length) {
+        var slider = q('.hr-slider', card);
+        slider.value = slider.max; slider.dispatchEvent(new Event('input'));
+      }
       if (!map.timer) {
-        if (map.loading) HRMAP.leave('radar');
-        q('#tvEl .tv-sub').textContent = (map.base === 'vel' ? 'Velocity' : 'Reflectivity') + ' · Latest scan only';
+        if (map.loading) HRMAP.leave(kind);
+        q('#tvEl .tv-sub').textContent = kind === 'satellite' ? 'GOES-19 GeoColor · Latest image only'
+          : (map.base === 'vel' ? 'Velocity' : 'Reflectivity') + ' · Latest scan only';
         note.textContent = t.textContent;
+        if (kind === 'satellite') return waitFor(function () {
+          return my !== S.seq || (drawn(card, true) && q('.hr-layers .hr-sat', card));
+        }, 10000).then(function () {}, function () { return false; });
         return;
       }
-      // A warmed loop may already be halfway through. Count only an oldest-to-newest
-      // pass on stage. HRMAP.label updates the timestamp on each frame, even on zoom.
-      S.loopPending = true;
-      var first = false, frames;
-      function frame() {
-        if (my !== S.seq) return;
+      watchLoop(t, function () {
         note.textContent = 'Frame ' + t.textContent;
-        if (frames !== map.frames || document.hidden) { frames = map.frames; first = false; }
-        if (map.timer && !document.hidden && map.idx === 0) first = true;
-        S.loopPending = !first || map.idx !== frames.length - 1;
-      }
-      S.loopWatch = new MutationObserver(frame);
-      S.loopWatch.observe(t, {childList: true});
-      frame();
+        if (map.timer) return { series: map.frames, index: map.idx, count: map.frames.length };
+      }, function () { HRMAP.leave(kind); });
     });
   }
 
@@ -1419,10 +1448,10 @@ var TVM = (function () {
     }
     return waitFor(function () { return my !== S.seq || drawn(card, true); }, 20000).then(function () {
       if (my !== S.seq) return;
-      if (warning) { startRadarLoop(card); return; }   // Never delay or retitle a warning.
+      if (warning) { startMapLoop('radar', card); return; }   // Never delay or retitle a warning.
       var map = HRMAP._state('radar');
       head('Radar', (map.pro ? 'Radar Pro · ' : '') + 'Reflectivity · ' + map.frames.length + ' scans');
-      return radarPlayback(card, r);
+      return mapPlayback('radar', card, r);
     }, function () {
       // A pinned radar retries. Keep its card when the retry message replaces the stage.
       if (my === S.seq && !warning) q('#tvEl .tv-park').appendChild(card);
@@ -1440,12 +1469,11 @@ var TVM = (function () {
     if (!warmed('satellite', 'hrMap-satellite')) { HRMAP.pick('satellite', satWant()); HRMAP.show('satellite'); }
     railNotes(r, [['Next 6 hours', next6()]]);
     var night = skyFor().night, my = S.seq;
-    return waitFor(function () { return drawn(card); }, 25000).then(function () {
+    head('Satellite', 'Loading the latest GOES-19 image…'); r.classList.remove('out'); fitHead();
+    return waitFor(function () { return my !== S.seq || (drawn(card, true) && q('.hr-layers .hr-sat', card)); }, 25000).then(function () {
       if (my !== S.seq) return;
-      var b = q('[data-play]', card); if (b && !/pause|stop|loading/i.test(b.textContent)) b.click();
       head('Satellite', night ? 'GOES-19 GeoColor: clouds by infrared over the lights of the towns' : 'GOES-19 GeoColor: the clouds as they look from space'); lead(satLine());
-      var t = q('.hr-time', card); r.insertAdjacentHTML('beforeend', stamp(''));
-      var iv = setInterval(function () { if (my !== S.seq) { clearInterval(iv); return; } var s2 = q('#tvEl .tv-rail .tv-stamp'); if (s2 && t && t.textContent) s2.textContent = 'Frame ' + t.textContent; }, 500);
+      return mapPlayback('satellite', card, r);
     }, function () { return my === S.seq ? false : undefined; });
   }
 
@@ -1468,7 +1496,7 @@ var TVM = (function () {
     if (id !== 'future') { REGMAP.ensure(); return Promise.resolve(null); }
     var my = S.seq;
     var fp0 = S.fut && Date.now() - S.fut.at < 5 * MIN ? Promise.resolve(S.fut.pl) : futurePlan(e);   // v3.158.0: the plan made while the segment before was on air
-    return fp0.then(function (pl) { if (my !== S.seq && S.cur && S.cur.id === 'future') return pl; if (pl) REGMAP.tvFr(pl); REGMAP.ensure(); return pl; });
+    return fp0.then(function (pl) { if (my !== S.seq) return pl; if (pl) REGMAP.tvFr(pl); REGMAP.ensure(); return pl; });
   }
   /* v3.158.0: Future radar is a loop or it is not on: the plan is made and every frame fetched while the segment before is on air;
      with no plan (no GribStream, no run reaching ahead) or frames that did not come, the show goes on to the next segment. */
@@ -1478,8 +1506,7 @@ var TVM = (function () {
       if (!pl || pl.i1 - pl.i0 < 3) return false;
       S.fut = { pl: pl, at: Date.now() };
       if (!REGMAP.tvFrLoadAll) return true;
-      REGMAP.tvFr(pl);
-      return REGMAP.tvFrLoadAll(pl).then(function (r) { return r !== false; });   // 'nolayout': the loop fetches as it plays
+      return REGMAP.tvFrLoadAll(pl).then(function (r) { return r !== false; });   // Recheck after layout before starting playback.
     });
   }
   function futurePlan(e) {
@@ -1496,6 +1523,27 @@ var TVM = (function () {
       best.full = p.t0 + i1 * p.step >= B - p.step;
       return { src: p.src, i0: i0, i1: i1, stride: 1, full: best.full, wet: wet, short: p.short, label: p.label, a: p.t0 + i0 * p.step, b: p.t0 + i1 * p.step, evB: wet ? e.b : null };
     });
+  }
+  function forecastPlayback(pl, r) {
+    var my = S.seq, target = $('regMapStage'), count = Math.floor((pl.i1 - pl.i0) / pl.stride) + 1;
+    var note = document.createElement('p'); note.className = 'tv-stamp'; r.appendChild(note);
+    note.textContent = 'Preparing ' + count + ' forecast frames…';
+    stage().classList.remove('out'); r.classList.remove('out'); fitHead();
+    // The early fetch can return 'nolayout' on the first visit. With a map now drawn,
+    // fetch any outstanding blocks of twelve before starting either clock.
+    var ready = REGMAP.tvFrLoadAll(pl);
+    return Promise.race([ready, wait(30000).then(function () { return false; })]).then(function (ok) {
+      if (my !== S.seq) return;
+      if (ok !== true || !REGMAP._view() || !REGMAP._view().field) return false;
+      watchLoop(target, function () {
+        var st = REGMAP._st, view = REGMAP._view();
+        if (st.layer !== 'fradar' || !view || !view.field || target.classList.contains('is-loading') || !q('svg.regmap-svg', target)) return;
+        var index = (st.fb * 12 + st.ff - pl.i0) / pl.stride;
+        note.textContent = 'Forecast frame ' + (index + 1) + ' of ' + count;
+        return { series: pl, index: index, count: count };
+      }, function () { REGMAP.tvFrPlay(false); });
+      REGMAP.tvFrPlay(true);
+    }, function () { return false; });
   }
   function segReg(layer, id) {
     if (typeof REGMAP === 'undefined' || !$('regMapCard')) return false;
@@ -1527,7 +1575,7 @@ var TVM = (function () {
     }, 25000).then(function (res) {
       if (my !== S.seq) return;
       if (res === 'fail') { console.warn('[TV] ' + layer + ' map: ' + q('#regMapStage .state-load').textContent.trim()); return false; }
-      if (layer === 'fradar') REGMAP.tvFrPlay(true);
+      if (layer === 'fradar') return forecastPlayback(pl, r);
       var sv = q('#regMapStage svg.regmap-svg'), lab = sv && sv.getAttribute('aria-label');
       var sub = q('#regMapStage .regmap-title-sub') || null;
       var stamps = sv ? Array.prototype.map.call(sv.querySelectorAll('text'), function (t) { return t.textContent; }).filter(function (t) { return /^(Observed|Valid|Issued|Forecast|From|Stations)\s.*\d/.test(t); }) : [];
@@ -1699,7 +1747,7 @@ var TVM = (function () {
     var w = S.warm, c = $(cardId || 'hrMap-radar'); S.warm = null;
     if (!w || w.id !== id || !c || Date.now() - w.at >= 3 * MIN) return false;
     // An in-flight still is useful too. Calling show again would cancel the work.
-    if (w.loop) return w.pro === radarWant(id).pro && w.city === city();
+    if (w.loop) return w.city === city() && (id === 'satellite' || w.pro === radarWant(id).pro);
     return !!drawn(c);
   }
   function prewarm(list) {
@@ -1709,14 +1757,13 @@ var TVM = (function () {
     setTimeout(function () {
       if (my !== S.seq) return;
       var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'hrMap-satellite', 'regMapCard'].forEach(function (id) { var e = $(id); if (e && pk && !e.closest('#tvEl')) pk.appendChild(e); });   // a card still in the app's own page, the first time round
-      if (nx.id === 'satellite' && typeof HRMAP !== 'undefined' && $('hrMap-satellite') && $('hrMap-satellite').closest('.tv-park')) { HRMAP.pick('satellite', satWant()); HRMAP.show('satellite'); S.warm = { id: 'satellite', at: Date.now() }; return; }
-      var card = $('hrMap-radar');
-      if (RADAR_SEGS[nx.id] && !RADAR_SEGS[cur.id] && typeof HRMAP !== 'undefined' && card && card.closest('.tv-park')) {
-        var want = radarWant(nx.id);
-        HRMAP.pick('radar', want); HRMAP.show('radar');
+      var sat = nx.id === 'satellite', kind = sat ? 'satellite' : 'radar', card = $('hrMap-' + kind);
+      if ((sat || (RADAR_SEGS[nx.id] && !RADAR_SEGS[cur.id])) && typeof HRMAP !== 'undefined' && card && card.closest('.tv-park')) {
+        var want = sat ? satWant() : radarWant(nx.id);
+        HRMAP.pick(kind, want); HRMAP.show(kind);
         var w = S.warm = { id: nx.id, at: Date.now(), loop: nx.id !== 'xsec', pro: want.pro, city: city() };
-        if (w.loop) waitFor(function () { return my !== S.seq || drawn(card); }, 20000).then(function () {
-          if (my === S.seq && S.warm === w && card.closest('.tv-park')) startRadarLoop(card);
+        if (w.loop) waitFor(function () { return my !== S.seq || drawn(card); }, sat ? 25000 : 20000).then(function () {
+          if (my === S.seq && S.warm === w && card.closest('.tv-park')) startMapLoop(kind, card);
         }, function () { /* The on-air segment has its own deadline. */ });
       }
       else if (REG_SEGS[nx.id] && !REG_SEGS[cur.id] && typeof REGMAP !== 'undefined' && $('regMapCard') && $('regMapCard').closest('.tv-park')) regSetup(nx.id);   // v3.153.0: the event's window and frames, as the segment will ask
