@@ -7422,7 +7422,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.1';
+var APP_VERSION = '3.162.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -25828,10 +25828,22 @@ var ZONEMAP = (function () {
     var d = ''; z.rings.forEach(function (r) { d += ringW(r, proj, fine ? 0.012 : 0.35, fine ? 3 : 1); });
     return (c[key] = d);
   }
-  function wbox(z, Wd) {   // a zone's box on a map
-    var key = Wd.id, c = z._wb || (z._wb = {}); if (c[key]) return c[key];
+  /* v3.162.2: north up. The lower 48 are one Albers map, whose meridians lean away from its middle (96 W): Maryland's northern line
+     rises 12 degrees to the right, Washington's falls 9. A state or a zone is shown turned so that its own north is straight up
+     (the turn found from its own meridian); the country is not turned. The map is turned as a whole (one SVG group), so the flight
+     between levels turns it smoothly, and the names, drawn in screen pixels, stay level. rot is in degrees, clockwise. */
+  function rotP(x, y, a) { var t = a * D2R, c = Math.cos(t), sn = Math.sin(t); return [x * c - y * sn, x * sn + y * c]; }
+  function unrot(x, y) { return rotP(x, y, -(S.rot || 0)); }
+  function northRot(lo, la) { var a = CONUS.proj(lo, la), b = CONUS.proj(lo, la + 0.25); return -Math.atan2(b[0] - a[0], -(b[1] - a[1])) / D2R; }
+  function targetRot() {
+    if (!S.W || S.W.id !== 'conus' || S.view === 'us') return 0;
+    var z = S.view === 'zone' && S.zone ? zoneObj(S.zone) : null; if (z) return northRot(z.c[0], z.c[1]);
+    var D = S.filesD && S.filesD[S.st]; return D ? northRot((D.b[0] + D.b[2]) / 2, (D.b[1] + D.b[3]) / 2) : 0;
+  }
+  function wbox(z, Wd, rot) {   // a zone's box on a map, turned by rot
+    rot = rot || 0; var key = Wd.id + ':' + rot.toFixed(2), c = z._wb || (z._wb = {}); if (c[key]) return c[key];
     var proj = projIn(Wd, z.st), b = [1e9, 1e9, -1e9, -1e9]; if (!proj) return null;
-    z.rings.forEach(function (r) { for (var i = 0; i < r.length; i += Math.max(1, r.length >> 6)) { var q = proj(r[i][0], r[i][1]); if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; } });
+    z.rings.forEach(function (r) { for (var i = 0; i < r.length; i += Math.max(1, r.length >> 6)) { var q = proj(r[i][0], r[i][1]); if (rot) q = rotP(q[0], q[1], rot); if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; } });
     return (c[key] = b);
   }
   function unite(boxes) { var b = [1e9, 1e9, -1e9, -1e9]; boxes.forEach(function (q) { if (!q) return; if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[2] > b[2]) b[2] = q[2]; if (q[3] > b[3]) b[3] = q[3]; }); return b[0] < 1e9 ? b : null; }
@@ -25842,14 +25854,14 @@ var ZONEMAP = (function () {
     if (h / w > k) w = h / k; else h = w * k;
     return [cx - w / 2, cy - h / 2, w, h];
   }
-  function targetVB() {
-    var Wd = S.W; if (!Wd) return null;
+  function targetVB(rot) {   // the view box for the level, in the map as turned by rot
+    var Wd = S.W; if (!Wd) return null; rot = rot || 0;
     if (S.view === 'us') { var U = US_BOX, k = aspect(), w = U[2], h = U[3]; if (h / w > k) w = h / k; else h = w * k; return [U[0] + U[2] / 2 - w / 2, U[1] + U[3] / 2 - h / 2, w, h]; }
     if (S.view === 'state') {
       var D = S.filesD && S.filesD[S.st], zs = D ? D.zones : (S.lite ? S.lite.zones.filter(function (z) { return z.st === S.st; }) : []);
-      var b = unite(zs.map(function (z) { return wbox(z, Wd); })); return b ? fit(b, 0.06) : null;
+      var b = unite(zs.map(function (z) { return wbox(z, Wd, rot); })); return b ? fit(b, 0.06) : null;
     }
-    var z = zoneObj(S.zone); if (!z) return null; var zb = wbox(z, Wd); if (!zb) return null;
+    var z = zoneObj(S.zone); if (!z) return null; var zb = wbox(z, Wd, rot); if (!zb) return null;
     var vb = fit(zb, 0.33), minW = Wd.id === 'conus' ? 26 : 30;   // never closer than about 120 km across
     if (vb[2] < minW) { var c = [vb[0] + vb[2] / 2, vb[1] + vb[3] / 2], k2 = aspect(); vb = [c[0] - minW / 2, c[1] - minW * k2 / 2, minW, minW * k2]; }
     return vb;
@@ -25917,7 +25929,12 @@ var ZONEMAP = (function () {
     var gs = g('hm-sel'); if (!gs) return; var z = S.zone ? zoneObj(S.zone) : null, d = z && S.W ? zoneW(z, S.W, !!(S.filesD && S.filesD[z.st])) : '';
     gs.innerHTML = d ? '<path d="' + d + '" style="fill:none;vector-effect:non-scaling-stroke;stroke:rgba(7,11,20,0.85);stroke-width:5;stroke-linejoin:round"></path><path d="' + d + '" style="fill:none;vector-effect:non-scaling-stroke;stroke:#F8FAFC;stroke-width:2.4;stroke-linejoin:round"></path>' : '';
   }
-  function setVB(vb) { S.vb = vb; var sv = root() && root().querySelector('.hm-world'); if (sv) sv.setAttribute('viewBox', vb.map(function (x) { return x.toFixed(3); }).join(' ')); }
+  function setVB(vb, rot) {
+    S.vb = vb; if (rot != null) S.rot = rot; var sv = root() && root().querySelector('.hm-world'); if (!sv) return;
+    sv.setAttribute('viewBox', vb.map(function (x) { return x.toFixed(3); }).join(' '));
+    var gr = sv.querySelector('.hm-rot'); if (gr) gr.setAttribute('transform', S.rot ? 'rotate(' + S.rot.toFixed(3) + ')' : '');
+  }
+  function corners() { var vb = S.vb; return [[vb[0], vb[1]], [vb[0] + vb[2], vb[1]], [vb[0], vb[1] + vb[3]], [vb[0] + vb[2], vb[1] + vb[3]], [vb[0] + vb[2] / 2, vb[1]], [vb[0] + vb[2] / 2, vb[1] + vb[3]]].map(function (p) { return unrot(p[0], p[1]); }); }   // the view's corners, unturned
 
   /* ---------- the states' two letters on the country's map (v3.162.1) ----------
      Each state's label goes at the point of the state farthest from its own edges (the "pole of inaccessibility", found on the
@@ -26057,11 +26074,11 @@ var ZONEMAP = (function () {
   }
 
   /* ---------- the names, highways and towns: drawn in screen pixels once the map is still ---------- */
-  function toScreen() { var s = stage(), vb = S.vb, k = s.clientWidth / vb[2]; return function (lo, la, proj) { var q = (proj || S.W.proj)(lo, la); return [(q[0] - vb[0]) * k, (q[1] - vb[1]) * k]; }; }
+  function toScreen() { var s = stage(), vb = S.vb, k = s.clientWidth / vb[2], a = S.rot || 0; return function (lo, la, proj) { var q = (proj || S.W.proj)(lo, la); if (a) q = rotP(q[0], q[1], a); return [(q[0] - vb[0]) * k, (q[1] - vb[1]) * k]; }; }
   function overlay() {
     var s = stage(), ov = root() && root().querySelector('.hm-over'); if (!s || !ov || !S.vb || !S.W) return;
     var Wp = s.clientWidth, Hp = s.clientHeight, sp = toScreen(), boxes = [], out = [], N = ';pointer-events:none', T = 'Public Sans, system-ui, sans-serif';
-    var box = (function () { var vb = S.vb, pts = [[vb[0], vb[1]], [vb[0] + vb[2], vb[1]], [vb[0], vb[1] + vb[3]], [vb[0] + vb[2], vb[1] + vb[3]], [vb[0] + vb[2] / 2, vb[1]], [vb[0] + vb[2] / 2, vb[1] + vb[3]]]; var lo = [], la = []; pts.forEach(function (p) { var q = S.W.id === 'conus' ? A().invAlbers(p[0] * MPU, -p[1] * MPU) : S.W.inv(p[0], p[1]); lo.push(q[0]); la.push(q[1]); }); return [Math.min.apply(0, lo) - 0.3, Math.min.apply(0, la) - 0.3, Math.max.apply(0, lo) + 0.3, Math.max.apply(0, la) + 0.3]; })();
+    var box = (function () { var pts = corners(); var lo = [], la = []; pts.forEach(function (p) { var q = S.W.id === 'conus' ? A().invAlbers(p[0] * MPU, -p[1] * MPU) : S.W.inv(p[0], p[1]); lo.push(q[0]); la.push(q[1]); }); return [Math.min.apply(0, lo) - 0.3, Math.min.apply(0, la) - 0.3, Math.max.apply(0, lo) + 0.3, Math.max.apply(0, la) + 0.3]; })();
     var inV = function (q, m) { m = m || 0; return q[0] > m && q[0] < Wp - m && q[1] > m && q[1] < Hp - m; };
     var label = function (q, text, fs, wt, fill, anchor, dot) {
       var tw = text.length * fs * 0.56, side = anchor === 'middle' ? 0 : (q[0] + 6 + tw > Wp - 6 ? -1 : 1);
@@ -26101,7 +26118,7 @@ var ZONEMAP = (function () {
       S.datas.forEach(function (D) { D.zones.forEach(function (z) { var q = sp(z.c[0], z.c[1]); if (inV(q, 8)) zl.push([z, q]); }); });
       zl.sort(function (a, b) { return (b[0].id === S.zone) - (a[0].id === S.zone) || (b[0].st === S.st) - (a[0].st === S.st); });
       zl.forEach(function (e) {
-        var z = e[0], q = e[1], nm = (z.s || z.n).replace(/ County$/i, '').toUpperCase(), pick = z.id === S.zone, zb = wbox(z, S.W), zw = zb ? (zb[2] - zb[0]) * Wp / S.vb[2] : 0;
+        var z = e[0], q = e[1], nm = (z.s || z.n).replace(/ County$/i, '').toUpperCase(), pick = z.id === S.zone, zb = wbox(z, S.W, S.rot), zw = zb ? (zb[2] - zb[0]) * Wp / S.vb[2] : 0;
         var fs = pick ? 11.5 : 9.6, tw = nm.length * fs * 0.66; if (!pick && zw < tw * 0.75) { fs = 8.2; tw = nm.length * fs * 0.66; } if (!pick && zw < tw * 0.62) return;
         label(q, nm, fs, pick ? 800 : 700, pick ? '#FFFFFF' : z.st === S.st || S.view === 'zone' ? 'rgba(226,234,245,0.8)' : 'rgba(200,212,228,0.5)', 'middle');
       });
@@ -26115,7 +26132,7 @@ var ZONEMAP = (function () {
   function radar() {
     var im = g('hm-radar'), on = S.radar[S.view] && radarFits(), mine = ++S.rseq; if (!im) return Promise.resolve(null);
     if (!on) { im.setAttribute('visibility', 'hidden'); S.rt = null; return Promise.resolve(null); }
-    var vb = S.vb.slice(), pad = 0.04, x0 = vb[0] - vb[2] * pad, y0 = vb[1] - vb[3] * pad, w = vb[2] * (1 + 2 * pad), h = vb[3] * (1 + 2 * pad), s = stage();
+    var ub = unite(corners().map(function (p) { return [p[0], p[1], p[0], p[1]]; })), bw = ub[2] - ub[0], bh = ub[3] - ub[1], pad = 0.04, x0 = ub[0] - bw * pad, y0 = ub[1] - bh * pad, w = bw * (1 + 2 * pad), h = bh * (1 + 2 * pad), s = stage();   // the unturned box around the view
     return NATRAD.times().then(function (v) {
       var t = v[v.length - 1], wpx = Math.min(1800, Math.max(600, R((s.clientWidth || 900) * (1 + 2 * pad) * Math.min(2, window.devicePixelRatio || 1)))), hpx = R(wpx * h / w);
       var bb = [x0 * MPU, -(y0 + h) * MPU, (x0 + w) * MPU, -y0 * MPU].map(function (x) { return R(x); }).join(',');
@@ -26301,14 +26318,16 @@ var ZONEMAP = (function () {
 
   /* ---------- moving between levels ---------- */
   var EASE = function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
-  function fly(to, done) {
-    var from = S.vb, mine = ++S.anim, r = root(); if (!from || !to || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { setVB(to); done(); return; }
+  function fly(to, toRot, done) {   // the middle moves and the map turns in unturned map units, so the path is the same whatever the turn
+    var from = S.vb, a0 = S.rot || 0, mine = ++S.anim, r = root(); if (!from || !to || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { setVB(to, toRot); done(); return; }
     if (r) r.classList.add('is-moving');
-    var t0 = performance.now(), dur = Math.max(380, Math.min(900, 320 + 130 * Math.abs(Math.log(to[2] / from[2])))), cx0 = from[0] + from[2] / 2, cy0 = from[1] + from[3] / 2, cx1 = to[0] + to[2] / 2, cy1 = to[1] + to[3] / 2;
+    var t0 = performance.now(), dur = Math.max(380, Math.min(900, 320 + 130 * Math.abs(Math.log(to[2] / from[2])))),
+        c0 = rotP(from[0] + from[2] / 2, from[1] + from[3] / 2, -a0), c1 = rotP(to[0] + to[2] / 2, to[1] + to[3] / 2, -toRot);
     var step = function (now) {
-      if (mine !== S.anim) return; var t = Math.min(1, (now - t0) / dur), e = EASE(t), w = from[2] * Math.pow(to[2] / from[2], e), h = w * (to[3] / to[2]), cx = cx0 + (cx1 - cx0) * e, cy = cy0 + (cy1 - cy0) * e;
-      setVB([cx - w / 2, cy - h / 2, w, h]);
-      if (t < 1) requestAnimationFrame(step); else { setVB(to); if (r) r.classList.remove('is-moving'); done(); }
+      if (mine !== S.anim) return; var t = Math.min(1, (now - t0) / dur), e = EASE(t), w = from[2] * Math.pow(to[2] / from[2], e), h = w * (to[3] / to[2]), a = a0 + (toRot - a0) * e,
+          c = rotP(c0[0] + (c1[0] - c0[0]) * e, c0[1] + (c1[1] - c0[1]) * e, a);
+      setVB([c[0] - w / 2, c[1] - h / 2, w, h], a);
+      if (t < 1) requestAnimationFrame(step); else { setVB(to, toRot); if (r) r.classList.remove('is-moving'); done(); }
     };
     requestAnimationFrame(step);
   }
@@ -26317,6 +26336,7 @@ var ZONEMAP = (function () {
     how = how || {}; st = String(st || '').toUpperCase(); zone = isZone(zone) ? zone : '';
     if (view !== 'us' && !NAME[st]) return;
     if (how.push && typeof BACK !== 'undefined') BACK.leaving();
+    if (typeof MAPPOP !== 'undefined' && stage()) MAPPOP.close(stage());   // a spot's pop-up belongs to the view it was opened on
     var mine = ++S.seq, prevWorld = S.W ? S.W.id : '';
     S.view = view; S.st = view === 'us' ? '' : st; S.zone = view === 'us' ? '' : zone; S.hl = ''; S.fcAll = '';
     var r = root(); if (r) r.setAttribute('data-view', view);
@@ -26331,20 +26351,20 @@ var ZONEMAP = (function () {
       S.datas = sts.map(function (k) { return S.filesD[k]; }).filter(Boolean);
       var Wd = view === 'us' || !OUT[st] ? CONUS : S.filesD[st] ? localWorld(st, S.filesD[st].b) : CONUS, sameWorld = prevWorld === Wd.id;
       S.W = Wd; base(); fills();
-      var to = targetVB(); if (!to) { fail(new Error('nothing to draw for ' + (zone || st))); return; }
+      var toRot = targetRot(), to = targetVB(toRot); if (!to) { fail(new Error('nothing to draw for ' + (zone || st))); return; }
       var finish = function () {
         if (mine !== S.seq) return; overlay(); radar().then(function () { if (mine === S.seq) status(); }); rail(); crumbs(); status();
         if (view === 'zone') moreStates(mine);
         if (view !== 'us' && S.filesD[st]) townsFor(S.filesD[st]).then(function () { if (mine === S.seq && S.on) rail(); });
       };
       var sw = root().querySelector('.hm-world'); if (sw) sw.classList.remove('is-loading');
-      if (how.fly && sameWorld && S.vb) fly(to, finish); else { setVB(to); finish(); }
+      if (how.fly && sameWorld && S.vb) fly(to, toRot, finish); else { setVB(to, toRot); finish(); }
     });
   }
   function loadState(st) { S.filesD = S.filesD || {}; return file(st).then(function (D) { S.filesD[st] = D; return D; }); }
   function moreStates(mine) {   // up close: the zones of every state the view reaches
     index().then(function (ix) {
-      if (mine !== S.seq || !ix) return; var vb = S.vb, sp = [[vb[0], vb[1]], [vb[0] + vb[2], vb[1] + vb[3]]].map(function (p) { return S.W.inv(p[0], p[1]); }), B = [Math.min(sp[0][0], sp[1][0]) - 0.3, Math.min(sp[0][1], sp[1][1]) - 0.3, Math.max(sp[0][0], sp[1][0]) + 0.3, Math.max(sp[0][1], sp[1][1]) + 0.3];
+      if (mine !== S.seq || !ix) return; var sp = corners().map(function (p) { return S.W.inv(p[0], p[1]); }), lo = sp.map(function (q) { return q[0]; }), la = sp.map(function (q) { return q[1]; }), B = [Math.min.apply(0, lo) - 0.3, Math.min.apply(0, la) - 0.3, Math.max.apply(0, lo) + 0.3, Math.max.apply(0, la) + 0.3];
       var more = Object.keys(ix).filter(function (k) { if (k === S.st || !ix[k].b) return false; var b = ix[k].b.slice(); if (b[2] - b[0] > 180) { b[0] = -190; b[2] = -129; } return overlaps(b, B) && (S.W.id !== 'conus' || !OUT[k]); });
       return Promise.all(more.map(function (k) { return loadState(k).catch(function () { return null; }); })).then(function (ds) {
         if (mine !== S.seq || !S.on) return; ds.forEach(function (d) { if (d && S.datas.indexOf(d) < 0) S.datas.push(d); }); fills(); overlay();
@@ -26365,8 +26385,8 @@ var ZONEMAP = (function () {
       '<div class="hm-tools"><label class="hm-pick"><span class="sr-only">Go to a state</span><select id="hmPick"><option value="">Go to a state\u2026</option>' + opts + '</select></label>' +
       '<button type="button" class="zm-chip" data-zm="radar" aria-pressed="false">Radar</button></div></div>' +
       '<div class="hm-split"><div class="hm-stage">' +
-      '<svg class="hm-world is-loading" xmlns="' + NS + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="hm-water" x="-5000" y="-5000" width="10000" height="10000"></rect><g class="hm-base"></g><g class="hm-fills"></g><g class="hm-lakes"></g>' +
-      '<image class="hm-radar" visibility="hidden" preserveAspectRatio="none" style="opacity:.7"></image><g class="hm-lines"></g><g class="hm-sel"></g></svg>' +
+      '<svg class="hm-world is-loading" xmlns="' + NS + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="hm-water" x="-5000" y="-5000" width="10000" height="10000"></rect><g class="hm-rot"><g class="hm-base"></g><g class="hm-fills"></g><g class="hm-lakes"></g>' +
+      '<image class="hm-radar" visibility="hidden" preserveAspectRatio="none" style="opacity:.7"></image><g class="hm-lines"></g><g class="hm-sel"></g></g></svg>' +
       '<svg class="hm-over" xmlns="' + NS + '" role="img" aria-label="Map of the forecast zones"></svg></div>' +
       '<aside class="hm-rail zm-rail" id="hmRail" aria-live="polite"></aside></div><p class="hm-status" id="hmStatus" role="status"></p>';
     bind(r);
@@ -26417,7 +26437,7 @@ var ZONEMAP = (function () {
   /* ---------- taps ---------- */
   function spot(e) {
     var s = stage(); if (!s || !S.vb) return null; var r = s.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; if (x < 0 || y < 0 || x > r.width || y > r.height) return null;
-    var k = S.vb[2] / r.width, wx = S.vb[0] + x * k, wy = S.vb[1] + y * k, ll = S.W.inv(wx, wy); return { x: x, y: y, lo: ll[0], la: ll[1], inset: ll.inset || '' };
+    var k = S.vb[2] / r.width, u = unrot(S.vb[0] + x * k, S.vb[1] + y * k), ll = S.W.inv(u[0], u[1]); return { x: x, y: y, lo: ll[0], la: ll[1], inset: ll.inset || '' };
   }
   function nearTown(lo, la) {
     var best = null, bd = 1e9, k = Math.cos(la * D2R), pl = S.places || [];
@@ -26465,7 +26485,7 @@ var ZONEMAP = (function () {
   function init() {
     // a "this state's zones" button anywhere else in the app (the US map's pop-ups)
     document.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-zm-state]') : null; if (!b || (root() && root().contains(b))) return; e.preventDefault(); open(b.getAttribute('data-zm-state')); });
-    var rz = null; window.addEventListener('resize', function () { if (!S.on) return; clearTimeout(rz); rz = setTimeout(function () { var to = targetVB(); if (to) { setVB(to); overlay(); radar().then(function () { if (S.on) status(); }); } }, 180); });
+    var rz = null; window.addEventListener('resize', function () { if (!S.on) return; clearTimeout(rz); rz = setTimeout(function () { var to = targetVB(S.rot); if (to) { setVB(to); overlay(); radar().then(function () { if (S.on) status(); }); } }, 180); });
     window.addEventListener('hashchange', function () { if (bootHash() && location.hash !== (S.view === 'zone' ? '#zone=' + S.zone : '#state=' + S.st + (S.zone ? '&zone=' + S.zone : ''))) fromHash(); });
     document.addEventListener('visibilitychange', function () { if (S.on && !document.hidden) tick(); });
   }

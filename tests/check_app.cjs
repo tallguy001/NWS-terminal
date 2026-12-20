@@ -783,6 +783,17 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else {
       const u = JSON.parse(up);
       if (u.n === 74 && u.hash === '#state=WI' && u.w < 300 && /Alerts in Wisconsin/.test(u.rail)) ok('A tap on a state flies to its zone map', '74 zones, ' + u.w + ' units across'); else fail('A tap on a state flies to its zone map', up.slice(0, 200));
+      /* v3.162.2: a state's map is turned so that its own north is straight up (the country's map leans its meridians away from
+         96 W, so Maryland's northern line rose 12 degrees to the right): a parallel through the state's middle is level on the
+         screen and its meridian upright, to a pixel and a half. Then Maryland, the state that showed it. */
+      const lev = async (st) => page.evaluate((st) => { const D = ZONEMAP._S.filesD[st], b = D.b, cx = (b[0] + b[2]) / 2, la = (b[1] + b[3]) / 2, f = ZONEMAP._t.screenOf;
+        const a = f(cx - 1.5, la), c = f(cx + 1.5, la), n = f(cx, la + 1), m = f(cx, la - 1); return { dy: +Math.abs(c[1] - a[1]).toFixed(2), dx: +Math.abs(n[0] - m[0]).toFixed(2), rot: +ZONEMAP._S.rot.toFixed(1) }; }, st);
+      const lw = await lev('WI');
+      await page.selectOption('#hmPick', 'MD'); await still(); await page.waitForFunction(() => ZONEMAP._S.view === 'state' && ZONEMAP._S.st === 'MD' && ZONEMAP._S.datas[0] && ZONEMAP._S.datas[0].st === 'MD', null, { timeout: 30000 }).catch(() => {}); await still();
+      const lm = await lev('MD');
+      if (lw.dy <= 1.5 && lw.dx <= 1.5 && lm.dy <= 1.5 && lm.dx <= 1.5 && Math.abs(lm.rot) > 8) ok('A state\'s map has its north straight up', 'Wisconsin turned ' + lw.rot + ' degrees, Maryland ' + lm.rot);
+      else fail('A state\'s map has its north straight up', JSON.stringify({ WI: lw, MD: lm }));
+      await page.goBack(); await page.waitForFunction(() => ZONEMAP._S.st === 'WI', null, { timeout: 20000 }).catch(() => {}); await still();
       const pt = await page.evaluate(() => ZONEMAP._t.screenOf(-88.50, 43.11));
       await page.mouse.click(pt[0], pt[1]);
       const card = await page.waitForFunction(() => { const r = document.querySelector('.zm-rail'); return ZONEMAP._S.zone && r && /Forecast zone/.test(r.textContent) ? location.hash + '|' + r.querySelector('h3').textContent : false; }, null, { timeout: 15000 }).then(h => h.jsonValue(), () => null);
