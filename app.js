@@ -11237,25 +11237,32 @@ var ROADLOOK = (function () {
      nearest the middle, of the 14 nearest), then at any clear spot along it, so none loses its marker to the tidying or to a
      frame full of town names (v3.162.4); a US route with neither goes unmarked, as one whose tag had no room always has. */
   function markers(cand, o) {
-    var out = '', marked = [], pad = o.pad == null ? 56 : o.pad, rank = function (r) { return main(r.c, r.n) ? 0 : r.c === 'i' ? 1 : 2; };
+    var out = '', marked = [], deferred = [], pad = o.pad == null ? 56 : o.pad, rank = function (r) { return main(r.c, r.n) ? 0 : r.c === 'i' ? 1 : 2; };
     Object.keys(cand).filter(function (key) { return marks(cand[key].c, cand[key].n); }).sort(function (a, b) { return rank(cand[a]) - rank(cand[b]) || cand[b].pts.length - cand[a].pts.length; }).slice(0, o.max).forEach(function (key) {
       var r = cand[key], pts = r.pts.sort(function (a, b) { return a[0] - b[0]; }), sw = shieldW(r.n);
-      var put = function (offPlace, apart, most) {
+      var put = function (offPlace, apart, most, retry) {
         for (var i = 0, tried = 0; i < pts.length && tried < most; i++) {
           var sx = pts[i][1], sy = pts[i][2];
           if (offPlace && o.place && Math.hypot(sx - o.place[0], sy - o.place[1]) < pad) continue;
           tried++;
-          var sb = [sx - sw / 2 - 4, sy - 10, sx + sw / 2 + 4, sy + 10]; if (o.hit(sb)) continue;
+          var sb = [sx - sw / 2 - 4, sy - 10, sx + sw / 2 + 4, sy + 10];
+          if (o.hit(sb) && !(retry && o.fitSplit(sb))) continue;
           if (apart && marked.some(function (m) { return Math.hypot(m[0] - sx, m[1] - sy) < 40; })) continue;
-          o.take(sb); marked.push([sx, sy]);
+          o.take(sb); marked.push([sx, sy, key]);
           out += r.c === 'i' ? shield(sx, sy, r.n) : usShield(sx, sy, r.n);
           return true;
         }
         return false;
       };
       // v3.162.4: then anywhere along it that is clear (I-78 on Boston's map, I-41 on Minneapolis's had no marker at all)
-      if (!put(true, true, 120) && !put(false, true, 120) && r.c === 'i' && !put(false, false, 14)) put(false, false, pts.length);
+      if (put(true, true, 120) || put(false, true, 120) || r.c !== 'i' || put(false, false, 14) || put(false, false, pts.length)) return;
+      // On a split interstate, try to name both branches. Keep every marker the normal pass placed.
+      if (o.fitSplit && /[EW]$/.test(r.n)) deferred.push(function () {
+        var mate = 'i' + r.n.slice(0, -1) + (/E$/.test(r.n) ? 'W' : 'E');
+        if (marked.some(function (m) { return m[2] === mate; })) put(false, false, pts.length, true);
+      });
     });
+    deferred.forEach(function (retry) { retry(); });
     return out;
   }
   return { lines: lines, far: far, minor: minor, shield: shield, usShield: usShield, shieldW: shieldW, marks: marks, main: main, markers: markers };
@@ -15648,7 +15655,11 @@ var OLMAP = (function () {
     var placed = [], hx = null, hy = null;
     if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; cityBoxes.push([hx - 10, hy - 11, hx + 120, hy + 11]); }
     // highways and cities from the shared overlay (the same data the radar and satellite maps use)
-    var hitB = function (bx) { for (var i = 0; i < cityBoxes.length; i++) { var q = cityBoxes[i]; if (bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1]) return true; } return false; };
+    var overlaps = function (a, b) { return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]; };
+    var hitB = function (bx, ignore) {
+      for (var i = 0; i < cityBoxes.length; i++) if (i !== ignore && overlaps(bx, cityBoxes[i])) return true;
+      return false;
+    };
     var cand = {}, inV = function (x, y, m) { return x > -m && x < W + m && y > -m && y < H + m; };
     if (ov && ov.roads) {
       var dI = '', dU = '';
@@ -15668,6 +15679,11 @@ var OLMAP = (function () {
       if (dU) o.push(ROADLOOK.minor(dU));
       if (dI) o.push(region ? ROADLOOK.lines(dI) : ROADLOOK.far(dI));
     }
+    var movable = [], labelPen;
+    function cityMark(c, x, y, side, fs, baseline) {
+      return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1;pointer-events:none"></circle><text x="' + (x + side * 6).toFixed(1) + '" y="' + (y + baseline).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
+             ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';text-anchor:' + (side > 0 ? 'start' : 'end') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(c[0]) + '</text>';
+    }
     var cityList = ov && ov.cities ? ov.cities : CITIES.map(function (c) { return [c[0], c[1], c[2], MAJOR[c[0]] ? 1000 : (region ? 100 : 0)]; });
     var narrow = small || (stage.clientWidth > 0 && stage.clientWidth < 520);   // on a phone the map is small, so fewer, larger places
     var minPop = region ? (narrow ? 90 : 40) : (narrow ? 600 : 350), shownC = 0, capC = region ? (narrow ? 26 : 48) : (narrow ? 20 : 42);
@@ -15678,11 +15694,34 @@ var OLMAP = (function () {
       if (hx != null && Math.abs(x - hx) < 8 && Math.abs(y - hy) < 8) continue;   // the loaded place gets its own marker
       var right = [x - 5, y - 10, x + w + 4, y + 10], leftB = [x - w - 4, y - 10, x + 5, y + 10], side = 0;   // label to the right of the dot, or to the left when that is taken
       if (x + w <= W - 6 && !hitB(right) && !MAPKEY.name(keyBox, c[0], x, y, w - 10, 1, fs)) side = 1; else if (x - w >= 8 && !hitB(leftB) && !MAPKEY.name(keyBox, c[0], x, y, w - 10, -1, fs)) side = -1; else continue;
+      if (region && !small && side < 0 && c[3] < 100) movable.push({ c: c, x: x, y: y, fs: fs, box: cityBoxes.length, slot: o.length });
       cityBoxes.push(side > 0 ? right : leftB); shownC++;
-      o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1;pointer-events:none"></circle><text x="' + (x + side * 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
-             ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';text-anchor:' + (side > 0 ? 'start' : 'end') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(c[0]) + '</text>');
+      o.push(cityMark(c, x, y, side, fs, 4));
     }
-    o.push(ROADLOOK.markers(cand, { max: small ? 12 : 16, hit: function (b) { return hitB(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));   // v3.92.1: shields in place of the "I-94" and "US 151" tags
+    // A wide outlook may have room above the other side of one small town's dot.
+    // Only move its text, and only after checking the new text, original dot and shield together.
+    function fitSplit(sb) {
+      if (MAPKEY.shield(keyBox, sb)) return false;
+      var m = movable.find(function (item) { return !item.moved && overlaps(sb, cityBoxes[item.box]); });
+      if (!m || hitB(sb, m.box)) return false;
+      var dot = [m.x - 4, m.y - 4, m.x + 4, m.y + 4];
+      if (overlaps(dot, sb)) return false;
+      if (!labelPen) labelPen = document.createElement('canvas').getContext('2d');
+      if (!labelPen) return false;
+      labelPen.font = '500 ' + m.fs + 'px ' + F;
+      var mt = labelPen.measureText(m.c[0]), tx = m.x + 6, ty = m.y - 4.5;
+      // Two units include the 1.5-unit halo and rounding to tenths in the SVG.
+      var b = [tx - mt.actualBoundingBoxLeft - 2, ty - mt.actualBoundingBoxAscent - 2,
+               tx + mt.actualBoundingBoxRight + 2, ty + mt.actualBoundingBoxDescent + 2];
+      if (!b.every(Number.isFinite) || b[1] < topY || b[2] > W - 6 || MAPKEY.under(keyBox, b[0], b[2], b[3])) return false;
+      if (overlaps(b, sb) || overlaps(b, dot) || hitB(b, m.box)) return false;
+      cityBoxes[m.box] = dot; cityBoxes.push(b); m.moved = true;
+      o[m.slot] = cityMark(m.c, m.x, m.y, 1, m.fs, -4.5);
+      return true;
+    }
+    o.push(ROADLOOK.markers(cand, { max: small ? 12 : 16, fitSplit: movable.length ? fitSplit : null,
+      hit: function (b) { return hitB(b) || MAPKEY.shield(keyBox, b); },
+      take: function (b) { cityBoxes.push(b); }, place: hx != null ? [hx, hy] : null }));
     cityBoxes.push([keyBox[0], keyBox[1] + 2, keyBox[2], H]);   // lake and sea names keep off the key too (their boxes carry about 2 of air below the ink)
     if (bm) o[lblAt] = BASEMAP.labels(bm, W, H, cityBoxes, F);
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];

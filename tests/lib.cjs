@@ -81,7 +81,7 @@ function inPage(width) {
       else if (img && img.naturalWidth) { var ib = img.getBoundingClientRect(); K = [(ib.left - box.left) / sc, (ib.top - box.top) / sc, (ib.right - box.left) / sc, (ib.bottom - box.top) / sc]; }
       var zb = stage.querySelector('.hr-zoom'), Z = null;   // the + and - buttons, in frame units
       if (zb) { var zr = zb.getBoundingClientRect(); Z = [(zr.left - box.left) / sc, (zr.top - box.top) / sc, (zr.right - box.left) / sc, (zr.bottom - box.top) / sc]; }
-      var out = { cut: [], frame: vb.width + 'x' + vb.height, stagePx: Math.round(box.width), underZoom: [], title: svg.getAttribute('aria-label') || '', key: K, keyIsImage: !key && !!K, keyItems: svg.querySelectorAll(':scope > rect[rx="1.5"]').length, under: [], dotsUnder: 0, tapShields: 0, names: [], interstates: [], usRoutes: [], keyXml: '' };
+      var out = { cut: [], frame: vb.width + 'x' + vb.height, stagePx: Math.round(box.width), underZoom: [], title: svg.getAttribute('aria-label') || '', key: K, keyIsImage: !key && !!K, keyItems: svg.querySelectorAll(':scope > rect[rx="1.5"]').length, under: [], dotsUnder: 0, tapShields: 0, markBoxes: [], names: [], interstates: [], usRoutes: [], keyXml: '' };
       for (i = 0; i < kids.length; i++) {
         var el = kids[i]; if (el === key) break;
         var t = el.tagName.toLowerCase(), first = t === 'g' ? el.querySelector('rect') : null, num = t === 'g' ? el.querySelector('text') : null, fill = first ? first.getAttribute('style') || '' : '';
@@ -90,6 +90,10 @@ function inPage(width) {
         else if (t === 'text' && +el.getAttribute('y') > 76) out.names.push(el.textContent);
         if (t !== 'text' && t !== 'circle' && !shield) continue;
         var bb = el.getBBox(), foot;
+        // Use the drawn SVG, including label halos and marker outlines, independently of placement.
+        var pad = (parseFloat(el.style.strokeWidth) || (shield ? 1 : 0)) / 2;
+        var id = shield ? 'shield ' + num.textContent : t === 'circle' ? 'dot' : el.textContent;
+        out.markBoxes.push({ id: id, l: bb.x - pad, t: bb.y - pad, r: bb.x + bb.width + pad, b: bb.y + bb.height + pad });
         if (Z && t !== 'circle' && bb.y > 76 && Math.min(bb.x + bb.width, Z[2]) - Math.max(bb.x, Z[0]) > 1 && Math.min(bb.y + bb.height, Z[3]) - Math.max(bb.y, Z[1]) > 1) out.underZoom.push(shield ? 'shield ' + num.textContent : el.textContent);
         if (!K) continue;
         if (t === 'text') { var fs = parseFloat((/(\d+(?:\.\d+)?)px/.exec(el.getAttribute('style') || '') || [0, 12])[1]); foot = +el.getAttribute('y') + (/[gjpqy]/.test(el.textContent) ? 0.24 * fs : 0); }

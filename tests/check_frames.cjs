@@ -52,6 +52,19 @@ function judge(f, r) {   // the problems with one drawn frame
     if (!r.key) bad.push('no colour key or note');
     if (f.view === 'us' && f.first && r.names.indexOf('Gulf of Mexico') < 0) bad.push('the Gulf of Mexico is not named');
     if (f.view === 'region' && r.names.length < 6) bad.push('only ' + r.names.length + ' names');
+    // Dallas on the wide outlook. An unrelated interstate cannot stand in for either branch.
+    if (f.view === 'region' && !narrow && f.place[0] === 'Dallas, TX') {
+      for (const n of ['35E', '35W']) if (!r.interstates.includes(n)) bad.push('missing I-' + n);
+      for (const city of ['Fort Worth', 'Midlothian', 'Waxahachie', 'Celina']) {
+        if (!r.names.includes(city)) bad.push('missing ' + city);
+      }
+      for (const a of r.markBoxes) {
+        if (a.id !== 'Midlothian' && a.id !== 'shield 35W') continue;
+        for (const b of r.markBoxes) {
+          if (a !== b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t) bad.push(a.id + ' overlaps ' + b.id);
+        }
+      }
+    }
   } else {
     if (f.sat && r.yellowBorders) bad.push('yellow state lines on satellite');
     if (f.base === 'radar' && !r.key) bad.push('the mosaic has no colour key');
