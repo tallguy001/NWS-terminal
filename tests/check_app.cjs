@@ -830,6 +830,27 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     }
   } catch (e) { fail('The zone maps', String(e.message || e).slice(0, 160)); }
 
+  /* v3.162.3: a state's map names its largest cities first, before its zones: Massachusetts showed Lowell, Cambridge and Worcester
+     but not Boston or Springfield (the seven largest were drawn after the zone names and lost every clash with them). The three
+     largest cities of Massachusetts, Wisconsin and Texas are named, on an iPad and on a phone, and no neighbourhood of a city
+     shown (Dorchester, in Boston) is named beside it. */
+  try {
+    const want = { MA: ['Boston', 'Worcester', 'Springfield'], WI: ['Milwaukee', 'Madison', 'Green Bay'], TX: ['Houston', 'San Antonio', 'Dallas'] }, bad = [], seen = [];
+    for (const [w, h] of [[1180, 900], [390, 844]]) {
+      await page.setViewportSize({ width: w, height: h });
+      for (const st of Object.keys(want)) {
+        await page.goto(base + '/#state=' + st, { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction((st) => typeof ZONEMAP !== 'undefined' && ZONEMAP._S.view === 'state' && ZONEMAP._S.st === st && ZONEMAP._S.datas[0] && !document.getElementById('hmMap').classList.contains('is-moving') && ZONEMAP._S.cityLabs, st, { timeout: 60000 });
+        const names = await page.evaluate(() => ZONEMAP._t.labs().cities.map((c) => c.name));
+        const miss = want[st].filter((n) => names.indexOf(n) < 0); if (miss.length) bad.push(w + ' px ' + st + ': no ' + miss.join(', ') + ' (named: ' + names.join(', ') + ')');
+        if (st === 'MA' && names.indexOf('Dorchester') >= 0) bad.push(w + ' px MA: Dorchester named beside Boston');
+        seen.push(st + ' ' + names.length);
+      }
+    }
+    await page.setViewportSize({ width: 1180, height: 900 });
+    if (bad.length) fail('A state\'s map names its largest cities', bad.join(' | ').slice(0, 300)); else ok('A state\'s map names its largest cities', 'cities named, iPad then phone: ' + seen.join(', '));
+  } catch (e) { fail('A state\'s map names its largest cities', String(e.message || e).slice(0, 160)); }
+
   /* v3.142.0. Terminal TV (#tv): it loads the place, steps through its segments on its own (fast mode: 5 seconds each) with the
      app's own radar and Weather maps on its stage, and a warning takes the screen. Broadcast mode leaves the camera tour out. */
   try {

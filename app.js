@@ -7422,7 +7422,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.2';
+var APP_VERSION = '3.162.3';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -26082,10 +26082,19 @@ var ZONEMAP = (function () {
     var inV = function (q, m) { m = m || 0; return q[0] > m && q[0] < Wp - m && q[1] > m && q[1] < Hp - m; };
     var label = function (q, text, fs, wt, fill, anchor, dot) {
       var tw = text.length * fs * 0.56, side = anchor === 'middle' ? 0 : (q[0] + 6 + tw > Wp - 6 ? -1 : 1);
-      var bx = side === 0 ? [q[0] - tw / 2 - 2, q[1] - fs * 0.75, q[0] + tw / 2 + 2, q[1] + fs * 0.5] : side > 0 ? [q[0] - 3, q[1] - fs * 0.75, q[0] + tw + 9, q[1] + fs * 0.45] : [q[0] - tw - 9, q[1] - fs * 0.75, q[0] + 3, q[1] + fs * 0.45];
-      if (clash(bx, boxes)) return false; boxes.push(bx);
+      // a name beside a dot tries the dot's other side, then above it and below it, before it gives up (v3.162.3); dy is where the
+      // name's middle sits from the dot (0 beside it)
+      var dy = 0, boxOf = function (sd, d) { return sd === 0 ? [q[0] - tw / 2 - 2, q[1] + d - fs * 0.75, q[0] + tw / 2 + 2, q[1] + d + fs * 0.5] : sd > 0 ? [q[0] - 3, q[1] - fs * 0.75, q[0] + tw + 9, q[1] + fs * 0.45] : [q[0] - tw - 9, q[1] - fs * 0.75, q[0] + 3, q[1] + fs * 0.45]; };
+      var bx = boxOf(side, 0);
+      if (clash(bx, boxes)) {
+        if (side === 0) return false;
+        var tries = [[-side, 0], [0, -(fs * 0.9 + 3)], [0, fs * 1.05 + 3]], hit = null;
+        for (var ti = 0; ti < tries.length && !hit; ti++) { var b2 = boxOf(tries[ti][0], tries[ti][1]); if (b2[0] >= 2 && b2[2] <= Wp - 2 && b2[1] >= 2 && b2[3] <= Hp - 2 && !clash(b2, boxes)) hit = [tries[ti], b2]; }
+        if (!hit) return false; side = hit[0][0]; dy = hit[0][1]; bx = hit[1];
+      }
+      boxes.push(bx);
       out.push((dot ? '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="' + dot + '" style="fill:#F1F5F9;stroke:rgba(7,11,20,0.9);stroke-width:1' + N + '"></circle>' : '') +
-        '<text x="' + (q[0] + (side === 0 ? 0 : side * (dot ? 6 : 0))).toFixed(1) + '" y="' + (q[1] + (side === 0 ? fs * 0.35 : fs * 0.34)).toFixed(1) + '" style="font:' + wt + ' ' + fs + 'px ' + T + ';fill:' + fill + ';text-anchor:' + (side === 0 ? 'middle' : side > 0 ? 'start' : 'end') + ';' + HALO + ';stroke-width:3' + (anchor === 'caps' ? ';letter-spacing:0.06em' : '') + N + '">' + esc(text) + '</text>');
+        '<text x="' + (q[0] + (side === 0 ? 0 : side * (dot ? 6 : 0))).toFixed(1) + '" y="' + (q[1] + dy + (side === 0 ? fs * 0.35 : fs * 0.34)).toFixed(1) + '" style="font:' + wt + ' ' + fs + 'px ' + T + ';fill:' + fill + ';text-anchor:' + (side === 0 ? 'middle' : side > 0 ? 'start' : 'end') + ';' + HALO + ';stroke-width:3' + (anchor === 'caps' ? ';letter-spacing:0.06em' : '') + N + '">' + esc(text) + '</text>');
       return true;
     };
     if (S.view === 'us') out.push(stateLabels(boxes, Wp, Hp));
@@ -26113,16 +26122,48 @@ var ZONEMAP = (function () {
         for (var i = 0; i < pl.length && shown < 46; i++) { var c = pl[i], q = sp(c[2], c[1]); if (!inV(q, 12)) continue; if (seenN[c[0]] && Math.hypot(seenN[c[0]][0] - q[0], seenN[c[0]][1] - q[1]) < 60) continue;
           if (label(q, c[0], c[3] >= 50 ? 13.5 : c[3] >= 8 ? 12 : 11, c[3] >= 50 ? 700 : 600, '#F1F5F9', 'start', 2.3)) { shown++; seenN[c[0]] = q; } }
       }
-      // the zones' own names, the picked one first
+      // a state: its cities, largest first, before the zones' names (v3.162.3). Until then seven were drawn after the zone names and
+      // lost every clash with them, so Massachusetts showed Lowell, Cambridge and Worcester but not Boston or Springfield. How many
+      // goes by the map's size (4 to 12); a city whose name would touch another's is passed over for the next, and so is a place
+      // within 10 km of a city three times its size already shown (Dorchester, which is part of Boston; North Chicopee).
+      S.cityLabs = [];
+      if (S.view === 'state' && S.ov && S.ov.cities) {
+        var maxC = Math.max(4, Math.min(12, Math.round(Wp * Hp / 55000))), placedC = 0, shownC = [];
+        // the dots of the next few cities are kept clear first, so a big city's name does not land on a smaller one's dot (on a phone,
+        // Milwaukee's name covered Madison)
+        var candC = [];
+        S.ov.cities.filter(function (c) { return c[4] === S.st; }).forEach(function (c) {
+          if (candC.length >= maxC + 4) return; var q = sp(c[2], c[1]); if (!inV(q, 10)) return;
+          if (candC.some(function (e) { var d = e[0], km = Math.hypot((d[2] - c[2]) * Math.cos(c[1] * D2R), d[1] - c[1]) * 111; return (d[3] >= 3 * c[3] && km < 10) || (km < 15 && c[0].indexOf(d[0]) >= 0); })) return;   // a neighbourhood, or a part named for the city (North La Crosse)
+          candC.push([c, q]);
+        });
+        var dotBox = function (q) { return [q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4]; }, held = candC.map(function (e) { return dotBox(e[1]); });
+        candC.forEach(function (e, i) {
+          if (placedC >= maxC) return; var c = e[0], q = e[1], big = c[3] >= 250, mid = c[3] >= 50;
+          var others = held.filter(function (h, j) { return j > i && h; }), keep = boxes.length; Array.prototype.push.apply(boxes, others);
+          var n0 = boxes.length, fsC = big ? 13.5 : mid ? 12.5 : 11.5, ok = label(q, c[0], fsC, big || mid ? 700 : 600, '#F8FAFC', 'start', big ? 3 : 2.5), lb = ok ? boxes[n0] : null;
+          boxes.splice(keep, boxes.length - keep);
+          if (!lb) { if (label(q, c[0], fsC, big || mid ? 700 : 600, '#F8FAFC', 'start', big ? 3 : 2.5)) { lb = boxes.pop(); } }   // with no room clear of the smaller cities' dots, a larger city goes over them
+          if (lb) { boxes.push(lb); placedC++; S.cityLabs.push({ name: c[0], box: lb }); }
+          held[i] = null;
+        });
+      }
+      // the zones' own names, the picked one first; a name that would touch a city's tries just above or below its middle, still inside the zone
+      var fromScreen = function (x, y) { var u = unrot(S.vb[0] + x * S.vb[2] / Wp, S.vb[1] + y * S.vb[2] / Wp); return S.W.inv(u[0], u[1]); };
+      S.zoneLabs = [];
       var zl = [];
       S.datas.forEach(function (D) { D.zones.forEach(function (z) { var q = sp(z.c[0], z.c[1]); if (inV(q, 8)) zl.push([z, q]); }); });
       zl.sort(function (a, b) { return (b[0].id === S.zone) - (a[0].id === S.zone) || (b[0].st === S.st) - (a[0].st === S.st); });
       zl.forEach(function (e) {
         var z = e[0], q = e[1], nm = (z.s || z.n).replace(/ County$/i, '').toUpperCase(), pick = z.id === S.zone, zb = wbox(z, S.W, S.rot), zw = zb ? (zb[2] - zb[0]) * Wp / S.vb[2] : 0;
         var fs = pick ? 11.5 : 9.6, tw = nm.length * fs * 0.66; if (!pick && zw < tw * 0.75) { fs = 8.2; tw = nm.length * fs * 0.66; } if (!pick && zw < tw * 0.62) return;
-        label(q, nm, fs, pick ? 800 : 700, pick ? '#FFFFFF' : z.st === S.st || S.view === 'zone' ? 'rgba(226,234,245,0.8)' : 'rgba(200,212,228,0.5)', 'middle');
+        var col = pick ? '#FFFFFF' : z.st === S.st || S.view === 'zone' ? 'rgba(226,234,245,0.8)' : 'rgba(200,212,228,0.5)', offs = [0, fs + 5, -(fs + 5), 2 * fs + 8, -(2 * fs + 8)];
+        for (var oi = 0; oi < offs.length; oi++) {
+          var qq = [q[0], q[1] + offs[oi]];
+          if (oi) { var ll = fromScreen(qq[0], qq[1]); if (!inRings(z.rings, ll[0], ll[1])) continue; }
+          var n1 = boxes.length; if (label(qq, nm, fs, pick ? 800 : 700, col, 'middle')) { S.zoneLabs.push({ id: z.id, box: boxes[n1] }); break; }
+        }
       });
-      if (S.view === 'state' && S.ov && S.ov.cities) S.ov.cities.filter(function (c) { return c[4] === S.st; }).slice(0, 7).forEach(function (c) { label(sp(c[2], c[1]), c[0], 12.5, 700, '#F8FAFC', 'start', 2.6); });
     }
     ov.setAttribute('viewBox', '0 0 ' + Wp + ' ' + Hp); ov.innerHTML = out.join('');
   }
@@ -26493,6 +26534,7 @@ var ZONEMAP = (function () {
   function isOn() { return S.on && typeof LAND !== 'undefined' && LAND.on(); }
   return { open: open, look: look, home: home, attach: attach, off: off, on: isOn, leaveFor: leaveFor, snap: snap, fromHash: fromHash, bootHash: bootHash,
            NAME: NAME, _S: S, _t: { decode: decode, inRings: inRings, placeAlerts: placeAlerts, zoneAlerts: zoneAlerts, norm: norm, rank: rank, color: color, file: file, zoneAt: zoneAt,
+             labs: function () { return { cities: S.cityLabs || [], zones: S.zoneLabs || [] }; },
              span: function () { var sp = corners().map(function (p) { return S.W.inv(p[0], p[1]); }), lo = sp.map(function (q) { return q[0]; }); return Math.max.apply(0, lo) - Math.min.apply(0, lo); },
              labelCheck: labelCheck, overLand: function (bx) { var s0 = stage(), k = s0.clientWidth / S.vb[2]; return overLand(statePts(), [S.vb[0], S.vb[1]], bx, k); }, screenOf: function (lo, la, st) { var s = stage(), r = s.getBoundingClientRect(), q = toScreen()(lo, la, st ? projIn(S.W, st) : null); return [r.left + q[0], r.top + q[1]]; } } };
 })();
