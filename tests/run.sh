@@ -69,6 +69,7 @@ case "$MODE" in
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
+    step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
     ;;
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
@@ -82,6 +83,7 @@ case "$MODE" in
     step "State maps: names and dots at 12 sizes (every map, 708 layouts)" node "$ROOT/tests/check_state_labels.cjs" "$BASE"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "The app end to end (Boston)" node "$ROOT/tests/check_app.cjs" "$BASE" "Boston, MA"
+    step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
     ;;
   compare)
     REF="${2:-origin/main}"
