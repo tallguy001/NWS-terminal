@@ -580,15 +580,17 @@ var TVM = (function () {
     return p.then(function () { return HRMAP.strongest('radar', la, lo, 75, CFG.xsmin); }).then(function (c) {
       if (my !== S.seq) return false;
       if (!c) return false;   // no storm worth slicing within 75 miles: on to the next
-      HRMAP.xsSet('radar', c.a, c.b);
+      var ready = HRMAP.xsSet('radar', c.a, c.b);
       var where = Math.round(c.mi) < 2 ? 'Over ' + city() : Math.round(c.mi) + ' mi ' + (typeof compass16 === 'function' ? compass16(c.from) : '') + ' of ' + city();
-      return waitFor(function () { var x = q('#tvEl .hr-xsec'); return x && x.getAttribute('data-beams'); }, 30000).then(function () {
-        if (my !== S.seq) return;
-        var x = q('#tvEl .hr-xsec'), t45 = +x.getAttribute('data-top45'), top = +x.getAttribute('data-top'), r100 = function (v) { return (Math.round(v / 500) * 500).toLocaleString('en-US'); };
+      var facts = ready.then(function (x) {
+        if (my !== S.seq || !x) return;
+        var t45 = +x.getAttribute('data-top45'), top = +x.getAttribute('data-top'), r100 = function (v) { return (Math.round(v / 500) * 500).toLocaleString('en-US'); };
         st.insertAdjacentHTML('beforeend', '<div class="tv-xs-facts">' + fact('Strongest echo', Math.round(c.peak) + ' dBZ', where) +
           (t45 && c.peak >= 45 ? fact('45 dBZ core reaches', r100(t45) + ' ft', 'Strong cores held high are where hail grows') : '') + (top ? fact('Echo top', r100(top) + ' ft', 'Above the radar') : '') + '</div>' +
           stamp('The line A to B runs 30 miles along the ' + c.site + ' radar\u2019s beam, through the core. Scan of ' + clock(c.at) + '.'));
-      }, function () { /* the panel says why */ });
+      });
+      // Keep the existing on-air deadline. A slower read can still add facts while this slice is showing.
+      return Promise.race([facts, wait(30000)]);
     });
   }
 

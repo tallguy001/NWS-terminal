@@ -17069,11 +17069,8 @@ var HRMAP = (function () {
   function l2Layer(s, V, f, size, crisp) {   // one volume's beam drawn into the frame; null when nothing shows
     var P = PRO[s.base]; if (!P) return Promise.resolve(null);
     return L2.read(f.l2, { angle: s.tilt || 0, moments: crisp ? null : [P[0]] }).then(function (vol) {
-      if (vol.angles.length && String(vol.angles) !== String(s.proAngles)) {   // the volume's own list of angles: the buttons follow it
-        s.proAngles = vol.angles; if ((s.tilt || 0) > vol.angles.length - 1) s.tilt = vol.angles.length - 1;
-        setTimeout(function () { var el = document.getElementById('hrMap-radar'), bv = el && el.querySelector('.hr-beam-v'), up = el && el.querySelector('[data-tilt-step="1"]'); bar('radar');
-          if (bv) bv.textContent = proAngle(s).toFixed(1) + '\u00B0'; if (up) up.disabled = (s.tilt || 0) >= s.proAngles.length - 1; }, 0);
-      }
+      // Loop frames finish out of order. Only the frame on screen owns the angle controls and title.
+      if (vol.angles.length) f.proAngles = vol.angles;
       var M = vol.cut && vol.cut.mom[P[0]]; if (!M) return null;
       var site = siteOf(s), lut = [], thr = s.weak ? -30 : 10;
       for (var i = 0; i < 256; i++) { var v = i === 0 ? NaN : i === 1 ? Infinity : (i - M.of) / M.sc; if (P[0] === 'VEL' && isFinite(v)) v *= 1.943844; if (P[0] === 'REF' && v < thr) v = NaN; lut.push(v); }
@@ -17172,7 +17169,8 @@ var HRMAP = (function () {
     L2.read(f.l2, { all: true, moments: [P[0]] }).then(function (vol) {
       if (my !== s.xsTok || !box.isConnected) return;
       box.classList.remove('is-loading'); xsRender(k, box, vol, f, P);
-    }).catch(function (e) { if (my !== s.xsTok) return; s.xsKey = null; box.classList.remove('is-loading'); box.innerHTML = '<p class="hr-xs-hint">The volume did not load (' + esc((e && e.message) || 'network error') + '). Tap the map again to try once more.</p>'; });
+      finishSlice(s, box.hasAttribute('data-beams') ? box : null);
+    }).catch(function (e) { if (my !== s.xsTok) return; finishSlice(s, null); s.xsKey = null; box.classList.remove('is-loading'); box.innerHTML = '<p class="hr-xs-hint">The volume did not load (' + esc((e && e.message) || 'network error') + '). Tap the map again to try once more.</p>'; });
   }
   function xsFmt(m, v) {   // one measurement in words; v as decoded (velocity in m/s)
     if (v === Infinity) return 'range folded';
@@ -17882,7 +17880,7 @@ var HRMAP = (function () {
       '<text x="' + (rq[0] + 8).toFixed(1) + '" y="' + (rq[1] - 6).toFixed(1) + '" style="font:600 10.5px ' + M + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
     var title = proOn(s) ? proTitle(s) : b[2] + (sat && s.overlay ? ' with radar' : '');   // v3.144.0
     o.push('<rect x="12" y="12" width="' + Math.round(Math.max(title.length * 11.5 + 36, s.ltg ? 450 : 400)) + '" height="' + (s.ltg ? 80 : 60) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
-    o.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(title) + '</text><text class="hr-sub" x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3"></text>' +
+    o.push('<text class="hr-title" x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(title) + '</text><text class="hr-sub" x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3"></text>' +
            (s.ltg ? '<path d="M' + LTG_BOLT.map(function (q) { return (31 + q[0] * 14).toFixed(1) + ',' + (75 + q[1] * 14).toFixed(1); }).join('L') + 'Z" style="fill:#FFE95C;stroke:rgba(7,11,20,0.92);stroke-width:1"></path><text class="hr-ltg-txt" x="42" y="79" style="font:500 12px ' + M + ';fill:#FFE95C"></text>' : ''));
     if (!one && (!sat || s.overlay)) {   // qualitative: the service publishes no numeric key for its colours
       var ramp = [['#6F86B8', 'Light'], ['#39C46B', ''], ['#1F8F3A', 'Moderate'], ['#F2E84A', ''], ['#F59E2B', 'Heavy'], ['#E5484D', ''], ['#D946EF', 'Intense']], x0 = 22, y0 = H - 34;
@@ -18131,8 +18129,22 @@ var HRMAP = (function () {
       return { els: els.map(place), failed: a.some(function (x) { return !x; }), ltg: live ? { live: true, a: f.live.a, b: f.live.b, n: res[1].n } : want ? { t: f.ltg, n: res[1] ? res[1].n : -1 } : null };
     });
   }
+  function syncBeam(s, f, el) {
+    if (!f.proAngles || !proOn(s) || String(f.proAngles) === String(s.proAngles)) return;
+    s.proAngles = f.proAngles;
+    var last = s.proAngles.length - 1;
+    if ((s.tilt || 0) > last) s.tilt = last;
+    bar('radar');
+    var title = el.querySelector('.hr-stage .hr-title'), beam = el.querySelector('.hr-beam-v');
+    var up = el.querySelector('[data-tilt-step="1"]'), down = el.querySelector('[data-tilt-step="-1"]');
+    if (title) title.textContent = proTitle(s);
+    if (beam) beam.textContent = proAngle(s).toFixed(1) + '°';
+    if (up) up.disabled = (s.tilt || 0) >= last;
+    if (down) down.disabled = !(s.tilt > 0);
+  }
   function label(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), f = s.frames[s.idx], b = baseOf(s.base); if (!f) return;
+    if (k === 'radar') syncBeam(s, f, el);
     var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : f.meso ? 'GOES-19 1-minute sector ' + f.meso.sec.num + ', NOAA/NESDIS STAR' : starOf(b) ? 'GOES-19, NOAA/NESDIS STAR' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
     if (sub) sub.textContent = txt;
     el.querySelector('.hr-time').textContent = clock(f.at);
@@ -18437,9 +18449,23 @@ var HRMAP = (function () {
   function leave(k) { if (inst[k]) { stop(k, true); futClear(k); } }
   function pick(k, o) { state(k).want = o; }   // v3.94.0: the map finder's choice, applied when the screen is next shown
   /* v3.149.0, for Terminal TV: a cross-section set from outside (null takes it away), and the strongest storm near a place */
+  function finishSlice(s, box) {
+    var resolve = s.xsReady; s.xsReady = null;
+    if (resolve) resolve(box);
+  }
   function xsSet(k, a, b) {
-    var s = state(k); if (!a || !b) { s.xs = false; s.xsA = s.xsB = null; } else { s.xs = true; s.xsA = a; s.xsB = b; }
+    // The radar card is reused between TV segments. Neither an old read nor the old canvas
+    // may supply the beam count or echo heights for a new line.
+    var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-xsec');
+    clearTimeout(xsT); s.xsTok = (s.xsTok || 0) + 1; finishSlice(s, null);
+    if (box) {
+      box.classList.remove('is-loading'); box.textContent = '';
+      ['data-beams', 'data-lit', 'data-top', 'data-top45'].forEach(function (key) { box.removeAttribute(key); });
+    }
+    s.xs = !!(a && b); s.xsA = s.xs ? a : null; s.xsB = s.xs ? b : null;
+    var ready = s.xs && box ? new Promise(function (resolve) { s.xsReady = resolve; }) : Promise.resolve(null);
     s.xsKey = null; xsPlace(k); xsSync(k);
+    return ready;
   }
   /* The strongest echo in the newest whole Radar Pro volume, lowest beam, within mi miles of a place: the 3-by-3 mean of the
      gates around it, so one stray gate does not count, and none nearer the radar than 20 km, where ground clutter lives.
@@ -26516,20 +26542,20 @@ var ZONEMAP = (function () {
   }
   function attach() { if (!S.on) { S.on = true; mount(); startTick(); } }   // the home page is up: the map is part of it
   function home(how) { attach(); show('us', '', '', how || {}); }   // the country
-  function enterFrom(how) {   // the home page put up for a state or a zone, from wherever the app is
-    if (typeof LAND !== 'undefined' && !LAND.on()) { if (typeof BACK !== 'undefined') BACK.leaving(); LAND.open({ keepMap: true }); }
+  function enterFrom(previous) {   // previous is set only for a link followed in this document
+    if (typeof LAND !== 'undefined' && !LAND.on()) { if (typeof BACK !== 'undefined') BACK.leaving(previous); LAND.open({ keepMap: true }); }
     attach();
   }
   /* open(st, zone): a state's map, with a zone's card when one is named. look(zone): the zone up close. */
-  function open(st, zone) {
+  function open(st, zone, previous) {
     st = String(st || '').toUpperCase(); if (!NAME[st]) return;
-    var was = isOn(); enterFrom({});
+    var was = isOn(); enterFrom(previous);
     if (was && S.view === 'state' && S.st === st) { pick(isZone(zone) && stOf(zone) === st ? zone : ''); return; }
     show('state', st, isZone(zone) && stOf(zone) === st ? zone : '', { fly: was, push: was });
     try { var t = el('hmMap'); if (t && !was) setTimeout(function () { t.scrollIntoView({ block: 'start' }); }, 30); } catch (e) { /* older browsers */ }
   }
-  function look(zone) {
-    if (!isZone(zone)) return; var was = isOn(); enterFrom({});
+  function look(zone, previous) {
+    if (!isZone(zone)) return; var was = isOn(); enterFrom(previous);
     if (was && S.view === 'zone' && S.zone === zone) return;
     show('zone', stOf(zone), zone, { fly: was, push: was });
   }
@@ -26542,10 +26568,10 @@ var ZONEMAP = (function () {
     if (v === 'state') return { key: 'state:' + st, label: stName(st), restore: function () { open(st, z); } };
     return { key: 'home', label: 'Home', restore: function () { if (typeof LAND !== 'undefined' && LAND.on() && S.on) show('us', '', '', { fly: true }); else if (typeof LAND !== 'undefined') LAND.open(); } };
   }
-  function fromHash(h) {
+  function fromHash(h, previous) {
     h = h == null ? location.hash : h;
-    var m = /^#zone=([A-Za-z]{2}Z\d{3})$/.exec(h); if (m) { look(m[1].toUpperCase()); return true; }
-    m = /^#state=([A-Za-z]{2})(?:&zone=([A-Za-z]{2}Z\d{3}))?$/.exec(h); if (m) { open(m[1].toUpperCase(), m[2] ? m[2].toUpperCase() : ''); return true; }
+    var m = /^#zone=([A-Za-z]{2}Z\d{3})$/.exec(h); if (m) { look(m[1].toUpperCase(), previous); return true; }
+    m = /^#state=([A-Za-z]{2})(?:&zone=([A-Za-z]{2}Z\d{3}))?$/.exec(h); if (m) { open(m[1].toUpperCase(), m[2] ? m[2].toUpperCase() : '', previous); return true; }
     return false;
   }
   function bootHash() { return /^#(zone=[A-Za-z]{2}Z\d{3}|state=[A-Za-z]{2}(&zone=[A-Za-z]{2}Z\d{3})?)$/.test(location.hash); }
@@ -26613,7 +26639,12 @@ var ZONEMAP = (function () {
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () {
       if (S.on && S.view !== 'us' && root() && !root().classList.contains('is-moving')) overlay();
     });
-    window.addEventListener('hashchange', function () { if (bootHash() && location.hash !== (S.view === 'zone' ? '#zone=' + S.zone : '#state=' + S.st + (S.zone ? '&zone=' + S.zone : ''))) fromHash(); });
+    window.addEventListener('hashchange', function (event) {
+      if (!bootHash()) return;
+      var shown = S.view === 'zone' ? '#zone=' + S.zone : '#state=' + S.st + (S.zone ? '&zone=' + S.zone : '');
+      // A hidden map retains its last view. Following that same link from a place must reopen it.
+      if (!isOn() || location.hash !== shown) fromHash(location.hash, event.oldURL);
+    });
     document.addEventListener('visibilitychange', function () { if (S.on && !document.hidden) tick(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
@@ -26665,11 +26696,15 @@ var BACK = (function () {
     return null;
   }
   /* called just before the screen changes: a map, a storm or a place being left leaves its breadcrumb */
-  function leaving() {
+  function leaving(previous) {
     if (restoring) return; var s = snap(); if (!s) return;
     var top = stack[stack.length - 1]; if (top && top.key === s.key) { top.label = s.label; top.restore = s.restore; return; }
-    s.id = ++seq; s.href = location.href; stack.push(s); if (stack.length > 8) stack.shift();
-    try { history.pushState({ nwsb: s.id }, '', location.href); s.pushed = true; } catch (e) { /* the bar still works */ }
+    // On a place-to-map hashchange the browser already navigated. Pushing again would save
+    // the map URL as the place's address and a second popstate there would restore the place.
+    var linked = previous && /^place:/.test(s.key) && /#loc=/.test(previous);
+    s.id = ++seq; s.href = linked ? previous : location.href; stack.push(s); if (stack.length > 8) stack.shift();
+    if (linked) s.pushed = true;
+    else { try { history.pushState({ nwsb: s.id }, '', location.href); s.pushed = true; } catch (e) { /* the bar still works */ } }
     setTimeout(render, 0);
   }
   function restore(viaHistory) {

@@ -20,6 +20,7 @@
    Usage: node tests/check_app.cjs <base url> [place, e.g. "Oconomowoc, WI"]
    Exit: 0 pass, 1 a check failed, 3 the place could not be loaded (nothing was tested). */
 const { launch, codeFault } = require('./lib.cjs');
+const { forecastReady, wisconsinReady, mapStatus, stormWords, matchesBeam, radarSample } = require('./app_cases.cjs');
 const base = process.argv[2], place = process.argv[3] || 'Oconomowoc, WI';
 if (!base) { console.error('usage: node tests/check_app.cjs <base url> [place]'); process.exit(2); }
 const results = [];
@@ -64,6 +65,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   // 2. Radar, as a newly loaded city opens it
   let r;
   try { r = await stageReady('#hrMap-radar .hr-stage'); } catch (e) { r = 'timeout'; }
+  // The NWS name is the nearest place to the query. Compare with what this run resolved on initial load.
+  const destination = { place, display: await page.locator('#locName').textContent().then(t => t.trim()) };
   if (isDown(r)) notLoaded('Radar draws', r, 'the radar imagery source');
   else if (r === 'timeout') fail('Radar draws', 'nothing after two minutes');
   else {
@@ -769,10 +772,16 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
      its card; "Closer look" flies in to the zone; the browser's Back steps out to the state with the zone still picked. Alerts are
      placed as the Weather Service issues them, checked here on made-up alerts: by zone code, by county code (a watch, drawn as the
      county) and a storm-based warning by its polygon, never by the counties its codes list. */
+  let zoneStep = 'country map';
+  const zoneWait = async (step, predicate, arg = null) => {
+    zoneStep = step;
+    await page.waitForFunction(predicate, arg, { timeout: 60000 });
+  };
   try {
     const still = () => page.waitForFunction(() => { const r = document.getElementById('hmMap'), w = document.querySelector('.hm-world'); return r && !r.classList.contains('is-moving') && w && !w.classList.contains('is-loading'); }, null, { timeout: 30000 }).catch(() => {});
     await page.goto(base + '/', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => typeof ZONEMAP !== 'undefined' && ZONEMAP.on() && ZONEMAP._S.lite && ZONEMAP._S.vb, null, { timeout: 60000 }); await still();
+    await zoneWait('country map', () => !!(window.ZONEMAP && ZONEMAP.on() && ZONEMAP._S.lite && ZONEMAP._S.vb));
+    await still(); zoneStep = 'state tap, zone card and Back';
     await page.evaluate(() => document.getElementById('hmMap').scrollIntoView());
     const wi = await page.evaluate(() => ZONEMAP._t.screenOf(-89.8, 44.6)); await page.mouse.click(wi[0], wi[1]);
     const up = await page.waitForFunction(() => { const S = ZONEMAP._S, w = document.querySelector('.hm-world'), r = document.getElementById('hmMap'); if (!w || w.classList.contains('is-loading') || r.classList.contains('is-moving')) return false;
@@ -810,25 +819,46 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (back === '#state=WI&zone=WIZ065') ok('Back from a zone up close returns to its state, the zone still picked'); else fail('Back from a zone up close returns to its state, the zone still picked', String(back));
       /* a link to a place followed while the way back holds the zone map opens that place, not the zone map again (the Back
          control took the link's popstate for its own back until v3.161.0) */
+      zoneStep = 'open place from zone card';
       await page.locator('.zm-rail [data-zm-go]').first().click();
-      await page.waitForFunction(() => !ZONEMAP.on() && !document.getElementById('resultsEl').classList.contains('hidden'), null, { timeout: 60000 }).catch(() => {});
+      await zoneWait(zoneStep, () => !ZONEMAP.on() && !document.getElementById('resultsEl').classList.contains('hidden'));
+      zoneStep = 'follow forecast link for ' + place;
       await page.goto(link('forecast'), { waitUntil: 'domcontentloaded' });
-      const lk = await page.waitForFunction(() => !document.getElementById('resultsEl').classList.contains('hidden') && /Oconomowoc/.test(document.getElementById('locName').textContent) ? 'ok' : (ZONEMAP.on() ? 'zone map: ' + location.hash : false), null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);
-      if (lk === 'ok') ok('A place\'s link followed with a way back kept opens that place'); else fail('A place\'s link followed with a way back kept opens that place', String(lk));
-      /* v3.162.4. A state's map opened from a place keeps its address all the way: the start page used to clear it before
-         the map wrote its own, and a reload caught in between opened the country instead (this check's next step failed
-         two runs in five on v3.162.3). Every address written on the way is recorded; none may drop the #state=. */
-      const kept = await page.evaluate(() => new Promise((res) => {
-        const seen = [], rs = history.replaceState;
-        history.replaceState = function (s, t, u) { seen.push(String(u)); return rs.apply(history, arguments); };
-        location.hash = '#state=WI'; const t0 = Date.now();
-        (function wait() { if ((window.ZONEMAP && ZONEMAP.on() && ZONEMAP._S.st === 'WI' && /^#state=WI/.test(location.hash)) || Date.now() - t0 > 15000) { history.replaceState = rs; res({ seen, hash: location.hash }); } else setTimeout(wait, 50); })();
-      }));
-      const blank = kept.seen.filter((u) => !/#state=WI/.test(u));
-      if (kept.hash === '#state=WI' && !blank.length) ok('A state\'s map opened from a place keeps its address throughout', kept.seen.length + ' addresses written, each #state=WI');
-      else fail('A state\'s map opened from a place keeps its address throughout', JSON.stringify(kept).slice(0, 200));
-      await page.goto(base + '/#state=WI', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => ZONEMAP.on() && ZONEMAP._S.datas[0] && ZONEMAP._S.geo, null, { timeout: 60000 });
+      await zoneWait(zoneStep, forecastReady, destination);
+      ok('A place\'s link followed with a way back kept opens that place', place);
+
+      // Check every History API write before reload, including a transient blank address.
+      zoneStep = 'place to Wisconsin';
+      const kept = await page.evaluate(async () => {
+        const seen = [], previous = location.href, replace = history.replaceState, push = history.pushState;
+        const record = original => function (...args) {
+          const result = original.apply(this, args); seen.push(location.hash); return result;
+        };
+        history.replaceState = record(replace); history.pushState = record(push);
+        try {
+          const changed = new Promise(resolve => window.addEventListener('hashchange', () => resolve(true), { once: true }));
+          location.hash = '#state=WI';
+          const fired = await Promise.race([changed, new Promise(resolve => setTimeout(() => resolve(false), 15000))]);
+          return { fired, seen, hash: location.hash, fromPlace: BACK._stack().at(-1)?.href === previous };
+        } finally { history.replaceState = replace; history.pushState = push; }
+      });
+      if (kept.fired && kept.fromPlace && kept.hash === '#state=WI' && kept.seen.length && kept.seen.every(h => h === '#state=WI'))
+        ok('A state\'s map opened from a place keeps its address throughout', place);
+      else fail('A state\'s map opened from a place keeps its address throughout', JSON.stringify(kept));
+      await zoneWait(zoneStep, wisconsinReady);
+
+      // Native Back must restore the forecast. A hidden WI map must reopen on the identical link.
+      zoneStep = 'Back to forecast';
+      await page.goBack(); await zoneWait(zoneStep, forecastReady, destination);
+      zoneStep = 'reopen Wisconsin';
+      await page.goto(base + '/#state=WI', { waitUntil: 'domcontentloaded' });
+      await zoneWait(zoneStep, wisconsinReady);
+      ok('Back restores the forecast and the same state link reopens the map', place);
+      // Reload the actual address left by the app. A second goto here can replace the address under test.
+      zoneStep = 'reload Wisconsin';
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await zoneWait(zoneStep, wisconsinReady);
+      ok('Reload keeps Wisconsin and loads its counties');
       const pl = await page.evaluate(() => {
         const T = ZONEMAP._t, D = ZONEMAP._S.datas[0], geo = ZONEMAP._S.geo, z = D.by.WIZ065, mk = (id, ev, ugc, rings) => ({ id: id, event: ev, sev: 'Moderate', ugc: ugc, rings: rings || null, end: Date.now() + 36e5 });
         const sq = (lo, la, d) => [[[lo - d, la - d], [lo + d, la - d], [lo + d, la + d], [lo - d, la + d], [lo - d, la - d]]];
@@ -840,7 +870,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (pl.zones === 'WIZ052,WIZ065,WIZ066' && pl.counties === '55133' && pl.poly === 2 && pl.got === 'abc') ok('Alerts are placed by zone, by county and by polygon');
       else fail('Alerts are placed by zone, by county and by polygon', JSON.stringify(pl));
     }
-  } catch (e) { fail('The zone maps', String(e.message || e).slice(0, 160)); }
+  } catch (e) {
+    const diag = await page.evaluate(mapStatus).catch(() => ({ url: page.url() }));
+    fail('The zone maps', zoneStep + ' ' + JSON.stringify(diag) + ' ' + String(e.message || e).slice(0, 140));
+  }
 
   /* v3.162.3: a state's map names its largest cities first, before its zones: Massachusetts showed Lowell, Cambridge and Worcester
      but not Boston or Springfield (the seven largest were drawn after the zone names and lost every clash with them). The three
@@ -961,17 +994,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
        days out gets one "Coming up" line under a headline about tonight; further out, the opener leaves it, and its card and the
        models come after The week ahead (3.155.0 opened "This evening in Dothan" with rain five days off). Times are said one way:
        the clock when near, parts of the day beyond ("Tuesday morning through early Thursday"), never "next Thursday" or a date. */
-    const words = await page.evaluate(() => { const r = {}, ids = () => { TVM._CFG.seg = ''; return TVM._rundown().map(s => s.id); };
-      __storm({ start: 10, len: 16 }); r.nearH = TVM._story().h; r.nearRun = ids().slice(0, 3).join(',');
-      __storm({ start: 60, len: 16 }); const s60 = TVM._story(); r.soonH = s60.h; r.soonNote = s60.note; const i60 = ids(); r.soonOrder = i60.indexOf('event') > i60.indexOf('forecast') && i60.indexOf('event') > 0;
-      __storm({ start: 84, len: 8 }); const e84 = TVM._event(); r.far = !!e84; if (e84) { const s84 = TVM._story(); r.farText = s84.h + ' | ' + s84.note; const i84 = ids(); r.farOrder = i84.indexOf('event') > i84.indexOf('forecast'); }
-      const H = 36e5, d0 = new Date(); d0.setHours(6, 0, 0, 0); const a = d0.getTime() + 4 * 864e5, b = d0.getTime() + 6 * 864e5;
-      r.span = TVM._evSpan(a, b); r.near = TVM._evSpan(Date.now() + 5 * H, Date.now() + 15 * H);
-      return r; });
+    const words = await page.evaluate(stormWords);
     const wProbs = [];
     if (!/: (around|about) /.test(words.nearH) || !/event/.test(words.nearRun)) wProbs.push('a storm 10 h out does not lead');
-    if (/inch|Sunday|Monday|Coming up/.test(words.soonH) || !/^Coming up: snow /.test(words.soonNote) || !words.soonOrder) wProbs.push('a storm 60 h out is not a Coming up line with its card after The week ahead');
-    if (words.far && (/inch|Coming up|Monday|Tuesday/.test(words.farText) || !words.farOrder)) wProbs.push('a storm 84 h out is in the opener or before The week ahead');
+    if (/snow|inch|Coming up/i.test(words.soonH) || !/^Coming up: snow /.test(words.soonNote) || !words.soonOrder) wProbs.push('a storm 60 h out is not a Coming up line with its card after The week ahead');
+    if (/snow|inch|Coming up/i.test(words.farText) || !words.farOrder) wProbs.push('a storm 84 h out is in the opener or before The week ahead');
     if (/next |, [A-Z][a-z]{2} \d|\d (AM|PM)/.test(words.span) || !/through/.test(words.span)) wProbs.push('a span days out is not in parts of the day: ' + words.span);
     if (!/\d (AM|PM)|midnight|noon/.test(words.near)) wProbs.push('a span within a day is not by the clock: ' + words.near);
     if (!wProbs.length) ok('Terminal TV: leads with what is near, and says when like a forecaster', words.nearH + ' / ' + words.soonNote + ' / ' + words.span + ' / ' + words.near);
@@ -1032,15 +1059,43 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (md[0] === 'storm' && md[2].indexOf('velocity') >= 0 && md[2].indexOf('almanac') < 0) ok('Terminal TV: a storm day turns the rundown to the radar', md[2].join(', ')); else fail('Terminal TV: a storm day turns the rundown to the radar', JSON.stringify(md));
     const vel = await seg('velocity', () => { const t = document.querySelector('#tvEl .tv-stage #hrMap-radar .hr-stage'); const l = t && t.querySelector('.hr-layers'); return l && l.children.length && /Radar Pro: velocity/.test(t.textContent) && 'drawn'; }, 60000);
     if (vel) ok('Terminal TV: Radar Pro velocity'); else fail('Terminal TV: Radar Pro velocity', 'no velocity frame in a minute');
-    await page.evaluate(() => { TVM._CFG.xsmin = 0; });
-    const xs = await seg('xsec', () => { const x = document.querySelector('#tvEl .tv-stage .hr-xsec'), m = document.querySelector('#tvEl .tv-msg'); if (m) return 'none: ' + m.textContent; return x && !x.hidden && x.getAttribute('data-beams') && document.querySelector('#tvEl .tv-xs-facts') && (x.getAttribute('data-beams') + ' beams; ' + document.querySelector('#tvEl .tv-xs-facts').textContent.slice(0, 80)); }, 90000);
-    if (xs && /^none/.test(xs)) skip('Terminal TV: a slice through the strongest storm', 'no echo at all within 75 miles right now');
-    else if (xs && +xs.split(' ')[0] >= 5) ok('Terminal TV: a slice through the strongest storm', xs); else fail('Terminal TV: a slice through the strongest storm', String(xs));
+    const xsWarnings = [], xsWarn = msg => { if (msg.text().startsWith('[TV] xsec:')) xsWarnings.push(msg.text()); };
+    page.on('console', xsWarn);
+    const min = await page.evaluate(() => { const old = TVM._CFG.xsmin; TVM._CFG.xsmin = 0; return old; });
+    const xsCheck = 'Terminal TV: a slice through the strongest storm';
+    try {
+      await page.evaluate(() => { TVM._CFG.seg = 'xsec'; TVM.go(0); });
+      await page.waitForFunction(() => {
+        const stage = document.querySelector('#tvEl .tv-stage');
+        if (TVM._S.cur?.id !== 'xsec' || !stage || stage.classList.contains('out')) return false;
+        const x = stage.querySelector('.hr-xsec');
+        return !!(stage.querySelector('.tv-msg') || (x && !x.hidden && x.querySelector('canvas') &&
+          x.hasAttribute('data-beams') && stage.querySelector('.tv-xs-facts')));
+      }, null, { timeout: 90000 });
+      const xs = await page.evaluate(() => {
+        const st = document.querySelector('#tvEl .tv-stage'), x = st.querySelector('.hr-xsec');
+        const s = HRMAP._state('radar');
+        return { empty: st.querySelector('.tv-msg')?.textContent, volume: !!s.frames[s.idx]?.proAngles?.length, beams: Number(x?.getAttribute('data-beams')),
+          facts: st.querySelector('.tv-xs-facts')?.textContent.slice(0, 100) };
+      });
+      if (xs.volume && xs.empty && /^Nothing to show here/.test(xs.empty)) skip(xsCheck, 'no qualifying slice returned: ' + xs.empty);
+      else if (xs.beams >= 5 && /Strongest echo/.test(xs.facts)) ok(xsCheck, xs.beams + ' beams; ' + xs.facts);
+      else fail(xsCheck, JSON.stringify(xs));
+    } catch (e) {
+      const status = await page.evaluate(() => {
+        const s = HRMAP._state('radar'), x = document.querySelector('#tvEl .tv-stage .hr-xsec');
+        return { segment: TVM._S.cur?.id, frames: s.frames.length, loading: !!s.loading, looping: !!s.timer,
+          line: !!s.xsB, beams: x?.getAttribute('data-beams'), panel: x?.textContent.trim().slice(0, 150) };
+      }).catch(() => ({}));
+      fail(xsCheck, JSON.stringify({ ...status, warnings: xsWarnings }) + ' ' + e.message.slice(0, 100));
+    } finally {
+      page.off('console', xsWarn);
+      await page.evaluate(value => { TVM._CFG.xsmin = value; }, min);
+    }
     /* v3.149.1: the 45 dBZ core is named only when the strongest echo itself reaches 45 dBZ (3.149.0 named one at 2,500 ft beside a 25 dBZ "strongest echo") */
     const core = await page.evaluate(() => { const f = document.querySelector('#tvEl .tv-xs-facts'); if (!f) return null; const v = [...f.querySelectorAll('.tv-fact')].map(x => [x.querySelector('.tv-k').textContent, x.querySelector('.tv-v').textContent]); const se = v.find(x => /Strongest/.test(x[0])), c45 = v.find(x => /45 dBZ/.test(x[0])); return { se: se && +se[1].replace(/\D/g, ''), c45: !!c45 }; });
     if (!core) skip('Terminal TV: the 45 dBZ core only with a 45 dBZ storm', 'no slice drawn');
     else if (!core.c45 || core.se >= 45) ok('Terminal TV: the 45 dBZ core only with a 45 dBZ storm', 'strongest ' + core.se + ' dBZ, core named: ' + core.c45); else fail('Terminal TV: the 45 dBZ core only with a 45 dBZ storm', JSON.stringify(core));
-    await page.evaluate(() => { TVM._CFG.xsmin = 35; });
     /* TV reads the real alerts once a minute; a read that lands in the 2.5 s below puts the real list back, so the made-up warning
        is gone before the check. When that happened (the list no longer holds it), the check is made once more. */
     const warnTry = () => page.evaluate(() => new Promise(res => { TVM._CFG.seg = ''; TVM._S.alerts = [{ id: 'test', event: 'Winter Storm Warning', ends: Date.now() + 36e5, area: 'Test County', desc: '* WHAT...Heavy snow.\n\n* WHERE...Test County.', status: 'Actual' }];
@@ -1069,10 +1124,9 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else {
       await page.evaluate(() => { const b = document.querySelector('#hrMap-radar [data-pro]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); });
       await page.waitForTimeout(400); r = await drawn();
-      const got = await page.evaluate(() => { const st = document.querySelector('#hrMap-radar .hr-stage'), t = [...st.querySelectorAll('svg.regmap-svg text')].map(x => x.textContent).find(x => /^Radar/.test(x)), v = st.querySelector('.hr-beam-v');
-        return { title: t || '', canvas: !!st.querySelector('.hr-layers canvas, .hr-layers span'), beam: v ? v.textContent : '', angles: document.querySelectorAll('#hrMap-radar [data-tilt]').length, key: !!st.querySelector('img.hr-legend') }; });
+      const got = await page.evaluate(radarSample);
       if (isDown(r)) notLoaded('Radar Pro draws', r, 'NOAA\'s Level II archive');
-      else if (/^Radar Pro: reflectivity, 0\.5/.test(got.title) && got.canvas && got.key && got.angles >= 5 && /0\.5/.test(got.beam)) ok('Radar Pro draws the radar\'s own data', got.title + ', ' + got.angles + ' beam angles');
+      else if (matchesBeam(got, 0)) ok('Radar Pro draws the radar\'s own data', got.title + ', ' + got.angles.length + ' beam angles');
       else fail('Radar Pro draws the radar\'s own data', JSON.stringify(got));
       /* v3.146.0: the newest frame comes from the radar's live feed, minutes old, not from the archive five minutes behind it. */
       const lv = await page.evaluate(() => { const s = HRMAP._state('radar'), f = s && s.frames[s.frames.length - 1]; return f ? { live: !!f.l2live, mins: Math.round((Date.now() - f.at) / 60000), n: s.frames.filter(x => x.l2live).length } : null; });
@@ -1085,8 +1139,9 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       }
       await page.click('#hrMap-radar [data-tilt-step="1"]');
       await page.waitForFunction((b) => { const v = document.querySelector('#hrMap-radar .hr-beam-v'); return v && v.textContent && v.textContent !== b; }, got.beam, { timeout: 60000 }).catch(() => null); await drawn();
-      const up = await page.evaluate(() => { const v = document.querySelector('#hrMap-radar .hr-beam-v'), t = [...document.querySelectorAll('#hrMap-radar svg.regmap-svg text')].map(x => x.textContent).find(x => /^Radar/.test(x)); return [v ? v.textContent : '', t || '']; });
-      if (up[0] !== got.beam && up[1].indexOf(up[0].replace('°', '')) >= 0) ok('Radar Pro steps up a beam', got.beam + ' to ' + up[0]); else fail('Radar Pro steps up a beam', JSON.stringify(up));
+      const up = await page.evaluate(radarSample);
+      if (matchesBeam(up, 1) && up.beam !== got.beam) ok('Radar Pro steps up a beam', got.beam + ' to ' + up.beam);
+      else fail('Radar Pro steps up a beam', JSON.stringify(up));
       const box = await page.locator('#hrMap-radar .hr-stage').boundingBox();
       await page.mouse.click(box.x + box.width * 0.38, box.y + box.height * 0.62);
       const pop = await page.waitForFunction(() => { const m = document.querySelector('#hrMap-radar .map-pop'); return m && !/Reading the radar/.test(m.textContent) ? m.textContent : false; }, null, { timeout: 30000 }).then(h => h.jsonValue()).catch(() => null);
