@@ -26339,7 +26339,7 @@ var ZONEMAP = (function () {
     if (typeof MAPPOP !== 'undefined' && stage()) MAPPOP.close(stage());   // a spot's pop-up belongs to the view it was opened on
     var mine = ++S.seq, prevWorld = S.W ? S.W.id : '';
     S.view = view; S.st = view === 'us' ? '' : st; S.zone = view === 'us' ? '' : zone; S.hl = ''; S.fcAll = '';
-    var r = root(); if (r) r.setAttribute('data-view', view);
+    var r = root(); if (r) { r.setAttribute('data-view', view); r.classList.add('is-moving'); }   // moving from now until the new level is drawn (its files may take a moment)
     setHash(); crumbs(); rail(); status();
     var sts = view === 'us' ? [] : [st];
     var need = [lite(), Promise.resolve(BASEMAP.load()).catch(function () { return null; }), REGMAP.geo().then(function (gg) { S.geo = gg; return gg; }), usOverlay().then(function (o) { S.ov = o; return o; })].concat(sts.map(function (k) { return loadState(k); }));
@@ -26353,7 +26353,7 @@ var ZONEMAP = (function () {
       S.W = Wd; base(); fills();
       var toRot = targetRot(), to = targetVB(toRot); if (!to) { fail(new Error('nothing to draw for ' + (zone || st))); return; }
       var finish = function () {
-        if (mine !== S.seq) return; overlay(); radar().then(function () { if (mine === S.seq) status(); }); rail(); crumbs(); status();
+        if (mine !== S.seq) return; var r2 = root(); if (r2) r2.classList.remove('is-moving'); overlay(); radar().then(function () { if (mine === S.seq) status(); }); rail(); crumbs(); status();
         if (view === 'zone') moreStates(mine);
         if (view !== 'us' && S.filesD[st]) townsFor(S.filesD[st]).then(function () { if (mine === S.seq && S.on) rail(); });
       };
@@ -26371,7 +26371,7 @@ var ZONEMAP = (function () {
       });
     });
   }
-  function fail(e) { var s = el('hmStatus'); if (s) s.textContent = 'The map did not load (' + String(e && e.message || e) + '). Try reloading the page.'; var sw = root() && root().querySelector('.hm-world'); if (sw) sw.classList.remove('is-loading'); }
+  function fail(e) { var r0 = root(); if (r0) r0.classList.remove('is-moving'); var s = el('hmStatus'); if (s) s.textContent = 'The map did not load (' + String(e && e.message || e) + '). Try reloading the page.'; var sw = root() && root().querySelector('.hm-world'); if (sw) sw.classList.remove('is-loading'); }
   function pick(zone) {   // a zone picked on a state's map: its card, no new step back
     S.zone = isZone(zone) ? zone : ''; S.fcAll = ''; setHash(); sel(); overlay(); rail(); crumbs();
     var rl = el('hmRail'); if (rl) { rl.scrollTop = 0; if (S.zone && window.matchMedia && matchMedia('(max-aspect-ratio: 1/1), (max-width: 900px)').matches) try { rl.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { /* older browsers */ } }
@@ -26493,6 +26493,7 @@ var ZONEMAP = (function () {
   function isOn() { return S.on && typeof LAND !== 'undefined' && LAND.on(); }
   return { open: open, look: look, home: home, attach: attach, off: off, on: isOn, leaveFor: leaveFor, snap: snap, fromHash: fromHash, bootHash: bootHash,
            NAME: NAME, _S: S, _t: { decode: decode, inRings: inRings, placeAlerts: placeAlerts, zoneAlerts: zoneAlerts, norm: norm, rank: rank, color: color, file: file, zoneAt: zoneAt,
+             span: function () { var sp = corners().map(function (p) { return S.W.inv(p[0], p[1]); }), lo = sp.map(function (q) { return q[0]; }); return Math.max.apply(0, lo) - Math.min.apply(0, lo); },
              labelCheck: labelCheck, overLand: function (bx) { var s0 = stage(), k = s0.clientWidth / S.vb[2]; return overLand(statePts(), [S.vb[0], S.vb[1]], bx, k); }, screenOf: function (lo, la, st) { var s = stage(), r = s.getBoundingClientRect(), q = toScreen()(lo, la, st ? projIn(S.W, st) : null); return [r.left + q[0], r.top + q[1]]; } } };
 })();
 
