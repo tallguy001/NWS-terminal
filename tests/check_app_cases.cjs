@@ -133,6 +133,17 @@ test('Beam controls and title follow the active frame, even when a different fra
   }
 });
 
+test('TV pairs the map and slice on the same complete scan, leaving normal radar on the latest beam', () => {
+  const c = vm.createContext({});
+  vm.runInContext(part('  function xsFrame(', '  function xsDraw('), c);
+  const s = { frames: [{l2:'file'}, {l2:{end:true}}, {l2:{end:false}}], idx:2 };
+  assert.equal(c.tvSliceIndex(s,{fullVolume:true}),1);
+  assert.equal(c.tvSliceIndex(s,{pro:true}),2);
+  assert.equal(c.tvSliceIndex(s),2);
+  s.frames[2].l2.end=true;
+  assert.equal(c.tvSliceIndex(s,{fullVolume:true}),2);
+});
+
 test('TV slice selects a coherent echo, ignores an isolated spike and returns no line for a clear volume', async () => {
   const rays = [0, 0.5, 1].map(az => ({ az, v: new Uint8Array(90) }));
   const cut = { mom: { REF: { rads: rays, of: 0, sc: 1, r0: 0, dr: 1000 } } };
@@ -179,7 +190,7 @@ test('TV accepts a late slice only while its own segment remains on air', async 
     let finish, deadline, facts = '';
     const stage = { classList: { add: noop }, insertAdjacentHTML: (where, text) => { facts += text; } };
     const c = vm.createContext({ S: { seq: 1 }, CFG: { xsmin: 0 }, currentLat: 43, currentLon: -88,
-      layout: noop, radarPro: () => Promise.resolve(), city: () => 'Oconomowoc', clock: () => 'now',
+      layout: noop, head: noop, fitHead: noop, radarPro: () => Promise.resolve(), city: () => 'Oconomowoc', clock: () => 'now',
       stamp: x => x, fact: (key, value) => key + ' ' + value,
       wait: ms => new Promise(resolve => { assert.equal(ms, 30000); deadline = resolve; }),
       HRMAP: { strongest: async () => ({ peak: 37, mi: 1, site: 'KMKX', at: 123 }),

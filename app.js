@@ -7376,11 +7376,16 @@ async function doFetch(opts) {
       // Charts were built while #resultsEl was still display:none, so both
       // canvases measured 0x0 and Chart.js rendered twice. Defer to tab entry.
       _hourlyPeriods = hourly.properties.periods;
+      if (typeof TVM !== 'undefined' && TVM && TVM.captureHourly) TVM.captureHourly(hourly.properties);
       if (typeof NOWX !== 'undefined') { NOWX.draw(); NOWX.status(); }
       var _hs = document.getElementById('section-hourly');
       if (_hs && !_hs.classList.contains('hidden') && !document.getElementById('resultsEl').classList.contains('hidden')) renderHourlyCharts(_hourlyPeriods);
       else _hourlyPending = true;
     } else {
+      if (typeof TVM !== 'undefined' && TVM && TVM.captureHourly && TVM.on()) {
+        _hourlyPeriods = null;
+        TVM.captureHourly(null);
+      }
       HOURLY.clear('The hourly forecast is unavailable right now.');
     }
 
@@ -7424,7 +7429,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.6';
+var APP_VERSION = '3.162.7';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14660,7 +14665,9 @@ var REGMAP = (function () {
       var o = p.o, x = R(p.x), y = R(p.y), main = p.main, badge = p.badge || null, arrow = '';
       var label = seen[o.city] > 1 ? o.alt : o.city, lw = Math.max(44, label.length * 7.4 + 16);
       taps.push(p.detail || ''); var ti = taps.length - 1; if (p.more) more[ti] = p.more; tapO[ti] = o;
-      s.push('<g class="regmap-stn" data-i="' + ti + '" tabindex="0" role="button" aria-label="' + esc(label + ' ' + main + (badge ? ', ' + badge : '')) + '">');
+      var tvTemp = st.layer === 'temp' && typeof TVM !== 'undefined' && TVM.on() && !p.nameOnly && /^-?\d+$/.test(main) ?
+        ' data-tv-temp="' + main + '" data-tv-town="' + esc(label) + '"' : '';
+      s.push('<g class="regmap-stn"' + tvTemp + ' data-i="' + ti + '" tabindex="0" role="button" aria-label="' + esc(label + ' ' + main + (badge ? ', ' + badge : '')) + '">');
       if (view.model) { s.push(view.model(p, x, y) + '</g>'); return; }
       if (p.nameOnly) {
         s.push('<rect x="' + (x - 50) + '" y="' + (y - 14) + '" width="100" height="40" style="fill:transparent"></rect><circle cx="' + x + '" cy="' + y + '" r="3" style="fill:#fff;stroke:#070B14;stroke-width:1.2"></circle>' +
@@ -17221,6 +17228,13 @@ var HRMAP = (function () {
     for (var i = s.idx; i >= 0; i--) { var f = s.frames[i]; if (f && f.l2 && (typeof f.l2 === 'string' || f.l2.end)) return f; }
     return s.frames[s.idx];
   }
+  // The newest low beam may be newer than the last complete volume.
+  // Only TV's cross-section pairs the map and profile on that same scan.
+  function tvSliceIndex(s, want) {
+    if (!want || !want.fullVolume || s.idx < 0) return s.idx;
+    var frame = xsFrame(s);
+    return frame ? s.frames.indexOf(frame) : s.idx;
+  }
   function xsDraw(k, key) {
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-xsec'), f = xsFrame(s), P = PRO[s.base]; if (!box || !f || !f.l2 || !P || !s.xsB || !proOn(s)) return;
     s.xsKey = key; var my = s.xsTok = (s.xsTok || 0) + 1, msg = 'Reading every beam of the ' + clock(f.at) + ' volume…';
@@ -17266,6 +17280,11 @@ var HRMAP = (function () {
       cols[i] = { rk: rk, az: az, t: t, segs: segs };
     }
     var topFt = top * FT, ymax = top ? Math.min(70000, Math.max(20000, Math.ceil((topFt + 3000) / 10000) * 10000)) : 40000, kmTop = ymax / FT;
+    // Keep the interactive scale unchanged. TV can magnify a shallow echo.
+    if (box.closest('#tvEl') && top && topFt < 16000) {
+      ymax = Math.max(5000, Math.ceil((topFt + 1000) / 2500) * 2500);
+      kmTop = ymax / FT;
+    }
     var x2 = cv.getContext('2d'), img = x2.createImageData(pw, ph), d = img.data;
     for (var q = 0; q < d.length; q += 4) { d[q] = 11; d[q + 1] = 17; d[q + 2] = 28; d[q + 3] = 255; }
     var rgb = function (v) { if (v === Infinity) return RF_C; return pal.f(m === 'VEL' ? v * 1.943844 : v); };
@@ -17280,7 +17299,7 @@ var HRMAP = (function () {
     x2.putImageData(img, Math.round(L * dpr), Math.round(T * dpr));
     x2.setTransform(dpr, 0, 0, dpr, 0, 0);
     var PW = cssW - L - R, PH = cssH - T - Bm, Y = function (ft) { return T + PH - ft / ymax * PH; };
-    var step = ymax <= 20000 ? 5000 : 10000;
+    var step = ymax <= 5000 ? 1000 : ymax < 20000 ? 2500 : ymax === 20000 ? 5000 : 10000;
     x2.font = '600 ' + 11 * fz + 'px Inter, system-ui, sans-serif'; x2.textBaseline = 'middle';
     for (var hf = 0; hf <= ymax; hf += step) {
       var yy2 = Math.round(Y(hf)) + 0.5; x2.strokeStyle = hf ? 'rgba(255,255,255,0.13)' : 'rgba(255,255,255,0.55)'; x2.lineWidth = 1;
@@ -17360,6 +17379,27 @@ var HRMAP = (function () {
       var seen = {}, v = ((j && j.features) || []).map(function (f) { return +(f.attributes || {}).idp_validtime; }).filter(function (t) { if (!isFinite(t) || !t || seen[t]) return false; seen[t] = 1; return true; }).sort(function (a, b) { return a - b; });
       if (v.length < 4) throw new Error('no mosaic frames listed');
       meta[key] = { at: Date.now(), v: v }; return v; });
+  }
+  // An independent observation for Terminal TV. No changes to the player's
+  // selected radar, site focus, pan, animation cursor or projection.
+  function tvMosaic() {
+    if (!currentLat || !currentLon) return Promise.resolve(null);
+    var loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
+    var V = viewFor({ view:'loc', base:'radar', half:60, loc:loc, off:[0,0] },1000,640);
+    return Promise.all([mosaicTimes({V:V}), REGMAP.geo(), overlay(), BASEMAP.load()]).then(function (res) {
+      var times = res[0], at = times[times.length-1];
+      if (at > Date.now() || Date.now()-at > 12*60000) return null;
+      var w = Math.round(1000*V.fx), h = Math.round(640*V.fy);
+      var url = radarUrl(V,at,[w,h]), im = new Image();
+      return new Promise(function (resolve) {
+        im.onerror = function () { resolve(null); };
+        im.onload = function () {
+          if (!im.naturalWidth) return resolve(null);
+          resolve({ V:V, geo:res[1], cities:res[2] ? res[2].cities : [], at:at, image:im, w:w, h:h });
+        };
+        im.src = url;
+      });
+    });
   }
   function frameTimes(s) {
     var b = baseOf(s.base), rad = function (t) { return { sat: null, rad: t, at: t }; };
@@ -17615,6 +17655,7 @@ var HRMAP = (function () {
       if (my !== s.seq) return;
       var loopOn = !!(keep && keep.loop && s.timer);   // the loop in hand keeps its own frames until their sharper copies are in
       if (!loopOn) { s.frames = res[0]; s.idx = s.frames.length - 1; if (keep && keep.at != null && !goNew) s.frames.forEach(function (f, i) { if (f.at === keep.at) s.idx = i; }); }
+      if (!loopOn) s.idx = tvSliceIndex(s, w);
       s.ltgDown = s.ltg && !res[4]; s.frames.forEach(function (f) { f.ltg = s.ltg && res[4] ? ltgFor(res[4], f.at) : null; });
       s.live = res[5] || null; liveSlots(s.frames, s.live);
       s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
@@ -17857,6 +17898,59 @@ var HRMAP = (function () {
     return ' Storm cells (' + what + '): ' + (s.cellShown ? s.cellShown + ' on the newest frame, from each radar\u2019s storm tracking; tap one for its hail, rotation and motion, the line being where it goes in 30 minutes. Imagery \u2192 Storm cells chooses the strongest, those with hail or rotation, or all.' : 'none in view.');
   }
 
+  // Television has a fixed viewpoint and no hover or zoom controls. Reserve
+  // the home pin first, then try several anchors for each large nearby city.
+  // The interactive map keeps its own density and shield rules.
+  function tvCities(list, proj, width, height, home, hx, hy, national, half, boxes, hit, font) {
+    var ctx = document.createElement('canvas').getContext('2d'), svg = [], count = 0;
+    var regional = !national && half >= 250, cap = national ? 26 : regional ? 16 : 22;
+    var cutoff = national ? 300 : regional ? 60 : 15, anchors = [];
+    var place = function (name,x,y,size,primary,local) {
+      var weight = local || primary ? 700 : 500, color = local ? '#93efff' : primary ? '#fff' : '#dfebf5';
+      ctx.font = weight + ' ' + size + 'px ' + font;
+      var w = Math.ceil(ctx.measureText(name).width) + 12, h = size + 12, gap = 8;
+      var spots = local ? [[x-w/2,y-h-34],[x-w/2,y+34+h]] :
+        [[x+gap,y],[x-gap-w,y],[x-w/2,y-h/2-gap],[x-w/2,y+h/2+gap]];
+      var dot = [x-gap,y-gap,x+gap,y+gap];
+      if (!local && hit(dot)) return false;
+      return spots.some(function (p) {
+        var a = p[0], mid = p[1];
+        if (local) a = Math.max(6, Math.min(width-w-6,a));
+        var b = [a,mid-h/2,a+w,mid+h/2];
+        if (b[0]<4 || b[2]>width-4 || b[1]<5 || b[3]>height-43 || hit(b)) return false;
+        boxes.push(dot,b);
+        if (local) {
+          var toward = mid < y ? -1 : 1;
+          var end = mid - toward*h/2;
+          boxes.push([x-5,Math.min(y,end),x+5,Math.max(y,end)]);
+          svg.push('<path d="M'+x+' '+y+'V'+end+'" stroke="#83e6ff" stroke-width="2.5"/>' +
+            '<circle cx="'+x+'" cy="'+y+'" r="8" fill="#061326" stroke="#83e6ff" stroke-width="3"/>');
+        }
+        svg.push('<g class="tv-map-town"><circle cx="'+x+'" cy="'+y+'" r="'+(primary?4:3)+'" fill="'+color+'" stroke="#071225" stroke-width="1.5"/>' +
+          '<text x="'+(a+w/2)+'" y="'+(mid+size*.34)+'" text-anchor="middle" style="font:'+ctx.font+';fill:'+color+';paint-order:stroke;stroke:#061326;stroke-linejoin:round;stroke-width:4px">'+esc(name)+'</text></g>');
+        return true;
+      });
+    };
+    if (hx != null && hx >= 6 && hx < width-6 && hy >= 6 && hy < height-6) {
+      if (!place(home,hx,hy,national?16:20,true,true)) {
+        boxes.push([hx-10,hy-10,hx+10,hy+10]);
+        svg.push('<circle cx="'+hx+'" cy="'+hy+'" r="7" fill="#071225" stroke="#83e6ff" stroke-width="3"/>');
+      }
+    }
+    list.some(function (c) {
+      if (c[3] < cutoff) return false;
+      var pt = proj(c[2],c[1]), x = pt[0], y = pt[1];
+      if (x < 12 || x > width-12 || y < 24 || y > height-46 || (c[0] === home && Math.hypot(x-hx,y-hy)<35)) return false;
+      var big = c[3] >= (national ? 1000 : regional ? 300 : 100);
+      if (regional && !big && anchors.some(function (q) { return Math.hypot(q[0]-x,q[1]-y) < 70; })) return false;
+      if (place(c[0],x,y,national ? (big?16:14) : (big?19:16),big,false)) {
+        count++; anchors.push(pt);
+      }
+      return count >= cap;
+    });
+    return svg.join('');
+  }
+
   /* the fixed parts: background, boundary lines, labels, title, legend */
   function frame(k, geo, ov, kept) {   // kept: the frame the imagery on the map was drawn for, when it is to be carried over (v3.64.0)
     var s = state(k), el = document.getElementById('hrMap-' + k), stage = el.querySelector('.hr-stage'), V = s.V, proj = V.proj, b = baseOf(s.base), sat = !!b[3], one = isSite(s) ? siteOf(s) : null;
@@ -17869,8 +17963,9 @@ var HRMAP = (function () {
     var bg = head + ' aria-hidden="true"><rect x="0" y="0" width="' + W + '" height="' + H + '" style="fill:' + (bm ? bm.water : '#070B14') + '"></rect>' + (bm ? BASEMAP.under(bm) : '') +
              '<path d="' + landD + '" style="fill:#18222F;stroke:none"></path>' + (bm ? BASEMAP.top(bm) : '') + '</svg>';
     var o = [head + ' role="img" aria-label="' + esc(b[2]) + '">'];
+    var onAir = !!el.closest('#tvEl'), tvWide = onAir && (V.v === 'us' || hf >= 250);
     // on imagery the lines get a dark casing so they hold up over bright cloud
-    if (ctyD) o.push('<path d="' + ctyD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.26)' : 'rgba(255,255,255,0.14)') + ';stroke-width:0.6;stroke-linejoin:round"></path>');
+    if (ctyD) o.push('<path' + (tvWide ? ' opacity="' + (sat ? .30 : .56) + '"' : '') + ' d="' + ctyD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.26)' : 'rgba(255,255,255,0.14)') + ';stroke-width:0.6;stroke-linejoin:round"></path>');
     var us = V.v === 'us', boxes = [], cand = {}, inView = function (x, y, m) { return x > -m && x < W + m && y > -m && y < H + m; };
     var keyBox = !one && (!sat || s.overlay) ? [12, H - 46, 264] : null;   // v3.92.2: the colour key drawn below, which names and shields keep off (MAPKEY); a single radar's key is an image of its own
     /* v3.93.0, the narrow frame. The + and - buttons are sized for a thumb, not for the frame, so there they take a real
@@ -17889,7 +17984,7 @@ var HRMAP = (function () {
       skH = 8 + skL.length * kf * 1.7; skY = H - 12 - skH - (keyBox ? 40 : 0);
       keyBox = [12, skY, 12 + Math.max(skW, keyBox ? 252 : 0)]; boxes.push([12, skY, 12 + skW, H]);
     }
-    if (ov) {   // highways: interstates everywhere, US routes on the closer frames
+    if (ov && !(us && onAir)) {   // omit highways on national TV
       var dI = '', dU = '';
       ov.roads.forEach(function (r) {
         if (r[0] === 'u' && us) return;
@@ -17905,21 +18000,32 @@ var HRMAP = (function () {
       });
       /* v3.92.1: the highways look as they do on the regional maps (ROADLOOK): a pale hairline on a dark casing in place of the
          orange lines. The national frame keeps its single thin line, and US routes their fainter one, in the same colour. */
-      if (dU) o.push(ROADLOOK.minor(dU));
+      if (onAir) o.push('<g opacity="' + (tvWide ? 0.42 : 0.76) + '">');
+      if (dU && !tvWide) o.push(ROADLOOK.minor(dU));
       if (dI) o.push(us ? ROADLOOK.far(dI) : ROADLOOK.lines(dI));
+      if (onAir) o.push('</g>');
     }
     /* v3.92.1: on satellite the state lines are white on their dark casing, as on the regional maps. They were yellow (#FFE28A),
        which is the highways' new colour to within a shade: drawn together, roads and borders read as one web of lines. */
     if (sat) o.push('<path d="' + landD + '" style="fill:none;stroke:rgba(0,0,0,0.5);stroke-width:' + (V.v === 'us' ? 2.4 : 3) + ';stroke-linejoin:round"></path>');
     o.push('<path d="' + landD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.72)') + ';stroke-width:' + (V.v === 'us' ? 1 : 1.4) + ';stroke-linejoin:round"></path>');
     var hx = null, hy = null;
-    if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; boxes.push([hx - 10, hy - 10, hx + 120, hy + 10]); }
+    if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; if (!onAir) boxes.push([hx - 10, hy - 10, hx + 120, hy + 10]); }
     var hit = function (bx) { for (var i = 0; i < boxes.length; i++) { var q = boxes[i]; if (bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1]) return true; } return false; };
-    if (bm) o.push(BASEMAP.labels(bm, W, H, boxes, F, sat));
+    if (bm && !onAir) o.push(BASEMAP.labels(bm, W, H, boxes, F, sat));
     // cities, largest first, each only if its label has room
     var minPop = V.v === 'us' ? 300 : hf > 450 ? 150 : hf > 250 ? 60 : hf > 150 ? 30 : hf > 80 ? 15 : 7.5, shown = 0;
     var list = ov ? ov.cities : OLMAP.cities.map(function (c) { return [c[0], c[1], c[2], OLMAP.major[c[0]] ? 1000 : 100]; });
-    for (var ci = 0; ci < list.length && shown < 70; ci++) {
+    if (onAir) {
+      if (one) boxes.push([0,H-60,W*.39,H]);
+      // Protect the scan caption while loading, the radar site and the scale.
+      if (one) { var sitePt = proj(one.lon,one.lat); boxes.push([sitePt[0]-9,sitePt[1]-23,sitePt[0]+52,sitePt[1]+9]); }
+      boxes.push([0,0,s.ltg ? 465 : 415,s.ltg ? 97 : 77]);
+      var homeName = String((document.getElementById('locName') || {}).textContent || window._lastName || '').split(',')[0];
+      o.push(tvCities(list,proj,W,H,homeName,hx,hy,us,hf,boxes,hit,F));
+      if (bm) o.push(BASEMAP.labels(bm, W, H, boxes, F, sat));
+    }
+    for (var ci = 0; !onAir && ci < list.length && shown < 70; ci++) {
       var c = list[ci]; if (c[3] < minPop) { if (ov) break; continue; }
       if (!us && (Math.abs(c[2] - lonC) > dx || Math.abs(c[1] - latC) > dy)) continue;
       var cq = proj(c[2], c[1]), x = cq[0], y = cq[1], fs = c[3] >= 500 ? 12.5 : c[3] >= 100 ? 11.5 : 10.5, w = c[0].length * fs * 0.56 + 10;
@@ -17932,14 +18038,15 @@ var HRMAP = (function () {
     /* v3.92.1: the regional maps' shields (ROADLOOK) in place of the "I-94" and "US 151" tags: an interstate's is blue under a
        red band, a US route's white, and each carries the number alone. They keep off the radar's own cross and name, drawn below. */
     if (one) { var rq0 = proj(one.lon, one.lat); boxes.push([rq0[0] - 8, rq0[1] - 18, rq0[0] + 44, rq0[1] + 8]); }
-    o.push(ROADLOOK.markers(cand, { max: small ? 12 : 18, hit: function (b) { return hit(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
+    o.push(ROADLOOK.markers(cand, { max: onAir ? (tvWide ? (sat ? 3 : 5) : 9) : small ? 12 : 18, hit: function (b) { return hit(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
-    if (hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
+    if (!onAir && hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
       o.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="1.6" style="fill:#A5D4F4"></circle>' +
              '<text x="' + (hx + 9).toFixed(1) + '" y="' + (hy + 4).toFixed(1) + '" style="font:600 12px ' + F + ';fill:#A5D4F4;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(place) + '</text>');
     }
     if (one) { var rq = proj(one.lon, one.lat); if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > 80 && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
       '<text x="' + (rq[0] + 8).toFixed(1) + '" y="' + (rq[1] - 6).toFixed(1) + '" style="font:600 10.5px ' + M + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
+    if (onAir) o.push('<g class="tv-map-caption">');
     var title = proOn(s) ? proTitle(s) : b[2] + (sat && s.overlay ? ' with radar' : '');   // v3.144.0
     o.push('<rect x="12" y="12" width="' + Math.round(Math.max(title.length * 11.5 + 36, s.ltg ? 450 : 400)) + '" height="' + (s.ltg ? 80 : 60) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
     o.push('<text class="hr-title" x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(title) + '</text><text class="hr-sub" x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3"></text>' +
@@ -17949,6 +18056,7 @@ var HRMAP = (function () {
       o.push('<rect x="12" y="' + (H - 46) + '" width="252" height="34" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
       ramp.forEach(function (r, i) { o.push('<rect x="' + (x0 + i * 33) + '" y="' + y0 + '" width="33" height="7" style="fill:' + r[0] + '"></rect>' + (r[1] ? '<text x="' + (x0 + i * 33) + '" y="' + (y0 + 18) + '" style="font:500 9.5px ' + M + ';fill:#E6EAF2">' + r[1] + '</text>' : '')); });
     }
+    if (onAir) o.push('</g>');
     if (sk) {
       o.push('<rect class="hr-skey" x="12" y="' + skY.toFixed(1) + '" width="' + skW.toFixed(1) + '" height="' + skH.toFixed(1) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
       skL.forEach(function (l, r) { var y = skY + 4 + (r + 0.5) * kf * 1.7, ty = (y + kf * 0.36).toFixed(1);
@@ -18245,7 +18353,24 @@ var HRMAP = (function () {
     s.loading = true; s.tok = (s.tok || 0) + 1; bar(k);
     // longer loops are fetched a little smaller so they still fit in a tablet's memory, and four at a time so the source is not flooded
     var size = loopSize(s.frames.length), sets0 = new Array(s.frames.length), next = 0, done = 0;
-    var worker = function () { if (my !== s.seq || !s.loading || next >= s.frames.length) return Promise.resolve(); var i = next++; return load(k, s.frames[i], size).then(function (r) { sets0[i] = r; done++; s.prog = 'Loading ' + done + ' of ' + s.frames.length; if (s.loading && my === s.seq) el.querySelector('[data-play]').textContent = s.prog; return worker(); }); };
+    // A downloaded PNG can still be blank on its first paint. In TV's
+    // four existing workers, finish decoding before starting the scan clock.
+    // Canvas layers (including Level II) already have their pixels.
+    var onTV = !!el.closest('#tvEl');
+    var worker = async function () {
+      while (my === s.seq && s.loading && next < s.frames.length) {
+        var i = next++, r = await load(k, s.frames[i], size);
+        if (onTV) await Promise.all(r.els.map(function (im) {
+          if (im.tagName !== 'IMG') return;
+          im.decoding = 'sync';
+          if (im.decode) return im.decode().catch(function () { /* use the loaded image on paint */ });
+        }));
+        if (my !== s.seq || !s.loading) return;
+        sets0[i] = r; done++;
+        s.prog = 'Loading ' + done + ' of ' + s.frames.length;
+        el.querySelector('[data-play]').textContent = s.prog;
+      }
+    };
     s.prog = 'Loading 0 of ' + s.frames.length;
     Promise.all([worker(), worker(), worker(), worker()]).then(function () { return sets0; }).then(function (sets) {
       if (my !== s.seq || !s.loading) return;
@@ -18557,7 +18682,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 

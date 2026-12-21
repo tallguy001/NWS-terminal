@@ -25,6 +25,13 @@ async function radarPage(browser, base, warm) {
   await page.evaluate(setupTV);
   await page.evaluate(warm => {
     const S = TVM._S, cfg = TVM._CFG, map = HRMAP._state('radar');
+    // Observe the real decodes, without substituting an onload for a paint.
+    const decode = HTMLImageElement.prototype.decode;
+    window.readyImages = new WeakSet();
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      window.readyImages.add(this);
+    };
     const times = Array.from({length:25}, (_,i) => new Date(Date.now() - (24-i)*300000).toISOString());
     const original = window.netFetch;
     window.netFetch = u => String(u).includes('GetCapabilities')
@@ -49,11 +56,15 @@ async function slowLoop(browser, base) {
     assert.match(await page.locator('.tv-rail .tv-stamp').innerText(),/24 of 25/);
     await page.evaluate(() => {
       const card = document.querySelector('#hrMap-radar');
-      window.shown = [];
+      window.shown = []; window.unready = [];
       new MutationObserver(() => {
         if (TVM._S.cur.id !== 'radar' || !card.closest('.tv-stage:not(.out)')) return;
         const index = [...card.querySelectorAll('.hr-frame')].findIndex(f => f.style.visibility === 'visible' && f.firstElementChild);
-        if (index >= 0) window.shown.push(index);
+        if (index >= 0) {
+          window.shown.push(index);
+          const im = card.querySelectorAll('.hr-frame')[index].querySelector('img.hr-rad');
+          if (!im || !window.readyImages.has(im) || im.decoding !== 'sync') window.unready.push(index);
+        }
       }).observe(card.querySelector('.hr-time'),{childList:true});
     });
     const released = Date.now();
@@ -61,6 +72,7 @@ async function slowLoop(browser, base) {
     await page.waitForFunction(n => TVM._S.seq !== n,seq,{timeout:30000});
     const shown = await page.evaluate(() => window.shown);
     assert.ok(Date.now()-released >= 11900,'a full quiet slot after loading');
+    assert.deepEqual(await page.evaluate(()=>window.unready),[],'each visible radar image finished decoding');
     assert.deepEqual(shown.slice(0,25), Array.from({length:25},(_,i)=>i),'one full visible pass');
     assert.equal(shown.at(-1),24,'end on newest scan');
     assert.deepEqual(errors,[]);

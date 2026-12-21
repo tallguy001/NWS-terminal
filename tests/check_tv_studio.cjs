@@ -106,6 +106,57 @@ async function studio(browser, base) {
     }
   }
   console.log('TV 2.0: '+ids.length*sizes.length+' layouts passed');
+  // A long Thursday and a night-only first column used to shift all seven rows.
+  const original=await page.evaluate(()=>{
+    const original=window.forecastPeriods;
+    window.forecastPeriods=original.slice(1).map(p=>({...p}));
+    const day=window.forecastPeriods;
+    day[1].shortForecast='Mostly Sunny';
+    day[1].probabilityOfPrecipitation={value:2};
+    day[2].probabilityOfPrecipitation={value:27};
+    day[3].shortForecast='Chance Light Rain';
+    day[3].probabilityOfPrecipitation={value:37};
+    day[4].probabilityOfPrecipitation={value:60};
+    day[7].shortForecast='Slight Chance Light Snow then Mostly Cloudy';
+    day[7].probabilityOfPrecipitation={value:15};
+    return original;
+  });
+  await show('forecast');
+  for (const [width,height] of [...sizes,[1024,725]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const issues=await page.evaluate(()=>{
+      const days=[...document.querySelectorAll('.tv-week .tv-day')], issues=[];
+      if (days.length!==7) return ['missing days'];
+      for (const a of document.querySelector('.tv-stage').getAnimations({subtree:true}))
+        if (a.effect.getTiming().iterations===1) a.finish();
+      for (const part of ['n','dt','ic','hi','lo','p','c']) {
+        const cells=days.map(el=>el.querySelector('.tv-day-'+part));
+        const boxes=cells.map(el=>el.getBoundingClientRect());
+        if (innerWidth>innerHeight && boxes.some(b=>Math.abs(b.top-boxes[1].top)>1)) issues.push(part+' row');
+        cells.forEach((el,i)=>{
+          const box=boxes[i], card=days[i].getBoundingClientRect();
+          if(box.top<card.top-1 || box.bottom>card.bottom+1 || box.right>card.right+1 ||
+             (part==='c' && (el.scrollWidth>el.clientWidth+2 || el.scrollHeight>el.clientHeight+2))) issues.push(part+' overflow '+i);
+        });
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[],width+'x'+height+' '+issues.join(', '));
+  }
+  const days=page.locator('.tv-week .tv-day');
+  assert.equal(await days.first().locator('.tv-day-hi').textContent(),'');
+  assert.match(await days.first().locator('.tv-day-lo').textContent(),/Low 31°/);
+  assert.equal(await days.nth(1).locator('.tv-day-p').textContent(),'Night 27%');
+  assert.equal(await days.nth(2).locator('.tv-day-p').textContent(),'Night 60%');
+  assert.equal(await days.nth(4).locator('.tv-day-p').textContent(),'Day 15%');
+  assert.ok(await days.nth(2).locator('.tv-day-ic').evaluate(el=>{
+    const expected=document.createElement('span');
+    expected.innerHTML=wxColor('Chance Light Rain',false,37);
+    return el.firstElementChild.isEqualNode(expected.firstElementChild);
+  }),'the day icon must use the day chance');
+  await page.evaluate(fp=>{window.forecastPeriods=fp;},original);
+  console.log('TV 2.0: week rows, night-only low, wrapped conditions and day/night chances passed');
   await page.setViewportSize({width:1180,height:820});
   await page.evaluate(()=>{
     const m=HRMAP._state('radar'), original=window.netFetch, now=Date.now();
@@ -118,6 +169,14 @@ async function studio(browser, base) {
   for (const [id,view,half] of [['nationalRadar','us'],['regional','loc',380],['radar','loc',120]]) {
     await show(id);
     const m=await page.evaluate(()=>{const {view,half,ltg,base}=HRMAP._state('radar');return {view,half,ltg,base};});
+    if (id==='regional') {
+      const names=await page.locator('.tv-stage .tv-map-town text').allTextContents();
+      for (const name of ['Chicago','Milwaukee','Madison']) assert.ok(names.includes(name),name+' missing in '+names);
+      assert.ok(names.length<=17);
+      assert.equal(await page.locator('.tv-map-scale').count(),1);
+      await waitFor(()=>document.querySelector('.tv-map-info .tv-source')?.textContent.includes('MRMS'));
+      assert.equal(await page.locator('.tv-map-info .tv-lightning').textContent(),'');
+    }
     assert.equal(m.view,view);if (half) assert.equal(m.half,half);
     assert.equal(m.ltg,false);assert.equal(m.base,id==='radar'?'site':'radar');
     assert.equal(await page.locator('.tv-frame').getAttribute('data-type'),'Observed radar');
