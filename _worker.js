@@ -98,7 +98,7 @@ function json(obj, status = 200, extra = {}) {
 // policy here. Old alerts must never count as a new check.
 async function tvWeather(request, url) {
   const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-  const fail = status => json({ error: 'Weather unavailable' }, status, headers);
+  const fail = (status, reason = 'request') => json({ error: 'Weather unavailable', reason }, status, headers);
   if (request.method !== 'GET') return fail(405);
   if (request.headers.get('X-Terminal-TV') !== '1' ||
       ((request.headers.has('Sec-Fetch-Site') || request.headers.has('Origin')) && !isSameOrigin(request))) return fail(403);
@@ -117,15 +117,17 @@ async function tvWeather(request, url) {
   try {
     const r = await fetch('https://api.weather.gov' + path + query, {
       headers: { 'User-Agent': 'NWSTerminal (https://weatherterminal.net)', Accept: product ? 'application/ld+json' : 'application/geo+json' },
-      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(9000)
+      // Older Pages compatibility dates reject redirect:error or cache:no-store.
+      // Stop redirects here and disable edge caching for every response status.
+      redirect: 'manual', cf: { cacheTtlByStatus: { '100-599': -1 } }, signal: AbortSignal.timeout(9000)
     });
     if (r.headers.has('Retry-After')) headers['Retry-After'] = r.headers.get('Retry-After');
-    if (!r.ok) return fail(r.status >= 400 ? r.status : 502);
+    if (!r.ok) return r.status >= 400 ? fail(r.status, 'upstream') : fail(502, 'redirect');
     const type = r.headers.get('Content-Type') || '';
-    if (r.status !== 200 || !/^application\/(?:geo\+|ld\+)?json(?:;|$)/i.test(type)) return fail(502);
+    if (r.status !== 200 || !/^application\/(?:geo\+|ld\+)?json(?:;|$)/i.test(type)) return fail(502, 'format');
     return new Response(r.body, { headers: { ...headers, 'Content-Type': type } });
   } catch (err) {
-    return fail(err.name === 'TimeoutError' ? 504 : 502);
+    return err.name === 'TimeoutError' ? fail(504, 'timeout') : fail(502, 'connection');
   }
 }
 

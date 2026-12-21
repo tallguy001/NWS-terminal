@@ -56,11 +56,18 @@ async function main() {
       assert.equal(r.headers.get('cache-control'),'no-store');
       const {url,opts}=calls.at(-1);
       assert.equal(url,api+s);
-      assert.equal(opts.redirect,'error');
+      assert.equal(opts.redirect,'manual');
+      assert.equal(opts.cache,undefined);
+      assert.equal(opts.cf.cacheTtlByStatus['100-599'],-1);
       assert.deepEqual(Object.keys(opts.headers).sort(),['Accept','User-Agent']);
       assert.equal(opts.headers.Accept,s.includes('products')?'application/ld+json':'application/geo+json');
     }
     const normal=global.fetch;
+    global.fetch=async()=>Response.redirect('https://example.org/');
+    const redirect=await edge(point);
+    assert.equal(redirect.status,502);
+    assert.equal(redirect.headers.has('location'),false);
+    assert.equal((await redirect.json()).reason,'redirect');
     global.fetch=async()=>new Response('not weather',{headers:{'Content-Type':'text/html'}});
     assert.equal((await edge(alerts)).status,502);
     global.fetch=async()=>new Response('',{status:429,headers:{'Retry-After':'30'}});
