@@ -2,6 +2,7 @@
    - serves the app shell from static assets with security + cache headers
    - /p/<kind>/...   same-origin read-only proxy for NOAA hosts without CORS
    - /p/gs/...       GribStream POST proxy (keeps the token off third parties)
+   - /api/nws/...    read-only fallback for Terminal TV's NWS weather requests
    - /api/normals    1991-2020 normals + records, computed once per point and cached
    - /api/cams       Windy Webcams API v3 near a point (key stays a worker secret)
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
@@ -14,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.162.5';
+const VERSION = '3.162.6';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -91,6 +92,41 @@ function json(obj, status = 200, extra = {}) {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', ...extra },
   });
+}
+
+// A small subset of api.weather.gov. Do not use the generic proxy's stale-on-error
+// policy here. Old alerts must never count as a new check.
+async function tvWeather(request, url) {
+  const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  const fail = status => json({ error: 'Weather unavailable' }, status, headers);
+  if (request.method !== 'GET') return fail(405);
+  if (request.headers.get('X-Terminal-TV') !== '1' ||
+      ((request.headers.has('Sec-Fetch-Site') || request.headers.has('Origin')) && !isSameOrigin(request))) return fail(403);
+  const path = url.pathname.slice('/api/nws'.length), query = url.search;
+  const coords = /^-?\d{1,2}(?:\.\d{1,4})?,-?\d{1,3}(?:\.\d{1,4})?$/;
+  const product = /^\/products\/(?:types\/(?:AFD|NOW|PNS)\/locations\/[A-Z]{3}|[0-9a-f-]{36})$/i.test(path);
+  const allowed = (!query && (product ||
+    (path.startsWith('/points/') && coords.test(path.slice(8))) ||
+    /^\/gridpoints\/[A-Z]{3}\/\d{1,4},\d{1,4}(?:\/forecast(?:\/hourly)?)?$/.test(path) ||
+    /^\/stations\/[A-Z0-9]{3,8}(?:\/observations\/latest)?$/.test(path))) ||
+    (/^\/gridpoints\/[A-Z]{3}\/\d{1,4},\d{1,4}\/stations$/.test(path) && (!query || query === '?limit=50')) ||
+    (path === '/alerts/active' && query.startsWith('?point=') && coords.test(query.slice(7))) ||
+    (/^\/stations\/[A-Z0-9]{3,8}\/observations$/.test(path) &&
+      /^\?start=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(query));
+  if (!allowed) return fail(400);
+  try {
+    const r = await fetch('https://api.weather.gov' + path + query, {
+      headers: { 'User-Agent': 'NWSTerminal (https://weatherterminal.net)', Accept: product ? 'application/ld+json' : 'application/geo+json' },
+      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(9000)
+    });
+    if (r.headers.has('Retry-After')) headers['Retry-After'] = r.headers.get('Retry-After');
+    if (!r.ok) return fail(r.status >= 400 ? r.status : 502);
+    const type = r.headers.get('Content-Type') || '';
+    if (r.status !== 200 || !/^application\/(?:geo\+|ld\+)?json(?:;|$)/i.test(type)) return fail(502);
+    return new Response(r.body, { headers: { ...headers, 'Content-Type': type } });
+  } catch (err) {
+    return fail(err.name === 'TimeoutError' ? 504 : 502);
+  }
 }
 
 async function proxy(kind, rest, request) {
@@ -1846,6 +1882,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (path.startsWith('/api/nws/')) return tvWeather(request, url);
 
     const g = path.match(/^\/p\/gs\/(.*)$/);
     if (g) {

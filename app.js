@@ -7146,6 +7146,7 @@ async function doFetch(opts) {
     var _forecastP = nws(props.forecast);
     var _hourlyP   = nws(props.forecastHourly).catch(function () { return null; });
     var _alertsP   = nws('https://api.weather.gov/alerts/active?point=' + geo.lat + ',' + geo.lon);
+    _alertsP.catch(function () {}); // The parallel forecast may fail before we reach the alerts await.
     var _astroP    = fetchAstro(geo.lat, geo.lon, mySeq).catch(function () {});
 
     var forecast = await _forecastP;
@@ -7162,6 +7163,7 @@ async function doFetch(opts) {
     try {
       var alertData = await _alertsP;
       if (_stale()) return;
+      if (!Array.isArray(alertData.features)) throw new Error('Incomplete alerts response');
       alerts = (alertData.features || []).map(function(f) {
         var p = f.properties;
         return {
@@ -7422,7 +7424,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.5';
+var APP_VERSION = '3.162.6';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -7504,6 +7506,22 @@ var SRC = (function () {
 })();
 
 var NET_TIMEOUT_MS = 20000;
+// Try the usual direct route first. Reserve time within netFetch's deadline for
+// the TV worker if the device cannot reach NWS. Never retry a caller cancellation.
+async function tvWeatherFetch(url, opts) {
+  var signal = opts.signal;
+  var first = signal && AbortSignal.any && AbortSignal.timeout
+    ? Object.assign({}, opts, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }) : opts;
+  try {
+    var r = await fetch(url, first);
+    if (r.status !== 403 && r.status !== 408 && r.status < 500) return r;
+  } catch (e) {
+    if (signal && signal.aborted) throw e;
+  }
+  return fetch('/api/nws' + url.slice('https://api.weather.gov'.length), {
+    signal: signal, headers: { 'X-Terminal-TV': '1' }, credentials: 'omit', cache: 'no-store'
+  });
+}
 function netFetch(url, opts) {
   opts = opts || {};
   var key = SRC.classify(url), t0 = Date.now(), timer = null;
@@ -7516,7 +7534,9 @@ function netFetch(url, opts) {
       timer = setTimeout(function () { ctrl.abort(); }, ms);
     }
   }
-  return fetch(url, opts).then(function (res) {
+  var tvWeather = typeof TVM !== 'undefined' && TVM.on() && (!opts.method || opts.method === 'GET') &&
+    typeof url === 'string' && /^https:\/\/api\.weather\.gov\/(?:points\/|gridpoints\/|stations\/|alerts\/active\?point=|products\/)/.test(url);
+  return (tvWeather ? tvWeatherFetch(url, opts) : fetch(url, opts)).then(function (res) {
     if (timer) clearTimeout(timer);
     /* 404 from a product index is an answer, not an outage. */
     if (res.ok || res.status === 404) SRC.mark(key, true, Date.now() - t0);

@@ -1998,6 +1998,7 @@ var TVM = (function () {
     if (!currentLat || !currentLon) return Promise.resolve();
     var u = 'https://api.weather.gov/alerts/active?point=' + (+currentLat).toFixed(4) + ',' + (+currentLon).toFixed(4);
     return netFetch(u, { headers: { Accept: 'application/geo+json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      if (!Array.isArray(j.features)) throw new Error('Incomplete alerts response');
       var was = S.alerts.filter(isWarn).map(function (a) { return a.id; }).join();
       EVT.dirty = true; S.alerts = (j.features || []).map(function (f) { var p = f.properties || {}; return { id: p.id, event: p.event, headline: p.headline, ends: Date.parse(p.ends || p.expires), onset: Date.parse(p.onset || p.effective), sent: Date.parse(p.sent), sev: p.severity, area: p.areaDesc, desc: p.description, inst: p.instruction, status: p.status, geom: f.geometry }; })
         .filter(function (a) { return a.event && (!isFinite(a.ends) || a.ends > Date.now()); })
@@ -2329,13 +2330,23 @@ var TVM = (function () {
     build(); if (document.fonts) document.fonts.ready.then(function () { fitHead(); fitStory(); }); tickClock(); setInterval(tickClock, 1000); MUSIC.start(false);
     var loc = CFG.loc || lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
     if (!loc) { pickPlace(); return; }
-    CFG.loc = loc; q('#tvEl .tv-msg').textContent = 'Loading ' + loc + '…';
-    $('locationInput').value = loc; doFetch({ section: 'forecast' });
+    CFG.loc = loc; tuneWeather(loc);
+  }
+  async function tuneWeather(loc) {
+    stage().innerHTML = '<div class="tv-msg">Loading ' + esc(loc) + '…</div>';
+    $('locationInput').value = loc;
     S.loadedAt = Date.now();
-    waitFor(function () { return typeof currentLat !== 'undefined' && currentLat && typeof _lastLoc !== 'undefined' && _lastLoc && periods().length && typeof _nowObs !== 'undefined' && _nowObs; }, 45000)
-      .catch(function () { /* go with what has loaded */ })
+    // doFetch settles after the forecast. Observations load independently.
+    await doFetch({ section: 'forecast' });
+    if (!currentLat || !_lastLoc || !periods().length) {
+      stage().innerHTML = '<div class="tv-pick"><div role="status">Could not load the forecast for ' + esc(loc) +
+        '.</div><button type="button">Try again</button></div>';
+      q('#tvEl .tv-pick button').onclick = function () { tuneWeather(loc); };
+      return;
+    }
+    return waitFor(function () { return typeof _nowObs !== 'undefined' && _nowObs; }, 15000)
+      .catch(function () { /* start with the forecast while the station catches up */ })
       .then(function () {
-        if (!currentLat) { q('#tvEl .tv-msg').textContent = 'The weather for ' + loc + ' did not load. Check the place name, or leave TV and search for it.'; return; }
         P.set('loc', _lastLoc); EVT.dirty = true; address(); markMode();
         readTicker(); readAlerts();
         // Independent of the rundown, including long holds and a pinned segment.

@@ -455,7 +455,7 @@
 
 /* ---- no place yet ---- */
 .tv-pick { display: grid; gap: 22px; width: 900px; margin: 200px auto 0; }
-.tv-pick label { font: 600 52px/1.1 var(--tv-cond); }
+.tv-pick label, .tv-pick [role="status"] { font: 600 52px/1.1 var(--tv-cond); }
 .tv-pick input { font: 400 36px var(--tv-ui); padding: 20px 24px; border-radius: 8px; border: 2px solid #3C4F70; background: #0E1A2E; color: var(--tv-t1); }
 .tv-pick button { justify-self: start; font: 600 32px var(--tv-ui); padding: 18px 40px; border-radius: 8px; border: 0; background: var(--tv-sky); color: #081222; cursor: pointer; }
 
