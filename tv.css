@@ -874,3 +874,56 @@
 .tv.upright .wx-six b { font-size:56px; }
 .tv.upright .wx-six small { font-size:35px; }
 .tv.upright .wx-chart text { font-size:29px; }
+
+/* Terminal TV · Storm editions. Official warning colours always take priority. */
+.tv[data-coverage="winter"]:not(.alerting) { --edition:#8be4ff; --tint:#333362; }
+.tv[data-coverage="flood"]:not(.alerting) { --edition:#61e3cb; --tint:#103e50; }
+.tv[data-coverage="severe"]:not(.alerting) { --edition:#ffb46e; --tint:#542734; }
+.tv:is([data-coverage="winter"],[data-coverage="flood"],[data-coverage="severe"]):not(.alerting) .tv-top {
+  background:linear-gradient(105deg,#071426,#112c49 58%,var(--tint));
+}
+.tv[data-program="storm"]:not(.alerting) .tv-act.on b { color:var(--edition,#ffc16a); }
+.tv[data-program="storm"]:not(.alerting) .tv-title { border-color:var(--edition,#ffaf63); }
+.tv[data-program="storm"]:not(.alerting) .tv-modes [aria-pressed="true"] {
+  background:var(--tint,#66301d); color:var(--edition,#ffc49e); border-color:currentColor;
+}
+.tv .wx-desk:is(.wx-odds,.wx-points,.wx-timing,.wx-profile) { --glow:var(--edition,#89e1ff); }
+.tv .wx-desk:is(.wx-odds,.wx-points,.wx-timing,.wx-profile) .wx-side>div>b { font-size:clamp(44px,7.9cqh,66px); }
+.tv .wx-meters { flex:1; display:grid; grid-auto-rows:1fr; max-height:720px; margin:auto 0; }
+.tv .wx-meters h3 { margin:auto 0; font:600 38px/1.1 var(--tv-ui); }
+.tv .wx-meter { display:grid; grid-template-columns:135px 1fr 145px; gap:26px; align-items:center; font:600 52px/1 var(--tv-cond); font-variant-numeric:tabular-nums; border-top:1px solid #96bad32b; }
+.tv .wx-meter b { text-align:right; font-weight:600; }
+.tv .wx-meter>div { height:min(5cqh,55px); background:repeating-linear-gradient(90deg,#9ddfff30 0 2px,transparent 2px 20%),#6386b528; }
+.tv .wx-meter i { display:block; height:100%; background:linear-gradient(90deg,color-mix(in srgb,var(--ink) 50%,#20467b),var(--ink)); border-radius:0 4px 4px 0; transform-origin:left; }
+.tv .wx-timecols { flex:1; display:grid; grid-template-columns:repeat(8,1fr); max-height:790px; margin:auto 0; gap:5px; }
+.tv .wx-timecols>div { display:grid; min-height:0; grid-template-rows:auto minmax(0,1fr) auto auto auto; gap:min(22px,2cqh); text-align:center; background:#0618317d; border-top:5px solid var(--phase); padding:2cqh 0; font:600 36px/1 var(--tv-cond); }
+.tv .wx-timecols span,.tv .wx-vbar b { color:var(--phase); }
+.tv .wx-timecols>div>b { font-size:clamp(48px,8cqh,72px); }
+.tv .wx-timecols small { font:500 25px var(--tv-ui); color:#c0d2ed; }
+.tv .wx-vbar { display:flex; flex-direction:column; gap:12px; padding:0 20%; }
+.tv .wx-vbar div { display:flex; flex:1; align-items:end; background:#85bbff15; }
+.tv .wx-vbar i { display:block; width:100%; background:linear-gradient(var(--phase),color-mix(in srgb,var(--phase) 44%,#1a4677)); transform-origin:bottom; }
+.tv .wx-profile .wx-hatch { background:repeating-linear-gradient(120deg,#9eeeff 0 3px,#4454a0 3px 8px); }
+.tv .wx-profile svg { font:500 22px var(--tv-ui); }
+.tv .wx-points .wx-map svg { font-family:var(--tv-ui); }
+.tv .wx-points .wx-key { gap:22px; font-size:24px; flex-wrap:wrap; }
+.tv.upright .wx-timecols>div { font-size:34px; }
+.tv.upright .wx-meters { max-height:810px; }
+.tv.upright .wx-desk:is(.wx-odds,.wx-points,.wx-timing,.wx-profile) .wx-side>div>b { font-size:49px; }
+.tv.upright .wx-desk:is(.wx-odds,.wx-points,.wx-timing,.wx-profile) .wx-side { min-height:262px; }
+.tv .wx-scanline { opacity:0; }
+@media (prefers-reduced-motion:no-preference) {
+  .tv .wx-scanline { opacity:1; animation:wx-sweep 8s steps(13,end) infinite; }
+  .tv .wx-meter i { animation:wx-fill .65s ease-out; }
+  .tv .wx-vbar i { animation:wx-rise .65s ease-out; }
+}
+@keyframes wx-sweep { to { transform:translateX(1014px); } }
+@keyframes wx-fill { from { transform:scaleX(0); } }
+@keyframes wx-rise { from { transform:scaleY(0); } }
+
+.tv .wx-commute { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.tv .wx-commute>div { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:18px; background:#061932aa; border-left:4px solid var(--glow); font:500 29px/1.1 var(--tv-cond); }
+.tv .wx-commute span { color:var(--glow); }
+.tv .wx-commute small { color:#cde1fb; font-size:27px; }
+.tv.upright .wx-commute { grid-template-columns:1fr; }
+.tv.upright .wx-commute>div,.tv.upright .wx-commute small { font-size:35px; }

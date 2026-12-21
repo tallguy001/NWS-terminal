@@ -204,3 +204,47 @@ test('TV accepts a late slice only while its own segment remains on air', async 
     else { assert.match(facts, /Strongest echo 37 dBZ/); assert.doesNotMatch(facts, /45 dBZ core/); }
   }
 });
+
+test('TV radar tiles preserve gate range, north, rotation and palette without reusing another site', () => {
+  const c = vm.createContext({document:{ createElement() {return {getContext() { return {
+    createImageData(w,h) {return {data:new Uint8ClampedArray(w*h*4)};},
+    putImageData(image) {c.output = image.data;}
+  }; }}; }}});
+  vm.runInContext(part('var A = 6378137, F = 1 / 298.257222101,','  function viewOf(s)')+
+    part('  function stops(S) { var c = S.map','  function l3Layer(', 'var HRMAP = '), c);
+  const rays=[0,90,180,270].map((angle,i)=>({a0:angle-6,a1:angle+6,
+    v:Array.from({length:101},(_,r)=>r>=37 && r<44?i+1:0)}));
+  const d={rads:rays,code:'winter',lut:[NaN,0,10,20,30],first:0,gate:1};
+  for (const [lat,lon] of [[43,-88],[44,-76],[61,-150],[22,-158],[47,-121]]) {
+    d.lat=lat;d.lon=lon;
+    const [cx,cy]=c.albers(lon,lat);
+    const V={bbox:[cx-100000,cy-100000,cx+100000,cy+100000]};
+    c.tvPolar(V,d,[400,400]);
+    const at=(e,n)=>{
+      const [x,y]=c.albers(lon+e/(111.195*Math.cos(lat*Math.PI/180)),lat+n/111.195);
+      const i=4*(400*Math.floor((cy+100000-y)/500)+Math.floor((x-cx+100000)/500));
+      return Array.from(c.output.slice(i,i+4));
+    };
+    assert.deepEqual(at(0,40),[53,75,146,255]);
+    assert.deepEqual(at(40,0),[69,154,230,255]);
+    assert.deepEqual(at(0,-40),[114,235,255,255]);
+    assert.deepEqual(at(-40,0),[237,249,255,255]);
+    for(const p of [[0,34],[0,46],[20,35],[0,0]]) assert.equal(at(...p)[3],0);
+    const old=V.tvGrid;
+    c.tvPolar(V,d,[400,400]);assert.equal(V.tvGrid,old);
+    c.tvPolar(V,{...d,lat:lat+.15},[400,400]);assert.notEqual(V.tvGrid,old);
+  }
+});
+
+test('TV scan windows use only real times including irregular endpoints', () => {
+  const c=vm.createContext({});
+  vm.runInContext(part('  function tvSample(', '  function playTV('),c);
+  const times=[0,1,2,20,20,24,27,30,47,50,60,63,64,69,70,71,90,94,97,100];
+  for (const [cap,minutes] of [[12,90],[12,60],[8,30],[10,120]]) {
+    const picked=c.tvSample(times,t=>60000*t,{cap,minutes});
+    assert.equal(picked.length,Math.min(cap,new Set(times.filter(t=>100-t<=minutes)).size));
+    assert.equal(picked[0],times.find(t=>100-t<=minutes));
+    assert.equal(picked.at(-1),100);
+    assert.ok(picked.every((t,i)=>times.includes(t) && (!i || t>picked[i-1])));
+  }
+});

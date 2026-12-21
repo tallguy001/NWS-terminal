@@ -1,11 +1,11 @@
 'use strict';
 // Exercise real HRMAP loading, frame changes and TV navigation without contacting NOAA.
-// Hold the oldest of 25 local KMKX images longer than a quiet radar slot.
+// Hold the newest of 12 local KMKX images longer than a quiet radar slot.
 const assert = require('node:assert/strict');
 const {launch} = require('./lib.cjs');
 const {setupTV} = require('./check_tv.cjs');
 
-async function radarPage(browser, base, warm) {
+async function radarPage(browser, base, warm, older=false) {
   const page = await browser.newPage({viewport:{width:1366,height:992}, serviceWorkers:'block'});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -14,8 +14,9 @@ async function radarPage(browser, base, warm) {
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
     if (u.searchParams.get('request') === 'GetMap') {
-      // The first request is the full-resolution still. Only the next 25 are the loop.
-      if (++requested === 2) await held;
+      // The first request is the full-resolution still. Only the next 12 are the loop.
+      ++requested;
+      if (older ? requested>=8 : requested===2) await held;
       return route.fulfill({contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="20" cy="20" r="6" fill="green"/></svg>'});
     }
     if (u.origin === new URL(base).origin && !/^\/(p|api)\//.test(u.pathname)) return route.continue();
@@ -42,7 +43,8 @@ async function radarPage(browser, base, warm) {
     S.prev = TVM._rundown().find(s => s.id === (warm ? 'now' : 'radar'));
     TVM.go(0);
   }, warm);
-  await page.waitForFunction(() => /Loading 24 of 25/.test(document.querySelector('#hrMap-radar [data-play]')?.textContent));
+  if (older) await page.waitForFunction(()=>HRMAP._state('radar').timer && HRMAP._state('radar').frames.length===6);
+  else await page.waitForFunction(() => /Loading 11 of 12/.test(document.querySelector('#hrMap-radar [data-play]')?.textContent));
   return {page, release, errors};
 }
 
@@ -53,7 +55,7 @@ async function slowLoop(browser, base) {
     await page.waitForTimeout(14000);
     assert.equal(await page.evaluate(() => TVM._S.seq),seq,'TV left before the images arrived');
     assert.equal(await page.locator('.tv-next.on').count(),0,'no next card during buffering');
-    assert.match(await page.locator('.tv-rail .tv-stamp').innerText(),/24 of 25/);
+    assert.match(await page.locator('.tv-rail .tv-stamp').innerText(),/11 of 12/);
     await page.evaluate(() => {
       const card = document.querySelector('#hrMap-radar');
       window.shown = []; window.unready = [];
@@ -73,10 +75,41 @@ async function slowLoop(browser, base) {
     const shown = await page.evaluate(() => window.shown);
     assert.ok(Date.now()-released >= 11900,'a full quiet slot after loading');
     assert.deepEqual(await page.evaluate(()=>window.unready),[],'each visible radar image finished decoding');
-    assert.deepEqual(shown.slice(0,25), Array.from({length:25},(_,i)=>i),'one full visible pass');
-    assert.equal(shown.at(-1),24,'end on newest scan');
+    assert.deepEqual(shown.slice(-24), Array.from({length:24},(_,i)=>i%12),'two full visible passes');
+    assert.equal(shown.at(-1),11,'end on newest scan');
     assert.deepEqual(errors,[]);
-    console.log('TV radar: 14 s load, '+shown.length+' frames shown, last scan 25 of 25');
+    console.log('TV radar: 14 s load, '+shown.length+' frames shown, last scan 12 of 12');
+  } finally { release(); await page.close(); }
+}
+
+async function progressive(browser,base) {
+  const {page,release,errors}=await radarPage(browser,base,false,true);
+  try {
+    const state=()=>page.evaluate(()=>HRMAP._state('radar').frames.map(f=>f.at));
+    const first=await state();
+    assert.equal(first.length,6);
+    assert.ok(first.every((t,i)=>!i||t>first[i-1]));
+    await page.evaluate(()=>{
+      const s=HRMAP._state('radar');
+      window.visible=[];
+      new MutationObserver(()=>{
+        const last=window.visible.at(-1);
+        if (!last || last[0]!==s.frames.length || last[1]!==s.idx) window.visible.push([s.frames.length,s.idx]);
+      }).observe(document.querySelector('#hrMap-radar .hr-time'),{childList:true});
+    });
+    await page.waitForFunction(()=>HRMAP._state('radar').idx>0);
+    release();
+    await page.waitForFunction(()=>HRMAP._state('radar').frames.length===12);
+    const full=await state();
+    assert.equal(first[0],full[0]);assert.equal(first.at(-1),full.at(-1));
+    const history=await page.evaluate(()=>window.visible);
+    const i=history.findIndex(x=>x[0]===12);
+    assert.deepEqual(history.slice(i-1,i+1),[[6,5],[12,0]],'add frames at a pass boundary');
+    await page.waitForFunction(()=>TVM._S.cur.id!=='radar',null,{timeout:30000});
+    const end=await page.evaluate(()=>window.visible.filter(x=>x[0]===12).map(x=>x[1]));
+    assert.deepEqual(end.slice(-24),Array.from({length:24},(_,i)=>i%12));
+    assert.deepEqual(errors,[]);
+    console.log('PASS six scans while the rest download, 12 at a boundary, two full passes finishing on newest');
   } finally { release(); await page.close(); }
 }
 
@@ -86,7 +119,7 @@ async function prewarm(browser, base) {
     assert.equal(await page.evaluate(() => TVM._S.cur.id),'now','buffer while Now is on screen');
     const seq = await page.evaluate(() => HRMAP._state('radar').seq);
     await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('.tv-rail .tv-stamp')?.textContent.includes('24 of 25'));
+    await page.waitForFunction(() => document.querySelector('.tv-rail .tv-stamp')?.textContent.includes('11 of 12'));
     assert.equal(await page.evaluate(() => HRMAP._state('radar').seq),seq,'reuse the pending load');
     await page.keyboard.press('Space');
     await page.keyboard.press('Space');
@@ -205,6 +238,28 @@ async function recovery(browser, base, scenario) {
           await page.waitForFunction(()=>HRMAP._state('radar').timer && document.querySelector('.tv-frame'));
           await page.evaluate(()=>window.failStation()); // a late response cannot replace the loop
           const expected=scenario==='gap'?3:4;
+          if (scenario==='gap') {
+            // Simulate a busy tablet. Timers still fire while the browser is
+            // waiting to render. No second scan may replace an unseen scan.
+            const beforePaint=await page.evaluate(async()=>{
+              const raf=window.requestAnimationFrame, held=[];
+              const map=HRMAP._state('radar'), times=document.querySelector('.tv-stage .hr-time');
+              const sequence=[];
+              const ob=new MutationObserver(()=>sequence.push(map.idx));
+              ob.observe(times,{childList:true});
+              window.requestAnimationFrame=fn=>held.push(fn);
+              try {
+                await new Promise(resolve=>setTimeout(resolve,2750));
+                return sequence;
+              } finally {
+                ob.disconnect();
+                window.requestAnimationFrame=raf;
+                held.forEach(fn=>raf.call(window,fn));
+              }
+            });
+            assert.equal(beforePaint.length,1,'hold each scan until the browser can paint it');
+            console.log('TV radar: held the visible frame across delayed paints');
+          }
           await page.waitForFunction(n=>{
             const s=HRMAP._state('radar'), frame=document.querySelectorAll('.tv-stage .hr-frame')[s.idx];
             if (!s.timer || frame?.style.visibility!=='visible' || !frame.querySelector('img.hr-rad')?.naturalWidth) return false;
@@ -228,6 +283,7 @@ async function run(base) {
   const browser = await launch(false);
   try {
     await slowLoop(browser,base);
+    await progressive(browser,base);
     await prewarm(browser,base);
     for (const scenario of ['warm','timeout','gap','still','stale','interrupt']) await recovery(browser,base,scenario);
   }
