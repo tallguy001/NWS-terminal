@@ -836,6 +836,10 @@
 .tv[data-program="storm"]:not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:283px; }
 .tv[data-seg="tracks"] .wx-monitor:not([hidden]),.tv.alerting .wx-monitor:not([hidden]),.tv[data-seg="bulletin"] .wx-monitor:not([hidden]) { display:none; }
 .tv .wx-map { position:relative; }
+.tv .wx-reserve { position:absolute; inset:0; z-index:8; display:grid; place-items:center; background:#081930; }
+.tv .wx-reserve svg { position:absolute; inset:0; width:100%; height:100%; }
+.tv .wx-reserve [role=status] { color:var(--tv-t2); font:400 32px/1.35 var(--tv-ui); text-align:center; }
+.tv .wx-reserve b { display:block; color:#fff; font:600 58px/1.4 var(--tv-cond); }
 .tv .wx-place { font-family:var(--tv-ui); font-weight:700; paint-order:stroke; stroke:#041224; stroke-linejoin:round; stroke-width:6px; }
 .tv .wx-track { grid-template-columns:minmax(0,1fr) 565px; }
 .tv .wx-track .wx-side:has(.wx-passes) { grid-template-rows: .83fr 1.17fr; }

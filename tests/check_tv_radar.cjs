@@ -102,9 +102,135 @@ async function prewarm(browser, base) {
   } finally { release(); await page.close(); }
 }
 
+// At iPad size the Storm monitor and the on-air radar are independent.
+// Use the application's KTYX lookup, projection, map player and TV scheduler.
+async function recovery(browser, base, scenario) {
+  const page = await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:1.5,
+    hasTouch:true,serviceWorkers:'block'});
+  const errors=[];
+  page.on('pageerror', e=>errors.push(e.message));
+  try {
+    let missing;
+    await page.route('**/*', route=>{
+      const u=new URL(route.request().url());
+      if (decodeURIComponent(u.href).includes('exportImage')) {
+        const image=new URL(decodeURIComponent(u.href));
+        const width=parseInt(image.searchParams.get('size'),10);
+        // Distinguish the 1000px inset from the large still and 4-frame loop.
+        if ((scenario==='still' && width>1650) || (scenario==='gap' && width>1260 && width<1650 &&
+            image.searchParams.get('time')===String(missing))) return route.abort();
+        return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><circle cx="200" cy="150" r="80" fill="#53cf90"/></svg>'});
+      }
+      if (u.origin===new URL(base).origin && !/^\/(p|api)\//.test(u.pathname)) return route.continue();
+      return route.abort();
+    });
+    await page.goto(base+'/',{waitUntil:'domcontentloaded'});
+    await page.evaluate(setupTV);
+    missing=await page.evaluate(scenario=>{
+      currentLat=44.067; currentLon=-76.1302; locTimezone='America/New_York';
+      window._lastName=window._lastLoc='Chaumont, NY';
+      const cfg=TVM._CFG, S=TVM._S, map=HRMAP._state('radar');
+      const end=Date.now()-(scenario==='stale'?14:2)*60000;
+      window.times=[3,2,1,0].map(i=>end-i*300000);
+      const orig=window.netFetch;
+      window.station=new Promise(resolve=>window.failStation=()=>resolve({ok:false,status:503}));
+      window.netFetch=async (url,...args)=>{
+        const u=decodeURIComponent(String(url));
+        if (u.includes('nexrad-level2')) {
+          window.stationURL=u;
+          return window.station;
+        }
+        if (u.includes('idp_validtime')) return {ok:true,json:async()=>({
+          features:window.times.map(idp_validtime=>({attributes:{idp_validtime}}))
+        })};
+        return orig(url,...args);
+      };
+      HRMAP._cells.get=async()=>[];
+      map.warn=false; map.cells=false; map.long=true; map.fast=true;
+      cfg.mode=scenario==='gap'?'pro':'storm'; cfg.seg=''; cfg.broadcast=true; cfg.fast=true;
+      S.alerts=[{event:'Winter Weather Advisory',ends:Date.now()+3600000}]; TVM._crawl();
+      cfg.nowarm=scenario!=='warm';
+      S.paused=true; S.prev=TVM._rundown().find(s=>s.id===(cfg.nowarm?'radar':'now'));
+      TVM.go(0);
+      return window.times[1];
+    },scenario);
+    if (scenario==='warm') {
+      await page.waitForFunction(()=>window.stationURL && TVM._S.warm?.id==='radar');
+      await page.evaluate(()=>window.failStation());
+      await page.waitForFunction(()=>HRMAP._state('radar').stillFailed && document.querySelector('.wx-monitor image'));
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(()=>document.querySelector('.tv-stage .hr-frame img.hr-rad') && HRMAP._state('radar').timer);
+      assert.match(await page.locator('.tv-sub').textContent(),/NOAA mosaic.*4 scans/);
+      assert.equal(await page.locator('.wx-reserve').count(),0);
+      assert.deepEqual(errors,[]);
+      console.log('TV radar Chaumont: failed preload recovered');
+      return;
+    }
+    await page.waitForFunction(()=>window.stationURL && document.querySelector('.wx-reserve'));
+    assert.match(await page.evaluate(()=>window.stationURL),/KTYX/);
+    if (scenario==='stale') {
+      await page.evaluate(()=>window.failStation());
+      await page.waitForFunction(()=>document.querySelector('.tv-sub').textContent==='Radar unavailable');
+      assert.equal(await page.locator('.wx-reserve image').count(),0);
+      assert.equal(await page.locator('.tv-stage #hrMap-radar').count(),0);
+    } else {
+      await page.waitForFunction(()=>{
+        const panel=document.querySelector('.tv-stage .wx-reserve');
+        return panel?.querySelector('image') && getComputedStyle(panel.parentNode).opacity==='1' &&
+          panel.querySelector('svg').getBoundingClientRect().width>600;
+      });
+      assert.match(await page.locator('.wx-reserve').textContent(),/Chaumont/);
+      assert.match(await page.locator('.tv-sub').textContent(),/NOAA mosaic · \d+:\d\d/);
+      assert.match(await page.locator('.tv-crawl').textContent(),/Winter Weather Advisory/);
+      assert.equal(await page.evaluate(()=>TVM._S.dur),0,'loading time is not airtime');
+      if (scenario==='interrupt') {
+        await page.evaluate(()=>{
+          WARNG.load=()=>new Promise(()=>{});
+          TVM._S.alerts=[{event:'Severe Thunderstorm Warning',ends:Date.now()+3600000,
+            area:'Fixture area',desc:'Test warning',inst:'Test instruction'}];
+          TVM._S.warnShown=0; TVM._crawl(); TVM.go(1,false,true);
+        });
+        await page.waitForSelector('.tv-warning-summary');
+        await page.evaluate(()=>window.failStation());
+        await page.waitForTimeout(1200);
+        assert.equal(await page.locator('.wx-reserve').count(),0);
+        assert.equal(await page.locator('.tv-h').textContent(),'Severe Thunderstorm Warning');
+      } else {
+        if (scenario!=='timeout') await page.evaluate(()=>window.failStation());
+        if (scenario==='still') {
+          await page.waitForFunction(()=>document.querySelector('.tv-sub').textContent.includes('Latest image only'));
+          assert.equal(await page.locator('.wx-reserve image').count(),1);
+          assert.equal(await page.locator('.tv-stage #hrMap-radar').count(),0);
+        } else {
+          await page.waitForFunction(()=>HRMAP._state('radar').timer && document.querySelector('.tv-frame'));
+          await page.evaluate(()=>window.failStation()); // a late response cannot replace the loop
+          const expected=scenario==='gap'?3:4;
+          await page.waitForFunction(n=>{
+            const s=HRMAP._state('radar'), frame=document.querySelectorAll('.tv-stage .hr-frame')[s.idx];
+            if (!s.timer || frame?.style.visibility!=='visible' || !frame.querySelector('img.hr-rad')?.naturalWidth) return false;
+            (window.seen ||= new Set()).add(s.idx); return window.seen.size===n;
+          },expected,{timeout:6000});
+          assert.equal(await page.locator('.wx-reserve').count(),0);
+          assert.equal(await page.locator('.tv-stage .hr-frame').count(),expected);
+          assert.match(await page.locator('.tv-sub').textContent(),new RegExp('NOAA mosaic.*'+expected+' scans'));
+          assert.deepEqual(await page.evaluate(()=>HRMAP._state('radar').frames.map(f=>f.at)),
+            await page.evaluate(skip=>window.times.filter(t=>t!==skip),scenario==='gap'?missing:null));
+        }
+      }
+    }
+    assert.deepEqual(errors,[]);
+    console.log('TV radar Chaumont: '+scenario+' passed');
+  } finally { await page.close(); }
+}
+
+
 async function run(base) {
   const browser = await launch(false);
-  try { await slowLoop(browser,base); await prewarm(browser,base); }
+  try {
+    await slowLoop(browser,base);
+    await prewarm(browser,base);
+    for (const scenario of ['warm','timeout','gap','still','stale','interrupt']) await recovery(browser,base,scenario);
+  }
   finally { await browser.close(); }
 }
 if (require.main === module) run(process.argv[2]).catch(e => {console.error(e);process.exitCode=1;});

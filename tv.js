@@ -150,6 +150,7 @@ var TVM = (function () {
     p.textContent = place() ? String(place()).replace(/,\s*US$/, '') : '';
     q('#tvEl .tv-brand').textContent = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz() });
     bug();
+    if (S.radarStandby) S.radarStandby();
     var bar = q('#tvEl .tv-act.on u'); if (bar && S.dur && S.actPos && !S.paused) bar.style.width = Math.min(100, (S.actPos.i + Math.min(1, (Date.now() - S.at) / S.dur)) / S.actPos.n * 100).toFixed(2) + '%';
   }
 
@@ -1796,7 +1797,8 @@ var TVM = (function () {
     var d = w.frame;
     if (!d || !recentScan(d.at,Date.now())) {
       box.removeAttribute('data-at');
-      box.textContent = w.pending && !d ? 'Loading radar' : 'Radar unavailable';
+      var onRadar = S.cur && (S.cur.id === 'radar' || S.cur.id === 'radar2');
+      box.textContent = w.pending && !d ? 'Loading radar' : onRadar ? 'Mosaic unavailable' : 'Radar unavailable';
     } else if (box.dataset.at !== String(d.at)) {
       box.dataset.at = d.at;
       box.innerHTML = watchMap(d,true) + '<span>Radar  ·  ' + esc(clock(d.at)) + '</span>';
@@ -1875,22 +1877,9 @@ var TVM = (function () {
     if (!pick || quick) return pick;
     return cellTrack(pick.cell,now,w.towns || d.cities,+currentLat,+currentLon);
   }
-  function drawTrack(st) {
-    var t = nearestTrack(watch);
-    if (!t) return false;
-    var d = watch.frame, c = t.cell, proj = d.V.proj, xy = proj(c.lon,c.lat), end = t.point(30), dest = proj(end[0],end[1]);
-    var hit = t.hits.length, label = [c.rad,c.id].filter(Boolean).join(' ') || 'Radar cell';
-    var arrow = 'M'+xy.join(' ')+'L'+dest.join(' ');
-    var overlay = '<path d="'+arrow+'" stroke="#041424" stroke-width="10"/><path d="'+arrow+'" stroke="#ffd378" stroke-width="6" stroke-dasharray="13 7"/>';
-    var a = Math.atan2(dest[1]-xy[1],dest[0]-xy[0])*180/Math.PI;
-    overlay += '<path transform="translate('+dest.join(' ')+') rotate('+a+')" d="M0 0L-23 -12L-17 0L-23 12Z" fill="#ffd378" stroke="#051427" stroke-width="3"/>';
-    overlay += '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="15" fill="none" stroke="#fff" stroke-width="5"/>';
-    var boxes = [[xy[0]-19,xy[1]-19,xy[0]+19,xy[1]+19],[482,302,518,338],[0,0,260,54],[0,580,1000,640]];
+  function radarNames(d, boxes, t) {
+    var proj = d.V.proj, overlay = '';
     var drawnLabel = document.createElement('canvas').getContext('2d');
-    for (var j = 1; j <= 15; j++) {
-      var xj = xy[0]+(dest[0]-xy[0])*j/15, yj = xy[1]+(dest[1]-xy[1])*j/15;
-      if (xj>0 && xj<1000 && yj>0 && yj<640) boxes.push([xj-6,yj-6,xj+6,yj+6]);
-    }
     function name(n,la,lo,home,highlight) {
       var p = proj(lo,la), x = p[0], y = p[1], fs = home?29:23;
       drawnLabel.font = '700 '+fs+'px "Public Sans", system-ui, Arial, sans-serif';
@@ -1909,13 +1898,31 @@ var TVM = (function () {
         return true;
       });
     }
-    name(city(),+currentLat,+currentLon,true,!!t.home);
+    name(city(),+currentLat,+currentLon,true,t && t.home);
     var seen = [city()];
-    t.hits.forEach(function (p) { if (!p.home) { name(p.name,p.lat,p.lon,false,true); seen.push(p.name); } });
+    if (t) t.hits.forEach(function (p) { if (!p.home) { name(p.name,p.lat,p.lon,false,true); seen.push(p.name); } });
     d.cities.some(function (p) {
       if (Math.abs(p[1]-currentLat)<1 && seen.indexOf(p[0])<0 && miles(+currentLat,+currentLon,p[1],p[2])>3 && name(p[0],p[1],p[2])) seen.push(p[0]);
       return seen.length >= 13;
     });
+    return overlay;
+  }
+  function drawTrack(st) {
+    var t = nearestTrack(watch);
+    if (!t) return false;
+    var d = watch.frame, c = t.cell, proj = d.V.proj, xy = proj(c.lon,c.lat), end = t.point(30), dest = proj(end[0],end[1]);
+    var hit = t.hits.length, label = [c.rad,c.id].filter(Boolean).join(' ') || 'Radar cell';
+    var arrow = 'M'+xy.join(' ')+'L'+dest.join(' ');
+    var overlay = '<path d="'+arrow+'" stroke="#041424" stroke-width="10"/><path d="'+arrow+'" stroke="#ffd378" stroke-width="6" stroke-dasharray="13 7"/>';
+    var a = Math.atan2(dest[1]-xy[1],dest[0]-xy[0])*180/Math.PI;
+    overlay += '<path transform="translate('+dest.join(' ')+') rotate('+a+')" d="M0 0L-23 -12L-17 0L-23 12Z" fill="#ffd378" stroke="#051427" stroke-width="3"/>';
+    overlay += '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="15" fill="none" stroke="#fff" stroke-width="5"/>';
+    var boxes = [[xy[0]-19,xy[1]-19,xy[0]+19,xy[1]+19],[482,302,518,338],[0,0,260,54],[0,580,1000,640]];
+    for (var j = 1; j <= 15; j++) {
+      var xj = xy[0]+(dest[0]-xy[0])*j/15, yj = xy[1]+(dest[1]-xy[1])*j/15;
+      if (xj>0 && xj<1000 && yj>0 && yj<640) boxes.push([xj-6,yj-6,xj+6,yj+6]);
+    }
+    overlay += radarNames(d, boxes, t);
     var side = '<div class="wx-cell"><span>'+esc(label)+'  ·  '+esc(clock(c.t))+'</span><b>'+t.dir+' '+t.speed+' mph</b><small>Center '+Math.round(t.dist)+' mi from '+esc(city())+' at scan</small></div>';
     if (hit) {
       side += '<div class="wx-passes"><h3>Estimated closest passes</h3>'+t.hits.map(function (p) {
@@ -2045,6 +2052,7 @@ var TVM = (function () {
     clearTimeout(S.timer); if (!S.on) return;
     S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
     if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; }
+    S.radarStandby = null;
     S.loopPending = false; S.loopProgress = 0;
     var list = rundown(), my = ++S.seq, seg;
     var warns = S.alerts.filter(isWarn);
@@ -2191,7 +2199,7 @@ var TVM = (function () {
 
   function startMapLoop(kind, card) {
     var s = HRMAP._state(kind), play = q('[data-play]', card);
-    if (play && !s.timer && !s.loading && drawn(card)) play.click();
+    if (play && !s.timer && !s.loading && (kind !== 'radar' || (!s.stillFailed && !s.tvStillOnly)) && drawn(card)) play.click();
   }
 
   // HRMAP draws the newest still first. Play then loads a separate set of smaller
@@ -2238,12 +2246,15 @@ var TVM = (function () {
       if (!map.timer) {
         if (map.loading) HRMAP.leave(kind);
         q('#tvEl .tv-sub').textContent = kind === 'satellite' ? 'GOES-19 GeoColor · Latest image only'
-          : (map.base === 'vel' ? 'Velocity' : 'Reflectivity') + ' · Latest scan only';
+          : (map.base === 'radar' ? 'NOAA mosaic' : map.base === 'vel' ? 'Velocity' : 'Reflectivity') + ' · Latest scan only';
         note.textContent = t.textContent;
         if (kind === 'satellite') return waitFor(function () {
           return my !== S.seq || (drawn(card, true) && q('.hr-layers .hr-sat', card));
         }, 10000).then(function () {}, function () { return false; });
         return;
+      }
+      if (kind === 'radar' && map.base !== 'vel') {
+        q('#tvEl .tv-sub').textContent = radarCaption(map);
       }
       var syncCaption = tvMapReadout(kind,card,r,note,map);
       watchLoop(t, function () {
@@ -2254,6 +2265,50 @@ var TVM = (function () {
     });
   }
 
+  // Keep the borrowed player laid out while it loads. The inset is a separate
+  // observed product, so identify its source, time and tighter framing explicitly.
+  function radarStandby(st, title) {
+    var my = S.seq, key = placeKey(), d, last, finished = false, mosaic = false;
+    var panel = document.createElement('div'); panel.className = 'wx-reserve';
+    st.appendChild(panel); st.classList.remove('out');
+    function paint() {
+      if (my !== S.seq || !panel.isConnected) return;
+      if (watch && watch.key === key && watch.frame) d = watch.frame;
+      if (key !== placeKey() || !d || !recentScan(d.at, Date.now())) d = null;
+      var status = finished ? 'Latest image only' : mosaic ? 'Loading mosaic loop…' : 'Loading local radar…';
+      var token = status + (d ? d.at : '');
+      if (token === last) return;
+      last = token;
+      if (d) {
+        panel.innerHTML = watchMap(d, false, radarNames(d, [[482,302,518,338]]));
+        head(title, 'NOAA mosaic · ' + clock(d.at) + ' · ' + status);
+      } else {
+        head(title, finished ? 'Radar unavailable' : status);
+        panel.innerHTML = '<div role="status"><b>' + esc(city()) + '</b>' +
+          (finished ? 'No current radar image available' : 'Waiting for a radar image…') + '</div>';
+      }
+      fitHead();
+    }
+    paint();
+    // In Storm the monitor is already fetching this image. Avoid another
+    // request in Local and Pro when the station responds promptly.
+    if (!inStorm() && !CFG.demo) setTimeout(function () {
+      if (my !== S.seq || !panel.isConnected || key !== placeKey()) return;
+      HRMAP.tvMosaic().then(function (frame) { d = frame; paint(); }).catch(function () {});
+    }, 1200);
+    S.radarStandby = paint;   // retire a stale picture even when TV is paused
+    return {
+      fallback: function () { mosaic = true; paint(); },
+      finish: function () { finished = true; paint(); },
+      remove: function () { S.radarStandby = null; panel.remove(); }
+    };
+  }
+
+
+  function radarCaption(map) {
+    return (map.base === 'radar' ? 'NOAA mosaic · ' : map.pro ? 'Radar Pro · ' : '') +
+      'Reflectivity · ' + map.frames.length + ' scans';
+  }
   function segRadar(st, r) {
     if (typeof HRMAP === 'undefined' || !$('hrMap-radar')) return false;
     var card = $('hrMap-radar'); st.appendChild(card);
@@ -2264,17 +2319,36 @@ var TVM = (function () {
       railNotes(r, [['Next 6 hours', next6()]]); lead(wide ? (id === 'nationalRadar' ? 'Contiguous United States' : 'Multi-radar mosaic around ' + city()) : radarLine());
       head(title, 'Loading the latest scan…'); r.classList.remove('out'); fitHead();
     }
-    return waitFor(function () { return my !== S.seq || drawn(card, true); }, 20000).then(function () {
-      if (my !== S.seq) return;
-      if (warning) { startMapLoop('radar', card); return; }   // Never delay or retitle a warning.
-      var map = HRMAP._state('radar');
-      head(title, (!wide && map.pro ? 'Radar Pro · ' : '') + 'Reflectivity · ' + map.frames.length + ' scans');
-      return mapPlayback('radar', card, r);
-    }, function () {
-      // A pinned radar retries. Keep its card when the retry message replaces the stage.
-      if (my === S.seq && !warning) q('#tvEl .tv-park').appendChild(card);
-      return false;
-    });
+    var map = HRMAP._state('radar'), local = !warning && !wide;
+    function ready() { return !map.stillFailed && drawn(card, true); }
+    var standby = local && !ready() ? radarStandby(st, title) : null;
+    function attempt(fallback) {
+      return waitFor(function () {
+        return my !== S.seq || map.stillFailed || ready();
+      }, fallback ? 12000 : 20000).catch(function () { /* deadline */ }).then(function () {
+        if (my !== S.seq) return;
+        // The latest mosaic must be current. Earlier frames are loop history.
+        var newest = map.frames[map.frames.length - 1];
+        if (ready() && (!fallback || (newest && recentScan(newest.at, Date.now())))) {
+          if (warning) { startMapLoop('radar', card); return; }
+          if (standby) standby.remove();
+          head(title, radarCaption(map));
+          return mapPlayback('radar', card, r);
+        }
+        if (standby && !fallback) {
+          // show() invalidates late station responses. Keep the same local
+          // extent and drop optional lightning for the recovery request.
+          standby.fallback();
+          HRMAP.pick('radar', {base:'radar', focus:radarWant(id).focus, ltg:false, xs:false});
+          HRMAP.show('radar');
+          return attempt(true);
+        }
+        if (!warning) q('#tvEl .tv-park').appendChild(card);
+        if (standby) { standby.finish(); return; }
+        return false;
+      });
+    }
+    return attempt(false);
   }
 
   /* ---- v3.152.0: Satellite: the app's own satellite card, GOES-19 GeoColor over the region, looping ----

@@ -7429,7 +7429,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.162.7';
+var APP_VERSION = '3.162.8';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17649,6 +17649,7 @@ var HRMAP = (function () {
     var stage = el.querySelector('.hr-stage'), my = ++s.seq;
     if (keep) { stage.classList.remove('is-loading'); preview(stage, keep.V, s.V); } else if (stage.querySelector('svg')) stage.classList.add('is-loading');
     s.liveErr = '';
+    s.stillFailed = s.tvStillOnly = false;
     Promise.all([frameTimes(s), REGMAP.geo(), overlay(), BASEMAP.load(), s.ltg ? ltgTimes().catch(function () { return null; }) : null,
                  s.ltg && liveOn(s.V) ? liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }) : null,
                  k === 'radar' && s.cells ? cellsGet().catch(function () { return null; }) : null]).then(function (res) {
@@ -17667,6 +17668,7 @@ var HRMAP = (function () {
       if (s.wantFut) { s.wantFut = false; futPlay(k); }   // v3.94.0: Future radar, from the map finder
     }).catch(function (e) {
       if (my !== s.seq) return;
+      s.stillFailed = true;
       stage.classList.remove('is-loading');
       stage.innerHTML = '<div class="state-load">' + esc(!navigator.onLine ? 'The imagery needs a connection. This device is offline.' : 'The imagery could not be loaded (' + ((e && e.message) || 'network error') + ').') +
         ' <button type="button" class="btn-link" onclick="HRMAP.show(\'' + k + '\')">Try again</button></div>';
@@ -18339,6 +18341,7 @@ var HRMAP = (function () {
     load(k, f, [W * 2, H * 2], true).then(function (r) {
       if (my !== s.seq || tok !== s.tok) return;
       stage.classList.remove('is-loading');
+      s.stillFailed = r.failed;   // lightning can load even if the radar did not
       if (!r.els.length && stage.querySelector('.hr-carry')) { label(k); el.querySelector('.regmap-detail').textContent = 'The sharper picture for this frame did not load, so the one on the map is the earlier one, magnified. Use Refresh to try again.'; return; }
       dropCarry(k, stage); box.innerHTML = ''; r.els.forEach(function (x) { box.appendChild(x); }); s.cur = r.els; s.curLtg = r.ltg; label(k);
       if (r.failed) el.querySelector('.regmap-detail').textContent = 'Part of this frame did not load. Use Refresh to try again.';
@@ -18374,7 +18377,18 @@ var HRMAP = (function () {
     s.prog = 'Loading 0 of ' + s.frames.length;
     Promise.all([worker(), worker(), worker(), worker()]).then(function () { return sets0; }).then(function (sets) {
       if (my !== s.seq || !s.loading) return;
-      s.loading = false; s.prog = ''; runLoop(k, box, sets, 0);
+      s.loading = false; s.prog = '';
+      // A failed fetch is not a clear scan. TV may skip missing observations,
+      // keeping times in step with pictures. A successful quiet scan counts.
+      if (onTV && k === 'radar' && sets.some(function (r) { return r.failed; })) {
+        var frames = s.frames.filter(function (f, i) { return !sets[i].failed; });
+        if (frames.length < 2 || sets[sets.length - 1].failed) {
+          s.tvStillOnly = true; bar(k); return;   // retain the full-resolution latest scan
+        }
+        s.frames = frames; sets = sets.filter(function (r) { return !r.failed; });
+        el.querySelector('.hr-slider').max = String(frames.length - 1);
+      }
+      runLoop(k, box, sets, 0);
       bar(k);
     });
   }
