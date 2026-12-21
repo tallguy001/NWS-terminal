@@ -17572,6 +17572,8 @@ var HRMAP = (function () {
       }
     }
     if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.base === 'meso') s.mesoFit = 1; if (w.ltg) s.ltg = true; if (w.ltg === false) s.ltg = false;   // v3.142.0: Terminal TV's broadcast mode asks for no lightning
+      // TV can request the national mosaic even on the first map after a city change.
+      if (w.base === 'radar' && w.view === 'us') { s.view = 'us'; s.off = [0, 0]; }
       if (w.future) s.wantFut = true;
       if (w.pro === true) s.pro = true; else if (w.pro === 'saved') s.pro = lsGet('hr_pro', '0') === '1';   // v3.149.0: Terminal TV turns Radar Pro on for storms, without changing the setting kept for the app
       if (w.tilt != null) s.tilt = w.tilt;

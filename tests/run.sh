@@ -70,6 +70,7 @@ case "$MODE" in
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
+    step "Terminal TV 2.0 presets, rotation, maps and music (local fixtures)" node "$ROOT/tests/check_tv_studio.cjs" "$BASE"
     step "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
     step "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
     ;;
@@ -86,6 +87,7 @@ case "$MODE" in
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "The app end to end (Boston)" node "$ROOT/tests/check_app.cjs" "$BASE" "Boston, MA"
     step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
+    step "Terminal TV 2.0 presets, rotation, maps and music (local fixtures)" node "$ROOT/tests/check_tv_studio.cjs" "$BASE"
     step "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
     step "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
     ;;

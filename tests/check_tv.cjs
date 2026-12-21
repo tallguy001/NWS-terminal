@@ -135,9 +135,14 @@ async function checkTV(reduced) {
   await go('forecast','.tv-week','return');
   release([]);await wait(300);
   assert(q('.tv-week') && q('.tv-h').textContent==='The week ahead','late warning map cannot overwrite next segment');
+  // Simulate a long-running crawl when every observation crosses the age limit.
+  tick.style.transform='translateX(-1500px)';
   S.tick.forEach(c=>{c.t=Date.now()-4*H;});TVM._LIVE.news=[];
   window.__tvIntervals.find(t=>t.fn.name==='ticker').fn();
   assert(!tick.querySelector('.tv-run') && /Waiting/.test(tick.innerText),'expired observations cleared');
+  const room=rect(tick.parentNode);
+  assert(room.height>0 && rect(tick).left>=room.left-1 && rect(tick).right<=room.right+1 &&
+    room.width>=.65*rect(q('.tv-c')).width,'waiting message visible across the full strip');
   await window.__tvIntervals.find(t=>t.fn.name==='readTicker').fn();
   assert(tick.querySelector('.tv-run') && !/Waiting/.test(tick.innerText),'new observations restore strip');
   return {width:innerWidth,height:innerHeight,reduced,passed:checks.length,failures,frames};
