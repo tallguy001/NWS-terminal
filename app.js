@@ -7429,7 +7429,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.163.0';
+var APP_VERSION = '3.163.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12224,6 +12224,7 @@ var REGMAP = (function () {
      window. It is never saved and TV takes it away when the map leaves the screen. */
   var TVW = null;
   function tvWin(w) { TVW = w && +w.b > +w.a ? { a: +w.a, b: +w.b } : null; }
+  function tvShown(key) { return TVW ? pcpWin(key).w : null; }   // for TV's words: the window on the map, and whether it stops short of the event's end
   function pcpWin(key) {   // the chosen window for this amount, falling back to the first when the choice is not offered
     var T = (D.ndfd && D.ndfd.pT && D.ndfd.pT[key]) || [], wins = pcpWindows(T);
     if (TVW && T.length) {
@@ -15425,7 +15426,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { _alertColor: alertColorOf, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvShown: tvShown, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 
@@ -17021,7 +17022,7 @@ var HRMAP = (function () {
   function stops(S) { var c = S.map(function (x) { return [x[0], parseInt(x[1].slice(1, 3), 16), parseInt(x[1].slice(3, 5), 16), parseInt(x[1].slice(5, 7), 16)]; });
     return function (v) { if (!isFinite(v)) return null; if (v <= c[0][0]) return c[0].slice(1); for (var i = 1; i < c.length; i++) if (v <= c[i][0]) { var a = c[i - 1], b = c[i], f = (v - a[0]) / (b[0] - a[0]); return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f]; } return c[c.length - 1].slice(1); }; }
   var PAL = {
-    winter: { f: stops([[0,'#354b92'],[10,'#459ae6'],[20,'#72ebff'],[30,'#edf9ff'],[40,'#bf95ff'],[50,'#fa68bc'],[60,'#ff965d'],[70,'#ffdc42']]), lo:0, hi:70, ticks:[0,10,20,30,40,50,60,70], unit:' dBZ', fmt:String },
+    winter: { f: stops([[0,'#354b92'],[10,'#459ae6'],[20,'#72ebff'],[30,'#edf9ff'],[40,'#bf95ff'],[50,'#fa68bc'],[60,'#ff965d'],[70,'#ffdc42']]), lo:0, hi:70, ticks:[0,10,20,30,40,50,60], unit:' dBZ', fmt:String },
     161: { f: stops([[0.2, '#161616'], [0.45, '#1B2A6B'], [0.6, '#2F5FB3'], [0.7, '#4FA3D9'], [0.75, '#3FB37F'], [0.8, '#9CCB3C'], [0.85, '#F2E14B'], [0.9, '#F59E0B'], [0.93, '#E8590C'], [0.95, '#D7263D'], [0.97, '#9D174D'], [0.99, '#E879F9'], [1.05, '#FFFFFF']]), lo: 0.2, hi: 1.05, ticks: [0.2, 0.5, 0.7, 0.8, 0.9, 0.95, 1.0], unit: '', fmt: function (v) { return v.toFixed(v < 0.95 ? 1 : 2); } },
     159: { f: stops([[-4, '#1A1A1A'], [-2, '#555555'], [-0.5, '#9A9A9A'], [0, '#C8C8C8'], [0.5, '#1D3A8A'], [1, '#2563EB'], [1.5, '#22D3EE'], [2, '#16A34A'], [2.5, '#A3E635'], [3, '#FACC15'], [4, '#F97316'], [5, '#DC2626'], [6, '#BE185D'], [8, '#F5D0FE']]), lo: -4, hi: 8, ticks: [-4, -2, 0, 1, 2, 3, 4, 6, 8], unit: ' dB', fmt: function (v) { return String(v); } },
     56: { f: stops([[-64, '#C3FFC3'], [-50, '#39FF14'], [-36, '#00D000'], [-20, '#009000'], [-10, '#005A00'], [-1, '#2D4A2D'], [0, '#6E6E6E'], [1, '#4A2D2D'], [10, '#7A0000'], [20, '#B00000'], [36, '#F00000'], [50, '#FF7070'], [64, '#FFC8C8']]), lo: -64, hi: 64, ticks: [-50, -30, -10, 0, 10, 30, 50], unit: ' kt', fmt: function (v) { return (v > 0 ? '+' : '') + v; } } };
@@ -17035,16 +17036,23 @@ var HRMAP = (function () {
     var grid=V.tvGrid;
     if (!grid || grid.key!==key) {
       var range=new Float32Array(w*h), az=new Uint16Array(w*h);
-      var km=111.195, scale=km*Math.cos(d.lat*D2R);
+      // Distance and bearing over the globe. Treating the Earth as flat about the radar put echoes 3 miles off at the far
+      // edge in Wisconsin and 5 in Alaska.
+      var s0=Math.sin(d.lat*D2R), c0=Math.cos(d.lat*D2R);
+      function ground(ll) {
+        var la=ll[1]*D2R, dl=(ll[0]-d.lon)*D2R, sa=Math.sin(la), ca=Math.cos(la);
+        var e=ca*Math.sin(dl), n=c0*sa-s0*ca*Math.cos(dl), h=Math.hypot(e,n), r=6371*Math.atan2(h,s0*sa+c0*ca*Math.cos(dl));
+        return h ? [r*e/h,r*n/h] : [0,0];
+      }
       // Invert the same Albers box as l3Layer. Interpolate between
       // neighbouring samples on each scanline, never between data values.
       var dx=(box[2]-box[0])/w, dy=(box[3]-box[1])/h;
       for (var y=0;y<h;y++) {
-        var py=box[3]-(y+.5)*dy, a=invAlbers(box[0]+.5*dx,py);
+        var py=box[3]-(y+.5)*dy, a=ground(invAlbers(box[0]+.5*dx,py));
         for (var x=0;x<w;x+=16) {
-          var b=invAlbers(box[0]+(x+16.5)*dx,py);
-          var rx=(a[0]-d.lon)*scale, ry=(a[1]-d.lat)*km;
-          var east=(b[0]-a[0])*scale/16, north=(b[1]-a[1])*km/16;
+          var b=ground(invAlbers(box[0]+(x+16.5)*dx,py));
+          var rx=a[0], ry=a[1];
+          var east=(b[0]-a[0])/16, north=(b[1]-a[1])/16;
           for (var u=0;u<16 && x+u<w;u++) {
             var i=y*w+x+u;
             range[i]=Math.sqrt(rx*rx+ry*ry);
@@ -17514,14 +17522,23 @@ var HRMAP = (function () {
       if (v.length < 4) throw new Error('no mosaic frames listed');
       meta[key] = { at: Date.now(), v: v }; return v; });
   }
+  // TV's mosaic: the faster of NOAA's two (NATRAD, a picture every two minutes, about two minutes old) over the lower 48. The
+  // map-services one ran 8 to 22 minutes behind, and TV calls anything over 12 minutes too old to show. It stays as the backup,
+  // and as the source for Alaska, Hawaii and the islands.
+  function tvTimes(V) {
+    var slow = function () { return mosaicTimes({ V: V }).then(function (v) { return { src: 'ms', v: v }; }); };
+    if (typeof NATRAD === 'undefined' || !(V.v === 'us' || (V.latC > 21 && V.latC < 53 && V.lonC > -128 && V.lonC < -62))) return slow();
+    return NATRAD.times().then(function (v) { if (v.length < 4 || Date.now() - v[v.length - 1] > NATRAD.MAX_AGE) throw new Error('old'); return { src: 'og', v: v }; }).catch(slow);
+  }
+  function tvRadarUrl(V, src, ms, size) { return src === 'og' ? NATRAD.url('og', V.bbox.join(','), size, ms) : radarUrl(V, ms, size); }
   // An independent observation for Terminal TV. No changes to the player's
   // selected radar, site focus, pan, animation cursor or projection.
   function tvMosaic(offset) {
     if (!currentLat || !currentLon) return Promise.resolve(null);
     var loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
     var V = viewFor({ view:'loc', base:'radar', half:60, loc:loc, off:[0,0] },1000,640);
-    return Promise.all([offset==='terrain' ? [] : mosaicTimes({V:V}), REGMAP.geo(), overlay(), BASEMAP.load()]).then(function (res) {
-      var times = res[0], at = times[times.length-1];
+    return Promise.all([offset==='terrain' ? {v:[]} : tvTimes(V), REGMAP.geo(), overlay(), BASEMAP.load()]).then(function (res) {
+      var times = res[0].v, at = times[times.length-1];
       if (offset==='terrain') return { V:V, geo:res[1], cities:res[2] ? res[2].cities : [] };
       if (offset>0) {
         var goal=at-offset*60000;
@@ -17530,7 +17547,7 @@ var HRMAP = (function () {
       }
       if (at > Date.now() || Date.now()-at > (12+(offset||0))*60000) return null;
       var w = Math.round(1000*V.fx), h = Math.round(640*V.fy);
-      var url = radarUrl(V,at,[w,h]), im = new Image();
+      var url = tvRadarUrl(V,res[0].src,at,[w,h]), im = new Image();
       return new Promise(function (resolve) {
         im.onerror = function () { resolve(null); };
         im.onload = function () {
@@ -17560,7 +17577,8 @@ var HRMAP = (function () {
       // by the clock: the hour it always was, and what a two-hour loop falls back to (90 minutes, short of the dropped times) if the frame list does not answer
       var stepped = function (span) { return radarTimes().then(function (e) { var out = [], step = s.fast ? 300000 : 600000; for (var k = Math.round(span / step); k >= 0; k--) { var t = e[1] - k * step; if (t >= e[0]) out.push(rad(t)); } return out; }); };
       if (!s.long && !s.tvLoop) return stepped(3600000);
-      return mosaicTimes(s).then(function (v) { var out = scansFor(s, v, function (t) { return t; }).map(rad); s.own = true; return out; }, function () { s.thin = false; return stepped(s.tvLoop ? s.tvLoop.minutes*60000 : 90 * 60000).then(function (out) { return s.tvLoop ? out.slice(-s.tvLoop.cap) : out; }); });
+      if (s.tvLoop) return tvTimes(s.V).then(function (r) { s.own = true; return tvSample(r.v, function (t) { return t; }, s.tvLoop).map(function (t) { return { sat: null, rad: t, at: t, src: r.src }; }); }).catch(function () { return stepped(s.tvLoop.minutes * 60000).then(function (out) { return out.slice(-s.tvLoop.cap); }); });
+      return mosaicTimes(s).then(function (v) { var out = scansFor(s, v, function (t) { return t; }).map(rad); s.own = true; return out; }, function () { s.thin = false; return stepped(90 * 60000); });
     }
     if (s.base === 'meso') return mesoTimes(s);   // v3.141.0
     var st = starOf(b);
@@ -17771,7 +17789,9 @@ var HRMAP = (function () {
         else { s.base = 'radar'; s.view = 'us'; }
       }
     }
-    s.tvLoop = el.closest('#tvEl') && s.want && s.want.tvLoop || null;
+    // Terminal TV's rules for the loop (its window, its cap, the winter colours) come with TV's own request and last until its
+    // next one. A redraw that asks for nothing (a newer scan, a turned tablet) keeps them.
+    if (!el.closest('#tvEl')) s.tvLoop = null; else if (s.want) s.tvLoop = s.want.tvLoop || null;
     if (s.want) { var w = s.want; s.want = null; if (w.base) s.base = w.base; if (w.base === 'meso') s.mesoFit = 1; if (w.ltg) s.ltg = true; if (w.ltg === false) s.ltg = false;   // v3.142.0: Terminal TV's broadcast mode asks for no lightning
       // TV can request the national mosaic even on the first map after a city change.
       if (w.base === 'radar' && w.view === 'us') { s.view = 'us'; s.off = [0, 0]; }
@@ -17791,9 +17811,12 @@ var HRMAP = (function () {
     if (keep) { stage.classList.remove('is-loading'); preview(stage, keep.V, s.V); } else if (stage.querySelector('svg')) stage.classList.add('is-loading');
     s.liveErr = '';
     s.stillFailed = s.tvStillOnly = false;
-    Promise.all([frameTimes(s), REGMAP.geo(), overlay(), BASEMAP.load(), s.ltg ? ltgTimes().catch(function () { return null; }) : null,
-                 s.ltg && liveOn(s.V) ? liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }) : null,
-                 k === 'radar' && s.cells ? cellsGet().catch(function () { return null; }) : null]).then(function (res) {
+    // On TV the picture does not wait for its extras. A storm-cell feed that hangs held every radar screen for 20 seconds or more,
+    // past the point where TV gives up on it.
+    var soon = function (p, ms) { return el.closest('#tvEl') ? Promise.race([p, new Promise(function (ok) { setTimeout(function () { ok(null); }, ms); })]) : p; };
+    Promise.all([frameTimes(s), REGMAP.geo(), overlay(), BASEMAP.load(), s.ltg ? soon(ltgTimes().catch(function () { return null; }), 4000) : null,
+                 s.ltg && liveOn(s.V) ? soon(liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }), 4000) : null,
+                 k === 'radar' && s.cells ? soon(cellsGet().catch(function () { return null; }), 1500) : null]).then(function (res) {
       if (my !== s.seq) return;
       var loopOn = !!(keep && keep.loop && s.timer);   // the loop in hand keeps its own frames until their sharper copies are in
       if (!loopOn) { s.frames = res[0]; s.idx = s.frames.length - 1; if (keep && keep.at != null && !goNew) s.frames.forEach(function (f, i) { if (f.at === keep.at) s.idx = i; }); }
@@ -17987,6 +18010,7 @@ var HRMAP = (function () {
   function newer(k) {
     var s = inst[k], e = document.getElementById('hrMap-' + k); if (!s || !e || !e.offsetParent || document.hidden || s.loading || s.fut || !s.shown || !s.frames.length) return;
     if (!s.timer && s.idx !== s.frames.length - 1) return;
+    if (s.timer && s.tvLoop && e.closest('#tvEl')) return;   // a TV loop is made afresh for every segment; a redraw here would only stop its later scans from joining
     var stg = e.querySelector('.hr-stage'); if (!stg || stg.classList.contains('is-loading') || stg.classList.contains('is-moving') || stg.querySelector('.map-pop')) return;   // not under a finger, nor under a pop-up being read
     var lastAt = s.frames[s.frames.length - 1].at, base = s.base, tilt = s.tilt, seq = s.seq;
     freshTimes(s);
@@ -18431,7 +18455,7 @@ var HRMAP = (function () {
     var place = function (el) { el.style.cssText = 'position:absolute;inset:auto;left:50%;top:50%;width:' + (V.fx * 100).toFixed(3) + '%;height:' + (V.fy * 100).toFixed(3) + '%;transform:translate(-50%,-50%) rotate(' + V.rot.toFixed(5) + 'rad)'; return el; };
     if (f.meso) jobs.push(mesoLayer(V, f, mesoProd(s), size));   // v3.141.0
     else if (f.sat != null) jobs.push(starOf(b) ? starLayer(V, starOf(b), f.sat, size, crisp) : one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
-    if (f.rad != null) jobs.push(one('hr-rad' + (f.sat != null ? ' hr-over' : ''), radarUrl(s.V, f.rad, size)));
+    if (f.rad != null) jobs.push(one('hr-rad' + (f.sat != null ? ' hr-over' : ''), tvRadarUrl(s.V, f.src, f.rad, size)));
     if (f.l2) jobs.push(l2Layer(s, V, f, size, crisp).then(function (cv) { return cv || document.createElement('span'); }, function () { return null; }));   // v3.144.0: Radar Pro
     else if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
     else if (f.site != null) { var id = siteOf(s).id; jobs.push((s.base === 'site' && !s.weak ? lut(id, b[4]) : Promise.resolve(null)).then(function (L) { return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L); } : null); })); }
@@ -18479,7 +18503,8 @@ var HRMAP = (function () {
     if (!quiet) { stage.classList.add('is-loading'); s.curLtg = null; }
     var olds = stage.querySelectorAll('.hr-carry .hr-old > .hr-frame');   // a carried loop, stopped: it shows the frame asked for
     if (olds.length === s.frames.length) for (var q = 0; q < olds.length; q++) olds[q].style.visibility = q === s.idx ? 'visible' : 'hidden';
-    load(k, f, [W * 2, H * 2], true).then(function (r) {
+    // TV's first mosaic at 1,200 pixels: the data is a kilometre a pixel, and NOAA takes 8 seconds to draw it at 2,000 against 1.
+    load(k, f, s.tvLoop && s.base === 'radar' ? [W * 1.2, H * 1.2] : [W * 2, H * 2], true).then(function (r) {
       if (my !== s.seq || tok !== s.tok) return;
       stage.classList.remove('is-loading');
       s.stillFailed = r.failed;   // lightning can load even if the radar did not
@@ -20608,8 +20633,8 @@ var NOWX = (function () {
       .filter(function (o) { return isFinite(o.t) && isFinite(o.f) && now - o.t < 90 * 60000; }).sort(function (a, b) { return b.t - a.t; })[0];
     var hx = typeof NEXTPX !== 'undefined' ? NEXTPX.next6() : null, pop = H.reduce(function (m, p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return v != null && v > m.v ? { v: v, p: p } : m; }, { v: 0, p: null });
     if (hx && hx.wet) parts.push(hx.text.charAt(0).toUpperCase() + hx.text.slice(1));
-    else if (hx) parts.push('Dry' + (pop.v >= 40 ? ' in the HRRR; NWS has a ' + pop.v + '% chance by ' + midLc(hourLabel(Date.parse(pop.p.startTime))) : ''));
-    else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% by ' + midLc(hourLabel(Date.parse(pop.p.startTime))));
+    else if (hx) parts.push('Dry' + (pop.v >= 40 ? ' in the HRRR; NWS has a ' + pop.v + '% chance ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))) : ''));
+    else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))));   // at 1:35 PM the likeliest hour can be the one under way
     else parts.push('Dry');
     /* v3.156.0: with a fresh observation, the hour already under way is that observation, not its forecast (at 6:35 PM, 51° observed
        is not "up to 55°" because the 6 PM hour's forecast said 55) */

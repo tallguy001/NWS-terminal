@@ -13,6 +13,8 @@ async function radarPage(browser, base, warm, older=false) {
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
+    // Iowa State's storm-cell feed never answers here. The radar picture must not wait for it.
+    if (u.href.includes('nexrad_attr')) return;
     if (u.searchParams.get('request') === 'GetMap') {
       // The first request is the full-resolution still. Only the next 12 are the loop.
       ++requested;
@@ -98,6 +100,18 @@ async function progressive(browser,base) {
       }).observe(document.querySelector('#hrMap-radar .hr-time'),{childList:true});
     });
     await page.waitForFunction(()=>HRMAP._state('radar').idx>0);
+    // The app looks for a newer scan every minute, and when it comes back to the front. On TV that look used to redraw the
+    // map as an ordinary radar: the winter colours went, and the scans still downloading never joined the loop.
+    const look=await page.evaluate(async()=>{
+      const m=HRMAP._state('radar'), seq=m.seq, rules=JSON.stringify(m.tvLoop), old=window.netFetch;
+      const times=Array.from({length:26},(_,i)=>new Date(Date.now()-(25-i)*300000+120000).toISOString());
+      window.netFetch=u=>String(u).includes('GetCapabilities')?Promise.resolve(new Response('<Name>kmkx_sr_bref</Name><Dimension>'+times.join(',')+'</Dimension>')):old(u);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise(r=>setTimeout(r,1700));
+      window.netFetch=old;
+      return {same:m.seq===seq,rules:JSON.stringify(m.tvLoop)===rules && rules!=='null'};
+    });
+    assert.deepEqual(look,{same:true,rules:true},'a look for newer scans leaves the TV loop alone');
     release();
     await page.waitForFunction(()=>HRMAP._state('radar').frames.length===12);
     const full=await state();
@@ -143,14 +157,15 @@ async function recovery(browser, base, scenario) {
   const errors=[];
   page.on('pageerror', e=>errors.push(e.message));
   try {
-    let missing;
+    let missing, inset=Infinity;
     await page.route('**/*', route=>{
       const u=new URL(route.request().url());
       if (decodeURIComponent(u.href).includes('exportImage')) {
         const image=new URL(decodeURIComponent(u.href));
         const width=parseInt(image.searchParams.get('size'),10);
-        // Distinguish the 1000px inset from the large still and 4-frame loop.
-        if ((scenario==='still' && width>1650) || (scenario==='gap' && width>1260 && width<1650 &&
+        // The 1,000-unit inset is the narrowest picture asked for. The player's still (1,200) and 4-frame loop (1,400) are wider.
+        inset=Math.min(inset,width);
+        if ((scenario==='still' && width>1.1*inset) || (scenario==='gap' && width>1260 && width<1650 &&
             image.searchParams.get('time')===String(missing))) return route.abort();
         return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><circle cx="200" cy="150" r="80" fill="#53cf90"/></svg>'});
       }

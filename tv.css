@@ -510,7 +510,7 @@
 .tv-act { gap:8px; margin-right:32px; min-width:100px; }
 .tv-act b { font-size:21px; }
 .tv-title { grid-column:1/-1; padding-left:24px; border-left:7px solid var(--acc); }
-.tv-h { font:600 60px/1 var(--tv-cond); letter-spacing:.002em; }
+.tv-h { font:600 60px/1 var(--tv-cond); letter-spacing:.002em; padding-bottom:.16em; margin-bottom:-.16em; }   /* room under the line for g, p and y, which the clip cut off */
 .tv-lead { margin-top:5px; font:500 29px/1.15 var(--tv-ui); color:#f7fbff; }
 .tv-sub { font-size:21px; color:#bad6ee; }
 .tv-bug { align-self:start; width:500px; max-width:none; background:none; border:0; margin-top:6px; height:119px; }
@@ -891,7 +891,7 @@
 .tv .wx-desk:is(.wx-odds,.wx-points,.wx-timing,.wx-profile) .wx-side>div>b { font-size:clamp(44px,7.9cqh,66px); }
 .tv .wx-meters { flex:1; display:grid; grid-auto-rows:1fr; max-height:720px; margin:auto 0; }
 .tv .wx-meters h3 { margin:auto 0; font:600 38px/1.1 var(--tv-ui); }
-.tv .wx-meter { display:grid; grid-template-columns:135px 1fr 145px; gap:26px; align-items:center; font:600 52px/1 var(--tv-cond); font-variant-numeric:tabular-nums; border-top:1px solid #96bad32b; }
+.tv .wx-meter { display:grid; grid-template-columns:135px 1fr 172px; gap:26px; align-items:center; font:600 52px/1 var(--tv-cond); font-variant-numeric:tabular-nums; border-top:1px solid #96bad32b; }
 .tv .wx-meter b { text-align:right; font-weight:600; }
 .tv .wx-meter>div { height:min(5cqh,55px); background:repeating-linear-gradient(90deg,#9ddfff30 0 2px,transparent 2px 20%),#6386b528; }
 .tv .wx-meter i { display:block; height:100%; background:linear-gradient(90deg,color-mix(in srgb,var(--ink) 50%,#20467b),var(--ink)); border-radius:0 4px 4px 0; transform-origin:left; }

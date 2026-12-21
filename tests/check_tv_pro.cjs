@@ -70,7 +70,9 @@ async function pro(browser,base) {
       shortForecast:'Clear',windDirection:'S',windSpeed:'15 mph',probabilityOfPrecipitation:{value:5}
     }));
     const s=TVM._turn(), ids=()=>TVM._rundown().map(x=>x.id), pro=ids();
-    cfg.mode='local';const local=ids();cfg.mode='storm';const storm=ids();cfg.mode='pro';
+    cfg.mode='local';const local=ids();cfg.mode='storm';const storm=ids();
+    // Rain within eight hours brings velocity and the cross-section back to Storm.
+    const pp=_hourlyPeriods[3].probabilityOfPrecipitation, was=pp.value; pp.value=60; const wet=ids(); pp.value=was; cfg.mode='pro';
     const stamp=(hours,periods)=>TVM.captureHourly({periods,updateTime:new Date(t-hours*H).toISOString()});
     const old=JSON.parse(JSON.stringify(h.slice(1)));
     old[6].temperature-=6;old[9].probabilityOfPrecipitation.value=70;old[15].windSpeed='25 mph';
@@ -79,11 +81,11 @@ async function pro(browser,base) {
     stamp(3,old);const first=diffs();stamp(0,h);const changes=diffs();stamp(0,h);const repeat=diffs();
     const lon=window.currentLon;window.currentLon=-71;const other=diffs();window.currentLon=lon;
     cfg.demo=true;const demo=diffs();cfg.demo=false;
-    return {diff:s.diff,at:s.cross.temp,hours:(s.to.at-s.from.at)/H,pro,local,storm,first,changes,repeat,other,demo};
+    return {diff:s.diff,at:s.cross.temp,hours:(s.to.at-s.from.at)/H,pro,local,storm,wet,first,changes,repeat,other,demo};
   });
   assert.equal(run.diff,-33);assert.ok(run.at<=32);assert.equal(run.hours,18);
   assert.ok(run.pro.includes('turn') && !run.local.includes('turn'));
-  for(const id of ['velocity','xsec']) assert.ok(!run.pro.includes(id) && run.storm.includes(id),id+' scheduling');
+  for(const id of ['velocity','xsec']) assert.ok(!run.pro.includes(id) && !run.storm.includes(id) && run.wet.includes(id),id+' scheduling');
   for(const name of ['first','other','demo']) assert.deepEqual(run[name],[]);
   assert.deepEqual(run.changes,['+6°','−65 pts','−10 mph']);assert.deepEqual(run.repeat,run.changes);
   await show('turn','.turn-plot');

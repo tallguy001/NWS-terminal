@@ -221,7 +221,9 @@ test('TV radar tiles preserve gate range, north, rotation and palette without re
     const V={bbox:[cx-100000,cy-100000,cx+100000,cy+100000]};
     c.tvPolar(V,d,[400,400]);
     const at=(e,n)=>{
-      const [x,y]=c.albers(lon+e/(111.195*Math.cos(lat*Math.PI/180)),lat+n/111.195);
+      // the point e km east and n km north along the great circle from the radar
+      const D=Math.PI/180, d=Math.hypot(e,n)/6371, z=Math.atan2(e,n), la=Math.asin(Math.sin(lat*D)*Math.cos(d)+Math.cos(lat*D)*Math.sin(d)*Math.cos(z));
+      const [x,y]=c.albers(lon+Math.atan2(Math.sin(z)*Math.sin(d)*Math.cos(lat*D),Math.cos(d)-Math.sin(lat*D)*Math.sin(la))/D,la/D);
       const i=4*(400*Math.floor((cy+100000-y)/500)+Math.floor((x-cx+100000)/500));
       return Array.from(c.output.slice(i,i+4));
     };
@@ -230,6 +232,14 @@ test('TV radar tiles preserve gate range, north, rotation and palette without re
     assert.deepEqual(at(0,-40),[114,235,255,255]);
     assert.deepEqual(at(-40,0),[237,249,255,255]);
     for(const p of [[0,34],[0,46],[20,35],[0,0]]) assert.equal(at(...p)[3],0);
+    // Far from the radar the Earth's curve matters: 200 km out to the northeast the flat-earth spot is miles off.
+    const far={bbox:[cx-300000,cy-300000,cx+300000,cy+300000]};
+    const ring={...d,rads:[{a0:44,a1:46,v:Array.from({length:230},(_,r)=>r>=198 && r<202?3:0)}]};
+    c.tvPolar(far,ring,[1200,1200]);
+    const D=Math.PI/180, dd=200/6371, la=Math.asin(Math.sin(lat*D)*Math.cos(dd)+Math.cos(lat*D)*Math.sin(dd)*Math.cos(45*D));
+    const [fx,fy]=c.albers(lon+Math.atan2(Math.sin(45*D)*Math.sin(dd)*Math.cos(lat*D),Math.cos(dd)-Math.sin(lat*D)*Math.sin(la))/D,la/D);
+    assert.equal(c.output[4*(1200*Math.floor((cy+300000-fy)/500)+Math.floor((fx-cx+300000)/500))+3],255,'an echo 200 km out sits where the globe puts it');
+    c.tvPolar(V,d,[400,400]);
     const old=V.tvGrid;
     c.tvPolar(V,d,[400,400]);assert.equal(V.tvGrid,old);
     c.tvPolar(V,{...d,lat:lat+.15},[400,400]);assert.notEqual(V.tvGrid,old);
