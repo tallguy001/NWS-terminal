@@ -54,8 +54,19 @@ check('Terminal TV\'s music tracks are all there', () => {
   files.forEach(f => { const p = path.join(root, f); must(fs.existsSync(p), f + ' is missing'); const st = fs.statSync(p), head = fs.readFileSync(p).subarray(0, 3).toString('latin1');
     must(st.size > 100000 && st.size < 25 * 1048576, f + ' is ' + st.size + ' bytes'); must(head === 'ID3' || (head.charCodeAt(0) === 0xFF), f + ' does not look like an MP3'); });
   // v3.168.2: only what is listed is there. Two synthesised themes and a generated track had come in that the owner had not asked to keep, and everything in the folder is public.
-  fs.readdirSync(path.join(root, 'music')).forEach(f => must(files.includes('/music/' + f) || f === 'narrator-on.mp3', 'music/' + f + ' is played by nothing'));
+  fs.readdirSync(path.join(root, 'music')).forEach(f => must(files.includes('/music/' + f), 'music/' + f + ' is played by nothing'));
   return files.length + ' track' + (files.length === 1 ? '' : 's');
+});
+
+/* v3.169.0: every screen Terminal TV can show has a spoken name, the file for it is there, and no other file is. */
+check('every Terminal TV screen has its spoken name', () => {
+  const src = read('tv.js'), body = (/var TITLES = \{([\s\S]*?)\n  \};/.exec(src) || [])[1]; must(body, 'no TITLES in tv.js');
+  const T = Function('return {' + body + '}')(), ids = new Set([...src.matchAll(/id: *'([a-zA-Z0-9]+)', *title: *'/g)].map(m => m[1])); must(ids.size > 45, 'only ' + ids.size + ' screens found');
+  ids.forEach(id => must(T[id], id + ' has no spoken name'));
+  const want = new Set(['the-narrator-is-on.mp3', ...Object.values(T).map(t => t.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.mp3')]), have = fs.readdirSync(path.join(root, 'voice'));
+  want.forEach(f => { must(have.includes(f), 'voice/' + f + ' is missing'); const b = fs.readFileSync(path.join(root, 'voice', f)); must(b.length > 4000 && b.length < 60000 && (b.subarray(0, 3).toString('latin1') === 'ID3' || b[0] === 0xFF), 'voice/' + f + ' is not a short MP3'); });
+  have.forEach(f => must(want.has(f), 'voice/' + f + ' is played by nothing'));
+  return ids.size + ' screens, ' + have.length + ' recordings';
 });
 
 check('every local file index.html asks for exists', () => {

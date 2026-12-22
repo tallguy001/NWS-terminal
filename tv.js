@@ -4025,23 +4025,39 @@ var TVM = (function () {
   var VOICED = ['open', 'event', 'forecast'];
   function voiceKey(t) { var a = 0xdeadbeef, b = 0x41c6ce57; for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
     a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909); b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909); return ('0000000' + (b >>> 0).toString(16)).slice(-8) + ('0000000' + (a >>> 0).toString(16)).slice(-8); }
+  /* Every screen's name, said once as it comes on, at every place (v3.169.0). The words never change, so the recordings are part of the site
+     (voice/<the words, dashed>.mp3) and need no task and no forecast. A new screen needs a line here and a file there; tests/check_static.cjs
+     says so. At home the opening, the storm, the week and the day plan are read in full instead when a recording fits their words. */
+  var TITLES = {
+    open:'Your local forecast.', update:'Local update.', now:'Current conditions.', radar:'Local radar.', radar2:'Local radar.', regional:'Regional radar.',
+    nationalRadar:'National radar.', satellite:'Satellite view.', velocity:'Radar velocity.', xsec:'Radar cross-section.', swaths:'Rotation and hail tracks.',
+    hourly:'Hour by hour.', outlook:'Your short-term forecast.', forecast:'The week ahead.', day:'Plan your day.', future:'Future radar.', event:'The big weather story.',
+    event2:'The big weather story.', rain:'Rain forecast.', snow:'Snow forecast.', snowE:'Snow forecast.', models:'Forecast comparison.', winter:'Snow and cold.',
+    storms:'Storm chances.', temps:'Regional temperatures.', surface:'Surface map.', forecaster:'From the forecaster.', cams:'Area cameras.', almanac:'The almanac.',
+    national:'Across the country.', visit:'Checking in on your places.', turn:'Temperature and wind.', changes:'What changed in the forecast.',
+    confidence:'Forecast confidence.', guidance:'Model guidance.', moisture:'Moisture and wind.', changeover:'Snow and ice timing.', rainTiming:'Rain timing.',
+    column:'Inside the storm.', snowOdds:'Snowfall confidence.', rainOdds:'Precipitation outlook.', phase:'What is falling now.', reports:'Snow reports.',
+    band:'Snow band tracker.', runoff:'Flash flood guidance.', water:'River levels.', rainfall:'Rain so far.', impacts:'Winter storm impacts.', tracks:'Storm motion.',
+    six:'The next six hours.', alert:'Weather alert.', bulletin:'Just in.'
+  };
+  function titleFile(id) { var t = TITLES[/^visit-/.test(id) ? 'visit' : id]; return t ? '/voice/' + t.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.mp3' : ''; }
   var VOICE = (function () {
     var V = { on: P.get('voice') !== '0' && lsGet('tv_voice', '1') === '1', clips: {}, at: 0, buf: {}, src: null, gain: null };
     function here() { return !!currentLat && haversine(+currentLat, +currentLon, HOME[0], HOME[1]) < 6; }
-    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.toggle('hidden', !here()); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } MUSIC.prompt(); status(); }
-    function wanted() { return V.on && here() && !CFG.demo && P.get('voice') !== '0'; }
-    function waiting() { var x = MUSIC.context(); return wanted() && !!Object.keys(V.clips).length && (!x || x.state !== 'running'); }   // there is something to hear, and the browser has not allowed sound
+    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.remove('hidden'); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } MUSIC.prompt(); status(); }
+    function wanted() { return V.on && !CFG.demo && P.get('voice') !== '0'; }
+    function waiting() { var x = MUSIC.context(); return wanted() && (!x || x.state !== 'running'); }   // the browser has not allowed sound
     function load() {   // what has been recorded, looked at every five minutes
       if (!here() || CFG.demo || P.get('voice') === '0' || Date.now() - V.at < 5 * MIN) { button(); return Promise.resolve(); }
       V.at = Date.now();
-      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; V.err = ''; button(); warm(); wake(); }, function () { V.err = 'its recordings could not be loaded'; V.at = Date.now() - 4 * MIN; button(); });
+      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; V.loaded = true; V.err = ''; button(); warm(); wake(); }, function () { V.loaded = true; V.err = 'its full readings could not be loaded'; V.at = Date.now() - 4 * MIN; button(); });
     }
     function warm() {   // the recordings for the screens as they stand now, ready before their turn
-      var x = MUSIC.context(); if (!x || !V.on) return;
+      var x = MUSIC.context(); if (!x || !V.on || !here()) return;
       VOICED.forEach(function (id) { var t = script(id), k = t && voiceKey(t); if (k && V.clips[k]) buffer(k, x); });
-      Object.keys(V.buf).forEach(function (k) { if (!V.clips[k]) delete V.buf[k]; });
+      Object.keys(V.buf).forEach(function (k) { if (k.charAt(0) !== '/' && !V.clips[k]) delete V.buf[k]; });
     }
-    function buffer(k, x) { return V.buf[k] || (V.buf[k] = fetch('/api/voice/' + k + '.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+    function buffer(k, x) { return V.buf[k] || (V.buf[k] = fetch(k.charAt(0) === '/' ? k : '/api/voice/' + k + '.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
       .then(function (b) { return new Promise(function (ok, no) { x.decodeAudioData(b, ok, no); }); }).catch(function (e) { delete V.buf[k]; throw e; })); }
     function stop() { V.seq = (V.seq || 0) + 1; if (!V.src) return; var s = V.src, g = V.gain, x = MUSIC.context(); V.src = null; try { g.gain.setTargetAtTime(0, x.currentTime, 0.06); s.stop(x.currentTime + 0.35); } catch (e) { /* already over */ } MUSIC.talk(false); }
     function speak(b, wait) {
@@ -4050,43 +4066,53 @@ var TVM = (function () {
     }
     /* What the narrator is doing, or why it is quiet, in words under the controls (v3.168.2). It used to say nothing, which looked the same as broken. */
     function why() {
-      if (!here()) return 'The narrator reads the Oconomowoc forecast only.';
       if (!V.on) return 'The narrator is off.';
       if (waiting()) return 'Narrator: tap the screen once to allow sound.';
       if (V.src) return 'Narrator: reading now.';
       if (S.alerts.some(urgent)) return 'Narrator: quiet during an urgent warning.';
       if (V.err) return 'Narrator: ' + V.err + '. Trying again.';
-      if (!Object.keys(V.clips).length) return 'Narrator: looking for its recordings.';
       if (S.paused) return 'Narrator: waiting while TV is paused.';
+      if (!here()) return 'Narrator: naming each screen.';
       var l = rundown(), at = S.cur ? l.indexOf(S.cur) : -1, has = function (g) { var t = VOICED.indexOf(g.id) >= 0 && script(g.id); return !!(t && V.clips[voiceKey(t)]); };
       var n = l.slice(at + 1).concat(l.slice(0, at + 1)).filter(has)[0];
-      return n ? 'Narrator: reads next at \u201C' + n.title + '\u201D.' : 'Narrator: the forecast has changed. New recordings about ' + nextTake() + '.';
+      return n ? 'Narrator: on. Next full reading at \u201C' + n.title + '\u201D.' : 'Narrator: naming each screen. Full readings return about ' + nextTake() + '.';
     }
     function nextTake() { var h = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).split(':'), m = +h[0] * 60 + +h[1]; return m < 375 || m >= 1095 ? '6:15 AM' : m < 735 ? '12:15 PM' : '6:15 PM'; }
     function status() { var e = q('#tvEl .tv-says'); if (e) { var t = why(); if (e.textContent !== t) e.textContent = t; } }
+    function name(seg, x, my, turn) {   // the screen's name; late, it is left out, and it never holds a screen
+      var f = titleFile(seg.id), t0 = Date.now(); if (!f) return 0; V.named = true;
+      buffer(f, x).then(function (b) { if (my !== V.seq || turn !== S.seq || S.paused || Date.now() - t0 > 4000) return; V.err = ''; speak(b, Math.max(0, 0.7 - (Date.now() - t0) / 1000)); V.said = seg.id; })
+        .catch(function (e) { V.err = 'a recording could not be loaded'; status(); console.warn('[TV] narrator: ' + e.message); });
+      var l = rundown(), nx = l[(l.indexOf(seg) + 1) % (l.length || 1)]; if (nx && titleFile(nx.id)) buffer(titleFile(nx.id), x).catch(function () { /* asked for again at its turn */ });
+      return 1;
+    }
     /* A screen has come on. Its recording, if there is one for exactly these words, starts a beat later; the answer is how long the screen must stay. */
     function cue(seg) {
-      stop(); if (!here()) return 0; load();
-      var x = MUSIC.context(); if (!V.on || !x || x.state !== 'running' || S.paused || document.hidden || S.alerts.some(urgent) || VOICED.indexOf(seg.id) < 0) return 0;
-      var t = script(seg.id), k = t && voiceKey(t), c = k && V.clips[k]; if (!c) return 0; var my = V.seq, turn = V.turn = S.seq;
+      stop(); V.named = false; load();
+      var x = MUSIC.context(); if (!wanted() || !x || x.state !== 'running' || S.paused || document.hidden || (S.alerts.some(urgent) && seg.id !== 'alert')) return 0;
+      var t = here() && VOICED.indexOf(seg.id) >= 0 ? script(seg.id) : '', k = t && voiceKey(t), c = k && V.clips[k], my = V.seq, turn = S.seq;
+      // At home, just after TV starts, the recordings or the forecast are still on their way: give them a moment before settling for the name.
+      if (!c && here() && VOICED.indexOf(seg.id) >= 0 && !(V.loaded && EX.grid) && V.held !== turn) { V.held = turn; V.heldAt = Date.now(); setTimeout(function () { if (turn === S.seq) wake(true); }, 3500); return 0; }
+      if (!c && V.held === turn && Date.now() - V.heldAt < 3400 && !(V.loaded && EX.grid)) return 0;
+      V.turn = turn; if (!c) return name(seg, x, my, turn);
       buffer(k, x).then(function (b) {
         if (my !== V.seq || turn !== S.seq || S.paused) return; V.err = '';
         if (Date.now() - S.at > 2500) { S.at = Date.now(); S.dur = Math.max(S.dur, (c.d + 2.3) * 1000); clearTimeout(S.timer); scheduleAdvance(); }   // a slow line: the screen waits for its reading (until v3.168.2 the reading was dropped)
         speak(b, Math.max(0, 0.9 - (Date.now() - S.at) / 1000)); V.said = seg.id;
-      }).catch(function (e) { V.err = 'a recording could not be loaded'; status(); console.warn('[TV] narrator: ' + e.message); });
+      }).catch(function (e) { if (my === V.seq && turn === S.seq && !S.paused) name(seg, x, my, turn); console.warn('[TV] narrator: ' + e.message); });
       return (c.d + 0.9 + 1.4) * 1000;
     }
     /* Sound, the recordings or the forecast grid came after the screen did (v3.168.1): read it now, once, and start its time again so it
        stays for the whole reading. Without a touch behind it, only in a screen's first seconds. */
     function wake(user) {
       if (!V.on || !S.cur || !S.dur || S.paused || V.src || V.turn === S.seq || (!user && Date.now() - S.at > 6000)) return;
-      var at = S.at; S.at = Date.now(); var n = cue(S.cur); if (!n) { S.at = at; return; }
+      var at = S.at; S.at = Date.now(); var n = cue(S.cur); if (!n || V.named) { S.at = at; return; }   // a name does not start the screen again
       S.dur = Math.max(S.dur, n); clearTimeout(S.timer); scheduleAdvance();
     }
     function toggle() { V.on = !V.on; lsSet('tv_voice', V.on ? '1' : '0'); button(); if (V.on) { V.turn = null; V.hello = true; MUSIC.context(true); warm(); greet(); } else stop(); status(); }
     function greet() {   // turned on: this screen's reading, or a word to show that it can be heard
       var x = MUSIC.context(); if (!V.hello || !x || x.state !== 'running') return; V.hello = false; wake(true); if (V.turn === S.seq || S.alerts.some(urgent)) return;
-      var my = V.seq; fetch('/music/narrator-on.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { return new Promise(function (ok, no) { x.decodeAudioData(b, ok, no); }); })
+      var my = V.seq; fetch('/voice/the-narrator-is-on.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { return new Promise(function (ok, no) { x.decodeAudioData(b, ok, no); }); })
         .then(function (b) { if (my === V.seq && V.on && !V.src) speak(b, 0.05); }).catch(function (e) { console.warn('[TV] narrator: ' + e.message); });
     }
     /* For the recording task: every voiced screen of the show as it stands, with its words and their key. */

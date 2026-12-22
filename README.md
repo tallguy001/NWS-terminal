@@ -18,6 +18,8 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 ## Terminal TV's narrator
 
+Every Terminal TV screen has a spoken name, at every place: the words are in `TITLES` in `tv.js` and the recordings in `voice/`, one MP3 for each line, named for its words ("Current conditions." is `voice/current-conditions.mp3`). They are part of the site and need no task. A new screen needs a line and a file; `tests/check_static.cjs` says which is missing. What follows is about the full readings, for the home place only.
+
 `tools/narrate.cjs` keeps the recorded readings of the home forecast on this repository's `narration` branch, which holds nothing else and is not a build. TV plays a recording only when its words are exactly what the screen would say at that moment.
 
 ## Keys

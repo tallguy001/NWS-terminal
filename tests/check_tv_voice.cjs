@@ -25,19 +25,21 @@ async function voice(browser,base) {
     clips={[L.list[1].k]:{id:'forecast',d:26,t:L.list[1].t}};
     // no touch yet: the browser would refuse sound, so nothing is asked of it and the screen keeps its own length
     await p.evaluate(async()=>{ await TVM._voice.V.load(); TVM._CFG.seg='forecast'; TVM.go(0); }); await p.waitForFunction(()=>TVM._S.cur?.id==='forecast'&&TVM._S.dur>0);
-    assert.equal(await p.evaluate(()=>TVM._S.dur),16000); assert.ok(!(await p.locator('[data-tv="voice"]').evaluate(b=>b.classList.contains('hidden'))),'the button shows once there is something to hear');
+    assert.equal(await p.evaluate(()=>TVM._S.dur),16000); assert.ok(!(await p.locator('[data-tv="voice"]').evaluate(b=>b.classList.contains('hidden'))));
     await p.mouse.click(400,400); await p.waitForTimeout(500);
-    const play=seg=>p.evaluate(async seg=>{ const S=TVM._S; S.paused=false; TVM._CFG.seg=seg; TVM.go(0); const t=Date.now(); while((S.cur?.id!==seg||!S.dur||Date.now()-S.at<1900)&&Date.now()-t<9000) await new Promise(r=>setTimeout(r,100)); return {dur:S.dur,on:!!TVM._voice.V._V.src}; },seg);
+    const play=seg=>p.evaluate(async seg=>{ const S=TVM._S; S.paused=false; TVM._CFG.seg=seg; TVM.go(0); const t=Date.now(); while((S.cur?.id!==seg||!S.dur||Date.now()-S.at<1100)&&Date.now()-t<9000) await new Promise(r=>setTimeout(r,50)); return {dur:S.dur,on:!!TVM._voice.V._V.src&&!TVM._voice.V._V.named,named:!!TVM._voice.V._V.src&&TVM._voice.V._V.named,secs:TVM._voice.V._V.src?.buffer.duration}; },seg);
     let r=await play('forecast'); assert.ok(r.on,'its words are on file, so it is read'); assert.equal(Math.round(r.dur),28300,'the screen stays for the whole reading');
-    r=await play('now'); assert.equal(r.on,false,'and stops with its screen');
+    r=await play('now'); assert.deepEqual([r.on,r.named,r.dur],[false,true,12000],'and stops with its screen; the next is named, and stays its own time');
     await play('forecast'); assert.equal(await p.evaluate(()=>{ TVM._voice.V.toggle(); return !!TVM._voice.V._V.src; }),false,'Narrator off'); await p.evaluate(()=>TVM._voice.V.toggle());
     // the forecast changes by six degrees: the old recording is not played
-    r=await (await p.evaluate(()=>{ window.keep=forecastPeriods.map(x=>x.temperature); forecastPeriods.forEach(x=>{x.temperature+=11;}); }),play('forecast')); assert.deepEqual([r.on,r.dur],[false,16000],'words that are no longer true are not said');
+    r=await (await p.evaluate(()=>{ window.keep=forecastPeriods.map(x=>x.temperature); forecastPeriods.forEach(x=>{x.temperature+=11;}); }),play('forecast')); assert.deepEqual([r.on,r.named,r.dur],[false,true,16000],'words that are no longer true are not said: the screen is named instead');
     await p.evaluate(()=>forecastPeriods.forEach((x,i)=>{x.temperature=keep[i];}));
     r=await p.evaluate(async()=>{ const S=TVM._S; TVM._CFG.seg='forecast'; S.alerts=[{id:'t',event:'Tornado Warning',status:'Actual',onset:Date.now()-1e5,ends:Date.now()+1e6,area:'x'}]; TVM._crawl(); TVM.go(0); await new Promise(r=>setTimeout(r,2600)); const on=!!TVM._voice.V._V.src; S.alerts=[]; TVM._crawl(); return on; });
     assert.equal(r,false,'nothing is read during a tornado warning');
     const al=await p.evaluate(()=>{ TVM._S.alerts=[{id:'w',event:'Winter Storm Watch',status:'Actual',onset:Date.now()-1e5,ends:Date.now()+9e7,area:'x'}]; const t=TVM._voice.script('open'); TVM._S.alerts=[]; return t; }); assert.match(al,/A Winter Storm Watch is in effect until /);
-    asked.length=0; await p.evaluate(async()=>{ currentLat=41.88; currentLon=-87.63; TVM._voice.V._V.at=0; await TVM._voice.V.load(); }); assert.deepEqual(asked,[],'another place asks for nothing'); assert.ok(await p.locator('[data-tv="voice"]').evaluate(b=>b.classList.contains('hidden')));
+    // another place: nothing is asked of the recordings kept for home, and every screen is named
+    asked.length=0; await p.evaluate(async()=>{ currentLat=41.88; currentLon=-87.63; TVM._voice.V._V.at=0; await TVM._voice.V.load(); }); r=await play('forecast'); assert.deepEqual([r.on,r.named],[false,true]); assert.ok(r.secs>.5&&r.secs<2.5); r=await play('hourly'); assert.ok(r.named);
+    assert.deepEqual(asked,[],'another place asks for nothing'); assert.ok(!(await p.locator('[data-tv="voice"]').evaluate(b=>b.classList.contains('hidden')))); assert.equal(await p.evaluate(()=>{ TVM._voice.V.stop(); return TVM._voice.V.why(); }),'Narrator: naming each screen.');
     assert.deepEqual(errors,[]); console.log('PASS the narrator reads its own words only, over lowered music, at the home place');
   } finally { await p.close(); }
 }
@@ -71,12 +73,10 @@ async function finger(browser,base) {
       const says=()=>p.locator('.tv-says').textContent(), look=js=>p.evaluate(js+';TVM._voice.V.status()'); assert.equal(await says(),'Narrator: reading now.');
       await p.locator('[data-tv="voice"]').tap(); assert.equal(await says(),'The narrator is off.');
       await p.evaluate(()=>{ TVM._CFG.seg=''; const r=TVM._rundown(); TVM._S.cur=r.find(s=>s.id==='now'); TVM._S.seq++; }); await p.locator('[data-tv="voice"]').tap();
-      await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}); assert.ok(await p.evaluate(()=>TVM._voice.V._V.src.buffer.duration)<3,'"The narrator is on"'); await p.waitForFunction(()=>!TVM._voice.V._V.src,null,{timeout:5000});
-      assert.match(await says(),/^Narrator: reads next at \u201C.*week.*\u201D\.$/i);
-      await look('TVM._S.alerts=[{e:{event:"Tornado Warning",severity:"Extreme",urgency:"Immediate"},event:"Tornado Warning"}]').catch(()=>{}); await look('TVM._S.alerts=[]');
-      await look('window._c=TVM._voice.V._V.clips;TVM._voice.V._V.clips={x:{}}'); assert.match(await says(),/^Narrator: the forecast has changed\. New recordings about (6:15 AM|12:15 PM|6:15 PM)\.$/);
-      await look('TVM._voice.V._V.clips={}'); assert.equal(await says(),'Narrator: looking for its recordings.'); await look('TVM._voice.V._V.err="a recording could not be loaded"'); assert.match(await says(),/could not be loaded\. Trying again/);
-      await look('TVM._voice.V._V.err="";TVM._voice.V._V.clips=_c;window._la=currentLat;currentLat=40'); assert.equal(await says(),'The narrator reads the Oconomowoc forecast only.'); await look('currentLat=_la');
+      await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}); assert.ok(await p.evaluate(()=>TVM._voice.V._V.named&&TVM._voice.V._V.said==='now'),'it names this screen'); await p.waitForFunction(()=>!TVM._voice.V._V.src,null,{timeout:5000});
+      assert.match(await says(),/^Narrator: on\. Next full reading at \u201C.*week.*\u201D\.$/i);
+      await look('window._c=TVM._voice.V._V.clips;TVM._voice.V._V.clips={x:{}}'); assert.match(await says(),/^Narrator: naming each screen\. Full readings return about (6:15 AM|12:15 PM|6:15 PM)\.$/);
+      await look('TVM._voice.V._V.err="a recording could not be loaded"'); assert.match(await says(),/could not be loaded\. Trying again/); await look('TVM._voice.V._V.err="";TVM._voice.V._V.clips=_c');
       // another name for the same place (a ZIP code, a nearby town) says the same words
       assert.equal(await p.evaluate(()=>{ const a=TVM._voice.script('open'), n=window.currentCity; window.currentCity='53066'; const b=TVM._voice.script('open'); window.currentCity=n; return a===b&&!/Oconomowoc|53066/.test(a); }),true);
       // a recording that comes slowly is still read, and the screen waits for it
