@@ -1148,11 +1148,33 @@ function switchSPC(panel) {
 }
 
 // ---- ACTIVE MESOSCALE DISCUSSIONS ----
-var mdsFetched = false;
+/* v3.172.0: the list and the texts from the alert desk (IEM), which has a discussion as it is sent, and looked at again every 15 seconds
+   while the panel is up. SPC's own pages, held two minutes, are the way round when IEM does not answer. */
+var mdsFetched = false, mdsShown = '';
+function mdsHtml(results) {
+  var h = '';
+  results.forEach(function(md) {
+    h += '<div style="margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:12px;">';
+    h += '<div class="panel-title">MD #' + md.num + ' <a href="https://www.spc.noaa.gov/products/md/md' + md.num + '.html" target="_blank" style="color:var(--text-dim);">[SPC Link]</a></div>';
+    h += '<div style="font-size:15px;color:var(--text-2);line-height:1.7;white-space:pre-wrap;word-wrap:break-word;max-height:300px;overflow-y:auto;">' + esc(md.text) + '</div>';
+    h += '</div>';
+  });
+  return h;
+}
+async function mdsDesk() {   // true when the panel is right
+  var el = document.getElementById('spcMesoTexts'), l = (await ALDESK.desk('md')).slice().sort(function (a, b) { return a.properties.num - b.properties.num; }), sig = l.map(function (f) { return f.properties.product_id; }).join() || 'none';
+  if (sig === mdsShown && mdsFetched) return true;
+  var out = await Promise.all(l.slice(-8).map(async function (f) { var t = String(await ALDESK.text(f.properties.product_id)).replace(/\r/g, ''), i = t.search(/\n\s*Mesoscale Discussion \d+/i); return { num: ('000' + f.properties.num).slice(-4), text: (i >= 0 ? t.slice(i) : t).replace(/\n\$\$[\s\S]*$/, '').trim() }; }));
+  el.innerHTML = out.length ? mdsHtml(out) : '<div style="color:var(--text-muted);">No active mesoscale discussions at this time.</div>';
+  mdsShown = sig; mdsFetched = true; return true;
+}
+setInterval(function () { var p = document.getElementById('spcMesoTexts'); if (!document.hidden && mdsFetched && p && p.offsetParent) mdsDesk().catch(function () { /* what is up stays; the next look asks again */ }); }, 15000);
 async function fetchActiveMDs() {
   if (mdsFetched) return;
   var el = document.getElementById('spcMesoTexts');
   el.innerHTML = 'Fetching active MDs from SPC...';
+  mdsShown = '';
+  try { if (await mdsDesk()) return; } catch (e0) { console.warn('[SPC-MD] IEM did not answer: ' + e0.message); }
   try {
     // Fetch the MD index page via multiple proxy approaches
     var mdUrl = 'https://www.spc.noaa.gov/products/md/';
@@ -1206,14 +1228,7 @@ async function fetchActiveMDs() {
     if (results.length === 0) {
       el.innerHTML = '<div style="color:var(--text-muted);">Found ' + mdNums.length + ' active MD(s) but could not load text. <a href="https://www.spc.noaa.gov/products/md/" target="_blank" style="color:var(--accent);">View on SPC &rarr;</a></div>';
     } else {
-      var h = '';
-      results.forEach(function(md) {
-        h += '<div style="margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:12px;">';
-        h += '<div class="panel-title">MD #' + md.num + ' <a href="https://www.spc.noaa.gov/products/md/md' + md.num + '.html" target="_blank" style="color:var(--text-dim);">[SPC Link]</a></div>';
-        h += '<div style="font-size:15px;color:var(--text-2);line-height:1.7;white-space:pre-wrap;word-wrap:break-word;max-height:300px;overflow-y:auto;">' + esc(md.text) + '</div>';
-        h += '</div>';
-      });
-      el.innerHTML = h;
+      el.innerHTML = mdsHtml(results);
     }
     mdsFetched = true;
   } catch(e) {
@@ -7070,6 +7085,293 @@ function maybeAutoRefresh() {
 document.addEventListener('visibilitychange', maybeAutoRefresh);
 setInterval(maybeAutoRefresh, 60000);
 
+/* ════ THE ALERT DESK (v3.172.0) ════
+   One reader of the country's alerts for every screen and for Terminal TV, so a new warning, watch or discussion is everywhere
+   within seconds of its source having it. Until now each screen kept its own list for its own time: 30 seconds on Severe live,
+   two minutes on the radar and the US map, four on Storms, ten for a storm's discussions, and fifteen on a place's own page,
+   where a new tornado warning could wait that long to be said.
+     wire   the storm-based warnings in force from the Iowa Environmental Mesonet (geojson/sbw.geojson), which it makes from the
+            weather wire itself: read every 15 seconds. The NWS feed carries a warning 30 to 70 seconds after its issue time
+            (22 December 2026, nine of them). Timed against each other that afternoon, the wire had seven updates 27 to 46 seconds
+            before the feed, and two new warnings at about the same moment. A message the feed does not have yet is shown from the
+            wire, with the office's own text, until the feed has it. The feed's copy then takes its place without being counted as
+            new. One that the feed had and took down is never brought back from the wire.
+     all    every alert in the country from the NWS feed. Read whole once (about 340 KB), then only what was sent in the last ten
+            minutes (a few KB) every half minute: what those messages replace or cancel is dropped, what they add is added. Read
+            whole again every quarter hour, and after any gap.
+     place  the NWS feed for one point, every half minute, and the wire's polygons over it.
+     desk   SPC's mesoscale discussions, WPC's heavy-rain discussions and SPC's watch outlines, from IEM, every 15 seconds.
+     watches  the counties under a tornado or severe thunderstorm watch, from the NWS feed's county lists and this app's own county
+            shapes; a watch whose counties are not listed yet, or that takes in coastal waters, is drawn as SPC's outline.
+   NOAA's map service (mapservices.weather.noaa.gov) used to be the source of the US map's warnings and of the watches. On
+   22 December 2026, with three watches and six warnings in force, it answered "none" for 17 to 25 seconds at a time, seven times in
+   17 minutes, while its data was being replaced, and this site kept each such answer for five minutes. Neither is read from it now.
+   It also had a mesoscale discussion two minutes after IEM (number 2562, 3:48 PM against 3:46), and two warnings nine minutes late.
+   A failure of the wire is never shown as an all-clear, nor as a fault: the NWS feed is the list, the wire only gets there first. */
+var ALDESK = (function () {
+  var API = 'https://api.weather.gov', IEM = 'https://mesonet.agron.iastate.edu', MIN = 60000, NWS_TTL = 28000, WIRE_TTL = 14000, FRESH = 10 * MIN, SAME = 90000;
+  var EV = { TO: ['Tornado Warning', 'Extreme'], EW: ['Extreme Wind Warning', 'Extreme'], SV: ['Severe Thunderstorm Warning', 'Severe'], FF: ['Flash Flood Warning', 'Severe'],
+             SQ: ['Snow Squall Warning', 'Severe'], DS: ['Dust Storm Warning', 'Severe'], MA: ['Special Marine Warning', 'Severe'] };
+  var W = { at: 0, p: null, err: '', rows: {}, txt: {}, f: {} }, N = { by: null, dead: {}, at: 0, full: 0, p: null, mem: {}, list: null, sig: '', rev: 0, err: '' }, P = { key: '' }, D = {}, MSG = {}, SH = {};
+  function getJ(u, accept) { return netFetch(u, accept ? { headers: { Accept: accept } } : undefined).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+  function prm(p, k) { var v = p && p.parameters && p.parameters[k]; return v && v.length ? String(v[0]).trim() : ''; }
+  function vk(p) { var m = /\.([A-Z]{4})\.(TO|SV|FF|SQ|EW|DS|MA)\.W\.(\d{4})\./.exec(prm(p, 'VTEC')); return m ? m[1] + '.' + m[2] + '.' + m[3] : ''; }   // one warning, whatever message of it: office, kind, number
+  function endOf(p) { return Date.parse(p.ends || p.expires || '') || 0; }
+  function soon(p, ms) { return Promise.race([p, new Promise(function (r) { setTimeout(r, ms); })]); }   // the wire is a head start: nothing waits long for it
+  function inG(lo, la, g) {
+    var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    return polys.some(function (rs) { var c = false; rs.forEach(function (r) { for (var i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > la) !== (r[j][1] > la) && lo < (r[j][0] - r[i][0]) * (la - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; }); return c; });
+  }
+
+  /* ---------- the wire ---------- */
+  function wire(ttl) {
+    if (W.p) return W.p;
+    if (W.at && Date.now() - W.at < (ttl == null ? WIRE_TTL : ttl)) return Promise.resolve();
+    return W.p = getJ(IEM + '/geojson/sbw.geojson').then(function (j) {
+      if (!j || !Array.isArray(j.features)) throw new Error('no list');
+      var rows = {}, now = Date.now(), ask = [];
+      j.features.forEach(function (f) {
+        var q = f.properties || {}, m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)-([A-Z]{4})-/.exec(q.product_id || ''); if (!m || !EV[q.phenomena] || q.significance !== 'W' || !f.geometry) return;
+        var r = { k: m[6] + '.' + q.phenomena + '.' + ('000' + q.eventid).slice(-4), pid: q.product_id, off: m[6], ph: q.phenomena, sent: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), end: Date.parse(q.expire_utc || q.expire) || 0, q: q, g: f.geometry };
+        rows[r.k] = r; if (now - r.sent < FRESH && !W.txt[r.pid]) ask.push(r.pid);
+      });
+      W.rows = rows; W.at = now; W.err = '';
+      return Promise.all(ask.slice(0, 12).map(function (pid) {
+        return soon(netFetch(IEM + '/api/1/nwstext/' + encodeURIComponent(pid)).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { if (t) { W.txt[pid] = t; delete W.f[pid]; } }, function () { /* the next look asks again */ }), 3000);
+      }));
+    }).catch(function (e) { W.err = (e && e.message) || 'no answer'; if (Date.now() - W.at > 3 * MIN) W.rows = {}; }).then(function () { W.p = null; });
+  }
+  /* A warning's own text, taken apart the way the NWS feed carries it, so every screen reads it with the code it already has. */
+  function iso(ms, off) { var d = new Date(ms + off * MIN), p = function (n) { return ('0' + n).slice(-2); }, a = Math.abs(off); return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + 'T' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':00' + (off < 0 ? '-' : '+') + p(Math.floor(a / 60)) + ':' + p(a % 60); }
+  var SF = { AL: '01', AK: '02', AZ: '04', AR: '05', CA: '06', CO: '08', CT: '09', DE: '10', DC: '11', FL: '12', GA: '13', HI: '15', ID: '16', IL: '17', IN: '18', IA: '19', KS: '20', KY: '21', LA: '22', ME: '23', MD: '24', MA: '25', MI: '26', MN: '27', MS: '28', MO: '29', MT: '30', NE: '31', NV: '32', NH: '33', NJ: '34', NM: '35', NY: '36', NC: '37', ND: '38', OH: '39', OK: '40', OR: '41', PA: '42', RI: '44', SC: '45', SD: '46', TN: '47', TX: '48', UT: '49', VT: '50', VA: '51', WA: '53', WV: '54', WI: '55', WY: '56', AS: '60', GU: '66', MP: '69', PR: '72', VI: '78' };
+  function ugcs(seg) {   // "TXC101-125>127-OKC057-222215-" -> TXC101, TXC125, TXC126, TXC127, OKC057
+    var m = /(?:^|\n)([A-Z]{2}[CZ]\d{3}[-\d>A-Z\n]*?\d{6}-)[ \t]*\n/.exec(seg), out = [], st = ''; if (!m) return out;
+    m[1].replace(/\s+/g, '').split('-').forEach(function (p) { var x = /^([A-Z]{2}[CZ])?(\d{3})(?:>(\d{3}))?$/.exec(p); if (!x) return; if (x[1]) st = x[1]; if (!st) return; for (var a = +x[2], b = x[3] ? +x[3] : a; a <= b; a++) out.push(st + ('00' + a).slice(-3)); });
+    return out;
+  }
+  function feature(r) {
+    if (W.f[r.pid]) return W.f[r.pid];
+    var raw = String(W.txt[r.pid] || '').replace(/\r/g, ''), tag = '.' + r.off + '.' + r.ph + '.W.' + r.k.slice(-4) + '.', ev = EV[r.ph][0], q = r.q;
+    var seg = raw.split(/\n\$\$/).filter(function (s) { return s.indexOf(tag) >= 0; }).pop() || '', off = 0, pm = {}, ug = ugcs(seg), wfo = (/\nNational Weather Service ([^\n]+)/.exec(raw) || [])[1] || r.off.slice(1), first = q.status === 'NEW';
+    var clk = /\n(\d{1,2})(\d\d) ([AP])M ([A-Z]{3,4}) [A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d{4}/.exec(raw), zone = clk ? clk[4] : 'UTC';
+    if (clk) { var lm = (+clk[1] % 12 + (clk[3] === 'P' ? 12 : 0)) * 60 + +clk[2], um = new Date(r.sent); off = Math.round((lm - um.getUTCHours() * 60 - um.getUTCMinutes()) / 30) * 30; if (off > 840) off -= 1440; if (off < -720) off += 1440; }
+    var vt = (new RegExp('/[A-Z]\\.[A-Z]{3}' + tag.replace(/\./g, '\\.') + '[^/]+/').exec(seg) || [])[0] || '/O.' + (q.status || 'NEW') + tag + '000000T0000Z-000000T0000Z/'; pm.VTEC = [vt];
+    var amp = seg.indexOf('\n&&'), tail = amp >= 0 ? seg.slice(amp + 3) : '', main = amp >= 0 ? seg.slice(0, amp) : seg, pi = main.search(/\nPRECAUTIONARY\/PREPAREDNESS ACTIONS\.\.\./), flat = function (s) { return s.replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); };
+    var body = pi >= 0 ? main.slice(0, pi) : main, instr = pi >= 0 ? flat(main.slice(pi).replace(/^\nPRECAUTIONARY\/PREPAREDNESS ACTIONS\.\.\./, '')) : '', hl = '', at = body.search(/\nThe National Weather Service in /);
+    if (at < 0) { var hm = /\n\.\.\.([\s\S]+?)\.\.\.[ \t]*\n/.exec(body); if (hm) { hl = hm[1].replace(/\s+/g, ' ').trim(); at = hm.index + hm[0].length - 1; } }
+    body = at >= 0 ? flat(body.slice(at)) : '';
+    var line = function (re) { var m = re.exec(tail); return m ? m[1].trim() : ''; }, put = function (k, v) { if (v) pm[k] = [v]; };
+    put('NWSheadline', hl); put('AWIPSidentifier', (/\n([A-Z]{3}[A-Z0-9]{3})[ \t]*\n/.exec(raw) || [])[1]);
+    put('maxHailSize', line(/\nMAX HAIL SIZE\.\.\.([^\n]+?)(?: IN)?[ \t]*(?:\n|$)/)); put('maxWindGust', line(/\nMAX WIND GUST\.\.\.([^\n]+)/)); put('tornadoDetection', line(/\nTORNADO\.\.\.([^\n]+)/)); put('tornadoDamageThreat', line(/\nTORNADO DAMAGE THREAT\.\.\.([^\n]+)/));
+    put('thunderstormDamageThreat', line(/\nTHUNDERSTORM DAMAGE THREAT\.\.\.([^\n]+)/)); put('flashFloodDetection', line(/\nFLASH FLOOD\.\.\.([^\n]+)/)); put('flashFloodDamageThreat', line(/\nFLASH FLOOD DAMAGE THREAT\.\.\.([^\n]+)/));
+    put('snowSquallDetection', line(/\nSNOW SQUALL\.\.\.([^\n]+)/)); put('snowSquallImpact', line(/\nSNOW SQUALL IMPACT\.\.\.([^\n]+)/));
+    var mo = /\nTIME\.\.\.MOT\.\.\.LOC (\d\d)(\d\d)Z (\d{1,3})DEG (\d{1,3})KT((?:\s+\d{4,5})+)/.exec(tail);
+    if (mo) {   // the storm: when it was where, where it comes from, how fast
+      var t = new Date(r.sent), tt = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), +mo[1], +mo[2]), n = mo[5].trim().split(/\s+/), pts = []; if (tt - r.sent > 12 * 36e5) tt -= 864e5;
+      for (var i = 0; i + 1 < n.length; i += 2) pts.push((+n[i] / 100) + ',' + (/^PG/.test(r.off) ? 1 : -1) * (+n[i + 1] / 100));
+      pm.eventMotionDescription = [new Date(tt).toISOString().replace('.000Z', '-00:00') + '...storm...' + mo[3] + 'DEG...' + mo[4] + 'KT...' + pts.join(' ')];
+    }
+    var area = '', al = /\n\* [^\n]*Warning for\.\.\.\n([\s\S]+?)\n\s*\n/.exec(seg), nl = /\d{6}-\n(?:\/[^\n]+\/\n)+([A-Za-z][^\n]* [A-Z]{2}-(?:\n?[^\n]* [A-Z]{2}-)*)[ \t]*\n/.exec(seg);
+    if (nl) area = nl[1].replace(/\n/g, '').split('-').filter(Boolean).map(function (x) { return x.replace(/ ([A-Z]{2})$/, ', $1'); }).join('; ');   // "Cottle TX-King TX-" -> "Cottle, TX; King, TX", the feed's own form
+    else if (al) area = al[1].replace(/\s*\n\s*/g, ' ').split('...').map(function (x) { return x.replace(/ in [^,]*$/, '').trim(); }).filter(Boolean).join('; ');
+    var word = function (ms) { var d = new Date(ms + off * MIN), h = d.getUTCHours(); return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }) + ' at ' + (h % 12 || 12) + ':' + ('0' + d.getUTCMinutes()).slice(-2) + (h < 12 ? 'AM ' : 'PM ') + zone; }, t0 = iso(r.sent, off), t1 = iso(r.end, off), was = Date.parse(q.issue || q.polygon_begin || '');
+    var g = r.g.type === 'MultiPolygon' && r.g.coordinates.length === 1 ? { type: 'Polygon', coordinates: r.g.coordinates[0] } : r.g;
+    return W.f[r.pid] = { type: 'Feature', id: 'wire:' + r.pid, geometry: g, properties: { id: 'wire:' + r.pid, '@id': q.href || '', wire: true, areaDesc: area, geocode: { UGC: ug, SAME: ug.filter(function (u) { return u[2] === 'C' && SF[u.slice(0, 2)]; }).map(function (u) { return '0' + SF[u.slice(0, 2)] + u.slice(3); }) },
+      sent: t0, effective: t0, onset: t0, expires: t1, ends: t1, status: 'Actual', messageType: first ? 'Alert' : 'Update', references: first || !was || was >= r.sent ? [] : [{ sent: iso(was, off) }], severity: EV[r.ph][1], certainty: 'Observed', urgency: 'Immediate', response: r.ph === 'FF' || r.ph === 'MA' ? 'Avoid' : 'Shelter',
+      event: ev, senderName: 'NWS ' + wfo.trim(), headline: ev + ' issued ' + word(r.sent) + ' until ' + word(r.end) + ' by NWS ' + wfo.trim(), description: body, instruction: instr, parameters: pm } };
+  }
+  /* An operational product carries its code as /O. ...; a test (/T.) or an experiment (/X., /E.) is not a warning. */
+  function real(r) { var t = W.txt[r.pid]; return !t || t.indexOf('/O.' + (r.q.status || 'NEW') + '.' + r.off + '.' + r.ph + '.W.' + r.k.slice(-4) + '.') >= 0 || new RegExp('/O\\.[A-Z]{3}\\.' + r.off + '\\.' + r.ph + '\\.W\\.' + r.k.slice(-4) + '\\.').test(t); }
+  /* The feed's list for one scope (the country, a point, a set of events) with what only the wire has yet. mem is that scope's own memory
+     of what the feed has carried, so a warning the feed has taken down stays down. */
+  function join(fs, mem, test) {
+    var now = Date.now(), have = {}, out = fs;
+    fs.forEach(function (f) { var p = f.properties || {}, k = vk(p), t = k ? Date.parse(p.sent) || 0 : 0; if (!k) return; if (!(have[k] >= t)) have[k] = t; if (!(mem[k] >= t)) mem[k] = t; });
+    Object.keys(W.rows).forEach(function (k) {
+      var r = W.rows[k]; if (now - r.sent > FRESH || r.end <= now || mem[k] >= r.sent - SAME || (test && !test(r)) || !real(r)) return;
+      if (have[k] && !W.txt[r.pid]) return;   // an update without its words does not take the place of a message that has them
+      out = (out === fs ? fs.slice() : out).filter(function (f) { return !have[k] || vk(f.properties || {}) !== k; }); out.push(feature(r));
+    });
+    return out;
+  }
+  /* One name for one message, the same whether it came by the wire or by the feed (which stamps it within a minute or so). */
+  function idOf(p) {
+    var k = vk(p), t = Date.parse(p.sent || '') || 0; if (!k || !t) return p.id || '';
+    var l = MSG[k] || (MSG[k] = []), n = -1; l.forEach(function (x, i) { if (Math.abs(x - t) <= SAME) n = i; }); if (n < 0) n = l.push(t) - 1;
+    return k + '#' + n;
+  }
+
+  /* ---------- the whole country ---------- */
+  function live(p, now) { return p.messageType !== 'Cancel' && endOf(p) > now; }
+  function whole() {
+    return getJ(API + '/alerts/active?status=actual', 'application/geo+json').then(function (j) {
+      if (!j || !Array.isArray(j.features)) throw new Error('the alert feed sent no list');
+      N.by = {}; N.dead = {}; j.features.forEach(function (f) { var id = (f.properties || {}).id || f.id; if (id) N.by[id] = f; }); N.at = N.full = Date.now();
+    });
+  }
+  function since() {
+    return getJ(API + '/alerts?status=actual&start=' + new Date(Date.now() - FRESH).toISOString().slice(0, 19) + 'Z&limit=500', 'application/geo+json').then(function (j) {
+      if (!j || !Array.isArray(j.features)) throw new Error('the alert feed sent no list');
+      if (j.features.length >= 500) throw new Error('more than one page');
+      j.features.slice().sort(function (a, b) { return Date.parse(a.properties.sent) - Date.parse(b.properties.sent); }).forEach(function (f) {
+        var p = f.properties; (p.references || []).forEach(function (r) { var i = r.identifier; if (i) { N.dead[i] = 1; delete N.by[i]; } });
+        if (!N.dead[p.id] && live(p, Date.now())) N.by[p.id] = f; else delete N.by[p.id];
+      });
+      N.at = Date.now();
+    }).catch(whole);
+  }
+  function all(ttl) {
+    if (N.p) return N.p; var now = Date.now(), age = now - N.at;
+    var feed = !N.by || age > 8 * MIN || now - N.full > 15 * MIN ? whole() : age >= (ttl == null ? NWS_TTL : ttl) ? since() : Promise.resolve();
+    return N.p = Promise.all([feed, soon(wire(), 3000)]).then(function () {
+      var t = Date.now(), fs = []; Object.keys(N.by).forEach(function (i) { if (live(N.by[i].properties || {}, t)) fs.push(N.by[i]); else delete N.by[i]; });
+      var l = join(fs, N.mem), sig = l.map(function (f) { return f.properties.id.slice(-34); }).join(); if (sig !== N.sig) { N.sig = sig; N.rev++; }
+      N.list = l; N.err = ''; N.p = null; return l;
+    }, function (e) { N.p = null; N.err = (e && e.message) || 'no answer'; throw e; });
+  }
+
+  /* ---------- one place ---------- */
+  function place(la, lo, ttl) {
+    var key = (+la).toFixed(4) + ',' + (+lo).toFixed(4); if (P.key !== key) P = { key: key, fs: null, at: 0, p: null, mem: {} };
+    var me = P; if (me.p) return me.p;
+    var feed = me.fs && Date.now() - me.at < (ttl == null ? NWS_TTL : ttl) ? Promise.resolve() : nws(API + '/alerts/active?point=' + key).then(function (j) { if (!j || !Array.isArray(j.features)) throw new Error('Incomplete alerts response'); me.fs = j.features; me.at = Date.now(); });
+    return me.p = Promise.all([feed, soon(wire(), 2500)]).then(function () { me.p = null; return over(me.fs, me.mem, la, lo); }, function (e) { me.p = null; throw e; });
+  }
+  function over(fs, mem, la, lo) { return join(fs, mem, function (r) { return inG(+lo, +la, r.g); }); }
+
+  /* ---------- discussions, watch outlines ---------- */
+  var DK = { md: '/api/1/nws/spc_mcd.geojson', mpd: '/api/1/nws/wpc_mpd.geojson', watch: '/api/1/spc_watch_outline.geojson' };
+  function desk(kind, ttl) {
+    var d = D[kind] || (D[kind] = { at: 0, l: null, p: null }), cur = function () { var now = Date.now(); return d.l.filter(function (f) { var e = Date.parse(f.properties.expire || f.properties.utc_expired); return !e || e > now; }); };
+    if (d.p) return d.p; if (d.l && Date.now() - d.at < (ttl == null ? 13000 : ttl)) return Promise.resolve(cur());
+    return d.p = getJ(IEM + DK[kind]).then(function (j) { if (!j || !Array.isArray(j.features)) throw new Error('no list'); d.l = j.features.filter(function (f) { return f && f.properties; }); d.at = Date.now(); d.p = null; return cur(); }, function (e) { d.p = null; throw e; });
+  }
+  function text(pid) { return W.txt[pid] ? Promise.resolve(W.txt[pid]) : netFetch(IEM + '/api/1/nwstext/' + encodeURIComponent(pid)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (t) { W.txt[pid] = t; return t; }); }
+
+  /* ---------- the counties under a watch ---------- */
+  function shape(G, fips) {
+    if (SH[fips]) return SH[fips]; if (!G.by) { G.by = {}; G.counties.forEach(function (c) { G.by[c.id] = c; }); } var sh = G.by[fips]; if (!sh) return null;
+    return SH[fips] = sh.rings.map(function (ring) { var o = []; ring.forEach(function (ai, k) { var a = G.arcs[ai < 0 ? ~ai : ai].pts, n = a.length / 2; for (var i = k ? 1 : 0; i < n; i++) { var j = ai < 0 ? n - 1 - i : i; o.push([a[j * 2], a[j * 2 + 1]]); } }); return o; });
+  }
+  function watches() {
+    return Promise.all([all().catch(function () { return null; }), desk('watch').catch(function () { return null; }), REGMAP.geo().catch(function () { return null; })]).then(function (r) {
+      if (!r[0] && !r[1]) throw new Error('neither list of watches is answering');
+      var out = [], has = {}, sea = {}, G = r[2];
+      (r[0] || []).forEach(function (f) {
+        var p = f.properties, m = /\.(TO|SV)\.A\.(\d{4})\./.exec(prm(p, 'VTEC')); if (!m || !/^(Tornado|Severe Thunderstorm) Watch$/.test(p.event)) return;
+        ((p.geocode && p.geocode.UGC) || []).forEach(function (u) { var fp = u[2] === 'C' && SF[u.slice(0, 2)] ? SF[u.slice(0, 2)] + u.slice(3) : '', rs = fp && G ? shape(G, fp) : null; if (rs) { has[+m[2]] = 1; out.push({ type: p.event, num: +m[2], exp: endOf(p), rings: rs }); } else sea[+m[2]] = 1; });
+      });
+      (r[1] || []).forEach(function (f) { var p = f.properties, g = f.geometry; if (!g || (has[p.num] && !sea[p.num])) return;
+        out.push({ type: p.type === 'TOR' ? 'Tornado Watch' : 'Severe Thunderstorm Watch', num: +p.num, exp: Date.parse(p.utc_expired) || 0, outline: true, listed: !!has[p.num], rings: g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : [g.coordinates[0]] }); });
+      return out;
+    });
+  }
+  return { wire: wire, all: all, place: place, over: over, desk: desk, text: text, watches: watches, join: join, id: idOf, inG: inG, rev: function () { return N.rev; }, EV: EV, _t: { W: W, N: N, D: D, feature: feature, ugcs: ugcs, vk: vk, P: function () { return P; } } };
+})();
+
+/* v3.172.0: a place's alerts, from the feed's own form to the page's, and drawn: the banner, the count, the line beside the report and
+   the full texts on Alerts. Drawn after a fetch, and again by itself whenever a look finds the list changed. */
+function alertRows(fs) {
+  return (fs || []).map(function (f) {
+    var p = f.properties || {};
+    return { id: ALDESK.id(p), event: p.event || 'Unknown', headline: p.headline || '', severity: (p.severity || 'Unknown').toLowerCase(), urgency: p.urgency || '', certainty: p.certainty || '', sender: p.senderName || '',
+             effective: p.effective || '', expires: p.expires || '', ends: p.ends || '',   // v3.170.0: when the event ends; expires is only when this message is due to be replaced
+             description: p.description || '', instruction: p.instruction || '', category: p.category || '', response: p.response || '' };
+  });
+}
+function drawAlerts(alerts, failed) {
+  PLACEAL.failed(!!failed);
+  var open = {}; Array.prototype.forEach.call(document.querySelectorAll('#alertsFullContainer .alert-full-header[aria-expanded="true"]'), function (h) { open[h.getAttribute('data-al')] = 1; });
+  // Most severe first
+  var SEV_RANK = { extreme: 0, severe: 1, moderate: 2, minor: 3 };
+  alerts.sort(function (x, y) { return (SEV_RANK[x.severity] != null ? SEV_RANK[x.severity] : 4) - (SEV_RANK[y.severity] != null ? SEV_RANK[y.severity] : 4); });
+
+  // Alerts banner on forecast page — tap to jump to the full text
+  var ah = '';
+  alerts.forEach(function(a, idx) {
+    ah += alertBanner(a, idx);
+  });
+  document.getElementById('alertsContainer').innerHTML = ah;
+
+  if (typeof NOWX !== 'undefined') NOWX.setAlerts(alerts);
+  // Alert badge
+  var badge = document.getElementById('alertBadge');
+  if (alerts.length > 0) {
+    badge.textContent = alerts.length;
+    badge.classList.remove('hidden');
+    badge.classList.toggle('sev-hot', alerts.some(function (a) { return a.severity === 'extreme' || a.severity === 'severe'; }));
+  } else {
+    badge.classList.add('hidden');
+  }
+
+  // Full alerts section
+  var fullAlertsHtml = '';
+  if (alerts.length === 0) {
+    // A failed request must never render as an all-clear.
+    fullAlertsHtml = failed
+      ? '<div class="alert-box"><div class="alert-event">Could not verify active alerts</div><div style="font-size:15px;margin-top:4px;">The NWS alerts request failed. Check weather.gov directly before assuming conditions are clear.</div></div>'
+      : '<div class="card" style="color:var(--text-dim);text-align:center;padding:30px;">No active watches, warnings, or advisories for this location.</div>';
+  } else {
+    alerts.forEach(function(a, idx) {
+      var sevClass = 'sev-' + ({'extreme':'extreme','severe':'severe','moderate':'moderate','minor':'minor'}[a.severity] || 'unknown');
+      var sevLabel = a.severity.charAt(0).toUpperCase() + a.severity.slice(1);
+      var eventColor = a.severity === 'extreme' || a.severity === 'severe' ? 'var(--err)' :
+        a.severity === 'moderate' ? 'var(--warn)' : 'var(--accent)';
+      // Location time with zone label (was device-local, unlabeled).
+      var eff = a.effective ? fmtIssued(a.effective) : '';
+      var exp = a.expires ? fmtIssued(a.expires) : '';
+
+      fullAlertsHtml += '<div class="alert-full">' +
+        '<button type="button" class="alert-full-header" data-al="' + esc(a.id) + '" aria-expanded="false" aria-controls="alertBody' + idx + '" onclick="toggleAlert(' + idx + ')">' +
+          '<span style="display:flex;align-items:center;gap:10px;">' +
+            '<span class="sev-tag ' + sevClass + '">' + esc(sevLabel.toUpperCase()) + '</span>' +
+            '<span class="alert-full-title" style="color:' + eventColor + ';">' + esc(a.event) + '</span>' +
+          '</span>' +
+          '<span class="alert-chevron" id="alertChev' + idx + '" aria-hidden="true">▶</span>' +
+        '</button>' +
+        '<div class="alert-full-body" id="alertBody' + idx + '">' +
+          '<div style="margin-bottom:10px;color:var(--text);">' + esc(a.headline) + '</div>' +
+          '<div class="alert-full-meta">' +
+            (a.urgency ? '<span>Urgency: ' + esc(a.urgency) + '</span>' : '') +
+            (a.certainty ? '<span>Certainty: ' + esc(a.certainty) + '</span>' : '') +
+            (a.sender ? '<span>From: ' + esc(a.sender) + '</span>' : '') +
+            (eff ? '<span>Effective: ' + esc(eff) + '</span>' : '') +
+            (exp ? '<span>Expires: ' + esc(exp) + '</span>' : '') +
+          '</div>' +
+          (a.description ? '<div class="alert-full-desc">' + esc(a.description) + '</div>' : '') +
+          (a.instruction ? '<div class="alert-full-desc" style="color:var(--warn);">' +
+            '<span style="font-weight:700;font-size:12px;letter-spacing:0;">Instructions:</span><br>' +
+            esc(a.instruction) + '</div>' : '') +
+        '</div>' +
+      '</div>';
+    });
+  }
+  document.getElementById('alertsFullContainer').innerHTML = fullAlertsHtml;
+  alerts.forEach(function (a, i) { if (open[a.id]) toggleAlert(i, true); });   // a text being read stays open
+  PLACEAL.drawn(alerts, failed);
+}
+/* The place on screen, looked at every 15 seconds: the wire each time, the NWS feed every half minute. The page is drawn again only when
+   the list is different. Until v3.172.0 the alerts came with the rest of the page, every 15 minutes. */
+var PLACEAL = (function () {
+  var S = { sig: '', at: 0, n: 0, busy: false, failed: false };
+  function sig(l) { return l.map(function (a) { return [a.id, a.event, a.ends || a.expires, a.description.length].join('~'); }).sort().join('|'); }
+  function drawn(l, failed) { S.sig = sig(l); S.n = l.length; S.at = Date.now(); }
+  function shown() { var r = document.getElementById('resultsEl'); return !!(_lastLoc && currentLat && currentLon && r && !r.classList.contains('hidden')); }
+  function look(now) {
+    if (S.busy || document.hidden || !shown() || (typeof TVM !== 'undefined' && TVM.on())) return Promise.resolve();
+    var la = currentLat, lo = currentLon, my = _fetchSeq; S.busy = true;
+    return ALDESK.place(la, lo, now === true ? 5000 : undefined).then(function (fs) {
+      S.busy = false; if (my !== _fetchSeq || la !== currentLat || lo !== currentLon) return;   // another place is loading: its own fetch draws it
+      var l = alertRows(fs); S.at = Date.now(); if (sig(l) !== S.sig || S.failed) { drawAlerts(l, false); renderNowStrip(); }
+    }, function () {   // what is on the page stays, and the next look asks again; but "no alerts" is not said on the strength of a reading four minutes old
+      S.busy = false; if (my === _fetchSeq && !S.failed && !S.n && Date.now() - S.at > 4 * 60000) { S.failed = true; if (typeof NOWX !== 'undefined') NOWX.status(); renderNowStrip(); }
+    });
+  }
+  setInterval(look, 15000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) look(true); });
+  return { drawn: drawn, look: look, failed: function (v) { if (v != null) S.failed = v; return S.failed; }, _S: S };
+})();
+
 // ---- MAIN FETCH ----
 async function doFetch(opts) {
   if (_serverCfgP) { try { await _serverCfgP; } catch (e) { /* load without server keys */ } }   // which services are on decides which tabs appear
@@ -7136,7 +7438,7 @@ async function doFetch(opts) {
     setStep('Fetching forecast, hourly and alerts…');
     var _forecastP = nws(props.forecast);
     var _hourlyP   = nws(props.forecastHourly).catch(function () { return null; });
-    var _alertsP   = nws('https://api.weather.gov/alerts/active?point=' + geo.lat + ',' + geo.lon);
+    var _alertsP   = ALDESK.place(geo.lat, geo.lon, 0);   // v3.172.0: the NWS feed for this point, and any warning over it the feed does not have yet
     _alertsP.catch(function () {}); // The parallel forecast may fail before we reach the alerts await.
     var _astroP    = fetchAstro(geo.lat, geo.lon, mySeq).catch(function () {});
 
@@ -7154,25 +7456,7 @@ async function doFetch(opts) {
     try {
       var alertData = await _alertsP;
       if (_stale()) return;
-      if (!Array.isArray(alertData.features)) throw new Error('Incomplete alerts response');
-      alerts = (alertData.features || []).map(function(f) {
-        var p = f.properties;
-        return {
-          event: p.event || 'Unknown',
-          headline: p.headline || '',
-          severity: (p.severity || 'Unknown').toLowerCase(),
-          urgency: p.urgency || '',
-          certainty: p.certainty || '',
-          sender: p.senderName || '',
-          effective: p.effective || '',
-          expires: p.expires || '',
-          ends: p.ends || '',   // v3.170.0: when the event ends; expires is only when this message is due to be replaced
-          description: p.description || '',
-          instruction: p.instruction || '',
-          category: p.category || '',
-          response: p.response || ''
-        };
-      });
+      alerts = alertRows(alertData);
     } catch(e) {
       // Was a bare `catch(e) {}`, so a failed request rendered as an explicit
       // "No active watches, warnings, or advisories" — an all-clear the data
@@ -7283,71 +7567,7 @@ async function doFetch(opts) {
         '<div class="nw-wait-n">Loading station observation...</div></div>';
     }
 
-    // Most severe first
-    var SEV_RANK = { extreme: 0, severe: 1, moderate: 2, minor: 3 };
-    alerts.sort(function (x, y) { return (SEV_RANK[x.severity] != null ? SEV_RANK[x.severity] : 4) - (SEV_RANK[y.severity] != null ? SEV_RANK[y.severity] : 4); });
-
-    // Alerts banner on forecast page — tap to jump to the full text
-    var ah = '';
-    alerts.forEach(function(a, idx) {
-      ah += alertBanner(a, idx);
-    });
-    document.getElementById('alertsContainer').innerHTML = ah;
-
-    if (typeof NOWX !== 'undefined') NOWX.setAlerts(alerts);
-    // Alert badge
-    var badge = document.getElementById('alertBadge');
-    if (alerts.length > 0) {
-      badge.textContent = alerts.length;
-      badge.classList.remove('hidden');
-      badge.classList.toggle('sev-hot', alerts.some(function (a) { return a.severity === 'extreme' || a.severity === 'severe'; }));
-    } else {
-      badge.classList.add('hidden');
-    }
-
-    // Full alerts section
-    var fullAlertsHtml = '';
-    if (alerts.length === 0) {
-      // A failed request must never render as an all-clear.
-      fullAlertsHtml = alertsFailed
-        ? '<div class="alert-box"><div class="alert-event">Could not verify active alerts</div><div style="font-size:15px;margin-top:4px;">The NWS alerts request failed. Check weather.gov directly before assuming conditions are clear.</div></div>'
-        : '<div class="card" style="color:var(--text-dim);text-align:center;padding:30px;">No active watches, warnings, or advisories for this location.</div>';
-    } else {
-      alerts.forEach(function(a, idx) {
-        var sevClass = 'sev-' + ({'extreme':'extreme','severe':'severe','moderate':'moderate','minor':'minor'}[a.severity] || 'unknown');
-        var sevLabel = a.severity.charAt(0).toUpperCase() + a.severity.slice(1);
-        var eventColor = a.severity === 'extreme' || a.severity === 'severe' ? 'var(--err)' :
-          a.severity === 'moderate' ? 'var(--warn)' : 'var(--accent)';
-        // Location time with zone label (was device-local, unlabeled).
-        var eff = a.effective ? fmtIssued(a.effective) : '';
-        var exp = a.expires ? fmtIssued(a.expires) : '';
-
-        fullAlertsHtml += '<div class="alert-full">' +
-          '<button type="button" class="alert-full-header" aria-expanded="false" aria-controls="alertBody' + idx + '" onclick="toggleAlert(' + idx + ')">' +
-            '<span style="display:flex;align-items:center;gap:10px;">' +
-              '<span class="sev-tag ' + sevClass + '">' + esc(sevLabel.toUpperCase()) + '</span>' +
-              '<span class="alert-full-title" style="color:' + eventColor + ';">' + esc(a.event) + '</span>' +
-            '</span>' +
-            '<span class="alert-chevron" id="alertChev' + idx + '" aria-hidden="true">▶</span>' +
-          '</button>' +
-          '<div class="alert-full-body" id="alertBody' + idx + '">' +
-            '<div style="margin-bottom:10px;color:var(--text);">' + esc(a.headline) + '</div>' +
-            '<div class="alert-full-meta">' +
-              (a.urgency ? '<span>Urgency: ' + esc(a.urgency) + '</span>' : '') +
-              (a.certainty ? '<span>Certainty: ' + esc(a.certainty) + '</span>' : '') +
-              (a.sender ? '<span>From: ' + esc(a.sender) + '</span>' : '') +
-              (eff ? '<span>Effective: ' + esc(eff) + '</span>' : '') +
-              (exp ? '<span>Expires: ' + esc(exp) + '</span>' : '') +
-            '</div>' +
-            (a.description ? '<div class="alert-full-desc">' + esc(a.description) + '</div>' : '') +
-            (a.instruction ? '<div class="alert-full-desc" style="color:var(--warn);">' +
-              '<span style="font-weight:700;font-size:12px;letter-spacing:0;">Instructions:</span><br>' +
-              esc(a.instruction) + '</div>' : '') +
-          '</div>' +
-        '</div>';
-      });
-    }
-    document.getElementById('alertsFullContainer').innerHTML = fullAlertsHtml;
+    drawAlerts(alerts, alertsFailed);
 
     // 7-day at a glance + period tabs
     renderWeekStrip(forecastPeriods);
@@ -7421,7 +7641,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.171.1';
+var APP_VERSION = '3.172.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -7607,7 +7827,7 @@ function renderHealth() {
   var sw = 'serviceWorker' in navigator ? (navigator.serviceWorker.controller ? 'Active, app shell available offline' : 'Registered on next load') : 'Not supported';
   var info = [['Version', APP_VERSION], ['Connection', navigator.onLine ? 'Online' : 'Offline'],
               ['Last full refresh', _lastFetchAt ? agoText(_lastFetchAt) : 'none yet'],
-              ['Auto refresh', 'Every ' + AUTO_REFRESH_MIN + ' min while open'],
+              ['Auto refresh', 'Every ' + AUTO_REFRESH_MIN + ' min while open'], ['Alerts', 'Every 15 seconds while open'],
               ['Location time zone', locTimezone || 'device'], ['Offline shell', sw]];
   document.getElementById('statusApp').innerHTML = info.map(function (r) {
     return '<div class="kv"><span>' + r[0] + '</span><b>' + esc(r[1]) + '</b></div>';
@@ -8645,7 +8865,7 @@ function renderNowStrip() {
   var badge = document.getElementById('alertBadge');
   var n = badge && !badge.classList.contains('hidden') ? parseInt(badge.textContent, 10) || 0 : 0;
   parts.push('<button type="button" class="ns-alert' + (n ? ' has' + (badge.classList.contains('sev-hot') ? ' hot' : '') : '') +
-             '" onclick="switchSection(\'alerts\')">' + (n ? n + (n === 1 ? ' active alert' : ' active alerts') : 'No active alerts') + '</button>');
+             '" onclick="switchSection(\'alerts\')">' + (n ? n + (n === 1 ? ' active alert' : ' active alerts') : PLACEAL.failed() ? 'Alerts not read' : 'No active alerts') + '</button>');
   el.innerHTML = parts.join('');
 }
 setInterval(renderNowStrip, 60000);
@@ -12088,8 +12308,9 @@ var REGMAP = (function () {
     var d = D, b = projector(1000, 620).bbox, states = [];
     geo.states.forEach(function (s) { if (inBox(s, b) && FIPS[s.id]) states.push(FIPS[s.id]); });
     if (!states.length) { d.alerts = []; return Promise.resolve(); }
-    d.alertsP = getJSON('https://api.weather.gov/alerts/active?status=actual&area=' + states.join(','), { headers: { Accept: 'application/geo+json' } }).then(function (j) {
-      d.alerts = (j.features || []).map(function (f) {
+    d.alertsP = ALDESK.all().then(function (fs) {   // v3.172.0: the one list every screen shares, for the states in view
+      d.alRev = ALDESK.rev();
+      d.alerts = fs.filter(function (f) { return ((f.properties.geocode && f.properties.geocode.UGC) || []).some(function (u) { return states.indexOf(u.slice(0, 2)) >= 0; }); }).map(function (f) {
         var p = f.properties || {}, same = (p.geocode && p.geocode.SAME) || [];
         return { event: p.event || 'Alert', sev: p.severity || 'Unknown', head: p.headline || '', area: p.areaDesc || '', ends: p.ends || p.expires || '',
                  fips: same.map(function (s) { return String(s).slice(1); }), geom: f.geometry && f.geometry.type === 'Polygon' ? f.geometry.coordinates : null };
@@ -15510,6 +15731,10 @@ var REGMAP = (function () {
       rt = setTimeout(function () { fitRecent(); var stage = document.getElementById('regMapStage'); if (_currentSection === 'regional' && D.stn && geo && stage && Math.abs(stage.clientWidth - lastW) > 40) load(false); }, 200);
     });
     var tick = function () { if (_currentSection === 'regional' && !document.hidden && D.stn && Date.now() - D.at >= REFRESH_MS) load(false); };
+    setInterval(function () {   // v3.172.0: the Alerts map, looked at every 15 seconds
+      if (_currentSection !== 'regional' || document.hidden || st.layer !== 'alerts' || !D.alerts || D.alertsP) return; var d = D;
+      ALDESK.all().then(function () { if (D !== d || st.layer !== 'alerts' || d.alRev === ALDESK.rev()) return; var k = function (l) { return l.map(function (a) { return a.event + a.head; }).sort().join('|'); }, was = d.alerts; d.alerts = null; loadAlerts().then(function () { if (D === d && k(was) !== k(d.alerts)) load(false); }, function () { d.alerts = was; }); }, function () {});
+    }, 15000);
     setInterval(tick, 60000); document.addEventListener('visibilitychange', tick);
     renderBar();
   }
@@ -18103,7 +18328,7 @@ var HRMAP = (function () {
     cellsVis(k);
   }
   /* Warnings on the radar and satellite (v3.137.0): the storm-based warnings in force (tornado, extreme wind, severe thunderstorm,
-     flash flood, snow squall, dust storm) from the NWS alert feed, the same list as Severe live (WARNG, kept two minutes): each
+     flash flood, snow squall, dust storm) from the NWS alert feed, the same list as Severe live (WARNG): each
      shape in its colour, a tornado emergency or particularly dangerous one outlined in white, and each warned storm's motion as a
      dashed arrow to the warning's end. A tap gives the warning's tags, time left, motion and counties, and opens it in Severe live.
      The shapes are the warnings in force now and stay on every frame of the loop. */
@@ -18139,12 +18364,16 @@ var HRMAP = (function () {
   function warnPlace(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'); if (!stage) return;
     var old = stage.querySelector('.hr-warn'); if (old) old.remove(); if (!s.warn || typeof WARNG === 'undefined') return;
-    var S2 = WARNG._S; if (!S2.list || Date.now() - S2.at > 120000) { if (!s.warnAsk) { s.warnAsk = true; WARNG.load(false).then(function () { s.warnAsk = false; var e2 = document.getElementById('hrMap-' + k); if (e2 && e2.offsetParent) warnPlace(k); }, function () { s.warnAsk = false; }); } if (!S2.list) return; }
+    var S2 = WARNG._S; if (!S2.list || Date.now() - S2.at > 60000) { if (!s.warnAsk) { s.warnAsk = true; WARNG.load(false).then(function () { s.warnAsk = false; var e2 = document.getElementById('hrMap-' + k); if (e2 && e2.offsetParent) warnPlace(k); }, function () { s.warnAsk = false; }); } if (!S2.list) return; }
     var html = warnSvg(k); if (!html) return;
     var anchor = stage.querySelector('.hr-cells') || stage.querySelector('.hr-zoom'), tmp = document.createElement('div'); tmp.innerHTML = html;
     stage.insertBefore(tmp.firstChild, anchor || null);
   }
-  setInterval(function () { Object.keys(inst).forEach(function (k) { var e = document.getElementById('hrMap-' + k); if (e && e.offsetParent && !document.hidden && inst[k].warn) warnPlace(k); }); }, 60000);   // fresh warnings every minute while shown
+  setInterval(function () { Object.keys(inst).forEach(function (k) { var e = document.getElementById('hrMap-' + k); if (e && e.offsetParent && !document.hidden && inst[k].warn) warnPlace(k); }); }, 60000);   // the arrows move on every minute
+  /* v3.172.0: a new warning is on the picture within seconds: the list is looked at every 15 seconds while a picture with its warnings on is up */
+  function warnShown() { return Object.keys(inst).filter(function (k) { var e = document.getElementById('hrMap-' + k); return e && e.offsetParent && inst[k].warn; }); }
+  function warnLook() { if (document.hidden || typeof WARNG === 'undefined' || !warnShown().length) return; var was = WARNG._S.rev; WARNG.load(false).then(function () { if (WARNG._S.rev !== was) warnShown().forEach(warnPlace); }); }
+  setInterval(warnLook, 15000); document.addEventListener('visibilitychange', function () { if (!document.hidden) warnLook(); });
   /* v3.146.0: Radar Pro on screen and on its newest frame (or looping): every minute, a newer volume from the live feed joins.
      A frame picked by hand is left alone.
      v3.159.0: every picture does, not only Radar Pro: one radar's reflectivity, velocity and the rest, the national mosaic
@@ -20823,6 +21052,7 @@ var NOWX = (function () {
     if (nEl) nEl.innerHTML = n6.length ? '<p class="nw-n6-h">' + esc(n6[0]).replace(/(\d) (AM|PM)\b/g, '$1\u00a0$2') + '</p>' + n6.slice(1).map(function (x) { return '<p>' + esc(x.charAt(0).toUpperCase() + x.slice(1)) + '</p>'; }).join('') : S.noHr || (typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods) ? '<p>The hourly forecast is unavailable right now.</p>' : '';
     if (S.alerts) {
       if (S.alerts.length) items.push(['warn', '<button type="button" class="nw-link" onclick="switchSection(\'alerts\')">' + S.alerts.length + ' active ' + (S.alerts.length === 1 ? 'alert' : 'alerts') + ': ' + esc(S.alerts[0].event) + '</button>']);
+      else if (PLACEAL.failed()) items.push(['warn', 'Alerts could not be read just now']);   // v3.172.0: a failed reading was said as "No alerts"
       else items.push(['ok', spot ? 'No alerts at this spot' + (near && !/^-?\d/.test(near) ? ' near ' + esc(near) : '') : 'No alerts for ' + esc(city)]);
     }
     var np = nextPrecip(); if (np) items.unshift(['drop', esc(np).replace(/ (AM|PM)$/, '\u00a0$1')]);
@@ -21332,7 +21562,6 @@ var NATRAD = (function () {
 var USNOW = (function () {
   var W = 1000, H = 640, R = Math.round, D2R = Math.PI / 180, HOUR = 36e5, MIN = 60000;
   var RADAR = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
-  var WWA = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/0';
   var SFC = 'https://www.wpc.ncep.noaa.gov/discussions/codsus_hr', AWC = 'https://aviationweather.gov/api/data/metar';
   var GRID = { lat0: 20, lon0: -130, step: 0.75, ny: 47, nx: 92 };
   var STN = [["KJFK",40.64,-73.76],["KLAX",33.94,-118.39],["KPHX",33.43,-112.0],["KORD",41.96,-87.93],["KPHL",39.87,-75.23],["KSAT",29.54,-98.48],["KSAN",32.74,-117.2],["KIAH",29.98,-95.36],["KAUS",30.18,-97.68],["KCMH",39.99,-82.88],["KCLT",35.22,-80.95],["KIND",39.73,-86.28],["KDFW",32.9,-97.02],["KELP",31.81,-106.38],["KPDX",45.6,-122.61],["KBNA",36.11,-86.69],["KLAS",36.07,-115.16],["KBOS",42.36,-71.01],["KMEM",35.06,-89.99],["KSDF",38.18,-85.73],["KABQ",35.04,-106.62],["KJAX",30.5,-81.69],["KFAT",36.78,-119.72],["KTUS",32.13,-110.96],["KBWI",39.17,-76.68],["KMKE",42.95,-87.9],["KOKC",35.38,-97.6],["KSFO",37.62,-122.37],["KSEA",47.44,-122.31],["KOMA",41.31,-95.9],["KATL",33.63,-84.44],["KCOS",38.81,-104.69],["KMIA",25.79,-80.32],["KTUL",36.2,-95.88],["KMSP",44.89,-93.23],["KICT",37.65,-97.43],["KTPA",27.96,-82.54],["KDTW",42.23,-83.33],["KSMF",38.7,-121.59],["KBFL",35.43,-119.06],["KMCI",39.3,-94.73],["KRNO",39.51,-119.77],["KMSN",43.14,-89.35],["KBOI",43.57,-116.24],["KRDU",35.89,-78.78],["KGEG",47.62,-117.53],["KORF",36.9,-76.19],["KBUF",42.94,-78.74],["KCRP",27.77,-97.51],["KSLC",40.77,-111.97],["KDEN",39.85,-104.66],["KDSM",41.53,-93.65],["KMCO",28.42,-81.32],["KCLE",41.41,-81.85],["KRIC",37.51,-77.32],["KLBB",33.67,-101.82],["KBRO",25.91,-97.42],["KHTS",38.37,-82.55],["KFSD",43.58,-96.75],["KMSY",30.0,-90.28],["KGRR",42.88,-85.52],["KGSO",36.1,-79.94],["KCVG",39.04,-84.67],["KPIT",40.48,-80.21],["KLIT",34.73,-92.24],["KBHM",33.57,-86.74],["KMGM",32.3,-86.41],["KSTL",38.75,-90.37],["KTLH",30.39,-84.35],["KBIL",45.81,-108.55],["KMAF",31.95,-102.21],["KFAR",46.92,-96.81],["KJAN",32.32,-90.08],["KSAV",32.13,-81.2],["KCAE",33.94,-81.12],["KFWA",40.97,-85.21],["KSHV",32.45,-93.82],["KGRB",44.48,-88.14],["KCSG",32.52,-84.94],["KSYR",43.11,-76.1],["KBIS",46.78,-100.76],["KRAP",44.05,-103.05],["KALB",42.75,-73.8],["KDLH",46.84,-92.19],["KCYS",41.16,-104.81],["KCHS",32.9,-80.04],["KGTF",47.47,-111.38],["KMOB",30.69,-88.25],["KCPR",42.9,-106.47],["KTYS",35.82,-83.99],["KBDL",41.94,-72.68],["KSGF",37.24,-93.39],["KSPI",39.85,-89.68],["KMSO",46.92,-114.09],["KEUG",44.13,-123.22],["KRST",43.9,-92.49],["KCHA",35.03,-85.2],["KFMY",26.58,-81.86],["KSBN",41.71,-86.32],["KMLI",41.45,-90.52],["KPWM",43.64,-70.3],["KHLN",46.6,-111.99],["KGNV",29.69,-82.28],["KABI",32.41,-99.68],["KCID",41.88,-91.72],["KBTV",44.47,-73.15],["KRDD",40.51,-122.3],["KYKM",46.56,-120.53],["KEVV",38.05,-87.51],["KSBA",34.42,-119.84],["KBGR",44.8,-68.82],["KBLI",48.8,-122.54],["KMFR",42.38,-122.88],["KFLG",35.14,-111.67],["KGSP",34.88,-82.22],["KSPS",33.98,-98.49],["KHSV",34.64,-86.79],["KSJT",31.35,-100.49],["KILM",34.27,-77.9],["KGFK",47.94,-97.18],["KIDA",43.52,-112.07],["KACT",31.62,-97.23],["KGJT",39.13,-108.54],["KMOT",48.25,-101.27],["KLFT",30.2,-91.99],["KROA",37.32,-79.97],["KTWF",42.48,-114.48],["KCAR",46.87,-68.02],["KFSM",35.33,-94.37],["KROW",33.31,-104.51],["KEYW",24.56,-81.76],["KLCH",30.13,-93.23],["KCOU",38.82,-92.21],["KBZN",45.79,-111.16],["KCDC",37.71,-113.1],["KFMN",36.74,-108.23],["KGRI",40.96,-98.31],["KEKO",40.82,-115.79],["KMCN",32.69,-83.65],["KSLN",38.78,-97.64],["KLWS",46.37,-117.02],["KDHN",31.32,-85.44],["KERI",42.08,-80.18],["KMLU",32.52,-92.03],["KGUP",35.51,-108.79],["KINL",48.56,-93.4],["KGCC",44.34,-105.54],["KGGW",48.21,-106.62],["KPDT",45.7,-118.83],["KRKS",41.59,-109.05],["KELY",39.3,-114.85],["KACV",40.98,-124.1],["KAST",46.16,-123.88],["KLFK",31.24,-94.75],["KLBF",41.12,-100.67],["KTXK",33.46,-93.99],["KDAG",34.85,-116.79],["KBKE",44.84,-117.81],["KSHR",44.76,-106.97],["KBFF",41.87,-103.6],["KDDC",37.77,-99.97],["KWMC",40.9,-117.81],["KAVP",41.33,-75.72],["KLND",42.82,-108.73],["KBNO",43.59,-118.96],["KHBG",31.26,-89.26],["KAEX",31.33,-92.56],["KMYR",33.68,-78.93],["KTPH",38.05,-117.09],["KTRI",36.48,-82.4],["KENV",40.72,-114.03],["KMEI",32.33,-88.75],["KTUP",34.26,-88.77],["KIRK",40.1,-92.55],["KALS",37.44,-105.86],["KPAH",37.07,-88.78],["KGLD",39.37,-101.69],["KTCC",35.18,-103.6],["KABR",45.44,-98.41],["KOFK",41.98,-97.43],["KGWO",33.5,-90.09],["KELD",33.22,-92.81],["KATY",44.9,-97.15],["KMBS",43.53,-84.08],["KHRO",36.27,-93.16],["KPIR",44.38,-100.29],["KCHO",38.14,-78.46],["KBRD",46.4,-94.13],["KAOO",40.3,-78.32],["KAXN",45.87,-95.39],["KTVC",44.74,-85.57],["KESC",45.72,-87.09],["KSBY",38.34,-75.51],["KCMX",47.17,-88.49],["KAPN",45.07,-83.56],["KVTN",42.86,-100.55],["KELM",42.16,-76.89],["KEWN",35.07,-77.05],["KRUT",43.53,-72.95],["KMSS",44.93,-74.85],["KBKW",37.78,-81.12],["KACK",41.25,-70.06],["KEKN",38.89,-79.86],["KHSE",35.23,-75.62],["KLRD",27.55,-99.46],["KNYL",32.66,-114.61],["KSUA",27.18,-80.23],["KBDN",44.1,-121.2],["KHII",34.57,-114.35],["KDRT",29.38,-100.93],["KDIK",46.8,-102.8],["KGPI",48.3,-114.26],["KMFI",44.64,-90.19],["KANJ",46.48,-84.36],["KFRM",43.65,-94.42],["KPPA",35.61,-101.0],["KHVR",48.54,-109.76],["KCNU",37.67,-95.48],["KCAG",40.49,-107.52],["KMLS",46.43,-105.88],["KXWA",48.25,-103.75],["KPUC",39.61,-110.76],["KDQH",31.47,-82.86],["KSOW",34.27,-110.0],["KLAA",38.07,-102.69],["KSVC",32.63,-108.15],["KMRF",30.37,-104.01],["KSMN",45.13,-113.88],["KGUC",38.53,-106.94],["KGNA",47.74,-90.35],["KAAT",41.48,-120.56],["KPSX",28.72,-96.25],["KUIL",47.94,-124.56],["KOMK",48.46,-119.52],["KPGA",36.92,-111.45],["CYVO",48.06,-77.78],["CYSC",45.44,-71.69],["CYRV",50.96,-118.18],["CYNM",49.76,-77.79],["CYZV",50.22,-66.26],["CYYC",51.12,-114.01],["CYWG",49.92,-97.25],["CYZX",44.98,-64.91],["CYQI",43.83,-66.09],["CYXH",50.02,-110.72],["CYQL",49.63,-112.79],["CYQA",44.97,-79.3],["CYKA",50.7,-120.44],["CYYU",49.42,-82.47],["CYYN",50.29,-107.69],["CYYB",46.37,-79.42],["CYXR",47.7,-79.85],["CYXC",49.61,-115.78],["CYDN",51.1,-100.06],["CYBL",49.95,-125.27],["CYBC",49.13,-68.2],["CYTR",44.12,-77.53],["CYBG",48.33,-70.99],["CYFC",45.87,-66.54],["CYQR",50.43,-104.67],["CYXZ",47.97,-84.78],["CYYW",50.3,-88.91],["CYXL",50.11,-91.91],["CYQK",49.79,-94.36],["CYGP",48.78,-64.48],["CYQB",46.79,-71.4],["CYPL",51.45,-90.22],["CYZT",50.69,-127.37],["CYMT",49.78,-74.53],["CYMO",51.29,-80.61],["CYQV",51.26,-102.46],["KHLC",39.37,-99.83],["KGBK",27.2,-92.2],["KMTK",28.7,-89.4],["KO26",36.59,-118.05],["K4M9",36.4,-90.65],["KEKE",28.5,-91.57],["KVOA",29.23,-87.78],["KVAF",27.35,-94.63],["KEGV",45.93,-89.27],["KFOM",38.96,-112.36],["KU64",37.93,-109.34],["K9D7",48.48,-99.23],["K1U7",42.25,-111.34],["KLLR",39.26,-123.75],["KTMT",39.46,-117.2],["KMZM",26.96,-89.03],["KHHW",34.03,-95.54],["MMPE",31.35,-113.52],["MMLP",24.08,-110.36],["MMIO",25.54,-100.93],["MMMV",26.96,-101.47],["MMCL",24.77,-107.48],["MMCN",27.39,-109.84],["MMCU",28.7,-105.97],["MMTC",25.56,-103.41],["MMCV",23.71,-98.96],["MMHO",29.1,-111.05],["MMDO",24.12,-104.53],["MMLT",25.99,-111.35],["MMLM",25.69,-109.08]];
@@ -21554,12 +21783,17 @@ var USNOW = (function () {
       }).catch(stale);
     });
   }
+  /* v3.172.0: the storm-based warnings (tornado, extreme wind, severe thunderstorm, flash flood, snow squall, dust storm, special marine) from
+     the alert desk. They came from NOAA's map service, through a copy kept five minutes. */
+  var WSET = {}; Object.keys(ALDESK.EV).forEach(function (k) { WSET[ALDESK.EV[k][0]] = 1; });
   function loadWarn() {
-    return getJ(WWA + '/query?where=1%3D1&outFields=prod_type,wfo,expiration,url&returnGeometry=true&outSR=4326&geometryPrecision=3&maxAllowableOffset=0.01&f=json').then(function (j) {
-      if (!j || j.error || j.status === 'error') throw new Error('the warning service is not answering');
-      return (j.features || []).filter(function (f) { return f.geometry && f.geometry.rings && f.geometry.rings.length; }).map(function (f) { var a = f.attributes || {}; return { type: String(a.prod_type || 'Warning'), wfo: a.wfo || '', exp: a.expiration, url: a.url || '', rings: f.geometry.rings }; });
+    return ALDESK.all().then(function (fs) {
+      return fs.filter(function (f) { return WSET[f.properties.event] && f.geometry; }).map(function (f) { var p = f.properties, g = f.geometry;
+        return { type: p.event, wfo: ((/\.([A-Z]{4})\.[A-Z]{2}\.W\./.exec((p.parameters && p.parameters.VTEC && p.parameters.VTEC[0]) || '') || [])[1]) || '', exp: Date.parse(p.ends || p.expires) || 0, sent: p.sent, url: p['@id'] || f.id || '',
+                 rings: g.type === 'Polygon' ? g.coordinates : g.type === 'MultiPolygon' ? [].concat.apply([], g.coordinates) : [] }; }).filter(function (w) { return w.rings.length; });
     });
   }
+  function warnSig(l) { return (l || []).map(function (w) { return w.type + w.wfo + w.sent + w.exp; }).sort().join('|'); }
   /* Saved places: where each is (kept from the last time it was opened; looked up once otherwise) and the nearest report to it. */
   function xyCache() { try { return JSON.parse(lsGet('usnow_xy', '{}')) || {}; } catch (e) { return {}; } }
   function remember(loc, name) {
@@ -21993,7 +22227,7 @@ var USNOW = (function () {
     if (on.radar) need('radar', 5 * MIN, loadRadar, force);
     if (on.pres || on.temp) need('rap', 15 * MIN, loadRap, false);
     if (on.h5) need('h5', 15 * MIN, loadUpper, false);   // the hour decides; a forced reload inside the hour would only spend credits on the same field
-    if (on.warn) need('warn', 5 * MIN, loadWarn, force);
+    if (on.warn) need('warn', 25000, loadWarn, force);
     need('places', 10 * MIN, loadPlaces, force || !S.d.places || S.d.places.sig !== placeSig());
   }
   /* v3.92.0: the start page's small map. The outlines, the newest radar picture and the fronts, through this map's own loaders and
@@ -22051,10 +22285,13 @@ var USNOW = (function () {
   function mode(m) {
     m = m === 'severe' ? 'severe' : 'us'; if (S.mode === m) return; S.mode = m; on = m === 'severe' ? onSev : onUs; S.sel = null; S.tempKey = '';
     var root = document.getElementById('homeEl'); if (root) { chips(root); var h = root.querySelector('.section-label'); if (h) h.textContent = m === 'severe' ? 'Severe weather, live' : 'United States, right now';
-      var dt = root.querySelector('.regmap-detail'); if (dt && /^Tap (an event|a warning)/.test(dt.textContent)) dt.textContent = m === 'severe' ? 'Tap a warning in the list to fly to it and Follow to open the storm on its own radar and stay with it; the arrows show where each warned storm is heading, a mark every 15 minutes. Tap a warning, a watch, a discussion or a report on the map for its details. The play button runs the radar loop. Everything updates every minute.' : 'Tap an event in Happening now to fly there, or step through them with Previous and Next. Pinch with two fingers (or use + and \u2212) to zoom and move the map. Tap a star to open a saved place, and a station, a warning or anywhere else for the report there and a button to open its forecast.'; }
+      var dt = root.querySelector('.regmap-detail'); if (dt && /^Tap (an event|a warning)/.test(dt.textContent)) dt.textContent = m === 'severe' ? 'Tap a warning in the list to fly to it and Follow to open the storm on its own radar and stay with it; the arrows show where each warned storm is heading, a mark every 15 minutes. Tap a warning, a watch, a discussion or a report on the map for its details. The play button runs the radar loop. Warnings, watches and discussions are looked at every 15 seconds, the rest every minute.' : 'Tap an event in Happening now to fly there, or step through them with Previous and Next. Pinch with two fingers (or use + and \u2212) to zoom and move the map. Tap a star to open a saved place, and a station, a warning or anywhere else for the report there and a button to open its forecast.'; }
   }
   function center(lo, la) { if (!S.base) return; var q = S.base.V.proj(lo, la), Z = S.z, z = Math.max(Z.z, 5); setZ({ z: z, ox: q[0] - W / z / 2, oy: q[1] - H / z / 2 }, true); }
-  function needWarn(force) { return need('warn', 2 * MIN, loadWarn, force).then(function () { return S.d.warn || []; }); }
+  function needWarn(force) {   // v3.172.0: asked every 15 seconds; the map is drawn again only when a warning came or went
+    if (!S.d.warn || force) return need('warn', 25000, loadWarn, force).then(function () { return S.d.warn || []; });
+    return loadWarn().then(function (l) { var ch = warnSig(l) !== warnSig(S.d.warn); S.d.warn = l; S.at.warn = Date.now(); S.err.warn = ''; if (ch && S.on && on.warn) draw(); return l; }, function () { return S.d.warn; });
+  }
   return { tvSfc: tvSfc, mode: mode, center: center, redraw: function () { if (S.on && S.base) draw(); }, radarRefresh: function () { if (S.on && on.radar) need('radar', 0, loadRadar, true); }, chipsNow: function () { var r = document.getElementById('homeEl'); if (r) chips(r); },
            show: show, leave: leave, remember: remember, touch: touch, mini: mini, _state: S, flyTo: flyTo, nearCity: function (la, lo) { return S.base ? nearCity(la, lo) : null; }, base: base, go: go, select: select, setZ: setZ, warnings: warnings, needWarn: needWarn, viewBounds: function () { return S.base ? viewBounds() : null; }, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
 })();
@@ -23218,7 +23455,8 @@ var RADAROV = (function () {
    "about". One GribStream point request (72 times x 6 fields); asked when a place loads and on coming back to Current
    after ten minutes, never on a timer. */
 /* ---- push alerts (v3.83.0) ----
-   Settings, Push alerts: this device signs up with the server for home plus saved places. The server checks every two minutes
+   Settings, Push alerts: this device signs up with the server for home plus saved places. The server is woken every two minutes and looks
+   every 20 seconds or so from then on (v3.172.0)
    (NWS warnings, watches and advisories; SPC Slight or higher at home on Day 1 or 2; rain or snow starting within about 30
    minutes) and sends what is new. Choices stay in 'push_cfg'; the server keeps only what it needs to send. */
 var PUSHUI = (function () {
@@ -23986,7 +24224,7 @@ var STORMZ = (function () {
   var SFC = 'https://www.wpc.ncep.noaa.gov/discussions/codsus_hr';
   var RADAR = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
   var LINK_KM = 150, MIN_SCORE = 25, MIN_WARN = 3;
-  var TTL = { alerts: 4 * MIN, sfc: 20 * MIN, scc: 15 * MIN, radar: 5 * MIN, lsr: 10 * MIN, obs: 10 * MIN, trend: 15 * MIN, fc: 30 * MIN, hist: 30 * MIN, chart: 60 * MIN, faa: 5 * MIN, tideSt: 24 * 60 * MIN, gauge: 10 * MIN, riv: 15 * MIN, mds: 10 * MIN, afd: 30 * MIN, ov: 30 * MIN };
+  var TTL = { alerts: 13000, sfc: 20 * MIN, scc: 15 * MIN, radar: 5 * MIN, lsr: 10 * MIN, obs: 10 * MIN, trend: 15 * MIN, fc: 30 * MIN, hist: 30 * MIN, chart: 60 * MIN, faa: 5 * MIN, tideSt: 24 * 60 * MIN, gauge: 10 * MIN, riv: 15 * MIN, mds: 13000, afd: 30 * MIN, ov: 30 * MIN };
 
   /* event -> [weight, family, colour]. Colours follow the NWS map where it has one. */
   var HZ = {
@@ -24055,10 +24293,9 @@ var STORMZ = (function () {
     return In;
   }
   function loadAlerts() {
-    return getJ(API + '/alerts/active?status=actual', 'application/geo+json').then(function (j) {
-      if (!j || !Array.isArray(j.features)) throw new Error('the alert feed sent no list');
-      var seen = {};
-      return j.features.map(function (f) {
+    return ALDESK.all().then(function (fs) {   // v3.172.0: the one list every screen shares
+      var seen = {}; S.alRev = ALDESK.rev();
+      return fs.map(function (f) {
         var p = f.properties || {}, ev = p.event || '', same = (p.geocode && p.geocode.SAME) || [], ugc = (p.geocode && p.geocode.UGC) || [];
         if (!HZ[ev] && !MARINE[ev]) return null;
         var id = p.id || f.id || ''; if (seen[id]) return null; seen[id] = 1;
@@ -24327,7 +24564,11 @@ var STORMZ = (function () {
 
   /* ---------- the forecasters: SPC mesoscale discussions and the NWS offices covering the storm ---------- */
   function loadMds(st) {
-    return arcGeo(MSV + 'outlooks/spc_mesoscale_discussion/MapServer/0', [st.b[0] - 1, st.b[1] - 1, st.b[2] + 1, st.b[3] + 1], 'name,popupinfo').then(function (fs) {
+    var bx = [st.b[0] - 1, st.b[1] - 1, st.b[2] + 1, st.b[3] + 1];
+    return ALDESK.desk('md').then(function (l) { return l.map(function (f) { return { num: String(f.properties.num), name: 'MD ' + f.properties.num, rings: geoRings(f.geometry) }; }).filter(function (m) { var b = [180, 90, -180, -90]; m.rings.forEach(function (r) { r.forEach(function (p) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }); }); return !(b[2] < bx[0] || b[0] > bx[2] || b[3] < bx[1] || b[1] > bx[3]); }); }, function () { return mdsNoaa(bx); });
+  }
+  function mdsNoaa(bx) {   // NOAA's map service, when IEM does not answer
+    return arcGeo(MSV + 'outlooks/spc_mesoscale_discussion/MapServer/0', bx, 'name,popupinfo').then(function (fs) {
       return fs.filter(function (f) { var n = (f.properties || {}).name || ''; return n && n !== 'NoArea'; }).map(function (f) { var n = f.properties.name, m = /(\d{3,4})/.exec(n); return { name: n, num: m ? m[1] : '', rings: geoRings(f.geometry) }; });
     });
   }
@@ -24631,6 +24872,7 @@ var STORMZ = (function () {
   }
 
   /* ---------- one storm's data ---------- */
+  function cset(st) { return st.key + ':' + st.counties.slice().sort().join(''); }
   function zone(st) { return S.z[st.key] || (S.z[st.key] = { d: {}, at: {}, err: {}, busy: {}, fc: {} }); }
   function loadLsr(st) {
     var b = st.b, now = Date.now(), iso = function (x) { return new Date(x).toISOString().slice(0, 16) + 'Z'; };
@@ -24714,7 +24956,10 @@ var STORMZ = (function () {
     root().classList.remove('hidden'); navMark(true);
     var sb = el('sidebar'); if (sb) sb.classList.remove('open');
     setHash(); render(true); window.scrollTo(0, 0); refresh(false); if (typeof BACK !== 'undefined') BACK.render();
-    if (!S.timer) S.timer = setInterval(function () { if (S.on && !document.hidden) refresh(false); }, 60000);
+    if (!S.timer) S.timer = setInterval(function () {   // v3.172.0: everything on the minute, as before; between, only when the country's alerts changed
+      if (!S.on || document.hidden) return; S.tick = (S.tick || 0) + 1; if (S.tick % 4 === 0) { refresh(false); return; }
+      ALDESK.all().then(function () { if (S.on && ALDESK.rev() !== S.alRev) refresh(false); }, function () { /* the minute's refresh says so */ });
+    }, 15000);
   }
   function loopStop() { if (S.loop.timer) clearInterval(S.loop.timer); S.loop.timer = null; S.loop.on = false; }
   function loopToggle() {
@@ -24781,7 +25026,7 @@ var STORMZ = (function () {
   /* v3.89.1: the national map's cameras: those under every storm's alerts, one storm at a time */
   function usCams(force) {
     if (typeof CAMMAP === 'undefined' || S.usCamsBusy || !S.storms.length) return;
-    var key = S.storms.map(function (x) { return x.key; }).join(',') + '|' + S.at.alerts;
+    var key = S.storms.map(cset).join(',');   // v3.172.0: the counties themselves; the list is read far more often than they change
     if (!force && S.usCams && S.usCams.key === key && Date.now() - S.usCams.at < 30 * MIN) return;
     S.usCamsBusy = true;
     var out = [], notes = [], hidden = 0, storms = S.storms.slice(), i = 0;
@@ -24800,7 +25045,7 @@ var STORMZ = (function () {
   /* v3.89.0: the road cameras inside the storm's alerted counties */
   function camsFor(st, Z, force) {
     if (typeof CAMMAP === 'undefined' || Z.camsBusy) return;
-    var key = st.key + '|' + S.at.alerts; if (!force && Z.cams && Z.camsKey === key && Date.now() - Z.camsAt < 30 * MIN) return;
+    var key = cset(st); if (!force && Z.cams && Z.camsKey === key && Date.now() - Z.camsAt < 30 * MIN) return;
     Z.camsBusy = true;
     CAMMAP.inBox(viewFor(st).ll).then(function (r) {
       var list = r.list.filter(function (c) { return underAlert(st, c.lon, c.lat); });
@@ -24810,7 +25055,7 @@ var STORMZ = (function () {
   }
   function gauges(st, Z, force) {
     if (!S.d.tideSt) { schedule(st, false); return; }
-    if (!Z.gauges || Z.gaugesAt !== S.at.alerts) { var old = {}; (Z.gauges || []).forEach(function (g) { old[g.id] = g; }); Z.gauges = gaugesFor(st).map(function (g) { var o = old[g.id]; return o || Object.assign({}, g); }); Z.gaugesAt = S.at.alerts; }
+    if (!Z.gauges || Z.gaugesAt !== cset(st)) { var old = {}; (Z.gauges || []).forEach(function (g) { old[g.id] = g; }); Z.gauges = gaugesFor(st).map(function (g) { var o = old[g.id]; return o || Object.assign({}, g); }); Z.gaugesAt = S.at.alerts; }
     var list = Z.gauges.filter(function (g) { return force || !g.at || (!g.busy && Date.now() - g.at > TTL.gauge); }), i = 0;
     schedule(st, true);
     var next = function () { if (i >= list.length || !S.on || S.key !== st.key) return Promise.resolve(); var g = list[i++]; g.busy = true;
@@ -24926,7 +25171,7 @@ var STORMZ = (function () {
   function setHtml(id, h) { var x = el(id); if (x && x.getAttribute('data-h') !== h) { x.setAttribute('data-h', h); x.innerHTML = h; restoreOpen(x); } }
   function fillZone(st) {
     var Z = zone(st);
-    if (!Z.cities || Z.citiesAt !== S.at.alerts) { Z.cities = cities(st); Z.citiesAt = S.at.alerts; }
+    if (!Z.cities || Z.citiesAt !== S.alRev) { Z.cities = cities(st); Z.citiesAt = S.alRev; }
     setHtml('szAge', esc(ageText()));
     setHtml('szErr', errs());
     setHtml('szSub', esc(FAM[st.kind][0]) + ' · ' + esc(st.region) + ' · ' + plural(st.counties.length, 'county', 'counties') + ' under alerts' + (st.favs.length ? '<div class="sz-card-fav">★ Your places: ' + st.favs.map(function (f) { return '<button type="button" class="btn-link" data-q="' + esc(f.q) + '">' + esc(f.name) + '</button>' + (f.top ? ' (' + esc(f.top.ev) + ')' : ''); }).join(' · ') + '</div>' : ''));
@@ -24945,7 +25190,7 @@ var STORMZ = (function () {
     setHtml('szLog', logHtml(st, Z));
     var ovd = S.ov !== 'none' ? Z.d['ov_' + S.ov] : null;
     setHtml('szOvNote', S.ov === 'none' ? '' : ovd ? '<span class="sz-ovkey">' + ovd.legend.map(function (l) { return '<span><i class="usn-sw" style="background:' + l[0] + '"></i>' + esc(l[1]) + '</span>'; }).join('') + '</span>' + esc(ovd.note) + (ovd.items.length ? '' : '. Nothing in this area.') : Z.err['ov_' + S.ov] ? 'The forecast layer did not load (' + esc(Z.err['ov_' + S.ov]) + ').' : 'Loading the forecast layer\u2026');
-    var al = el('szAlerts'); if (al && al.getAttribute('data-sig') !== st.key + '|' + S.at.alerts) { al.setAttribute('data-sig', st.key + '|' + S.at.alerts); al.innerHTML = alertsHtml(st); restoreOpen(al); }
+    var al = el('szAlerts'); if (al && al.getAttribute('data-sig') !== st.key + '|' + S.alRev) { al.setAttribute('data-sig', st.key + '|' + S.alRev); al.innerHTML = alertsHtml(st); restoreOpen(al); }
   }
   function drawZoneMap(st) { var stage = el('szStage'); if (stage && S.base) drawMap(stage, viewFor(st), st); }
   function tile(label, val, sub, tone) { return '<div class="sz-tile' + (tone ? ' ' + tone : '') + '"><div class="sz-tl">' + label + '</div><div class="sz-tv">' + val + '</div>' + (sub ? '<div class="sz-ts">' + sub + '</div>' : '') + '</div>'; }
@@ -25244,7 +25489,7 @@ var STORMZ = (function () {
   function onToggle(e) { var d = e.target; if (d && d.tagName === 'DETAILS' && d.hasAttribute('data-k')) S.openDet[d.getAttribute('data-k')] = d.open; }
   function onKey(e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('[data-t]')) { e.preventDefault(); onClick(e); } }
 
-  /* ---------- the badge on the Storms button: how many storms, fetched quietly every 10 minutes ---------- */
+  /* ---------- the badge on the Storms button: how many storms, looked at quietly every minute (v3.172.0; every 10 before) ---------- */
   function badge() {
     var bd = el('stormBadge'); if (!bd) return; var n = S.storms.length;
     if (typeof LAND !== 'undefined') LAND.storms(n);   // v3.92.0: the start page says how many beside its Storms line
@@ -25253,8 +25498,8 @@ var STORMZ = (function () {
     var b = el('navStorms'); if (b) b.setAttribute('aria-label', 'Storm Zone' + (n ? ', ' + plural(n, 'storm') + ' with warnings' : ''));
   }
   function quiet() {
-    if (S.on || document.hidden || Date.now() - S.badgeAt < 10 * MIN) return; S.badgeAt = Date.now();
-    Promise.all([base(), need('alerts', TTL.alerts, loadAlerts)]).then(function () { if (S.d.alerts) { detect(); badge(); } }, function () { /* the badge waits for the next try */ });
+    if (S.on || document.hidden || Date.now() - S.badgeAt < 55000 || (S.badgeAt && typeof TVM !== 'undefined' && TVM.on())) return; S.badgeAt = Date.now();
+    Promise.all([base(), ALDESK.all(55000)]).then(function () { if (S.alRev === ALDESK.rev() && S.d.alerts) return; return need('alerts', 0, loadAlerts, true).then(function () { if (S.d.alerts) { detect(); badge(); } }); }, function () { /* the badge waits for the next try */ });
   }
   function init() {
     var r = root(); if (!r) return;
@@ -25285,7 +25530,8 @@ var STORMZ = (function () {
    - Order: live warning groups holding a tornado or extreme wind warning first, then everything by score.
    - On the US map the list sits over the map: a card flies the map to its event and outlines it; Previous and Next (and the
      arrow keys) step through them; the card's detail offers the storm page, radar centred there and the nearest town's
-     forecast. On the start page the same list opens the US map at the event. Refreshed every two minutes while shown.
+     forecast. On the start page the same list opens the US map at the event. Looked at every 15 seconds while shown
+     (v3.172.0; every two minutes before).
    ══════════════════════════════════════════════════════════════════ */
 var EVENTS = (function () {
   var MIN = 60000, D2R = Math.PI / 180, LINK_KM = 150;
@@ -25318,7 +25564,7 @@ var EVENTS = (function () {
   }
   function load(force) {
     if (S.busy && !force) return S.busy;
-    if (!force && S.at && Date.now() - S.at < 2 * MIN) return Promise.resolve(S.list);
+    if (!force && S.at && Date.now() - S.at < 2 * MIN && S.rev === ALDESK.rev()) return Promise.resolve(S.list);
     var wp = typeof USNOW !== 'undefined' ? USNOW.base().then(function () { return USNOW.needWarn(force); }).catch(function () { return null; }) : Promise.resolve(null);
     var sp = typeof STORMZ !== 'undefined' && STORMZ.events ? STORMZ.events(force).catch(function () { return null; }) : Promise.resolve(null);
     S.busy = Promise.all([wp, sp]).then(function (r) {
@@ -25329,7 +25575,7 @@ var EVENTS = (function () {
       S.err = !r[0] && !r[1] ? 'The warnings and the Storm Zone did not answer.' : '';
       S.list = live.filter(function (e) { return e.top; }).sort(function (a, b) { return b.score - a.score; })
         .concat(live.filter(function (e) { return !e.top; }).concat(storms).sort(function (a, b) { return b.score - a.score; }));
-      S.at = Date.now(); S.busy = null; paint(); return S.list;
+      S.at = Date.now(); S.rev = ALDESK.rev(); S.busy = null; paint(); return S.list;
     }, function (e) { S.busy = null; S.err = 'The events could not be loaded.'; paint(); return S.list; });
     paint(); return S.busy;
   }
@@ -25394,8 +25640,9 @@ var EVENTS = (function () {
     if (!(typeof HOME !== 'undefined' && HOME.on()) || (typeof STORMV !== 'undefined' && STORMV.on()) || /input|textarea|select/i.test((ev.target && ev.target.tagName) || '') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.key === 'ArrowRight' || ev.key === ']') { ev.preventDefault(); step(1); } else if (ev.key === 'ArrowLeft' || ev.key === '[') { ev.preventDefault(); step(-1); } else if (ev.key === 'Escape' && S.sel) all();
   }
-  function tick() { var vis = (el('usnEvents') && typeof HOME !== 'undefined' && HOME.on()) || (el('ldEvents') && typeof LAND !== 'undefined' && LAND.on()); if (vis && !document.hidden) load(false); }
-  function show() { load(false); if (!S.timer) { S.timer = setInterval(tick, 30000); document.addEventListener('visibilitychange', tick); } }   // v3.159.0: and at once when the app comes back to the front
+  function tick() { var vis = (el('usnEvents') && typeof HOME !== 'undefined' && HOME.on()) || (el('ldEvents') && typeof LAND !== 'undefined' && LAND.on()); if (!vis || document.hidden) return;
+    ALDESK.all().then(function () { if (ALDESK.rev() !== S.rev || Date.now() - S.at > 2 * MIN) load(false); }, function () { load(false); }); }   // v3.172.0: looked at every 15 seconds, listed again when something changed
+  function show() { load(false); if (!S.timer) { S.timer = setInterval(tick, 15000); document.addEventListener('visibilitychange', tick); } }   // v3.159.0: and at once when the app comes back to the front
   function mapDrawn() { /* the map redrew (a new window or fresh data): keep the outline of the pick */ }
   function init() { document.addEventListener('click', click); document.addEventListener('keydown', keys); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
@@ -25406,8 +25653,8 @@ var EVENTS = (function () {
    - The map: every tornado, extreme wind, severe thunderstorm, flash flood, snow squall and dust storm warning in force
      (the NWS alert feed, through WARNG, with each warning's own tags and storm motion), tornado and severe thunderstorm
      watches by county, SPC mesoscale discussions, storm reports from the last two hours (Iowa Environmental Mesonet), each
-     warned storm's motion as an arrow with marks every 15 minutes to the warning's end, and the radar with a loop. It all
-     refreshes every minute while shown.
+     warned storm's motion as an arrow with marks every 15 minutes to the warning's end, and the radar with a loop. The
+     warnings, watches and discussions are looked at every 15 seconds while shown (v3.172.0), the rest every minute.
    - The list beside it: the warnings ranked by danger (a tornado emergency, then particularly dangerous, observed, radar
      indicated; extreme wind; a flash flood emergency; destructive, considerable and base severe thunderstorm warnings;
      flash flood; the rest), newest first within a rank, each with its tags, minutes left, motion, and the towns in its path
@@ -25420,7 +25667,7 @@ var EVENTS = (function () {
    ══════════════════════════════════════════════════════════════════ */
 var SEVL = (function () {
   var MIN = 60000, HOUR = 36e5, D2R = Math.PI / 180;
-  var MSV = 'https://mapservices.weather.noaa.gov/', WWA1 = MSV + 'eventdriven/rest/services/WWA/watch_warn_adv/MapServer/1', MDS = MSV + 'vector/rest/services/outlooks/spc_mesoscale_discussion/MapServer/0', IEM = 'https://mesonet.agron.iastate.edu';
+  var MSV = 'https://mapservices.weather.noaa.gov/', MDS = MSV + 'vector/rest/services/outlooks/spc_mesoscale_discussion/MapServer/0', IEM = 'https://mesonet.agron.iastate.edu';
   var LAY = [['warn', 'Warnings'], ['watch', 'Watches'], ['md', 'Discussions'], ['lsr', 'Reports'], ['path', 'Storm motion']];
   var on = (function () { var o = {}, sv = {}; try { sv = JSON.parse(lsGet('sevl_layers', '{}')) || {}; } catch (e) { sv = {}; } LAY.forEach(function (l) { o[l[0]] = sv[l[0]] !== false; }); return o; })();
   var S = { on: false, d: {}, at: {}, busy: {}, err: {}, seen: {}, sel: '', follow: null, note: '', timer: null, places: null };
@@ -25435,18 +25682,16 @@ var SEVL = (function () {
   }
   function rings(g) { if (!g) return []; if (g.rings) return g.rings; if (g.type === 'Polygon') return [g.coordinates[0]]; if (g.type === 'MultiPolygon') return g.coordinates.map(function (c) { return c[0]; }); return []; }
   function loadWarn(force) { return WARNG.load(force).then(function (l) { if (!l) throw new Error(WARNG._S.err || 'the alert feed did not answer'); return l; }); }
-  function loadWatch() {
-    return getJ(WWA1 + "/query?where=prod_type+IN+(%27Tornado+Watch%27,%27Severe+Thunderstorm+Watch%27)&outFields=prod_type,expiration&returnGeometry=true&outSR=4326&geometryPrecision=3&maxAllowableOffset=0.01&f=json").then(function (j) {
-      if (!j || j.error) throw new Error('the watch service is not answering');
-      return (j.features || []).map(function (f) { var a = f.attributes || {}; return { type: a.prod_type, exp: +a.expiration || 0, rings: rings(f.geometry) }; }).filter(function (w) { return w.rings.length; });
-    });
-  }
-  function loadMd() {
+  function loadWatch() { return ALDESK.watches(); }   // v3.172.0: the NWS feed's counties, and SPC's outline until they are listed
+  function mdNoaa() {   // NOAA's map service: the way round when IEM does not answer
     return getJ(MDS + '/query?where=1%3D1&outFields=name,popupinfo&returnGeometry=true&outSR=4326&geometryPrecision=3&f=json').then(function (j) {
       if (!j || j.error) throw new Error('the SPC service is not answering');
       return (j.features || []).filter(function (f) { var n = (f.attributes || {}).name || ''; return n && n !== 'NoArea'; }).map(function (f) { var a = f.attributes, m = /(\d{3,4})/.exec(a.name), u = /https?:\/\/[^"' <]+/.exec(a.popupinfo || '');
         return { name: a.name, num: m ? m[1] : '', url: u ? u[0] : (m ? 'https://www.spc.noaa.gov/products/md/md' + ('000' + m[1]).slice(-4) + '.html' : ''), rings: rings(f.geometry) }; });
     });
+  }
+  function loadMd() {   // v3.172.0: IEM's list, which has a discussion as it is sent
+    return ALDESK.desk('md').then(function (l) { return l.map(function (f) { var p = f.properties, num = String(p.num); return { name: 'MD ' + num, num: num, about: p.concerning || '', exp: Date.parse(p.expire) || 0, url: 'https://www.spc.noaa.gov/products/md/md' + ('000' + num).slice(-4) + '.html', rings: rings(f.geometry) }; }); }, mdNoaa);
   }
   /* v3.159.0: thunderstorm reports only. The wind test took any report with "WIND" or "TSTM WND" in its name, which a
      non-thunderstorm gust ("NON-TSTM WND GST") has too: on the evening of 14 December 2026, with a wind storm over the
@@ -25533,7 +25778,7 @@ var SEVL = (function () {
   function rail() {
     var host = el('usnEvents'); if (!host || !S.on) return;
     var l = S.list || [], n = { tor: 0, svr: 0, ffw: 0, other: 0 }; l.forEach(function (w) { if (w.ev === 'Tornado Warning') n.tor++; else if (w.ev === 'Severe Thunderstorm Warning') n.svr++; else if (w.ev === 'Flash Flood Warning') n.ffw++; else n.other++; });
-    var wat = (S.d.watch || []), tw = {}, sw = {}; wat.forEach(function (x) { (x.type === 'Tornado Watch' ? tw : sw)[x.exp] = 1; });
+    var wat = (S.d.watch || []), tw = {}, sw = {}; wat.forEach(function (x) { (x.type === 'Tornado Watch' ? tw : sw)[x.num || x.exp] = 1; });
     var sum = [n.tor ? n.tor + ' tornado' : '', n.svr ? n.svr + ' severe' : '', n.ffw ? n.ffw + ' flash flood' : '', n.other ? n.other + ' other' : ''].filter(Boolean).join(' · ') || 'No severe warnings in force';
     var upd = S.at.warn ? 'updated ' + new Date(S.at.warn).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'loading…';
     var fol = S.follow ? byKey(S.follow.key) : null, sel = byKey(S.sel);
@@ -25543,7 +25788,7 @@ var SEVL = (function () {
       '<span class="ev-nav"><button type="button" class="gs-refresh-btn" data-sv-step="-1" aria-label="Previous warning">‹ Previous</button><button type="button" class="gs-refresh-btn" data-sv-step="1" aria-label="Next warning">Next ›</button><button type="button" class="gs-refresh-btn" data-sv-exit="1">Events</button></span></div>' +
       (S.follow ? '<div class="sv-follow" role="status">' + (fol ? 'Following the ' + esc(fol.ev.replace(' Warning', '').toLowerCase()) + ' storm near ' + esc(near(fol) || fol.area.split(';')[0]) : 'Following: ' + esc(S.note || 'the warning has ended')) + (S.note && fol ? '. ' + esc(S.note) : '') + ' <button type="button" class="btn-link" data-sv-unfollow="1">Stop</button></div>' : '') +
       '<div class="ev-detail" aria-live="polite">' + detail(sel) + '</div>' +
-      '<div class="ev-list" role="list">' + (l.length ? l.map(function (w) { return card(w, w.key === S.sel); }).join('') : '<div class="rg-note sv-none">' + (!S.d.warn ? (S.err.warn ? 'The warnings could not be loaded (' + esc(S.err.warn) + '). They are asked for again every minute.' : 'Loading the warnings…') : 'No tornado, severe thunderstorm, flash flood or snow squall warnings are in force anywhere in the country.') + '</div>') + '</div>';
+      '<div class="ev-list" role="list">' + (l.length ? l.map(function (w) { return card(w, w.key === S.sel); }).join('') : '<div class="rg-note sv-none">' + (!S.d.warn ? (S.err.warn ? 'The warnings could not be loaded (' + esc(S.err.warn) + '). They are asked for again every 15 seconds.' : 'Loading the warnings…') : 'No tornado, severe thunderstorm, flash flood or snow squall warnings are in force anywhere in the country.') + '</div>') + '</div>';
     var nl = host.querySelector('.ev-list'); if (nl) { nl.scrollTop = st; nl.scrollLeft = sl; }
     var tx1 = host.querySelector('details.sv-txt'), txq = tx1 && tx1.querySelector('pre'); if (txq && S.tx && S.tx.k === tx1.getAttribute('data-k') && S.tx.top) txq.scrollTop = S.tx.top;
     var stg = document.querySelector('#homeEl .usn-stage'); if (stg && stg.clientHeight) host.style.setProperty('--usn-h', stg.clientHeight + 'px');
@@ -25553,11 +25798,13 @@ var SEVL = (function () {
     var o = [], NP = ';pointer-events:none', ringD = function (rs) { var d = ''; rs.forEach(function (r) { r.forEach(function (p, i) { var q = proj(p[0], p[1]); d += (i ? 'L' : 'M') + q[0].toFixed(2) + ',' + q[1].toFixed(2); }); d += 'Z'; }); return d; };
     var vis = function (rs) { return rs.some(function (r) { return r.some(function (p) { var q = proj(p[0], p[1]); return inF(q[0], q[1], -30); }); }); };
     if (on.watch && S.d.watch) [['Severe Thunderstorm Watch', '#FFC107'], ['Tornado Watch', '#FF2D2D']].forEach(function (k) {
-      var d = ''; S.d.watch.forEach(function (w) { if (w.type === k[0] && vis(w.rings)) d += ringD(w.rings); }); if (!d) return;
+      var d = '', dl = ''; S.d.watch.forEach(function (w) { if (w.type !== k[0] || !vis(w.rings)) return; if (w.outline) dl += ringD(w.rings); else d += ringD(w.rings); });
+      if (dl) o.push('<path class="sv-wol" d="' + dl + '" style="fill:' + (S.d.watch.some(function (w) { return w.outline && !w.listed && w.type === k[0]; }) ? k[1] : 'none') + ';fill-opacity:0.07;stroke:' + k[1] + ';stroke-opacity:0.7;stroke-width:' + (1.1 * u).toFixed(2) + ';stroke-dasharray:' + (5 * u).toFixed(1) + ' ' + (3 * u).toFixed(1) + ';stroke-linejoin:round' + NP + '"></path>');   // SPC's outline: over water, or until the counties are listed
+      if (!d) return;
       o.push('<path d="' + d + '" style="fill:' + k[1] + ';fill-opacity:0.09;stroke:' + k[1] + ';stroke-opacity:0.45;stroke-width:' + (0.7 * u).toFixed(2) + ';stroke-linejoin:round' + NP + '"></path>');
     });
     if (on.md && S.d.md) S.d.md.forEach(function (m) { if (!vis(m.rings)) return; var d = ringD(m.rings), q = proj(m.rings[0][0][0], m.rings[0][0][1]);
-      var i = tap('<b>SPC Mesoscale Discussion ' + esc(m.num) + '</b>' + (m.url ? '<div class="rg-note"><a href="' + esc(m.url) + '" target="_blank" rel="noopener">Read it at the Storm Prediction Center</a></div>' : ''));
+      var i = tap('<b>SPC Mesoscale Discussion ' + esc(m.num) + '</b>' + (m.about ? '<div class="rg-note">Concerning ' + esc(m.about.toLowerCase().replace(/\.\.\./g, ', ')) + (m.exp ? ', until ' + esc(clock(m.exp)) : '') + '</div>' : '') + (m.url ? '<div class="rg-note"><a href="' + esc(m.url) + '" target="_blank" rel="noopener">Read it at the Storm Prediction Center</a></div>' : ''));
       o.push('<path class="regmap-stn" data-i="' + i + '" tabindex="0" role="button" aria-label="' + esc(m.name) + '" d="' + d + '" style="fill:#38BDF8;fill-opacity:0.05;stroke:#38BDF8;stroke-width:' + (1.6 * u).toFixed(2) + ';stroke-dasharray:' + (6 * u).toFixed(1) + ' ' + (4 * u).toFixed(1) + '"></path>' +
              '<text x="' + q[0].toFixed(1) + '" y="' + (q[1] - 4 * u).toFixed(1) + '" style="font:700 ' + (10 * u).toFixed(2) + 'px Inter,system-ui,sans-serif;fill:#7DD3FC;paint-order:stroke;stroke:rgba(7,11,20,.9);stroke-width:' + (3 * u).toFixed(2) + 'px' + NP + '">MD ' + esc(m.num) + '</text>'); });
     var L = (S.list || []).slice().reverse();   // the most dangerous drawn last, on top
@@ -25607,22 +25854,30 @@ var SEVL = (function () {
   function changed() { S.list = list(); if (S.follow) track(false); rail(); if (typeof USNOW !== 'undefined' && !under()) USNOW.redraw(); if (S.wantPick && byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } if (typeof STORMV !== 'undefined') STORMV.data(); }
   function reload(force) {
     need('warn', 55000, function () { return loadWarn(force); }, force);
-    if (on.watch) need('watch', 2 * MIN, loadWatch, force);
-    if (on.md) need('md', 3 * MIN, loadMd, force);
+    if (on.watch) need('watch', 13000, loadWatch, force);
+    if (on.md) need('md', 13000, loadMd, force);
     if (on.lsr) need('lsr', 2 * MIN, loadLsr, force);
     if (!S.places) usPlaces().then(function (g) { S.places = g && g.places ? g.places : null; if (S.on) { (S.d.warn || []).forEach(function (w) { w._path = null; }); rail(); } });
   }
   /* v3.159.0: the warnings are asked for every half minute (the alert feed is kept five seconds at its source, and a new
      warning reached it 40 to 80 seconds after its issue time on four counts on 18 December 2026, so a minute's wait here
      doubled the delay); the watches, discussions, reports and the radar every minute, as before. Coming back to the app
-     asks for all of it at once, where it used to wait for the next turn of the clock. */
+     asks for all of it at once, where it used to wait for the next turn of the clock.
+     v3.172.0: the warnings, watches and discussions every 15 seconds, the warnings from the weather wire too (ALDESK): see look. */
   function start() {
     S.on = true; S.list = list(); rail(); reload(false);
     if (!S.timer) { S.n = 0; S.timer = setInterval(function () {
       if (!S.on || document.hidden) return;
-      if (++S.n % 2) { need('warn', 20000, function () { return loadWarn(true); }, true); return; }
+      if (++S.n % 4) { look(); return; }
       reload(true); if (typeof USNOW !== 'undefined' && !under()) USNOW.radarRefresh();
-    }, 30000); }
+    }, 15000); }
+  }
+  /* v3.172.0: every 15 seconds the warnings, watches and discussions are looked at; the map and the list are drawn again only when one of them
+     changed. The reports, the radar and everything else keep to the minute. */
+  function sig() { var d = S.d; return [(d.warn || []).map(function (w) { return w.key + w.sent; }).join(), (d.watch || []).map(function (w) { return w.num; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join() + '/' + (d.watch || []).length, (d.md || []).map(function (m) { return m.num; }).join()].join('|'); }
+  function look() {
+    var was = sig(), put = function (k, p) { return p.then(function (v) { if (v) { S.d[k] = v; S.at[k] = Date.now(); S.err[k] = ''; } }, function () { /* the list on screen stays; the minute's reading says so if it goes on */ }); };
+    return Promise.all([put('warn', loadWarn(true)), on.watch ? put('watch', loadWatch()) : null, on.md ? put('md', loadMd()) : null]).then(function () { if (S.on && sig() !== was) changed(); });
   }
   function wake() { if (!S.on || document.hidden) return; reload(true); if (typeof USNOW !== 'undefined' && !under()) USNOW.radarRefresh(); }
   function stop() { S.on = false; if (S.timer) { clearInterval(S.timer); S.timer = null; } if (under()) STORMV.close(); }
@@ -25663,7 +25918,7 @@ var SEVL = (function () {
   function chips() { return LAY.map(function (l) { return '<button type="button" class="cpc-nav-btn' + (on[l[0]] ? ' active' : '') + '" aria-pressed="' + (on[l[0]] ? 'true' : 'false') + '" data-sly="' + l[0] + '">' + l[1] + '</button>'; }).join(''); }
   function status() {
     var b = []; if (on.warn) b.push(S.d.warn ? (S.d.warn.length + ' warnings, NWS alert feed ' + new Date(S.at.warn).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : S.err.warn ? 'Warnings did not load' : 'Warnings loading');
-    if (on.watch) b.push(S.d.watch ? 'Watches by county' : S.err.watch ? 'Watches did not load' : 'Watches loading'); if (on.md) b.push(S.d.md ? S.d.md.length + ' SPC discussions' : S.err.md ? 'Discussions did not load' : 'Discussions loading');
+    if (on.watch) b.push(S.d.watch ? 'Watches by county' + (S.d.watch.some(function (w) { return w.outline && !w.listed; }) ? ' (a new one as SPC\u2019s outline until its counties are listed)' : '') : S.err.watch ? 'Watches did not load' : 'Watches loading'); if (on.md) b.push(S.d.md ? S.d.md.length + ' SPC discussions' : S.err.md ? 'Discussions did not load' : 'Discussions loading');
     if (on.lsr) b.push(S.d.lsr ? S.d.lsr.length + ' thunderstorm and flood report' + (S.d.lsr.length === 1 ? '' : 's') + ', last 2 hours' : S.err.lsr ? 'Reports did not load' : 'Reports loading'); return b.join(' · ');
   }
   function init() { document.addEventListener('click', click); document.addEventListener('keydown', keys); document.addEventListener('visibilitychange', wake); }
@@ -26333,7 +26588,7 @@ var STORMV = (function () {
    map zooming and the radar lies on it exactly. Alaska, Hawaii and the islands have their own flat maps (no flight in).
    - Shapes: /geo/zones/us.json (every zone, coarse, about 170 KB on the wire) for the country; /geo/zones/<state>.json
      (built by tools/zones.py from the NWS zone file of 16 April 2026) for a state, fetched when it is opened.
-   - Alerts: the whole feed from api.weather.gov (about 200 KB on the wire), every two minutes while the page is up, placed
+   - Alerts: the whole feed from api.weather.gov, shared by every screen (ALDESK) and looked at every 15 seconds while the page is up, placed
      as the Weather Service issues them: by zone code; by county code (watches), drawn as the county; and a storm-based
      warning by its own polygon, never by the counties its codes list. "None in force" is said only when the feed answered.
    - Times are given in the zone's own time zone. */
@@ -26435,11 +26690,11 @@ var ZONEMAP = (function () {
   }
   function alerts(force) {
     var a = S.al;
-    if (!force && a.at && Date.now() - a.at < 2 * MIN) return Promise.resolve(a);
+    if (!force && a.at && Date.now() - a.at < 13000) return Promise.resolve(a);
     if (a.p) return a.p;
-    a.p = nws(API + '/alerts/active?status=actual').then(function (j) {
-      if (!j || !Array.isArray(j.features)) throw new Error('the alerts feed sent no list');
-      a.list = j.features.map(norm).filter(Boolean); a.at = Date.now(); a.err = ''; a.p = null; S.P = null; return a;
+    a.p = ALDESK.all(force ? 5000 : undefined).then(function (fs) {   // v3.172.0: the one list every screen shares
+      a.at = Date.now(); a.err = ''; a.p = null; if (a.list && a.rev === ALDESK.rev()) return a;
+      a.list = fs.map(norm).filter(Boolean); a.rev = ALDESK.rev(); S.P = null; return a;
     }, function (e) { a.err = String(e && e.message || e); a.at = Date.now(); a.p = null; return a; });
     return a.p;
   }
@@ -27255,12 +27510,12 @@ var ZONEMAP = (function () {
     return false;
   }
   function bootHash() { return /^#(zone=[A-Za-z]{2}Z\d{3}|state=[A-Za-z]{2}(&zone=[A-Za-z]{2}Z\d{3})?)$/.test(location.hash); }
-  function tick() {   // every half minute while the page is up: the alerts when two minutes old, the radar when a newer picture may be out
+  function tick() {   // every 15 seconds while the page is up: the alerts (drawn again when they changed), the radar when a newer picture may be out
     if (!S.on || document.hidden) return;
-    if (!S.al.at || Date.now() - S.al.at >= 2 * MIN) alerts(false).then(function () { if (S.on) { S.P = null; fills(); rail(); crumbs(); status(); } });
+    var was = S.al.rev; alerts(false).then(function () { if (S.on && S.al.rev !== was) { S.P = null; fills(); rail(); crumbs(); status(); } });
     if (S.radar[S.view] && radarFits() && S.vb && (!(S.rt > 0) || Date.now() - S.rt > 4 * MIN)) radar().then(function () { if (S.on) status(); }); else status();
   }
-  function startTick() { if (!S.timer) S.timer = setInterval(tick, 30000); }
+  function startTick() { if (!S.timer) S.timer = setInterval(tick, 15000); }
   function stopTick() { if (S.timer) { clearInterval(S.timer); S.timer = null; } }
 
   /* ---------- taps ---------- */
@@ -27940,13 +28195,13 @@ var IEMX = (function () {
   function mpdLoad() {
     var box = $('wpcMpd'); if (!box) return;
     var my = ++MPD.seq;
-    if (MPD.list && Date.now() - MPD.at < 5 * 60000) { mpdRender(); return; }
-    busy(box, 'Loading WPC’s heavy-rain discussions…');
-    getJ(API + '/nws/wpc_mpd.geojson').then(function (j) {
-      if (my !== MPD.seq) return;
-      MPD.list = ((j && j.features) || []).map(function (f) { var q = f.properties || {}; return { id: q.product_id, num: q.num, issue: utc(q.issue), expire: utc(q.expire), concern: q.concerning || '', g: f.geometry }; })
+    if (MPD.list && Date.now() - MPD.at < 13000) { mpdRender(); return; }
+    if (!MPD.list) busy(box, 'Loading WPC’s heavy-rain discussions…');
+    ALDESK.desk('mpd').then(function (fs) {   // v3.172.0: looked at every 15 seconds while it is up
+      if (my !== MPD.seq) return; var was = MPD.list && MPD.list.map(function (x) { return x.id; }).join();
+      MPD.list = fs.map(function (f) { var q = f.properties || {}; return { id: q.product_id, num: q.num, issue: utc(q.issue), expire: utc(q.expire), concern: q.concerning || '', g: f.geometry }; })
         .filter(function (x) { return x.id && x.expire > Date.now(); }).sort(function (a, b) { return b.issue - a.issue; });
-      MPD.at = Date.now(); mpdRender();
+      MPD.at = Date.now(); if (was != null && was === MPD.list.map(function (x) { return x.id; }).join()) return; mpdRender();
       MPD.list.forEach(function (x) { mpdText(x.id).then(function () { if (my === MPD.seq) mpdRender(); }, function () {}); });
     }).catch(function (e) { if (my === MPD.seq) fail(box, 'The heavy-rain discussions', e, 'mpd'); });
   }
@@ -28307,6 +28562,7 @@ var IEMX = (function () {
     var fb = $('ffgBox'); if (fb) fb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-iemx-retry="ffg"]')) { FFG.key = ''; ffgLoad(); } });
     var tb = $('tafBox'); if (tb) tb.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
       if (b.hasAttribute('data-taf-st')) { TAF.st = b.getAttribute('data-taf-st'); tafLoad(); } else if (b.getAttribute('data-iemx-retry') === 'taf') { TAF.near = null; TAF.ov = null; tafLoad(); } });
+    setInterval(function () { var b = $('wpcMpd'), p = $('wpc-mpd'); if (!document.hidden && b && b.offsetParent && p && !p.classList.contains('hidden') && MPD.list) mpdLoad(); }, 15000);
     var wm = $('wpcMpd'); if (wm) wm.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-iemx-retry="mpd"]') : null; if (b) { MPD.at = 0; mpdLoad(); } });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
@@ -28336,9 +28592,9 @@ var WARNG = (function () {
   var EVS = [['Tornado Warning', '#FF2B2B', 0, 'Tornado'], ['Extreme Wind Warning', '#FF8C00', 1, 'Extreme wind'], ['Severe Thunderstorm Warning', '#FFA500', 2, 'Severe thunderstorm'],
              ['Snow Squall Warning', '#C71585', 3, 'Snow squall'], ['Flash Flood Warning', '#B01E1E', 4, 'Flash flood']];
   var EV = {}; EVS.forEach(function (e) { EV[e[0]] = e; });
-  var CW = 1280, CH = 960, MT = 112, MB = 800, MH = MB - MT, TTL = 2 * 60000, REDRAW = 4 * 60000, FIRST = 12, R_KM = 230;
+  var CW = 1280, CH = 960, MT = 112, MB = 800, MH = MB - MT, TTL = 14000, REDRAW = 4 * 60000, FIRST = 12, R_KM = 230;
   var FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-  var S = { at: 0, list: null, err: '', pend: null, filt: lsGet('wg_filt', 'all'), all: false, prod: {}, node: null, figs: {}, io: null, busy: {}, spot: {} };
+  var S = { at: 0, list: null, err: '', pend: null, raw: null, rawAt: 0, mem: {}, sig: '', rev: 0, filt: lsGet('wg_filt', 'all'), all: false, prod: {}, node: null, figs: {}, io: null, busy: {}, spot: {} };
   var TZ = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8, HST: -10, HDT: -9, AST: -4, ADT: -3, CHST: 10, SST: -11 };
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -28361,13 +28617,18 @@ var WARNG = (function () {
   function mph(s) { return String(s).replace(/\s*MPH/i, ' mph'); }
 
   /* ---- the feed ---- */
+  /* v3.172.0: the feed at most every half minute, with any warning only the wire has yet (ALDESK) every quarter. rev counts the changes. */
   function load(force) {
     if (S.pend) return S.pend;
     if (!force && S.list && Date.now() - S.at < TTL) return Promise.resolve(S.list);
     var url = API + '/alerts/active?status=actual&event=' + EVS.map(function (e) { return encodeURIComponent(e[0]); }).join(',');
-    S.pend = netFetch(url, { headers: { Accept: 'application/geo+json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+    var feed = S.raw && Date.now() - S.rawAt < 28000 ? Promise.resolve() : netFetch(url, { headers: { Accept: 'application/geo+json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
       if (!j || !Array.isArray(j.features)) throw new Error('the alert feed sent no list');
-      S.list = parse(j.features); S.at = Date.now(); S.err = '';
+      S.raw = j.features; S.rawAt = Date.now();
+    });
+    S.pend = Promise.all([feed, Promise.race([ALDESK.wire(), new Promise(function (r) { setTimeout(r, 2500); })])]).then(function () {
+      S.list = parse(ALDESK.join(S.raw, S.mem, function (r) { return !!EV[ALDESK.EV[r.ph][0]]; })); S.at = Date.now(); S.err = '';
+      var sig = S.list.map(function (w) { return w.key + w.sent; }).join(); if (sig !== S.sig) { S.sig = sig; S.rev++; }
     }).catch(function (e) { S.err = (e && e.message) || 'error'; }).then(function () { S.pend = null; return S.list; });
     return S.pend;
   }

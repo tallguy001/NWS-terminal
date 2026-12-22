@@ -785,8 +785,9 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
         headline: 'Tornado Warning', description: 'At 405 PM EST, a severe thunderstorm capable of producing a tornado was located near Blakely, moving northeast at 20 mph.\n\nHAZARD...Tornado.\n\nLocations impacted include...\nColquitt, St. Marys and Damascus.', instruction: 'TAKE COVER NOW!', references: [],
         parameters: { VTEC: ['/O.CON.KTAE.TO.W.0057.000000T0000Z-261204T2145Z/'], tornadoDetection: ['RADAR INDICATED'], maxHailSize: ['0.00'], eventMotionDescription: [t0.slice(0, 19) + '-00:00...storm...230DEG...16KT...31.17,-84.95'] } } }] }; };
   const svRoute = async (r) => { if (/[?&]point=/.test(r.request().url())) return r.continue(); return r.fulfill({ status: 200, contentType: 'application/geo+json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(svFeed()) }); };
+  const svWire = r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"type":"FeatureCollection","features":[]}' }), WIRE = /mesonet\.agron\.iastate\.edu\/geojson\/sbw\.geojson/;   // v3.172.0: nothing on the weather wire: a real warning of the last ten minutes would join the list
   try {
-    await page.route(/api\.weather\.gov\/alerts\/active/, svRoute);
+    await page.route(/api\.weather\.gov\/alerts\/active/, svRoute); await page.route(WIRE, svWire);
     await page.goto(base + '/#severe', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
     const one = await page.waitForFunction(() => typeof SEVL !== 'undefined' && SEVL.on() && SEVL._S.list && SEVL._S.list.length === 1 && SEVL._S.list[0].key === 'ktae-tow-0057', null, { timeout: 60000 }).then(() => true, () => false);
     if (!one) fail('Severe live takes the test warning', 'the list never showed it');
@@ -864,7 +865,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       }
     }
   } catch (e) { fail('Storm view', String(e.message || e).slice(0, 160)); }
-  await page.unroute(/api\.weather\.gov\/alerts\/active/, svRoute).catch(() => {});
+  await page.unroute(/api\.weather\.gov\/alerts\/active/, svRoute).catch(() => {}); await page.unroute(WIRE, svWire).catch(() => {});
   /* v3.159.0: the Radar screen takes each new scan as it is published, on every product, not only on Radar Pro */
   try {
     await open('radar');

@@ -15,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.171.1';
+const VERSION = '3.172.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -78,7 +78,8 @@ const CSP = [
 function cacheFor(pathname) {
   if (pathname.startsWith('/snapshots/')) return 60;   // a road camera's newest picture
   if (/\.(png|gif|jpg|jpeg|webp)$/i.test(pathname)) return 600;
-  if (pathname.includes('/md/') || pathname.includes('/watch/')) return 120;
+  if (pathname.includes('/md/') || pathname.includes('/watch/')) return 30;   // v3.172.0: 120 before
+  if (pathname.includes('/WWA/watch_warn_adv/') || pathname.includes('/spc_mesoscale_discussion/')) return 20;   // v3.172.0: its lists go empty for a minute while NOAA replaces them; five minutes of that was "none in force"
   if (pathname.startsWith('/search')) return 86400;
   if (pathname.startsWith('/trade-api/')) return 30;      // market prices
   if (pathname === '/api/airport-status-information') return 60;   // FAA delays change by the minute
@@ -1589,7 +1590,34 @@ function securityHeaders(res, url) {
      subs   every device: endpoint, its two keys, places, which alerts, time zone
      sent   what each device has been sent (alert ids, SPC level per day, last rain notice per place), written only on a send
      beat   when the timer last ran, written at most every 30 minutes
-   Pages Functions have no timer of their own, hence the cron Worker. */
+   Pages Functions have no timer of their own, hence the cron Worker.
+   v3.172.0: one run now lasts 80 seconds. After its checks it looks again every 20: at the storm-based warnings on the weather
+   wire (IEM's list, one request for every place), and a minute in at the NWS feed once more. A tornado warning over a place is
+   sent within 40 seconds of the wire having it, where it could wait the two minutes for the next run and the feed's own minute
+   before that. A warning is known by its office, kind and number, so the feed's copy of one already sent is not sent again. */
+const PUSH_LOOKS = [20, 40, 60, 80], PUSH_FEED_AT = 60, PUSH_FEED_MAX = 14;   // seconds into the run; the feed's second reading asks once per place, and a run may make only so many requests
+const WIRE_EV = { TO: 'Tornado Warning', EW: 'Extreme Wind Warning', SV: 'Severe Thunderstorm Warning', FF: 'Flash Flood Warning', SQ: 'Snow Squall Warning', DS: 'Dust Storm Warning', MA: 'Special Marine Warning' };
+function vtecKey(p) { const m = /\.([A-Z]{4})\.(TO|SV|FF|SQ|EW|DS|MA)\.W\.(\d{4})\./.exec(String((p && p.parameters && p.parameters.VTEC && p.parameters.VTEC[0]) || '')); return m ? m[1] + '.' + m[2] + '.' + m[3] : ''; }
+function inShape(lo, la, g) {
+  const polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  return polys.some((rs) => { let c = false; for (const r of rs) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > la) !== (r[j][1] > la) && lo < (r[j][0] - r[i][0]) * (la - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; });
+}
+/* The warnings the wire has issued in the last ten minutes, each in the shape the rest of this section reads */
+async function wireNew(now) {
+  const r = await fetch('https://mesonet.agron.iastate.edu/geojson/sbw.geojson', { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return ((await r.json()).features || []).map((f) => {
+    const q = f.properties || {}, m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)-([A-Z]{4})-/.exec(q.product_id || ''); if (!m || !WIRE_EV[q.phenomena] || q.significance !== 'W' || q.status !== 'NEW') return null;
+    const sent = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), end = Date.parse(q.expire_utc || q.expire || ''); if (now - sent > 600e3 || !(end > now)) return null;
+    return { v: m[6] + '.' + q.phenomena + '.' + ('000' + q.eventid).slice(-4), pid: q.product_id, event: WIRE_EV[q.phenomena], end, g: f.geometry };
+  }).filter(Boolean);
+}
+async function wireAlert(w) {   // with the office's own text, for the message's words and how strong it is
+  let t = ''; try { const r = await fetch('https://mesonet.agron.iastate.edu/api/1/nwstext/' + encodeURIComponent(w.pid), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(5000) }); if (r.ok) t = (await r.text()).replace(/\r/g, ''); } catch (e) { /* sent without it */ }
+  const line = (re) => { const m = re.exec(t); return m ? [m[1].trim()] : undefined; };
+  return { test: !!t && t.indexOf('/O.NEW.' + w.v.replace(/^(\w+)\.(\w+)\.(\d+)$/, '$1.$2.W.$3') + '.') < 0, properties: { event: w.event, ends: new Date(w.end).toISOString(), description: t, areaDesc: '', parameters: { tornadoDetection: line(/\nTORNADO\.\.\.([^\n]+)/), tornadoDamageThreat: line(/\nTORNADO DAMAGE THREAT\.\.\.([^\n]+)/),
+    thunderstormDamageThreat: line(/\nTHUNDERSTORM DAMAGE THREAT\.\.\.([^\n]+)/), flashFloodDamageThreat: line(/\nFLASH FLOOD DAMAGE THREAT\.\.\.([^\n]+)/) } } };
+}
 const PUSH_HOSTS = /^(([a-z0-9-]+\.)*(googleapis\.com|google\.com)|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
 const PUSH_MAX_SUBS = 40, PUSH_MAX_PLACES = 16, PUSH_RAIN_COOL = 3 * 3600e3;
 const TE = new TextEncoder();
@@ -1657,7 +1685,7 @@ const placeUrl = (origin, p, s) => origin + '/#loc=' + encodeURIComponent(p.n) +
 /* ---- NWS alerts ---- */
 function alertGroup(ev) { return /(Warning|Emergency)$/i.test(ev) ? 'warn' : /(Watch|Advisory)$/i.test(ev) ? 'watch' : null; }
 function alertTag(p) {   // what an update must add to be sent again: tornado seen, a higher damage threat
-  const q = (k) => String((p && p[k] && p[k][0]) || '').toUpperCase();
+  const x = (p && p.parameters) || {}, q = (k) => String((x[k] && x[k][0]) || '').toUpperCase();   // v3.172.0: they are in the alert's parameters; looked for beside them until now, so no raised warning was ever sent again
   return [q('tornadoDetection'), q('tornadoDamageThreat'), q('thunderstormDamageThreat'), q('flashFloodDamageThreat')].join('|');
 }
 const TAG_RANK = { '': 0, POSSIBLE: 1, 'RADAR INDICATED': 1, OBSERVED: 2, BASE: 1, CONSIDERABLE: 2, DESTRUCTIVE: 2, CATASTROPHIC: 3 };
@@ -1720,8 +1748,9 @@ const pxRate = (r) => (r >= 0.3 ? 'heavy' : r >= 0.1 ? 'moderate' : 'light');
 
 async function pushTick(env, origin, force) {
   if (!env.PUSH) return { ok: false, error: 'No PUSH storage bound.' };
-  if (!force && !(await cacheLock('tick', 80))) return { ok: true, skipped: 'ran less than 80 seconds ago' };
-  const now = Date.now(), out = { ok: true, at: new Date(now).toISOString(), subs: 0, places: 0, sent: 0, gone: 0, checks: [] };
+  if (!force && !(await cacheLock('tick', 100))) return { ok: true, skipped: 'ran less than 100 seconds ago' };
+  const t0 = Date.now(); let now = t0;
+  const out = { ok: true, at: new Date(now).toISOString(), subs: 0, places: 0, sent: 0, gone: 0, checks: [] };
   const beat = await env.PUSH.get('beat', 'json');
   if (!beat || now - Date.parse(beat.at) > 30 * 60e3) await env.PUSH.put('beat', JSON.stringify({ at: out.at }));
   const subs = (await env.PUSH.get('subs', 'json')) || {}, ids = Object.keys(subs); out.subs = ids.length;
@@ -1734,35 +1763,52 @@ async function pushTick(env, origin, force) {
   const queue = [];   // [id, message]
   const st = (id) => sent[id] || (sent[id] = { a: {}, s: {}, r: {} });
 
-  // 1. NWS alerts, every run
+  // 1. NWS alerts, every run (and again a minute in)
   const wantA = ids.some((id) => subs[id].on && (subs[id].on.warn || subs[id].on.watch));
-  if (wantA) {
+  const feedPass = async () => {
     await Promise.all(Object.keys(P).map(async (k) => {
       try {
         const r = await fetch('https://api.weather.gov/alerts/active?point=' + P[k].la.toFixed(4) + ',' + P[k].lo.toFixed(4), { headers: { 'User-Agent': UA, Accept: 'application/geo+json' }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        P[k].alerts = ((await r.json()).features || []).filter((f) => f && f.properties && f.properties.status === 'Actual');
-      } catch (e) { P[k].alertErr = String(e.message || e).slice(0, 60); }
+        P[k].alertErr = ''; P[k].alerts = ((await r.json()).features || []).filter((f) => f && f.properties && f.properties.status === 'Actual');
+      } catch (e) { P[k].alerts = null; P[k].alertErr = String(e.message || e).slice(0, 60); }
     }));
-    out.checks.push('alerts');
     for (const id of ids) {
       const s = subs[id], on = s.on || {}, me = st(id);
       for (const p of s.places || []) {
         const list = P[placeKey(p)].alerts; if (!list) continue;
         for (const a of list) {
-          const pr = a.properties, aid = pr.id || a.id, g = alertGroup(pr.event || ''); if (!aid || !g || !on[g] || me.a[aid + '@' + placeKey(p)]) continue;
-          const end = Date.parse(pr.ends || pr.expires || ''), tag = alertTag(pr), key = aid + '@' + placeKey(p);
+          const pr = a.properties, aid = pr.id || a.id, g = alertGroup(pr.event || ''); if (!aid || !g || !on[g]) continue;
+          const end = Date.parse(pr.ends || pr.expires || ''), tag = alertTag(pr), key = aid + '@' + placeKey(p), v = vtecKey(pr), vk = v && 'v:' + v + '@' + placeKey(p), byWire = vk && me.a[vk];
+          if (vk && (!byWire || escalated(byWire.g, tag))) { me.a[vk] = { x: isFinite(end) ? end : now + 6 * 3600e3, g: tag }; dirtySent = true; }
+          if (me.a[key]) continue;
           me.a[key] = { x: isFinite(end) ? end : now + 6 * 3600e3, g: tag }; dirtySent = true;
           const hl = String((pr.parameters && pr.parameters.NWSheadline && pr.parameters.NWSheadline[0]) || '');
           if (pr.messageType === 'Cancel' || (isFinite(end) && end < now) || /CANCELL?ED|HAS EXPIRED|WILL EXPIRE/i.test(hl)) continue;
           const refs = (pr.references || []).map((x) => (x.identifier || x['@id'] || '') + '@' + placeKey(p)), prior = refs.map((x) => me.a[x]).filter(Boolean);
-          if (prior.length && !prior.some((x) => escalated(x.g, tag))) continue;   // an update with nothing new
+          if (byWire ? !escalated(byWire.g, tag) : prior.length && !prior.some((x) => escalated(x.g, tag))) continue;   // an update with nothing new (v3.172.0: against the strongest already sent; every update of a raised warning was sent again)
           queue.push([id, { title: pr.event + ' · ' + p.n, body: alertText(a, s.tz, now), tag: 'a:' + pr.event + ':' + placeKey(p), renotify: true, urgent: g === 'warn', sticky: /Tornado|Extreme Wind|Flash Flood Emergency/.test(pr.event) && g === 'warn',
                                url: placeUrl(origin, p, 'alerts'), ttl: Math.max(600, Math.min(86400, Math.round(((isFinite(end) ? end : now + 3600e3) - now) / 1000))) }]);
         }
       }
     }
-  }
+  };
+  if (wantA) { await feedPass(); out.checks.push('alerts'); }
+  // the warnings only the wire has yet: one request, tried against every place
+  const wirePass = async () => {
+    const W = await wireNew(now), A = {};
+    for (const id of ids) {
+      const s = subs[id], me = st(id); if (!s || !s.on || !s.on.warn) continue;
+      for (const p of s.places || []) for (const w of W) {
+        const vk = 'v:' + w.v + '@' + placeKey(p); if (me.a[vk] || !inShape(+p.lo, +p.la, w.g)) continue;
+        const a = A[w.pid] || (A[w.pid] = await wireAlert(w)); if (a.test) continue;   // a test on the wire is not a warning
+        me.a[vk] = { x: w.end, g: alertTag(a.properties) }; dirtySent = true; out.wire = (out.wire || 0) + 1;
+        queue.push([id, { title: w.event + ' \u00b7 ' + p.n, body: alertText(a, s.tz, now), tag: 'a:' + w.event + ':' + placeKey(p), renotify: true, urgent: true, sticky: /Tornado|Extreme Wind/.test(w.event),
+                          url: placeUrl(origin, p, 'alerts'), ttl: Math.max(600, Math.min(86400, Math.round((w.end - now) / 1000))) }]);
+      }
+    }
+  };
+  if (wantA) { try { await wirePass(); } catch (e) { out.wireErr = String(e.message || e).slice(0, 60); } }
 
   // 2. SPC Slight or higher at home, Day 1 and 2, every 15 minutes
   const homes = ids.filter((id) => subs[id].on && subs[id].on.spc).map((id) => [id, (subs[id].places || []).find((p) => p.home)]).filter((x) => x[1]);
@@ -1818,8 +1864,9 @@ async function pushTick(env, origin, force) {
   }
 
   // send, a few per device per run; endpoints the push service has dropped are forgotten
+  const flush = async () => {
   const per = {};
-  for (const [id, msg] of queue) {
+  for (const [id, msg] of queue.splice(0)) {
     if ((per[id] = (per[id] || 0) + 1) > 6 || !subs[id]) continue;
     try {
       msg.ts = now; const code = await pushSend(v, subs[id], msg, origin);
@@ -1827,6 +1874,8 @@ async function pushTick(env, origin, force) {
       else if (code >= 200 && code < 300) out.sent++;
     } catch (e) { /* the next run tries again only for new items; a missed send is not retried */ }
   }
+  };
+  await flush();
   // forget expired alert ids and old SPC days
   for (const id of Object.keys(sent)) {
     if (!subs[id]) { delete sent[id]; dirtySent = true; continue; }
@@ -1834,8 +1883,21 @@ async function pushTick(env, origin, force) {
     for (const k of Object.keys(me.a || {})) if (me.a[k].x < now - 3600e3) { delete me.a[k]; dirtySent = true; }
     for (const k of Object.keys(me.s || {})) if (Date.parse(k.slice(0, 10)) < now - 3 * 864e5) { delete me.s[k]; dirtySent = true; }
   }
-  if (dirtySubs) await env.PUSH.put('subs', JSON.stringify(subs));
-  if (dirtySent) await env.PUSH.put('sent', JSON.stringify(sent));
+  const save = async () => {
+    if (dirtySubs) await env.PUSH.put('subs', JSON.stringify(subs));
+    if (dirtySent) await env.PUSH.put('sent', JSON.stringify(sent));
+    dirtySubs = dirtySent = false;
+  };
+  await save();
+  // the rest of the two minutes: each look keeps what it sent before the next begins, so a run cut short loses nothing
+  if (wantA && !force) for (const s of PUSH_LOOKS) {
+    const wait = t0 + s * 1000 - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    now = Date.now();
+    try { if (s === PUSH_FEED_AT && out.places <= PUSH_FEED_MAX) await feedPass(); await wirePass(); } catch (e) { out.wireErr = String(e.message || e).slice(0, 60); }
+    if (queue.length) await flush();
+    if (dirtySubs || dirtySent) await save();
+    out.looks = (out.looks || 0) + 1;
+  }
   return out;
 }
 

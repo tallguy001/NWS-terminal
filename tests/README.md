@@ -3,7 +3,7 @@
 Checks to run on a build before it is pushed to `main`, where it goes live. They are not part of the app: nothing here is loaded by the site.
 
 ```
-tests/run.sh                 quick, about 4 minutes
+tests/run.sh                 quick, about 15 minutes
 tests/run.sh full            thorough, about 10 minutes
 tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default: origin/main, quick, 1100 px)
 tests/run.sh live [url]      after a push: the live site reports this version and works
@@ -21,6 +21,12 @@ Every camera names a known channel, has its own key and stream id, and sits in t
 
 **Radar Pro's reader** (no network, a second or two).
 The Level II reader in `app.js` (L2) is run in Node on the front of a real volume scan (`l2-KMKX20261215_200234-front.ar2v`, KMKX at 20:02 UTC on 15 December 2026: the radar's settings and the whole 0.5 degree beam), with the bytes served the way S3 serves ranges. It must find the volume's nine beam angles and scan pattern, every radial of the lowest beam for reflectivity, velocity, CC and ZDR, values that agree with MetPy's at 40 points (`l2-KMKX20261215_200234-expected.json`), and read only the front of the file when one beam is asked for. A dish still settling into the first cut (the fixture's first radials made to report 0.69 and 0.70 degrees, as KMLB's did on 15 December 2026) must not end the lowest beam after one radial: until v3.159.0 it did, and Radar Pro drew nothing from that radar. For Storm view (v3.160.0) the fixture is cut into the pieces NOAA's live feed holds, and one piece read by itself must name its cut and give the same values as the whole file.
+
+**How fast an alert gets there** (v3.172.0; about four minutes, real screens, made-up alerts).
+Seven screens are opened at once: a place's own page, Severe live, the US map, Storms, the radar, a state's map and Terminal TV. A mesoscale discussion, a tornado watch and a tornado warning over Oconomowoc are then "issued", one after another, by answering the alert lists' requests here, and each screen is timed from the moment the weather wire has the thing to the moment a person can see it: 24 seconds at most (a watch's counties come with the NWS feed: 38 from then). NOAA's map service is made to answer "none" throughout, as it does for some seconds every few minutes. The NWS feed gets the warning 40 seconds after the wire: the warning must have its full text before that, must not blink when the feed's copy replaces the wire's, and must be on TV once, not twice. Then the feed takes it down while the wire still lists it: it must go, and stay gone.
+
+**Phone notifications** (v3.172.0; no network, a second).
+One run of the notification timer, with the Worker's own code and made-up storage, feeds and clock. A warning that reaches the wire during the run is sent at the next look and once only; one that gets worse is sent once more (until v3.172.0 it never was: the tags were looked for in the wrong place); a place outside the polygon gets nothing; a quiet run writes nothing to storage.
 
 **Every map frame** (the app's own drawing code, run in a real browser against live NOAA data).
 All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame, and radar and satellite at several zooms, for a set of places chosen because their maps are crowded in the awkward corners. On each frame:
@@ -72,6 +78,8 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_static.cjs` | The files agree with each other |
 | `check_frames.cjs` | Every map frame |
 | `check_app.cjs` | The app end to end |
+| `check_alerts.cjs` | How fast a new warning, watch and discussion reach every screen |
+| `check_push.cjs` | One run of the phone notifications' timer |
 | `compare.cjs` | What changed between two builds |
 | `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |
 | `server.py` | A local stand-in for the live site, which fetches each piece of NOAA data once and keeps it for the run |

@@ -21,8 +21,9 @@ async function setupTV() {
   window.netFetch=async url=>({ok:true,json:async()=>String(url).includes('metar')?USNOW._t.STN.filter(s=>/^K/.test(s[0])).map((s,i)=>({icaoId:s[0],lat:s[1],lon:s[2],name:({KORD:'Chicago',KMKE:'Milwaukee',KMSN:'Madison',KGRR:'Grand Rapids',KGRB:'Green Bay',KJFK:'New York',KLAX:'Los Angeles',KATL:'Atlanta',KDEN:'Denver',KMIA:'Miami',KSEA:'Seattle',KDFW:'Dallas'})[s[0]]||s[3]||'Airport '+i,temp:5+i%6,obsTime:base/1000,cover:'BKN'})):{features:[],properties:{}}});
   const scheduled = [], interval = window.setInterval;
   window.setInterval = function (fn, delay, ...args) {
-    if (typeof fn==='function') scheduled.push({fn,delay});
-    return interval.call(window,fn,delay,...args);
+    const id=interval.call(window,fn,delay,...args);
+    if (typeof fn==='function') scheduled.push({fn,delay,id});
+    return id;
   };
   await get('/tv.js');
   TVM._CFG.nowarm=true;
@@ -30,6 +31,7 @@ async function setupTV() {
   await document.fonts.ready;
   for(let i=0;i<100 && !TVM._S.tick.length;i++) await new Promise(r=>setTimeout(r,60));
   window.setInterval=interval;
+  scheduled.filter(x=>x.delay===15000).forEach(x=>clearInterval(x.id));   // v3.172.0: the looks at the alert lists; a check sets its own alerts and must keep them
   window.__tvIntervals=scheduled;
   window.__storm({start:10,len:16});await window.__models();
   TVM._S.paused=true;TVM._CFG.seg='models';TVM.go(0);
