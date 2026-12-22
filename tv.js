@@ -212,7 +212,7 @@ var TVM = (function () {
     })).then(function (v) { EX.spc = v; });
     var pts = typeof _nwsPoints !== 'undefined' && _nwsPoints ? _nwsPoints : null;
     var gu = pts && (pts.forecastGridData || (pts.gridId ? 'https://api.weather.gov/gridpoints/' + pts.gridId + '/' + pts.gridX + ',' + pts.gridY : ''));
-    var grid = gu ? getJSON(gu, { Accept: 'application/geo+json' }).then(function (j) { var g = j.properties || {}; EX.grid = { snow: g.snowfallAmount, ice: g.iceAccumulation, qpf: g.quantitativePrecipitation, wx: g.weather, ws: g.windSpeed, wd: g.windDirection, at: Date.now(), upd: Date.parse(g.updateTime) || 0 }; EVT.dirty = true; }, function () { EX.grid = EX.grid || null; }) : Promise.resolve();
+    var grid = gu ? getJSON(gu, { Accept: 'application/geo+json' }).then(function (j) { var g = j.properties || {}; EX.grid = { snow: g.snowfallAmount, ice: g.iceAccumulation, qpf: g.quantitativePrecipitation, wx: g.weather, ws: g.windSpeed, wd: g.windDirection, gust: g.windGust, at: Date.now(), upd: Date.parse(g.updateTime) || 0 }; EVT.dirty = true; }, function () { EX.grid = EX.grid || null; }) : Promise.resolve();
     var MS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/wpc_wssi/MapServer/';
     var wq = function (layer) { return getJSON(MS + layer + '/query?geometry=' + lo.toFixed(4) + ',' + la.toFixed(4) + '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=impact,valid_time&returnGeometry=false&f=json').then(function (j) {
       if (j.error) throw new Error('error');
@@ -3324,6 +3324,211 @@ var TVM = (function () {
     var items = S.alerts.map(function (a) { return '<span class="tv-ci"><b>' + esc(a.event) + '</b> ' + esc(until(a)) + '</span>'; }).join('');
     run(q('.tv-crawl-track', el), items, 90);
   }
+  /* ════ a warning, shown as the hazard it is for (v3.164.0) ════
+     Until now every warning but a storm's own came up over the radar: a coastal flood two days out, a hard freeze, a red flag day,
+     all beside an empty map. Each now has the chart that says what the warning is about, from the source that measures it. The
+     words of the warning stay in the rail. Where its numbers are not to be had, the radar comes up as before. */
+  var HZ = [[/^(Coastal Flood|Storm Surge|Lakeshore Flood|High Surf) /, 'water'], [/^Flood /, 'river'], [/^(High Wind|Hurricane|Typhoon|Tropical Storm|Hurricane Force Wind|Dust Storm) /, 'wind'],
+    [/^(Winter Storm|Blizzard|Ice Storm|Lake Effect Snow) /, 'snow'], [/^(Extreme Cold|Wind Chill|Freeze|Hard Freeze|Frost) /, 'cold'], [/^(Extreme Heat|Excessive Heat) /, 'heat'], [/^(Red Flag|Extreme Red Flag|Fire Weather) /, 'fire']];
+  function hazardOf(event) { var h = HZ.filter(function (x) { return x[0].test(event || ''); })[0]; return h ? h[1] : ''; }
+  function mph(ser, v) { var u = (ser && ser.uom) || ''; return v == null ? null : /km_h/.test(u) ? v * 0.621371 : /m_s/.test(u) ? v * 2.23694 : /kn/.test(u) ? v * 1.15078 : v; }
+  /* The hours a warning's chart covers: from now to six hours past its end, a day at least and five days at most. */
+  function hzHours(w) {
+    var now = Date.now(), end = isFinite(w.ends) && !w.open ? w.ends + 6 * HOUR : now + 48 * HOUR;
+    return deskHours(Math.round(Math.max(24, Math.min(120, (end - now) / HOUR))) + 1);
+  }
+  function hzPeak(rows, k, low) { var b = null; rows.forEach(function (r) { if (r[k] != null && (!b || (low ? r[k] < b[k] : r[k] > b[k]))) b = r; }); return b; }
+  function hzDuring(rows, w) { var a = started(w) ? 0 : w.onset - HOUR / 2, b = isFinite(w.ends) && !w.open ? w.ends : Infinity, x = rows.filter(function (r) { return r.at >= a && r.at <= b; }); return x.length ? x : rows; }
+  function rnd(v) { return Math.round(v); }
+  function hzStat(k, v, t) { return '<div><span>' + esc(k) + '</span><b>' + esc(v) + '</b><small>' + esc(t || '') + '</small></div>'; }
+  function hzCount(rows, test) { return rows.filter(test).length; }
+  function hzN(n) { return n ? n + (n === 1 ? ' hour' : ' hours') : 'None'; }
+  /* One chart for all of them: lines over time, the levels that matter, and the hours of the warning shaded.
+     c: { a, b, series: [{ pts: [[t, v]], c, w, dash, area }], levels: [{ v, t, c }], mark: [t, v, words], fmt, min, max, w } */
+  function hzChart(c, box) {
+    var W = 1160, H = Math.max(360, Math.min(1000, Math.round(W * box))), L = 92, R0 = 1130, T = 46, hrs = (c.b - c.a) / HOUR, every = hrs <= 30 ? 6 : hrs <= 60 ? 12 : 24, B = H - (every < 24 ? 88 : 58), all = [];
+    c.series.forEach(function (s) { s.pts.forEach(function (p) { if (p[1] != null) all.push(p[1]); }); });
+    if (all.length < 2) return '';
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), span = Math.max(hi - lo, c.least || 1);
+    c.levels.forEach(function (l) { if (l.must || (l.v > lo - span * 0.6 && l.v < hi + span * 0.6)) { lo = Math.min(lo, l.v - (l.must ? span * 0.08 : 0)); hi = Math.max(hi, l.v); } });
+    if (hi - lo < (c.least || 0)) hi = lo + c.least;
+    if (c.min != null) lo = Math.min(c.min, lo); if (c.max != null) hi = Math.min(Math.max(hi, c.top || hi), c.max);
+    var step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50].filter(function (x) { return (hi - lo) / x <= 6; })[0] || 100;
+    lo = Math.floor((lo - (c.mark && c.mark[3] ? span * 0.12 : 0)) / step + 1e-6) * step; hi = Math.ceil((hi + span * 0.08) / step) * step; if (c.max != null) hi = Math.min(hi, c.max); if (c.min != null) lo = Math.max(lo, c.min);
+    var X = function (t) { return Math.round((L + (t - c.a) / (c.b - c.a) * (R0 - L)) * 10) / 10; }, Y = function (v) { return Math.round((B - (v - lo) / (hi - lo) * (B - T)) * 10) / 10; };
+    var clampX = function (t) { return Math.max(L, Math.min(R0, X(t))); }, o = '<svg class="hz-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(c.label) + '">';
+    var text = function (x, y, t, col, al, cls) { o += '<text x="' + x + '" y="' + y + '" fill="' + col + '" text-anchor="' + (al || 'middle') + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + esc(t) + '</text>'; };
+    var sa = clampX(Math.max(Date.now(), started(c.w) ? 0 : c.w.onset)), sb = clampX(c.w.open || !isFinite(c.w.ends) ? c.b : c.w.ends), nx = c.now && Date.now() > c.a + (c.b - c.a) * 0.04 ? X(Date.now()) : -999;
+    if (sb - sa > 3) { o += '<rect x="' + sa + '" y="' + T + '" width="' + (sb - sa) + '" height="' + (B - T) + '" fill="#ED5158" opacity=".17"/>'; var from = Math.max(sa, nx + 45); if (sb - from > 230) text((from + sb) / 2, T - 14, 'Warning in effect', '#FFB3B7', 'middle', 'hz-win'); }
+    for (var v = lo; v <= hi + 1e-6; v += step) { o += '<path d="M' + L + ' ' + Y(v) + 'H' + R0 + '" stroke="#365172" stroke-width="2"/>'; text(L - 14, Y(v) + 9, (c.axis || c.fmt)(+v.toFixed(2)), '#c9d9ed', 'end'); }
+    var last = '';
+    for (var t = Math.ceil(c.a / HOUR) * HOUR; t <= c.b; t += HOUR) {
+      var h = hzHour(t); if (h % every) continue;
+      o += '<path d="M' + X(t) + ' ' + T + 'V' + B + '" stroke="#294665" stroke-width="2"/>';
+      if (X(t) < L + 24 || X(t) > R0 - 24) continue;
+      if (every < 24) text(X(t), B + 38, clock(t).replace(':00', ''), '#eff7ff');
+      var d = locDTF({ weekday: every < 24 || hrs > 110 ? 'short' : 'long' }).format(new Date(t)); if (d !== last || every === 24) text(X(t), B + (every < 24 ? 74 : 44), d, '#9ebcd8', every < 24 ? 'middle' : 'start'); last = d;
+    }
+    c.levels.forEach(function (l) { if (l.v < lo || l.v > hi) return;
+      o += '<path d="M' + L + ' ' + Y(l.v) + 'H' + R0 + '" stroke="' + l.c + '" stroke-width="4" stroke-dasharray="14 9"/>'; });
+    c.series.forEach(function (s) {
+      var seg = [], flush = function () { if (seg.length > 1) { if (s.area) o += '<polygon points="' + seg[0][0] + ',' + B + ' ' + seg.map(String).join(' ') + ' ' + seg[seg.length - 1][0] + ',' + B + '" fill="' + s.c + '" opacity=".2"/>'; o += '<polyline points="' + seg.map(String).join(' ') + '" fill="none" stroke="' + s.c + '" stroke-width="' + (s.w || 6) + '" stroke-linejoin="round" stroke-linecap="round"' + (s.dash ? ' stroke-dasharray="3 12"' : '') + '/>'; } seg = []; };
+      s.pts.forEach(function (p) { if (p[1] == null || p[0] < c.a || p[0] > c.b) { flush(); return; } seg.push([X(p[0]), Y(p[1])]); }); flush();
+    });
+    if (nx > 0) { o += '<path d="M' + nx + ' ' + T + 'V' + B + '" stroke="#e6f5ff" stroke-width="3"/>'; text(nx, T - 14, 'Now', '#e6f5ff', 'middle', 'hz-win'); }
+    /* A level's name goes at the end of its line that the curves leave clearer, and under the line when another level is just above. */
+    c.levels.filter(function (l) { return l.v >= lo && l.v <= hi; }).forEach(function (l, i, all) {
+      var under = all.some(function (m) { return m !== l && Y(m.v) < Y(l.v) && Y(l.v) - Y(m.v) < 40; }), y = Y(l.v) + (under ? 31 : -11), wd = l.t.length * 14.5;
+      var room = function (x0, x1) { var best = 1e9; c.series.forEach(function (s) { s.pts.forEach(function (p) { var x = X(p[0]); if (p[1] != null && x >= x0 && x <= x1) best = Math.min(best, Math.abs(Y(p[1]) - (y - 9))); }); }); return best; };
+      var left = room(L, L + wd + 20) > room(R0 - wd - 20, R0) + 12; text(left ? L + 10 : R0 - 8, y, l.t, l.c, left ? 'start' : 'end', 'hz-lv'); });
+    if (c.mark) { var mx = X(c.mark[0]), my = Y(c.mark[1]), al = mx > R0 - 150 ? 'end' : mx < L + 150 ? 'start' : 'middle', below = !!c.mark[3];
+      o += '<circle cx="' + mx + '" cy="' + my + '" r="11" fill="#fff" stroke="#05172b" stroke-width="5"/>'; text(mx + (al === 'end' ? 8 : al === 'start' ? -8 : 0), below ? Math.min(B - 10, my + 46) : Math.max(T + 26, my - 24), c.mark[2], '#fff', al, 'hz-mk'); }
+    return o + '</svg>';
+  }
+  function hzHour(t) { return +new Date(t).toLocaleString('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz() }); }
+  function hzKey(items) { return '<div class="wx-key hz-key">' + items.map(function (x) { return wxKey(x[0], x[1]); }).join('') + '</div>'; }
+
+  /* From the NWS forecast for the place. Each answers { stats, chart, key, note }, or null when its numbers are not there. */
+  var HZF = {
+    wind: function (w) {
+      var g = EX.grid, rows = hzHours(w), src = hours(rows.length); if (rows.length < 12) return null;
+      rows.forEach(function (r, i) { r.g = g && g.gust ? mph(g.gust, gridAt(g.gust, r.at + 1)) : null; r.s = mphOf(src[i]); });
+      var top = hzPeak(hzDuring(rows, w), 'g'), st = hzPeak(hzDuring(rows, w), 's'); if (!top || top.g < 25) return null;
+      return { stats: hzStat('Peak gust', rnd(top.g) + ' mph', cap(evWhen(top.at))) + hzStat('Steady wind', st ? rnd(st.s) + ' mph' : '–', st ? cap(evWhen(st.at)) : '') + hzStat('This hour', rows[0].g != null ? rnd(rows[0].g) + ' mph' : '–', 'Forecast gust'),
+        chart: { label: 'Forecast wind gusts in miles per hour', fmt: String, min: 0, least: 30, series: [{ pts: rows.map(function (r) { return [r.at, r.g]; }), c: '#ffd273', area: 1 }, { pts: rows.map(function (r) { return [r.at, r.s]; }), c: '#7fd0ff', w: 4 }],
+          levels: [{ v: 58, t: '58 mph: damaging', c: '#ff8f7a' }], mark: [top.at, top.g, rnd(top.g) + ' mph'] },
+        key: [['#ffd273', 'Gusts, mph'], ['#7fd0ff', 'Steady wind']], note: 'National Weather Service forecast for ' + city() + '. Ridges, bridges and shorelines can be windier.' };
+    },
+    snow: function (w) {
+      var g = EX.grid; if (!g) return null;
+      var ice = /^Ice Storm/.test(w.event), rows = hzHours(w), a = Math.floor(Date.now() / HOUR) * HOUR; if (rows.length < 12) return null;
+      var end = isFinite(w.ends) ? Math.max(w.ends, a + 6 * HOUR) : rows[rows.length - 1].at, amt = function (ser, x, y) { return total(ser, x, y) || 0; };
+      var snow = amt(g.snow, a, end), glaze = amt(g.ice, a, end); if (ice || (snow < 0.1 && glaze >= 0.01)) ice = glaze >= 0.01; if (ice ? glaze < 0.01 : snow < 0.1) return null;
+      var ser = ice ? g.ice : g.snow, sum = ice ? glaze : snow, say = function (v) { return ice ? v.toFixed(2) + ' in' : (v < 0.95 ? v.toFixed(1) : String(Math.round(v * 10) / 10)) + ' in'; }, best = null;
+      for (var t = a; t + 6 * HOUR <= Math.max(end, a + 6 * HOUR); t += HOUR) { var q = amt(ser, t, t + 6 * HOUR); if (!best || q > best.v + 0.02) best = { v: q, a: t }; }
+      var gust = null; if (g.gust) { rows.forEach(function (r) { r.g = mph(g.gust, gridAt(g.gust, r.at + 1)); }); gust = hzPeak(hzDuring(rows, w), 'g'); }
+      return { stats: hzStat(started(w) ? 'Still to come' : ice ? 'Ice' : 'Snow', say(sum), 'By ' + evWhen(end)) + hzStat('Heaviest 6 hours', say(best.v), cap(clockSpan(best.a, best.a + 6 * HOUR))) +
+          (gust && gust.g >= 20 ? hzStat('Peak gust', rnd(gust.g) + ' mph', cap(evWhen(gust.at))) : !ice && glaze >= 0.01 ? hzStat('Ice', glaze.toFixed(2) + ' in', 'On top of the snow') : hzStat('Coldest', wxDeg(hzPeak(hzDuring(rows, w), 'temp', true).temp), cap(evWhen(hzPeak(hzDuring(rows, w), 'temp', true).at)))),
+        chart: { label: (ice ? 'Ice' : 'Snow') + ' adding up, in inches', fmt: function (v) { return String(v); }, axis: function (v) { return v + '″'; }, min: 0, least: ice ? 0.1 : 1, series: [{ pts: rows.map(function (r) { return [r.at, amt(ser, a, r.at)]; }), c: ice ? '#ff9bd2' : '#9adcff', area: 1 }], levels: ice ? [{ v: 0.25, t: '¼ inch: branches and lines come down', c: '#ff8f7a' }] : [] },
+        key: [[ice ? '#ff9bd2' : '#9adcff', (ice ? 'Ice' : 'Snow') + ' adding up from now. The steeper the line, the harder it falls']], note: 'National Weather Service forecast for ' + city() + '. The warning covers a wider area, where amounts vary.' };
+    },
+    cold: function (w) {
+      var frz = /Freeze|Frost/.test(w.event), rows = hzHours(w), src = hours(rows.length); if (rows.length < 12) return null;
+      rows.forEach(function (r, i) { var c = windChillF(r.temp, mphOf(src[i])); r.c = c == null || r.temp == null ? r.temp : Math.min(r.temp, c); });
+      var d = hzDuring(rows, w), t = hzPeak(d, 'temp', true), c = hzPeak(d, 'c', true); if (!t) return null;
+      var under = frz ? 32 : 0, n = hzCount(d, function (r) { return (frz ? r.temp : r.c) <= under; });
+      return { stats: frz ? hzStat('Coldest', wxDeg(t.temp), cap(evWhen(t.at))) + hzStat('At or below 32°', hzN(n), 'While the warning is in effect') + hzStat('Below 28°', hzN(hzCount(d, function (r) { return r.temp < 28; })), 'A hard freeze')
+                          : hzStat('Lowest wind chill', wxDeg(c.c), cap(evWhen(c.at))) + hzStat('Coldest air', wxDeg(t.temp), cap(evWhen(t.at))) + (n ? hzStat('Wind chill below 0°', hzN(n), 'While the warning is in effect') : hzStat('This hour', wxDeg(rows[0].c), 'Wind chill')),
+        chart: { label: frz ? 'Forecast temperature' : 'Forecast wind chill and temperature', fmt: wxDeg, least: 12, series: (frz ? [] : [{ pts: rows.map(function (r) { return [r.at, r.c]; }), c: '#8fd8ff' }]).concat([{ pts: rows.map(function (r) { return [r.at, r.temp]; }), c: '#ffd273', w: frz ? 6 : 4 }]),
+          levels: frz ? [{ v: 32, t: '32°: freezing', c: '#a7daff', must: 1 }, { v: 28, t: '28°: hard freeze', c: '#ff8f7a' }] : [{ v: 32, t: '32°: freezing', c: '#a7daff' }, { v: -19, t: 'Frostbite in 30 minutes', c: '#ff8f7a' }], mark: frz ? [t.at, t.temp, wxDeg(t.temp), 1] : [c.at, c.c, wxDeg(c.c), 1] },
+        key: frz ? [['#ffd273', 'Temperature']] : [['#8fd8ff', 'Wind chill'], ['#ffd273', 'Temperature']], note: 'National Weather Service forecast for ' + city() + '. ' + (frz ? 'Low ground and open country run colder than the forecast point.' : 'Wind chill is what exposed skin feels.') };
+    },
+    heat: function (w) {
+      var rows = hzHours(w), src = hours(rows.length); if (rows.length < 12) return null;
+      rows.forEach(function (r, i) { var rh = (src[i].relativeHumidity || {}).value, h = heatIndexF(r.temp, rh); r.h = h == null ? r.temp : Math.max(h, r.temp); });
+      var d = hzDuring(rows, w), t = hzPeak(d, 'temp'), h = hzPeak(d, 'h'), lo = hzPeak(d, 'temp', true); if (!h) return null;
+      return { stats: hzStat('Feels like', wxDeg(h.h), cap(evWhen(h.at))) + hzStat('High', wxDeg(t.temp), cap(evWhen(t.at))) + hzStat('Coolest hour', wxDeg(lo.temp), lo.temp >= 75 ? 'Little relief at night' : cap(evWhen(lo.at))),
+        chart: { label: 'Forecast heat index and temperature', fmt: wxDeg, least: 15, series: [{ pts: rows.map(function (r) { return [r.at, r.h]; }), c: '#ff8f5a', area: 1 }, { pts: rows.map(function (r) { return [r.at, r.temp]; }), c: '#ffd273', w: 4 }],
+          levels: [{ v: 103, t: '103°: danger', c: '#ff8f7a' }, { v: 125, t: '125°: extreme danger', c: '#ff5f9e' }], mark: [h.at, h.h, wxDeg(h.h)] },
+        key: [['#ff8f5a', 'Feels like'], ['#ffd273', 'Temperature']], note: 'National Weather Service forecast for ' + city() + ', in the shade. Full sun can feel up to 15° hotter.' };
+    },
+    fire: function (w) {
+      var g = EX.grid, rows = hzHours(w), src = hours(rows.length); if (rows.length < 12) return null;
+      rows.forEach(function (r, i) { var rh = (src[i].relativeHumidity || {}).value; r.rh = Number.isFinite(rh) ? rh : null; r.g = g && g.gust ? mph(g.gust, gridAt(g.gust, r.at + 1)) : mphOf(src[i]); });
+      var d = hzDuring(rows, w), lo = hzPeak(d, 'rh', true), top = hzPeak(d, 'g'); if (!lo || !top) return null;
+      return { stats: hzStat('Driest air', rnd(lo.rh) + '%', cap(evWhen(lo.at))) + hzStat(g && g.gust ? 'Peak gust' : 'Peak wind', rnd(top.g) + ' mph', cap(evWhen(top.at))) + hzStat('Below 25% humidity', hzN(hzCount(d, function (r) { return r.rh != null && r.rh < 25; })), 'While the warning is in effect'),
+        chart: { label: 'Forecast humidity in percent and wind gusts in miles per hour', fmt: String, min: 0, max: 100, least: 40, series: [{ pts: rows.map(function (r) { return [r.at, r.rh]; }), c: '#7fd0ff' }, { pts: rows.map(function (r) { return [r.at, r.g]; }), c: '#ffb04f', area: 1 }], levels: [] },
+        key: [['#7fd0ff', 'Humidity, %'], ['#ffb04f', (g && g.gust ? 'Gusts' : 'Wind') + ', mph']], note: 'National Weather Service forecast for ' + city() + '. Dry air and wind together are what spread a fire.' };
+    },
+    rain: function (w) {
+      var g = EX.grid, rows = hzHours(w), a = Math.floor(Date.now() / HOUR) * HOUR; if (!g || rows.length < 12) return null;
+      var end = rows[rows.length - 1].at, amt = function (x, y) { return total(g.qpf, x, y) || 0; }, sum = amt(a, end); if (sum < 0.1) return null;
+      var best = null; for (var t = a; t + 6 * HOUR <= end; t += HOUR) { var q = amt(t, t + 6 * HOUR); if (!best || q > best.v + 0.01) best = { v: q, a: t }; }
+      return { stats: hzStat('Rain to come', sum.toFixed(2) + ' in', 'By ' + evWhen(end)) + hzStat('Wettest 6 hours', best.v.toFixed(2) + ' in', cap(clockSpan(best.a, best.a + 6 * HOUR))) + hzStat('Next 6 hours', amt(a, a + 6 * HOUR).toFixed(2) + ' in', 'Forecast rain'),
+        chart: { label: 'Rain adding up, in inches', fmt: String, axis: function (v) { return v + '″'; }, min: 0, least: 0.5, series: [{ pts: rows.map(function (r) { return [r.at, amt(a, r.at)]; }), c: '#58dfc4', area: 1 }], levels: [] },
+        key: [['#58dfc4', 'Rain adding up from now']], note: 'National Weather Service forecast for ' + city() + '. Rivers can keep rising after the rain ends.' };
+    }
+  };
+  /* The nearest NOAA tide gauge with a flood level set for it. Heights are above the average lowest tide of the day (MLLW), as tide tables
+     give them; on the Great Lakes, above the lake's own datum. The gauge's flood levels come on its private datum and are moved over. */
+  var TIDES = null, COOP = 'https://api.tidesandcurrents.noaa.gov';
+  function tideGauge(la, lo) {
+    TIDES = TIDES || getJSON(COOP + '/mdapi/prod/webapi/stations.json?type=waterlevels&expand=floodlevels').catch(function (e) { TIDES = null; throw e; });
+    return TIDES.then(function (j) {
+      var best = null; ((j && j.stations) || []).forEach(function (s) {
+        var f = s.floodlevels || {}, minor = f.nws_minor != null ? f.nws_minor : f.nos_minor, mi = haversine(la, lo, +s.lat, +(s.lng != null ? s.lng : s.lon)); if (!isFinite(+minor) || minor == null || !(mi < 45)) return;
+        if (!best || mi < best.mi) best = { id: String(s.id), name: s.name, mi: mi, lake: !!s.greatlakes, minor: +minor, mod: f.nws_moderate != null ? +f.nws_moderate : f.nos_moderate != null ? +f.nos_moderate : null, major: f.nws_major != null ? +f.nws_major : f.nos_major != null ? +f.nos_major : null }; });
+      return best;
+    });
+  }
+  function hzWater(w) {
+    var now = Date.now(), end = Math.max(now + 24 * HOUR, Math.min(now + 6 * 24 * HOUR, isFinite(w.ends) ? w.ends + 6 * HOUR : now + 48 * HOUR)), surf = /Surf/.test(w.event);
+    return tideGauge(+currentLat, +currentLon).then(function (g) {
+      if (!g) return null;
+      var ymdh = function (t) { return encodeURIComponent(new Date(t).toISOString().slice(0, 16).replace(/-/g, '').replace('T', ' ')); }, a = now - 24 * HOUR;
+      var base = COOP + '/api/prod/datagetter?station=' + g.id + '&units=english&time_zone=gmt&format=json&application=NWS_Terminal&datum=';
+      var hrs = Math.ceil((end - a) / HOUR), read = function (j, k) { return ((j && j[k]) || []).map(function (x) { return [Date.parse(x.t.replace(' ', 'T') + 'Z'), x.v === '' || x.v == null ? null : +x.v]; }).filter(function (p) { return isFinite(p[0]) && (p[1] == null || isFinite(p[1])); }); };
+      return Promise.all([getJSON(base + (g.lake ? 'IGLD' : 'MLLW') + '&product=water_level&begin_date=' + ymdh(a) + '&range=25'),
+        g.lake ? null : getJSON(base + 'MLLW&product=predictions&interval=6&begin_date=' + ymdh(a) + '&range=' + hrs),
+        getJSON(COOP + '/mdapi/prod/webapi/stations/' + g.id + '/datums.json')]).then(function (r) {
+        var obs = read(r[0], 'data').filter(function (p, i) { return i % 3 === 0 || p[1] == null; }), pred = read(r[1], 'predictions'), D = {}; ((r[2] && r[2].datums) || []).forEach(function (d) { D[d.name] = +d.value; });
+        var zero = g.lake ? (isFinite(D.IGLD85) ? D.IGLD85 : 0) : D.MLLW, minor = g.minor - zero, last = obs.filter(function (p) { return p[1] != null; }).pop();
+        if (!isFinite(minor) || !last || now - last[0] > 3 * HOUR) return null;
+        var from = started(w) ? now : w.onset, hi = null; pred.forEach(function (p) { if (p[1] != null && p[0] >= from && p[0] <= (isFinite(w.ends) ? w.ends : end) && (!hi || p[1] > hi[1])) hi = p; });
+        var ft = function (v) { return v.toFixed(1) + ' ft'; }, lv = [{ v: minor, t: 'Flooding begins, ' + ft(minor), c: '#ffb04f', must: 1 }];
+        if (g.mod != null) lv.push({ v: g.mod - zero, t: 'Moderate flooding', c: '#ff8f7a' }); if (g.major != null) lv.push({ v: g.major - zero, t: 'Major flooding', c: '#ff5f9e' });
+        var off = null, near = pred.reduce(function (x, p) { return !x || Math.abs(p[0] - last[0]) < Math.abs(x[0] - last[0]) ? p : x; }, null); if (near && near[1] != null && Math.abs(near[0] - last[0]) <= 20 * MIN) off = last[1] - near[1];
+        return { stats: hzStat('Water level now', ft(last[1]), last[1] >= minor ? 'Above flood level' : ft(minor - last[1]) + ' below flood level') +
+            (hi ? hzStat('Highest normal tide', ft(hi[1]), cap(evWhen(hi[0]))) : '') +
+            (off != null ? hzStat('Against normal', (Math.abs(off) < 0.05 ? 'Even' : (off > 0 ? '+' : '−') + ft(Math.abs(off))), Math.abs(off) < 0.05 ? 'With the tide table' : off > 0 ? 'Higher than the tide table' : 'Lower than the tide table') : hzStat('Flooding begins', ft(minor), 'At this gauge')),
+          chart: { a: a, b: end, now: 1, label: 'Water level at ' + g.name + ' in feet', fmt: ft, axis: String, least: 2, series: (pred.length ? [{ pts: pred.filter(function (p, i) { return i % 4 === 0; }), c: '#7fd0ff', w: 4 }] : []).concat([{ pts: obs, c: '#ffd273' }]), levels: lv },
+          key: [['#ffd273', 'Measured, feet']].concat(pred.length ? [['#7fd0ff', 'Normal tide']] : []),
+          note: 'NOAA gauge at ' + g.name + (g.mi >= 1 ? ', ' + rnd(g.mi) + ' miles away' : '') + '. ' + (g.lake ? 'Wind piles the lake up against one shore.' : surf ? 'Surf reaches farthest up the beach near high tide.' : 'The normal tide leaves out wind, waves and runoff, which is what the warning is for.') };
+      });
+    });
+  }
+  /* The gauge a river warning is about: in flood or forecast to be, on a river the warning names, the nearest of those. */
+  function riverPick(gauges, w, la, lo) {
+    var said = ((w.desc || '') + ' ' + (w.headline || '')).toLowerCase(), F = /^(action|minor|moderate|major)$/, wet = function (x) { return x && F.test(x.floodCategory); }, best = null;
+    (gauges || []).forEach(function (g) {
+      var s = g.status || {}; if (!wet(s.observed) && !wet(s.forecast)) return;
+      var m = /^(.*?\b(?:River|Creek|Bayou|Fork|Brook|Branch|Run|Slough|Lake))\b/i.exec(g.name || ''), mi = haversine(la, lo, +g.latitude, +g.longitude); if (!m || said.indexOf(m[1].toLowerCase()) < 0 || !(mi < 60)) return;
+      if (!best || mi < best.mi) best = { lid: g.lid, name: g.name.replace(/\s*\(.*?\)\s*$/, ''), mi: mi };
+    });
+    return best;
+  }
+  function hzRiver(w) {
+    var NW = 'https://api.water.noaa.gov/nwps/v1/gauges', la = +currentLat, lo = +currentLon, now = Date.now();
+    return getJSON(NW + '?bbox.xmin=' + (lo - 0.9).toFixed(2) + '&bbox.ymin=' + (la - 0.7).toFixed(2) + '&bbox.xmax=' + (lo + 0.9).toFixed(2) + '&bbox.ymax=' + (la + 0.7).toFixed(2) + '&srid=EPSG_4326').then(function (j) {
+      var g = riverPick(j && j.gauges, w, la, lo); if (!g) return null;
+      return Promise.all([getJSON(NW + '/' + g.lid), getJSON(NW + '/' + g.lid + '/stageflow')]).then(function (r) {
+        var cat = (r[0].flood && r[0].flood.categories) || {}, lev = function (k) { var v = cat[k] && +cat[k].stage; return isFinite(v) && v > -900 ? v : null; }, a = now - 48 * HOUR;
+        var read = function (o, x, y) { return ((o && /ft/.test(o.primaryUnits || '') && o.data) || []).map(function (p) { return [Date.parse(p.validTime), +p.primary]; }).filter(function (p) { return p[0] >= x && p[0] <= y && p[1] > -900; }); };
+        var obs = read(r[1].observed, a, now), fc = read(r[1].forecast, now - 6 * HOUR, now + 6 * 24 * HOUR), last = obs[obs.length - 1], minor = lev('minor'); if (!last || minor == null || now - last[0] > 12 * HOUR) return null;
+        if (obs.length > 200) obs = obs.filter(function (p, i) { return i % Math.ceil(obs.length / 200) === 0 || i === obs.length - 1; });
+        fc = fc.filter(function (p) { return p[0] > last[0]; }); if (fc.length) fc.unshift(last);
+        var crest = fc.reduce(function (x, p) { return !x || p[1] > x[1] ? p : x; }, null), day = obs.filter(function (p) { return p[0] >= last[0] - 25 * HOUR; })[0], dv = day && last[0] - day[0] > 12 * HOUR ? last[1] - day[1] : null, ft = function (v) { return v.toFixed(1) + ' ft'; };
+        var lv = [{ v: minor, t: 'Flood stage, ' + ft(minor), c: '#ffb04f', must: 1 }]; if (lev('moderate') != null) lv.push({ v: lev('moderate'), t: 'Moderate flooding', c: '#ff8f7a' }); if (lev('major') != null) lv.push({ v: lev('major'), t: 'Major flooding', c: '#ff5f9e' });
+        return { stats: hzStat('River now', ft(last[1]), last[1] >= minor ? ft(last[1] - minor) + ' above flood stage' : ft(minor - last[1]) + ' below flood stage') +
+            (crest ? hzStat('Forecast crest', ft(crest[1]), crest === fc[0] ? 'Now, then falling' : cap(evWhen(crest[0]))) : hzStat('Flood stage', ft(minor), 'At this gauge')) +
+            (dv != null ? hzStat('Past day', (Math.abs(dv) < 0.05 ? 'Steady' : (dv > 0 ? '+' : '−') + ft(Math.abs(dv))), Math.abs(dv) < 0.05 ? 'Little change' : dv > 0 ? 'Rising' : 'Falling') : ''),
+          chart: { a: a, b: fc.length ? Math.max(now + 24 * HOUR, fc[fc.length - 1][0]) : now + 6 * HOUR, now: 1, label: 'River level at ' + g.name + ' in feet', fmt: ft, axis: String, least: 2, series: [{ pts: obs, c: '#ffd273' }].concat(fc.length ? [{ pts: fc, c: '#7fd0ff' }] : []), levels: lv },
+          key: [['#ffd273', 'Measured, feet']].concat(fc.length ? [['#7fd0ff', 'Forecast']] : []), note: g.name + (g.mi >= 1 ? ', ' + rnd(g.mi) + ' miles from ' + city() : '') + '. National Water Prediction Service' + (fc.length ? '.' : '; no forecast is issued for this gauge right now.') };
+      });
+    });
+  }
+  function hazardFor(w) {
+    var k = hazardOf(w.event); if (!k) return Promise.resolve(null);
+    var go2 = k === 'water' ? hzWater(w) : k === 'river' ? hzRiver(w).catch(function () { return null; }).then(function (v) { return v || HZF.rain(w); }) :
+      (EX.grid || k === 'cold' || k === 'heat' ? Promise.resolve() : waitFor(function () { return EX.grid; }, 7000).catch(function () {})).then(function () { return HZF[k](w); });
+    return Promise.race([go2, new Promise(function (r) { setTimeout(function () { r(null); }, 12000); })]).catch(function (e) { console.warn('[TV] ' + w.event + ' chart: ' + e.message); return null; });
+  }
+  function hzDraw(st, w, h) {
+    var rows = h.chart.series[0].pts, c = Object.assign({ a: rows[0][0], b: rows[rows.length - 1][0], w: w }, h.chart), el = document.createElement('section');
+    el.className = 'hz'; el.innerHTML = '<div class="hz-stats">' + h.stats + '</div>' + hzKey(h.key) + '<div class="hz-chart"></div><p class="hz-note">' + esc(h.note) + '</p>';
+    st.innerHTML = ''; st.appendChild(el);
+    var b = q('.hz-chart', el), box = b.clientHeight / Math.max(1, b.clientWidth), svg = hzChart(c, isFinite(box) && box > 0 ? box : 0.6); b.innerHTML = svg; return !!svg;
+  }
   function segAlert(st, r) {
     var ws = S.alerts.filter(isWarn), w = ws.filter(function (a) { return a.id === S.warnPick; })[0] || ws[0]; if (!w) return false;
     head(w.event, until(w) ? until(w).replace(/^until/, 'In effect until').replace(/^from/, 'In effect from') : '');
@@ -3345,7 +3550,13 @@ var TVM = (function () {
         .then(function () { if (my === S.seq && summary && drawn(card)) summary.remove(); })
         .catch(function (e) { console.warn('[TV] warning map: ' + e.message); });
     };
-    if (!stormBased) { radar(); return; }
+    if (!stormBased) {
+      hazardFor(w).then(function (h) {
+        if (my !== S.seq) return;
+        if (!h || !hzDraw(st, w, h)) radar();
+      });
+      return;
+    }
     Promise.resolve().then(function () { return WARNG.load(true); }).then(function (list) {
       if (my !== S.seq) return;
       var g = (list || []).filter(function (x) { return x.id === w.id; })[0] || (list || []).filter(function (x) { return WARNG._inside(x, +currentLon, +currentLat); })[0];
@@ -3365,13 +3576,14 @@ var TVM = (function () {
     if (!event) return text;
     var name = '(?:[A-Z][a-z]+ )+(?:Warning|Watch|Advisory|Statement)', re = new RegExp('(?:^|[.;] )(?:For the |For )?(' + name + '), ?', 'g'), at = [], m;
     while ((m = re.exec(text))) at.push({ ev: m[1], a: m.index, b: re.lastIndex });
-    var i = at.findIndex(function (x) { return x.ev === event; }); if (at.length < 2 || i < 0) return text;
+    var i = at.findIndex(function (x) { return x.ev === event; }); if (i < 0 || (at.length < 2 && !new RegExp('(^|[.;] )(For the |For )?' + event + ', ').test(text))) return text;
     var t = text.slice(at[i].b, i + 1 < at.length ? at[i + 1].a + 1 : text.length).trim(); return t ? cap(t) : text;
   }
   function alertParts(desc, event) { var B = {}; String(desc || '').split(/(?:^|\n)\s*\*\s+/).forEach(function (part) { var m = part.match(/^([A-Z][A-Z ]+?)\.\.\.([\s\S]*)$/); if (m) B[m[1].trim()] = m[2].replace(/\s+/g, ' ').trim(); }); ['WHAT', 'WHEN'].forEach(function (k) { if (B[k]) B[k] = clauseFor(B[k], event); }); return B; }
+  /* Fire weather warnings name their bullets differently: what is dry and windy, and where. */
   function warnRail(r, w) {   // the warning's own words: its WHAT (or HAZARD), WHERE and WHEN bullets, and what to do
     var B = alertParts(w.desc, w.event);
-    var what = B.WHAT || B.HAZARD, where = B.WHERE, when = B.WHEN;
+    var what = B.WHAT || B.HAZARD || [B.WINDS || B.WIND, B['RELATIVE HUMIDITY'] && 'Humidity ' + B['RELATIVE HUMIDITY'].replace(/^As/, 'as')].filter(Boolean).join(' '), where = B.WHERE || (B['AFFECTED AREA'] ? w.area : ''), when = B.WHEN || B.TIMING;
     r.innerHTML = (what ? fact('What', esc(clip(what, 150))).replace('class="tv-v"', 'class="tv-v tv-p"') : '') +
       fact('Where', esc(clip(where || w.area || '', 160))).replace('class="tv-v"', 'class="tv-v tv-p"') +
       (when ? fact('When', esc(clip(when, 120))).replace('class="tv-v"', 'class="tv-v tv-p"') : '') +
@@ -3681,6 +3893,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _haz:{ of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
