@@ -7429,7 +7429,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.166.0';
+var APP_VERSION = '3.167.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16814,7 +16814,7 @@ var HRMAP = (function () {
       var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
       if (s.loc !== key) { s.loc = key; s.off = [0, 0]; siteFocus = null; }   // a newly loaded location starts centred
       s.half = clampHalf(s, s.half);
-      var c = albers(+currentLon, +currentLat); cx = c[0] + s.off[0]; cy = c[1] + s.off[1]; mpp = 2 * s.half * MI / W;
+      var c = s.at ? albers(s.at[1], s.at[0]) : albers(+currentLon, +currentLat); cx = c[0] + s.off[0]; cy = c[1] + s.off[1]; mpp = 2 * s.half * MI / W;
     }
     cx = Math.round(cx); cy = Math.round(cy);
     // Away from 96 W this projection leans: north at El Paso points about 6 degrees right of straight up, at Boston 17 left.
@@ -17690,10 +17690,10 @@ var HRMAP = (function () {
   function tvRadarUrl(V, src, ms, size) { return src === 'og' ? NATRAD.url('og', V.bbox.join(','), size, ms) : radarUrl(V, ms, size); }
   // An independent observation for Terminal TV. No changes to the player's
   // selected radar, site focus, pan, animation cursor or projection.
-  function tvMosaic(offset) {
+  function tvMosaic(offset, at0) {   // at0 [lat, lon]: round another place than the one loaded (v3.167.0)
     if (!currentLat || !currentLon) return Promise.resolve(null);
     var loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
-    var V = viewFor({ view:'loc', base:'radar', half:60, loc:loc, off:[0,0] },1000,640);
+    var V = viewFor({ view:'loc', base:'radar', half:60, loc:loc, off:[0,0], at:at0 },1000,640);
     return Promise.all([offset==='terrain' ? {v:[]} : tvTimes(V), REGMAP.geo(), overlay(), BASEMAP.load()]).then(function (res) {
       var times = res[0].v, at = times[times.length-1];
       if (offset==='terrain') return { V:V, geo:res[1], cities:res[2] ? res[2].cities : [] };

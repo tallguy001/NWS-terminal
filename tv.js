@@ -96,14 +96,14 @@ var TVM = (function () {
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
-        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="leave">Leave TV</button></div>' +
+        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="leave">Leave TV</button></div>' +
       '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for music</button>' +
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl();
       if (!b) return; var a = b.getAttribute('data-tv');
-      if (a === 'channel') tune(b.dataset.programChoice); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'music-start') MUSIC.start(true);
+      if (a === 'channel') tune(b.dataset.programChoice); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.start(true);
     });
     el.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') showCtl(); });
     el.addEventListener('focusin', function (e) { if (e.target.closest('.tv-ctl')) showCtl(); });
@@ -279,7 +279,11 @@ var TVM = (function () {
   function wetNear() {
     return wetSoon(8) || !!(window._nowObs && /rain|snow|thunder|shower|sleet|drizzle/i.test(_nowObs.desc || '')) || !!(watch && nearestTrack(watch,true));
   }
-  function program(m) {
+  function program(m) {   // the mood's order, with my places after the week ahead (v3.167.0)
+    var o = order(m), v = PLACES.segs().map(function (s) { return s.id; }), i = o.indexOf('forecast');
+    return v.length ? o.slice(0, i + 1).concat(v, o.slice(i + 1)) : o;
+  }
+  function order(m) {
     var first = ['open'], local = ['now', 'radar', 'satellite'], outlook = ['hourly', 'outlook', 'forecast'];
     var eventLead = m === 'wevent' || m === 'revent', pro = CFG.mode === 'pro';
     if (m === 'storm' || S.alerts.some(stormWarn) || CFG.mode === 'storm') {
@@ -1773,7 +1777,7 @@ var TVM = (function () {
   // through forecast panels. Never reuse a frame or a track at another place.
   var watch = null;
   function recentScan(t, now) { return Number.isFinite(t) && t <= now && now-t < 12*MIN; }
-  function watchMap(d, small, overlay) {
+  function watchMap(d, small, overlay, tag) {
     var V = d.V, proj = V.proj;
     if (!d.base) {
       var near = function (s) {
@@ -1791,7 +1795,7 @@ var TVM = (function () {
     }
     // The enlarged, rotated export extends into the SVG letterbox without a
     // clip. The inset and main map can be mounted at the same time.
-    var id = small ? 'wx-inset-edge' : 'wx-track-edge';
+    var id = tag ? 'wx-edge-' + tag : small ? 'wx-inset-edge' : 'wx-track-edge';
     return '<svg viewBox="0 0 1000 640" aria-label="Observed radar centered on '+esc(city())+'" role="img">' +
       '<defs><clipPath id="'+id+'"><rect width="1000" height="640"/></clipPath></defs><g clip-path="url(#'+id+')">' + d.base +
       '<circle cx="500" cy="320" r="208" fill="none" stroke="#d3eeff" stroke-width="'+(small?5:2)+'" opacity=".6" stroke-dasharray="9 8"/>' +
@@ -2521,13 +2525,14 @@ var TVM = (function () {
   ];
   var UPDATE = { id: 'update', title: 'Local update', show: segOpen, len: 10 };
   var ALERT = { id: 'alert', title: 'Warning', show: segAlert, len: 20 };
-  function byId(id) { return id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
+  function byId(id) { return /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
   /* v3.158.0: the acts. A storm day under way or near opens with The storm; then Now (what is happening: conditions, radar,
      satellite, the region, the surface map), Next 24 hours, The week, More. The rail at the top says which act is on. After the
      first full pass the rundown tightens: the core every time, the extras by turns, so the cycle does not repeat itself whole. */
-  var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth' };
+  var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth', places: 'My places' };
   var EXTRAS = ['temps', 'surface', 'forecaster', 'cams', 'almanac', 'national', 'regional', 'nationalRadar'];
   function actOf(id) {
+    if (/^visit-/.test(id)) return 'places';
     if (/^(confidence|guidance)$/.test(id)) return 'analysis';
     if (/^(moisture|turn|changes)$/.test(id)) return 'more';
     var ids = program(mood()), i = ids.indexOf(id);
@@ -2579,6 +2584,7 @@ var TVM = (function () {
     var bul = !CFG.seg && step > 0 && S.cur !== BULLETIN && S.cur !== ALERT && (S.sinceB == null || S.sinceB >= 2) ? nextBulletin() : null;
     if (warns.length && !CFG.seg && step > 0 && (interrupt || S.cur !== ALERT) && (S.warnShown === 0 || S.since >= gap)) { seg = ALERT; S.since = 0; S.warnShown = Date.now(); S.warnPick = nextWarn(warns); }
     else if (bul) { seg = BULLETIN; S.bul = bul; liveMark(bul.key); S.sinceB = 0; }   // v3.154.0: the live desk breaks in
+    else if (!CFG.seg && step > 0 && S.cur !== ALERT && (seg = PLACES.due())) { /* v3.167.0: a warning just issued for another of my places */ }
     else if (automatic && recapDue(list, Date.now())) seg = UPDATE;
     else {
       /* where the rundown stands: the last regular segment shown (a warning is not a place in it). A segment that has dropped out
@@ -3868,6 +3874,112 @@ var TVM = (function () {
     return { start: start, toggle: toggle, duck: duck, vol: vol, talk: talk, context: context, _M: M, _tracks: TRACKS, _next: next };
   })();
 
+  /* ════ my places (v3.167.0) ════
+     Up to six other places, kept on this device (or given in the address: &places=Boston, MA|Miami, FL). Each gets one screen a show, after the
+     week ahead: its latest observation, the radar round it, its next days and any alert. A warning issued for one of them brings its
+     screen on next, and goes in the ticker. Everything is asked for by the place itself, beside the home place's own data and never in
+     place of it, so nothing of one place can end up under another's name. A place's times are its own. */
+  var PLACES = (function () {
+    var KEY = 'tv_places', MAX = 6, V = { list: null, d: {}, segs: [], warned: {}, first: true, due: null };
+    function read() {
+      if (V.list) return V.list; var u = P.get('places'), a = [];
+      if (u) a = u.split('|').map(function (n) { return { n: n.trim() }; }); else try { a = JSON.parse(lsGet(KEY, '[]')) || []; } catch (e) { a = []; }
+      return V.list = (Array.isArray(a) ? a : []).filter(function (p) { return p && p.n; }).slice(0, MAX);
+    }
+    function save(l) { V.list = l.slice(0, MAX); if (P.get('places')) { P.delete('places'); address(); } lsSet(KEY, JSON.stringify(V.list.map(function (p) { return { n: p.n, la: p.la, lo: p.lo }; }))); V.segs = []; }
+    function withTz(z, fn) { var was = locTimezone; locTimezone = z || was; try { return fn(); } finally { locTimezone = was; } }   // for the length of one call: a place's own clock and days
+    function find(p) { return p.la != null ? Promise.resolve(p) : geocode(p.n).then(function (g) { p.la = +g.lat; p.lo = +g.lon; return p; }); }
+    var GEO = { Accept: 'application/geo+json' }, API = 'https://api.weather.gov';
+    function short(p) { return String(p.n).split(',')[0]; }
+    function alertsOf(p) {
+      return getJSON(API + '/alerts/active?point=' + (+p.la).toFixed(4) + ',' + (+p.lo).toFixed(4), GEO).then(function (j) {
+        return (j.features || []).map(function (f) { var x = f.properties || {}; return { id: x.id, event: x.event || '', status: x.status, ends: Date.parse(x.ends || x.expires), onset: Date.parse(x.onset || x.effective), open: !x.ends && /^Flood (Warning|Advisory)$/.test(x.event || ''), sev: x.severity }; })
+          .filter(function (a) { return a.status !== 'Test' && !/^Test/.test(a.event); }).sort(function (a, b) { return rank(b) - rank(a) || (started(b) - started(a)) || a.onset - b.onset; }); });
+    }
+    function stationName(n) { n = String(n || ''); return n === n.toUpperCase() ? n.toLowerCase().replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }) : n; }
+    function rank(a) { return (isWarn(a) ? 8 : /Watch$/.test(a.event) ? 4 : /Advisory$/.test(a.event) ? 2 : 1) + (urgent(a) ? 8 : 0); }
+    function load(p) {   // everything for one screen; kept ten minutes
+      var c = V.d[p.n]; if (c && (c.p || Date.now() - c.at < 8 * MIN)) return c.p || Promise.resolve(c.d);
+      c = V.d[p.n] = { at: 0, d: c ? c.d : null, p: null };
+      return (c.p = find(p).then(function () {
+        var grid = p.grid && 'z' in p.grid ? Promise.resolve(p.grid) : getJSON(API + '/points/' + (+p.la).toFixed(4) + ',' + (+p.lo).toFixed(4), GEO).then(function (j) { var x = j.properties || {}; return getJSON(x.forecast, GEO).then(function (f) { var e = (f.properties || {}).elevation; return p.grid = { fc: x.forecast, st: x.observationStations, tz: x.timeZone, z: e && e.value }; }); });
+        return grid.then(function (g) {
+          var ob = getJSON(g.st, GEO).then(function (j) { var ids = (j.features || []).slice(0, 8).map(function (f) { var x = f.properties || {}, g = f.geometry && f.geometry.coordinates; return { id: f.id, n: stationName(x.name), z: x.elevation && x.elevation.value, mi: g ? haversine(+p.la, +p.lo, g[1], g[0]) : 0 }; })
+              .filter(function (s) { return s.mi < 40; });
+            /* A valley's airport does not speak for a town 4,000 feet above it (Cloudcroft, New Mexico: 62 at Holloman with a high of 43 in the forecast) */
+            var next = function (i) { if (i >= Math.min(ids.length, 6)) return null; if (p.grid.z != null && ids[i].z != null && Math.abs(ids[i].z - p.grid.z) > 300) return next(i + 1); return getJSON(ids[i].id + '/observations/latest', GEO).then(function (o) { var x = o.properties || {}, t = Date.parse(x.timestamp), k = x.temperature && x.temperature.value; if (k == null || !(Date.now() - t < 2.5 * HOUR)) return next(i + 1);
+              var w = x.windSpeed && x.windSpeed.value, c2 = (x.windChill && x.windChill.value), h = (x.heatIndex && x.heatIndex.value), f = c2 != null ? c2 : h;
+              return { t: t, f: Math.round(k * 1.8 + 32), feels: f == null ? null : Math.round(f * 1.8 + 32), sky: x.textDescription || '', mph: w == null ? null : Math.round(w * 0.621371), dir: x.windDirection && x.windDirection.value, at: ids[i].n }; }, function () { return next(i + 1); }); }; return next(0); }).catch(function () { return null; });
+          return Promise.all([getJSON(g.fc, GEO), ob, alertsOf(p).catch(function () { return null; }), HRMAP.tvMosaic ? HRMAP.tvMosaic(0, [+p.la, +p.lo]).catch(function () { return null; }) : null]).then(function (r) {
+            var x = r[0].properties || {}, now = Date.now(), fp = (x.periods || []).filter(function (q0) { return Date.parse(q0.endTime) > now; }); if (fp.length < 4) throw new Error('no forecast');
+            c.d = { fp: fp, upd: Date.parse(x.updateTime), ob: r[1], al: r[2], map: r[3], tz: g.tz }; c.at = Date.now(); c.p = null; return c.d; });
+        });
+      }).catch(function (e) { c.p = null; console.warn('[TV] ' + p.n + ': ' + e.message); if (c.d && Date.now() - c.d.upd < 18 * HOUR) return c.d; throw e; }));
+    }
+    function days(fp) { var out = []; for (var i = 0; i < fp.length && out.length < 6; i++) { var p = fp[i]; if (p.isDaytime) { var n = fp[i + 1] && !fp[i + 1].isDaytime ? fp[i + 1] : null; out.push({ d: p, n: n }); if (n) i++; } else if (!i) out.push({ d: null, n: p }); } return out; }
+    function towns(d, p) {   // the largest cities on the map, clear of one another and of the place itself
+      var out = '', put = [[500, 320, 60]]; (d.cities || []).some(function (c) { if (put.length > 8) return true; if (!(c[3] >= 8) || Math.abs(c[1] - p.la) > 1.2) return false; var q0 = d.V.proj(c[2], c[1]), x = q0[0], y = q0[1], w = c[0].length * 7.5 + 14;
+        if (x < w + 16 || x > 984 - w || y < 40 || y > 590 || put.some(function (o) { return Math.abs(o[0] - x) < o[2] + w && Math.abs(o[1] - y) < 52; })) return false; put.push([x, y, w]);
+        out += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4.5" fill="#fff"/><text x="' + x.toFixed(1) + '" y="' + (y - 14).toFixed(1) + '" text-anchor="middle" class="tv-visit-town">' + esc(c[0]) + '</text>'; return false; }); return out; }
+    function show(st, p) {
+      var d = V.d[p.n] && V.d[p.n].d; if (!d) return false; layout('full');
+      return withTz(d.tz, function () {
+        var o = d.ob, al = (d.al || [])[0], now = d.fp[0], night = !now.isDaytime, sky = o && o.sky || now.shortForecast, facts = [];
+        head(p.n, 'My places  ·  ' + clock(Date.now()) + ' there'); lead(weekLine(d.fp).split(';')[0]);
+        if (o) { if (o.feels != null && Math.abs(o.feels - o.f) >= 3) facts.push('Feels like ' + o.feels + '°'); if (o.mph != null) facts.push(o.mph < 3 ? 'Calm' : (o.dir == null ? 'Wind ' : cap(COMPASS[Math.round(o.dir / 45) % 8]) + ' wind ') + o.mph + ' mph'); }
+        var map = d.map && recentScan(d.map.at, Date.now() - 6 * MIN < d.map.at ? Date.now() : d.map.at + 11 * MIN) ? d.map : null;
+        st.innerHTML = '<section class="tv-visit' + (al && isWarn(al) ? ' warn' : '') + (map ? '' : ' nomap') + '"><div class="tv-visit-now">' +
+          (al ? '<p class="tv-visit-al' + (isWarn(al) ? ' hot' : '') + '"><b>' + esc(al.event) + '</b> ' + esc(until(al)) + (d.al.length > 1 ? '<i>and ' + (d.al.length - 1) + ' more</i>' : '') + '</p>' : d.al ? '' : '<p class="tv-visit-al">Alerts could not be read just now</p>') +
+          '<div class="tv-visit-t"><b style="color:' + tcol(o ? o.f : tF(now)) + '">' + (o ? o.f : tF(now)) + '°</b><span class="tv-visit-ic" aria-hidden="true">' + (typeof wxColor === 'function' ? wxColor(sky, night) : '') + '</span></div>' +
+          '<p class="tv-visit-sky">' + esc(o ? sky : 'Forecast ' + (now.isDaytime ? 'high ' : 'low ') + pname(now) + ', ' + sky.toLowerCase()) + '</p><p class="tv-visit-f">' + esc(facts.join('  ·  ') || (o ? '' : 'No current report from a station nearby')) + '</p>' + (o ? '<p class="tv-visit-s">' + esc((o.at || 'Nearest station') + ', ' + clock(o.t)) + '</p>' : '') + '</div>' +
+          (map ? '<figure class="tv-visit-map">' + watchMap(map, false, towns(map, p), 'visit') + '<figcaption>Radar  ·  ' + esc(clock(map.at)) + '</figcaption></figure>' : '') +
+          '<div class="tv-visit-days">' + days(d.fp).map(function (x, i) { var m = x.d || x.n, pp = Math.max(pop(x.d), pop(x.n));
+            return '<div><b>' + esc(i ? locDTF({ weekday: 'short' }).format(new Date(m.startTime)) : x.d ? 'Today' : 'Tonight') + '</b><span class="tv-visit-ic" aria-hidden="true">' + (typeof wxColor === 'function' ? wxColor(m.shortForecast, !x.d, pop(m)) : '') + '</span><span class="tv-visit-hl">' + (x.d ? '<em style="color:' + tcol(tF(x.d)) + '">' + tF(x.d) + '°</em>' : '') + (x.n ? '<i>' + tF(x.n) + '°</i>' : '') + '</span><small' + (pp >= 15 ? '' : ' class="dry"') + '>' + (pp >= 15 ? (x.d && x.n && pop(x.n) > pop(x.d) ? 'Night ' : '') + pp + '%' : 'Dry') + '</small></div>'; }).join('') + '</div>' +
+          '<p class="tv-stamp">National Weather Service forecast, issued ' + esc(clock(d.upd)) + '<button type="button" class="tv-visit-go" data-tv="visit" data-place="' + esc(p.n) + '">Watch ' + esc(short(p)) + '</button></p></section>';
+        return true;
+      });
+    }
+    function segs() {   // one segment a place, the same object from show to show
+      var l = read().filter(function (p) { return p.la == null || !currentLat || haversine(+currentLat, +currentLon, p.la, p.lo) > 6; });
+      return l.map(function (p, i) { var s = V.segs.filter(function (x) { return x.place === p; })[0]; if (!s) { s = { id: 'visit-' + p.n, title: p.n, place: p, len: 16, prep: function () { return load(p); }, show: function (st) { return show(st, p); } }; V.segs.push(s); } return s; });
+    }
+    /* Every two minutes, the alerts of the other places. One seen for the first time since TV came on goes in the ticker, and a warning brings its place on next. */
+    function watchThem() {
+      if (!S.on || CFG.demo || CFG.nofresh || !read().length) return Promise.resolve();
+      return Promise.all(segs().map(function (s) { var p = s.place; return find(p).then(function () { return alertsOf(p); }).then(function (l) {
+        var c = V.d[p.n]; if (c && c.d) c.d.al = l;
+        l.filter(function (a) { return isWarn(a) || /Watch$/.test(a.event); }).forEach(function (a) { var k = p.n + '|' + a.event + '|' + (a.ends || ''); if (V.warned[k]) return; V.warned[k] = 1; if (V.first) return;
+          withTz(p.grid && p.grid.tz, function () { liveNews('place:' + k, Date.now(), short(p) + ': ' + a.event + ' ' + until(a)); }); if (isWarn(a)) { V.due = s; if (c) c.at = 0; } });
+      }).catch(function () { /* asked again in two minutes */ }); })).then(function () { V.first = false; });
+    }
+    function due() { var s = V.due; if (!s) return null; V.due = null; return segs().indexOf(s) < 0 ? null : s; }
+    /* The list, over TV: the places in it, one box to add another, and the app's own saved places to pick from. */
+    function open() {
+      var tv = q('#tvEl'), el = q('.tv-places', tv); if (el) { close(); return; } var was = S.paused; pause(true);
+      el = document.createElement('div'); el.className = 'tv-places'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'My places'); el._was = was; q('.tv-c', tv).appendChild(el); paint('');
+      el.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; e.stopPropagation(); if (b.dataset.pl === 'x') { save(read().filter(function (p, i) { return i !== +b.dataset.i; })); paint(''); } else if (b.dataset.pl === 'add') put(b.dataset.n); else if (b.dataset.pl === 'done') close(); });
+      el.addEventListener('submit', function (e) { e.preventDefault(); put(q('input', el).value); });
+      el.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') close(); });
+    }
+    function paint(msg) {
+      var el = q('#tvEl .tv-places'), l = read(), fav = (typeof getFavorites === 'function' ? getFavorites() : []).filter(function (n) { return typeof n === 'string' && !l.some(function (p) { return p.n.toLowerCase() === n.toLowerCase(); }) && n !== place(); }).slice(0, 8); if (!el) return;
+      el.innerHTML = '<h2>My places</h2><p>Each gets one screen in every show. A warning for any of them comes on next.</p>' + (l.length ? '<ul>' + l.map(function (p, i) { return '<li><span>' + esc(p.n) + '</span><button type="button" data-pl="x" data-i="' + i + '" aria-label="Remove ' + esc(p.n) + '">Remove</button></li>'; }).join('') + '</ul>' : '') +
+        (l.length < MAX ? '<form><input type="text" placeholder="City and state, or ZIP" aria-label="Add a place" autocomplete="off"><button type="submit">Add</button></form>' + (fav.length ? '<div class="tv-places-fav"><span>Saved in the app</span>' + fav.map(function (n) { return '<button type="button" data-pl="add" data-n="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>' : '') : '<p>Six is the most.</p>') +
+        '<p class="tv-places-msg" role="status">' + esc(msg) + '</p><button type="button" class="tv-places-done" data-pl="done">Done</button>';
+      var i = q('input', el); if (i && msg !== 'Finding it…') try { i.focus(); } catch (e) { /* no keyboard */ }
+    }
+    function put(n) {
+      n = String(n || '').trim(); if (!n) return Promise.resolve(); var l = read(); paint('Finding it…');
+      return geocode(n).then(function (g) { var la = +g.lat, lo = +g.lon; if (!isFinite(la) || !isFinite(lo)) throw new Error('not found');
+        if (haversine(+currentLat, +currentLon, la, lo) < 6) { paint(n + ' is the place on now.'); return; } if (l.some(function (p) { return p.la != null && haversine(p.la, p.lo, la, lo) < 6; })) { paint('That one is on the list.'); return; }
+        return getJSON(API + '/points/' + la.toFixed(4) + ',' + lo.toFixed(4), GEO).then(function (j) { var x = j.properties || {}, r = (x.relativeLocation || {}).properties || {}, nice = /^\d{5}$|^-?\d/.test(n) || n.indexOf(',') < 0 ? [r.city, r.state].filter(Boolean).join(', ') || n : n.split(',').map(function (w, i) { w = w.trim(); return i && w.length === 2 ? w.toUpperCase() : w === w.toLowerCase() ? w.replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }) : w; }).join(', ');
+          save(l.concat([{ n: nice, la: la, lo: lo, grid: { fc: x.forecast, st: x.observationStations, tz: x.timeZone } }])); paint(nice + ' added.'); });
+      }).catch(function () { paint('Could not find ' + n + '. Try a city and state.'); });
+    }
+    function close() { var el = q('#tvEl .tv-places'); if (!el) return; var was = el._was; el.remove(); if (!was) pause(false); if (S.cur && !S.dur) go(1); }
+    return { read: read, segs: segs, load: load, watch: watchThem, due: due, open: open, close: close, put: put, save: save, _V: V };
+  })();
+
   /* ════ the narrator (v3.166.0) ════
      A recorded voice (Higgsfield, the voice of Mike's forecast videos) reads the main screens at the home place, over the music turned down.
      The words are written here, by script(), from the same forecast the screen is drawn from. A task a few times a day asks this
@@ -3977,6 +4089,7 @@ var TVM = (function () {
            a dry day. Every segment carries a "Demo" label, and the storm's numbers are not a forecast. */
         if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); if (window.__models) window.__models(); if (window.__bulletin) window.__bulletin(); q('#tvEl').classList.add('demo'); ticker(); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
         else readExtras();
+        setTimeout(PLACES.watch, 20000); setInterval(PLACES.watch, 2 * MIN);   // v3.167.0
         setInterval(readAlerts, MIN); setTimeout(readLive, 8000); setInterval(readLive, 2 * MIN);   // v3.154.0: the live desk
         setTimeout(eventSpread, 15000); setInterval(eventSpread, 10 * MIN);
         setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
@@ -3990,6 +4103,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
