@@ -20915,8 +20915,8 @@ var NOWX = (function () {
     fc.forEach(function (p) { if (p.pop != null && p.pop >= 5 && (!peak || p.pop > peak.pop)) peak = p; });
     fc.forEach(function (p) {
       if (p.pop == null || p.pop < 5) return;
-      var h = Math.max(1.5, barH * p.pop / 100), x = Math.min(X(p.t) - bw / 2 + 1, gl + pw - bw + 2); wet = true;
-      o.push('<rect class="rn" x="' + f1(x) + '" y="' + f1(foot - h) + '" width="' + f1(Math.max(1.5, bw - 2)) + '" height="' + f1(h) + '" rx="' + (compact ? 1 : 2) + '" style="opacity:' + (0.4 + 0.6 * p.pop / 100).toFixed(2) + '"/>');
+      var h = Math.max(1.5, barH * p.pop / 100), x = X(p.t) - bw / 2 + 1, w = Math.min(bw - 2, gl + pw - x); wet = true; if (w < 1) return;   // the last hour's bar stops at the edge
+      o.push('<rect class="rn" x="' + f1(x) + '" y="' + f1(foot - h) + '" width="' + f1(Math.max(1.2, w)) + '" height="' + f1(h) + '" rx="' + (compact ? 1 : 2) + '" style="opacity:' + (0.4 + 0.6 * p.pop / 100).toFixed(2) + '"/>');
     });
     var peakL = '', peakX = 0, pw2 = 0;
     if (peak && peak.pop >= 20) { peakL = peak.pop + '%' + (compact ? '' : ' ' + dayName(peak.t) + ' ' + hourLabel(peak.t)); pw2 = wide(peak.pop + '%', 14, 650) + (compact ? 0 : wide(peakL.slice((peak.pop + '%').length), 12.5)); peakX = Math.min(Math.max(X(peak.t) - pw2 / 2, gl + (compact ? 90 : 170)), W - gr - pw2 - 2); }

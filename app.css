@@ -2794,7 +2794,7 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
 
 .nw-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding: 0 14px 0 28px; background: rgba(6, 14, 30, .36); }
 .nw-src { margin: 0; padding: 8px 0; font-size: 13px; line-height: 1.45; color: rgba(255, 255, 255, .86); }
-.nw-src .sec-age { margin: 0 4px 0 0; font-family: inherit; font-size: 13px; font-weight: 650; letter-spacing: 0; color: #fff; white-space: normal; } .nw-src .sec-age.is-stale { color: #FFD166; }
+.nw-src .sec-age { margin: 0 4px 0 0; font-family: inherit; font-size: 13px; font-weight: 650; letter-spacing: 0; color: #fff; white-space: normal; } .nw-src .sec-age.is-stale { color: #FFD166; } .nw-src .sec-age.is-stale::before { content: 'Stale. '; }
 .nw-logb { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .nw-logb:hover { background: rgba(255, 255, 255, .1); }
 .nw-logb svg { width: 16px; height: 16px; transition: transform .16s ease; } .nw-logb[aria-expanded="true"] svg { transform: rotate(180deg); }
