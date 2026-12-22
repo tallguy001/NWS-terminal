@@ -611,6 +611,55 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else fail('A station list refused once is asked again', JSON.stringify({ came, told, kept, asked: asked.slice(0, 4) }));
   } catch (e) { await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); fail('A station list refused once is asked again', String(e.message || e).slice(0, 160)); }
 
+  /* v3.171.0: the HRRR tab. It called its first row "right now" though that row is an hour old, gave its span as "52h" for 13 hours (it had counted
+     15-minute rows), took its high and its peak gust from hours already past, and named a table of every fourth row "15-minute". Made-up rows: every
+     15 minutes from an hour ago, the past hour hot and windy, so a figure from it is known on sight. */
+  try {
+    await page.goto('about:blank'); await page.goto(link('forecast'), { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof currentLat !== 'undefined' && currentLat && typeof fetchGsHrrr15 === 'function', null, { timeout: 60000 });
+    const h = await page.evaluate(async () => {
+      await loadVendor('chart');
+      const Q = 9e5, t0 = Math.floor(Date.now() / Q) * Q - 36e5, keep = [gsPost, gsAvailable], K = f => (f - 32) * 5 / 9 + 273.15; let asked = 0;
+      const rows = Array.from({ length: 52 }, (x, i) => ({ forecasted_time: new Date(t0 + i * Q).toISOString(), forecasted_at: new Date(t0 - 36e5).toISOString(), temp: K(i < 4 ? 91 : 50 + (i === 20 ? 6 : 0)), dewpt: K(41), wind_speed: 5, wind_dir: 180, uwind: 0, vwind: 5, gust: i < 4 ? 40 : 10, precip_rate: i === 30 ? 0.0004 : 0 }));
+      window.gsPost = async () => { asked++; return JSON.parse(JSON.stringify(rows)); }; window.gsAvailable = () => true;
+      const o = {};
+      try {
+        gsDataCache.hrrr15 = null; gsHrrr15Hours = 12; switchSection('models'); switchModelsTab('hrrr15'); await fetchGsHrrr15(currentLat, currentLon); await new Promise(r => setTimeout(r, 900));
+        const P = document.getElementById('gs-panel-hrrr15'), T = s => (P.querySelector(s) || { textContent: '' }).textContent;
+        o.head = T('.gs-h'); o.words = T('.gs-ol') || T('#gsHrrr15Narrative'); o.nums = T('#gsHrrr15Kpis'); o.rows = P.querySelectorAll('#gsHrrr15Table tbody tr').length; o.table = Array.from(P.querySelectorAll('.panel-title')).map(e => e.textContent).filter(t => /table/i.test(t)).join();
+        const cs = ['Temp', 'Wind', 'Precip'].map(n => gsCharts['gsHrrr15' + n + 'Chart']).filter(Boolean); o.now = cs.map(c => Math.round(c.canvas.getBoundingClientRect().left + gsXFor(c, c.$gs.times, Date.now()))); o.drawn = cs.every(c => c.width > 100);
+        // the Now page's own 15-minute request, made while a model tab is open, is not that tab's run
+        window.gsPost = async () => { o.quiet = GSRUN.quiet === true; return []; }; NEXTPX.load(currentLat, currentLon, true); o.after = !!GSRUN.quiet;
+      } finally { window.gsPost = keep[0]; window.gsAvailable = keep[1]; gsDataCache.hrrr15 = null; }
+      return o;
+    });
+    const bad = [];
+    if (!/^Next 12 hours$/.test(h.head)) bad.push('headed "' + h.head + '"');
+    if (/9[01]°/.test(h.words + h.nums) || !/50°F/.test(h.words)) bad.push('a past hour in the words or numbers: ' + (h.words + ' / ' + h.nums).slice(0, 160));
+    if (!/56°/.test(h.nums) || !/22 mph/.test(h.nums) || !/12-hour total/.test(h.nums)) bad.push('numbers ' + h.nums.slice(0, 140));
+    if (h.rows !== 52 || h.table !== '15-minute data table') bad.push(h.rows + ' rows under "' + h.table + '"');
+    if (h.now.length !== 3 || !h.drawn || Math.max(...h.now) - Math.min(...h.now) > 1) bad.push('"Now" at ' + h.now.join(', ') + ' px on the three charts');
+    if (h.quiet !== true || h.after) bad.push('the Now page\'s request would be listed as the open tab\'s run');
+    if (!bad.length) ok('Models: the HRRR tab speaks of the hours ahead', h.head + ', all ' + h.rows + ' rows, "Now" in one place on three charts'); else fail('Models: the HRRR tab speaks of the hours ahead', bad.join(' | ').slice(0, 420));
+  } catch (e) { fail('Models: the HRRR tab speaks of the hours ahead', String(e.message || e).slice(0, 160)); }
+
+  /* v3.171.0: the map list is an index. Its columns line up from subject to subject, no name is cut off, and the search and headings stay in view when it
+     is scrolled, on a computer, a tablet held upright and a phone. */
+  try {
+    const was = page.viewportSize(), bad = [], said = [];
+    for (const [w, h, most] of [[1376, 950, 6], [1032, 1376, 4], [390, 844, 2]]) {
+      await page.setViewportSize({ width: w, height: h });
+      const g = await page.evaluate(async () => {
+        MAPFIND.open(); await new Promise(r => setTimeout(r, 150)); const P = document.getElementById('mfPanel'), O = Array.from(P.querySelectorAll('.pick-opt')).filter(b => !b.hidden && b.offsetParent);
+        const r = { n: O.length, cols: new Set(O.map(b => Math.round(b.getBoundingClientRect().left))).size, cut: O.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent), small: O.filter(b => b.getBoundingClientRect().height < 43.5).length, wide: P.scrollWidth - P.clientWidth };
+        P.scrollTop = P.scrollHeight; await new Promise(x => setTimeout(x, 100)); const q = P.querySelector('.pick-q').getBoundingClientRect(), p = P.getBoundingClientRect(); r.scrolled = P.scrollTop > 50; r.search = q.top >= p.top && q.bottom <= p.top + 140; MAPFIND.close(); return r; });
+      said.push(w + ' px: ' + g.cols + ' columns');
+      if (g.n < 50 || g.cols > most || g.cut.length || g.small || g.wide > 0 || !g.scrolled || !g.search) bad.push(w + ' px: ' + JSON.stringify(g).slice(0, 220));
+    }
+    await page.setViewportSize(was);
+    if (!bad.length) ok('The map list lines up', said.join(', ')); else fail('The map list lines up', bad.join(' | ').slice(0, 420));
+  } catch (e) { fail('The map list lines up', String(e.message || e).slice(0, 160)); }
+
   // v3.132.1: a storm-based warning is its own area, not its counties. The Houston County, Alabama Tornado Warning of 4 December 2026 covered
   // the county's southeast (Cottonwood), not Dothan; the Storm Zone filled the whole county and the Now page then looked wrong.
   try {

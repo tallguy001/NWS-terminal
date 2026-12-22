@@ -2739,7 +2739,7 @@ function buildDailySummary(data, targetEl, opts) {
     if (!dailyMap[key]) dailyMap[key] = [];
     dailyMap[key].push(r);
   });
-  var html = '<div style="font-size:15px;letter-spacing:0;color:var(--accent);padding:10px 14px 4px;">Daily forecast</div>';
+  var html = '<h4 class="gs-h">Daily forecast</h4>';
   Object.keys(dailyMap).forEach(function(dayKey) {
     var rows = dailyMap[dayKey];
     var temps = rows.map(function(r) { return kToF(r.temp); }).filter(function(v) { return v != null; });
@@ -2784,32 +2784,40 @@ function buildDailySummary(data, targetEl, opts) {
     else if (maxCape > 500) disc += '&#9889; Instability present. ';
     if (dews.length && Math.max.apply(null, dews) > 65) disc += 'Muggy. ';
 
-    html += '<div style="padding:10px 14px;border-bottom:1px solid var(--border);">';
-    html += '<div style="display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin-bottom:4px;">';
-    html += '<span style="font-weight:700;color:var(--text-bright);min-width:110px;">' + dayKey + '</span>';
-    html += '<span style="color:var(--accent);">Hi ' + hi + '°</span>';
-    html += '<span style="color:var(--info);">Lo ' + lo + '°</span>';
-    html += '<span>Wind ' + avgW + '–' + maxW + ' mph</span>';
-    if (maxG > 0) html += '<span>Gust ' + maxG + '</span>';
-    if (parseFloat(precipIn) > 0) html += '<span style="color:var(--info);">Precip ' + precipIn + '"</span>';
-    if (snowIn && parseFloat(snowIn) > 0) html += '<span style="color:var(--text-1);">&#10052; ' + snowIn + '" SWE</span>';
-    if (maxCape > 0) html += '<span style="color:var(--warn-c);">CAPE ' + maxCape + '</span>';
-    html += '</div>';
-    html += '<div style="font-size:14px;color:var(--text-dim);line-height:1.5;">' + disc + '</div>';
-    html += '</div>';
+    var fig = function (cls, label, v) { return '<span class="gd-' + cls + '"><i>' + label + '</i> ' + v + '</span>'; };   // v3.171.0: each figure has its column, so the days read down as well as across
+    html += '<div class="gs-day"><div class="gs-day-n"><b>' + dayKey + '</b>' + fig('hi', 'Hi', hi + '°') + fig('lo', 'Lo', lo + '°') + fig('wind', 'Wind', avgW + '–' + maxW + ' mph') +
+      (maxG > 0 ? fig('gust', 'Gust', maxG) : '') + (parseFloat(precipIn) > 0 ? fig('wet', 'Precip', precipIn + '"') : '') +
+      (snowIn && parseFloat(snowIn) > 0 ? fig('snow', '&#10052;', snowIn + '" SWE') : '') + (maxCape > 0 ? fig('cape' + (maxCape >= 500 ? ' on' : ''), 'CAPE', maxCape) : '') + '</div><div class="gs-day-t">' + disc + '</div></div>';
   });
   document.getElementById(targetEl).innerHTML = html;
 }
 
 // ---- Model Narrative Discussion Generator ----
 
+/* v3.171.0: the hours still ahead. The model tabs ask for an hour before now, so that the charts have a line on both sides of
+   "Now"; words and totals that say "now", "peak" or "next" start from the row nearest to now. The rows are sorted by time. */
+function gsAhead(rows) {
+  var now = Date.now(), k = 0;
+  for (var i = 1; i < rows.length; i++) if (Math.abs(Date.parse(rows[i].forecasted_time) - now) < Math.abs(Date.parse(rows[k].forecasted_time) - now)) k = i;
+  return rows.length - k >= 3 ? rows.slice(k) : rows;
+}
+function gsSpanHours(rows) { return Math.round((Date.parse(rows[rows.length - 1].forecasted_time) - Date.parse(rows[0].forecasted_time)) / 36e5); }
+/* The words a model tab writes about itself, as a list: "<b>Label:</b> text" pairs, one line each, with what they were written from below. */
+function gsOutlook(title, narr, foot) {
+  var p = narr.split(/<b>([^<]+):<\/b>/), h = '';
+  for (var i = 1; i < p.length; i += 2) h += '<div class="gs-ol-row"><dt>' + p[i] + '</dt><dd>' + p[i + 1].trim() + '</dd></div>';
+  return '<h4 class="gs-h">' + title + '</h4><dl class="gs-ol">' + h + '</dl><p class="gs-foot">' + foot + '</p>';
+}
+
 // Short-term narrative for HRRR/RAP/RRFS (hourly data, <84h)
 function generateShortTermNarrative(data, targetEl, modelName) {
   if (!data || data.length < 3) { document.getElementById(targetEl).innerHTML = ''; return; }
+  var runText = fmtModelRun(data);
+  data = gsAhead(data);
 
   var dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
   var now = data[0];
-  var totalHours = data.length;
+  var totalHours = gsSpanHours(data);   // was the number of rows, which on the 15-minute HRRR is four times the hours
 
   // Helper: find time label for a data row
   function timeLabel(r) {
@@ -2871,8 +2879,8 @@ function generateShortTermNarrative(data, targetEl, modelName) {
 
   // Current conditions
   var wd = now.wind_dir != null ? dirs[Math.round(now.wind_dir / 22.5) % 16] : '';
-  narr += '<b>Right now:</b> ' + kToF(now.temp) + '°F';
-  if (dews[0] != null) narr += ' (dewpoint ' + dews[0] + '°)';
+  narr += '<b>Now in the model:</b> ' + kToF(now.temp) + '°F';
+  if (dews[0] != null) narr += ', dew point ' + dews[0] + '°';
   narr += ', wind ' + wd + ' ' + msToMph(now.wind_speed) + ' mph';
   if (now.gust && msToMph(now.gust) > msToMph(now.wind_speed) + 5) narr += ' gusting ' + msToMph(now.gust);
   narr += '. ';
@@ -2933,10 +2941,7 @@ function generateShortTermNarrative(data, targetEl, modelName) {
     narr += '<b>Ceiling:</b> Low ceilings (' + Math.round(lowCeil.ceiling * 3.28084) + ' ft) around ' + timeLabel(lowCeil) + ' — IFR conditions. ';
   }
 
-  var html = '<div class="panel-title">Short-range outlook' + fmtModelRun(data) + '</div>';
-  html += '<div style="font-size:15px;color:var(--text-bright);line-height:1.8;">' + narr + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-muted);margin-top:8px;">Auto-generated from ' + modelName + ' (' + totalHours + 'h). Not an official forecast.</div>';
-  document.getElementById(targetEl).innerHTML = html;
+  document.getElementById(targetEl).innerHTML = gsOutlook('Next ' + totalHours + ' hours', narr, 'Short-range outlook, written automatically from the ' + modelName + '. Not an official forecast.' + runText);
 }
 
 // Long-range narrative for GFS/ECMWF/AIFS (daily data)
@@ -3065,10 +3070,7 @@ function generateModelNarrative(data, targetEl, modelName, opts) {
     else if (maxDew - minDew > 15) narr += '<b>Humidity:</b> Dewpoints vary considerably (' + minDew + '° to ' + maxDew + '°), indicating air mass changes through the period. ';
   }
 
-  var html = '<div class="panel-title">Forecast discussion' + fmtModelRun(data) + '</div>';
-  html += '<div style="font-size:15px;color:var(--text-bright);line-height:1.8;">' + narr + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-muted);margin-top:8px;">Auto-generated from ' + modelName + ' model data. Not an official forecast.</div>';
-  document.getElementById(targetEl).innerHTML = html;
+  document.getElementById(targetEl).innerHTML = gsOutlook('Forecast discussion', narr, 'Written automatically from the ' + modelName + ' model data. Not an official forecast.' + fmtModelRun(data));
 }
 
 // ---- Shared table toggle helper ----
@@ -4416,7 +4418,7 @@ function fmtModelRun(data) {
       extra = ' <span style="font-size:12px;color:var(--text-muted);">(' + devRunStr + ' ' + _deviceTzAbbr() + ')</span>';
     }
   }
-  return '<span style="font-size:13px;color:var(--text-muted);margin-left:8px;">' + runZ + ' run &mdash; ' + locRunStr + extra + '</span>';
+  return '<span class="gs-runtag">' + runZ + ' run, ' + locRunStr + extra + '</span>';
 }
 
 async function gsRefresh(model) {
@@ -4455,9 +4457,9 @@ var _gsLabelMs = Object.create(null);
 var GS_MONO = "Inter, system-ui, sans-serif";   // v3.58.0: chart figures in the page font
 function THEME_TICK() { return typeof THEME !== 'undefined' ? THEME.pal().tick : '#A9B2C3'; }
 function THEME_LINE() { return typeof THEME !== 'undefined' ? THEME.pal().line : 'rgba(255,255,255,0.04)'; }
-var GS_C = { grid: '#1E2531', gridSoft: '#1B212C', line: 'rgba(255,255,255,0.04)', axis: '#2A3140', tick: '#A9B2C3', strong: '#E6EAF2', dim: '#7C8798',
-             night: 'rgba(124,166,232,0.06)', dayAlt: 'rgba(255,255,255,0.025)', midnight: '#3A4356',
-             freeze: '#7CA6E8', freezeText: '#9DBDF0', now: '#A5D4F4', surface: '#12151C' };
+var GS_C = { grid: '#263751', gridSoft: '#22324C', line: 'rgba(255,255,255,0.04)', axis: '#3A4C6B', tick: '#A9B2C3', strong: '#E6EAF2', dim: '#7C8798',
+             night: 'rgba(124,166,232,0.06)', dayAlt: 'rgba(255,255,255,0.025)', midnight: '#4A5D7E',
+             freeze: '#7CA6E8', freezeText: '#9DBDF0', now: '#A5D4F4', surface: '#16233A' };   // v3.171.0: tuned to the navy panels; these had stayed at the near-black of before v3.68.0, and no gridline showed
 var GS_ZERO_UNITS = { 'mph': 1, 'in': 1, 'in/hr': 1, '%': 1, 'J/kg': 1, 'kt': 1 };
 var GS_DAY = 864e5;
 
@@ -4756,7 +4758,7 @@ function gsChartOptions(type, labels, datasets, unit, opts) {
       },
       scales: {
         x: {
-          grid: { display: false }, border: { color: GS_C.axis },
+          offset: true, grid: { display: false }, border: { color: GS_C.axis },
           ticks: { color: GS_C.tick, font: tickFont, maxRotation: 0, autoSkip: !T, autoSkipPadding: 24, maxTicksLimit: 9, padding: 6,
                    callback: function (value) { return plan && plan[value] != null ? plan[value] : this.getLabelForValue(value); } },
           afterBuildTicks: function (axis) {
@@ -4768,6 +4770,8 @@ function gsChartOptions(type, labels, datasets, unit, opts) {
         },
         y: {
           beginAtZero: !!GS_ZERO_UNITS[unit], grace: '6%',
+          afterFit: function (axis) { axis.width = Math.max(axis.width, 46); },   // v3.171.0: the charts of a tab share a left edge
+          afterDataLimits: function (axis) { var d = axis.max - axis.min; if (unit !== '°F' || !(d < 10)) return; axis.min -= (10 - d) / 2; axis.max += (10 - d) / 2; },   // v3.171.0: under 10 degrees of change, 10 degrees of scale
           title: { display: false },
           ticks: { color: GS_C.tick, font: tickFont, maxTicksLimit: 6, padding: 8, precision: unit === 'in' || unit === 'in/hr' || !unit ? undefined : 0 },
           grid: { color: GS_C.grid, drawTicks: false }, border: { display: false }
@@ -4799,6 +4803,7 @@ function makeGsBarChart(canvasId, labels, datasets, yTitle, opts) { makeGsChart(
 function gsHrrrKpis(data) {
   var el = document.getElementById('gsHrrr15Kpis');
   if (!el || !data || !data.length) return;
+  data = gsAhead(data);
   var F = function (k) { return k == null ? null : (k - 273.15) * 9 / 5 + 32; };
   var t0 = new Date(data[0].forecasted_time).getTime(), day0 = gsLocal(t0).day;
   var when = function (r) { var ms = new Date(r.forecasted_time).getTime(); return (gsLocal(ms).day !== day0 ? gsLocal(ms).wd + ' ' : '') + gsClock(ms); };
@@ -5073,7 +5078,7 @@ async function fetchGsHrrr15(lat, lon) {
   try {
     data.sort(function(a,b){ return new Date(a.forecasted_time)-new Date(b.forecasted_time); });
     gsDataCache.hrrr15 = data;
-    generateShortTermNarrative(data, 'gsHrrr15Narrative', 'HRRR' + (usedModel === 'hrrrsubh' ? ' Sub-Hourly' : ''));
+    generateShortTermNarrative(data, 'gsHrrr15Narrative', 'HRRR' + (usedModel === 'hrrrsubh' ? ' sub-hourly' : ''));
     var labels = data.map(function(r){return fmtGsTimeShort(r.forecasted_time);});
     var temps = data.map(function(r){return kToF(r.temp);}), winds = data.map(function(r){return msToMph(r.wind_speed);});
     var gusts = data.map(function(r){return r.gust!=null?msToMph(r.gust):null;});
@@ -5093,8 +5098,10 @@ async function fetchGsHrrr15(lat, lon) {
     // Table
     var dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
     var th='<table class="hourly-table"><thead><tr><th>Time</th><th>Temp</th>'+(dew[0]!=null?'<th>Dew</th>':'')+'<th>Wind</th>'+(gusts[0]!=null?'<th>Gust</th>':'')+'<th>Precip</th></tr></thead><tbody>';
-    var step=data.length>48?4:1;
-    for(var i=0;i<data.length;i+=step){var r=data[i];var wd=r.wind_dir!=null?dirs[Math.round(r.wind_dir/22.5)%16]:'';
+    var each=data.length>1?Math.round((new Date(data[1].forecasted_time)-new Date(data[0].forecasted_time))/6e4):60, tt=document.getElementById('gsHrrr15TableTitle');
+    if(tt)tt.textContent=each===15?'15-minute data table':each===60?'Hourly data table':'Data table';
+    for(var i=0;i<data.length;i++){var r=data[i];   /* v3.171.0: every row. It had shown one in four past 48 rows, so the 15-minute table was hourly and the 48-hour one every 4 hours */
+var wd=r.wind_dir!=null?dirs[Math.round(r.wind_dir/22.5)%16]:'';
       th+='<tr style="cursor:pointer;" onclick="fetchHourSounding(\'hrrr\',\''+r.forecasted_time+'\')" title="Tap for sounding"><td>'+fmtGsTime(r.forecasted_time)+'</td><td class="temp-cell">'+kToF(r.temp)+'°</td>'+(dew[0]!=null?'<td>'+kToF(r.dewpt)+'°</td>':'')+'<td>'+msToMph(r.wind_speed)+' '+wd+'</td>'+(gusts[0]!=null?'<td>'+(msToMph(r.gust)||'--')+'</td>':'')+'<td>'+(r.precip_rate?(r.precip_rate*141.732).toFixed(3):'0.000')+'</td></tr>';}
     th+='</tbody></table>';
     if(usedModel!=='hrrrsubh')th+='<div style="font-size:12px;color:var(--warn);padding:8px;text-align:center;">Using standard HRRR (hourly) — sub-hourly unavailable</div>';
@@ -5134,7 +5141,7 @@ async function fetchGsRtma(lat, lon) {
       if(latest.dewpt!=null)h+='<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">'+kToF(latest.dewpt)+'°F</div></div>';
       h+='<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">'+msToMph(latest.wind_speed)+' mph</div><div class="gs-metric-sub">'+wd+'</div></div>';
       if(latest.gust!=null)h+='<div class="gs-metric"><div class="gs-metric-label">Gusts</div><div class="gs-metric-value">'+(msToMph(latest.gust)||'--')+' mph</div></div>';
-      h+='</div><div style="font-size:12px;color:var(--text-muted);margin-top:8px;">'+fmtGsTime(latest.forecasted_time)+'</div>';
+      h+='</div><p class="gs-foot gs-foot-line">'+fmtGsTime(latest.forecasted_time)+'</p>';
       document.getElementById('gsRtmaCurrent').innerHTML=h;}
     var labels=data.map(function(r){return fmtGsTimeShort(r.forecasted_time);});
     var temps=data.map(function(r){return kToF(r.temp);}),dew=data.map(function(r){return r.dewpt!=null?kToF(r.dewpt):null;});
@@ -7414,7 +7421,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.170.2';
+var APP_VERSION = '3.171.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11359,9 +11366,12 @@ var MAPFIND = (function () {
     }
     return E;
   }
+  /* v3.171.0: where a map comes from, as words under its name: "HRRR/RRFS" and "WPC · days 1 to 5" read as a list. */
+  function src(t) { var x = String(t || '').replace(/\s*·\s*|\//g, ', '); return x.charAt(0).toUpperCase() + x.slice(1); }
   function optHtml(e) {
-    return '<button type="button" class="pick-opt' + (e.deep ? ' pick-deep' : '') + '" data-go="' + esc(e.go) + '" data-k="' + esc(e.k.toLowerCase()) + '"' + (e.deep ? ' hidden' : '') + '><span class="pick-l">' + esc(e.n) + '</span>' + (e.t ? '<span class="pick-s">' + esc(e.t) + '</span>' : '') + '</button>';
+    return '<button type="button" class="pick-opt' + (e.deep ? ' pick-deep' : '') + '" data-go="' + esc(e.go) + '" data-k="' + esc(e.k.toLowerCase()) + '"' + (e.deep ? ' hidden' : '') + '><span class="pick-l">' + esc(e.n) + '</span>' + (e.t ? '<span class="pick-s">' + esc(src(e.t)) + '</span>' : '') + '</button>';
   }
+  var GLASS = '<svg class="pick-glass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>';
   /* The list: the Weather maps' own rows (rows: { subj: [names], byS: { name: { now: [html], fc: [html] } } }) with every other
      screen's maps added under the same subjects. */
   function panel(rows, title) {
@@ -11369,9 +11379,10 @@ var MAPFIND = (function () {
     var take = function (s) { var r = put(s), o = rows.byS[s] || {}; r.now = r.now.concat(o.now || []); r.fc = r.fc.concat(o.fc || []); };
     TOP.forEach(put); rows.subj.forEach(function (s) { if (LAST.indexOf(s) < 0) take(s); }); END.forEach(put); rows.subj.forEach(function (s) { if (LAST.indexOf(s) >= 0) take(s); });
     extras().forEach(function (e) { put(e.s)[e.side].push(optHtml(e)); });
-    var cell = function (list, none) { return '<div class="pick-cell" role="cell">' + (list.length ? list.join('') : '<span class="pick-none">' + none + '</span>') + '</div>'; };
-    return '<div class="pick-head"><span class="pick-title">' + esc(title) + '</span><label class="pick-find"><span class="sr-only">Find a map</span><input type="search" class="pick-q" placeholder="Find a map: tornado, 500 mb, snow" autocomplete="off" spellcheck="false"></label><button type="button" class="pick-x" aria-label="Close the list">×</button></div>' +
-      '<div class="pick-grid" role="table" aria-label="Maps by subject"><div class="pick-gr pick-ghead" role="row"><span role="columnheader">Subject</span><span role="columnheader"><b>Observed</b> now and over the last day</span><span role="columnheader"><b>Forecast</b> hours to months ahead</span></div>' +
+    var cell = function (list, none) { return '<div class="pick-cell" role="cell" data-side="' + (none === 'Forecast only' ? 'now' : 'fc') + '">' + (list.length ? list.join('') : '<span class="pick-none">' + none + '</span>') + '</div>'; };
+    return '<div class="pick-top"><div class="pick-head"><span class="pick-title">' + esc(title) + '</span><label class="pick-find"><span class="sr-only">Find a map</span>' + GLASS + '<input type="search" class="pick-q" placeholder="Find a map: tornado, 500 mb, snow" autocomplete="off" spellcheck="false"></label><button type="button" class="pick-x" aria-label="Close the list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>' +
+      '<div class="pick-ghead" aria-hidden="true"><span>Subject</span><span data-side="now"><b>Observed</b> now and over the last day</span><span data-side="fc"><b>Forecast</b> hours to months ahead</span></div></div>' +
+      '<div class="pick-grid" role="table" aria-label="Maps by subject"><div class="sr-only" role="row"><span role="columnheader">Subject</span><span role="columnheader">Observed, now and over the last day</span><span role="columnheader">Forecast, hours to months ahead</span></div>' +
       order.map(function (n) { var r = byS[n]; return '<div class="pick-gr" role="row" data-subj="' + esc(n.toLowerCase()) + '"><span class="pick-subj" role="rowheader">' + esc(n) + '</span>' + cell(r.now, 'Forecast only') + cell(r.fc, 'Observed only') + '</div>'; }).join('') +
       '<p class="pick-empty hidden">No map matches that. Try a subject, such as rain or wind, a source, such as SPC or HRRR, or a level, such as 500.</p></div>';
   }
@@ -11449,7 +11460,7 @@ var MAPFIND = (function () {
   });
   var ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>';
   function button() { return '<button type="button" class="mf-open" data-find="1" aria-haspopup="dialog" aria-label="Find a map" title="Find a map (/)">' + ICON + '<span>Find a map</span></button>'; }
-  return { panel: panel, filter: filter, open: open, close: close, isOpen: isOpen, go: go, button: button, _extras: extras };
+  return { panel: panel, filter: filter, open: open, close: close, isOpen: isOpen, go: go, button: button, src: src, _extras: extras };
 })();
 
 /* ══════════════════════════════════════════════════════════════════
@@ -14467,7 +14478,7 @@ var REGMAP = (function () {
       var seen = {}, list = []; g[1].forEach(function (p) { var f = FAMOF[p[0]]; if (!f) { list.push(p); return; } if (seen[f]) return; seen[f] = 1; var F = FAMS[f], i = FAMOF[st.layer] === f ? Math.max(0, famMember(f)) : famPick(f); list.push([F.members[i][0], F.label, F.src, f, i]); });   // v3.82.0: one entry per family
       (byS[g[0]] || (byS[g[0]] = {}))[M.id] = list.map(function (p) {
         var on = mark && (p[3] ? FAMOF[st.layer] === p[3] : p[0] === st.layer), k = p[3] ? FAMS[p[3]].members.map(function (m) { return m[1]; }).join(' ') : '';
-        return '<button type="button" class="pick-opt' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-layer="' + p[0] + '"' + (p[3] ? ' data-fam="' + p[3] + '" data-fmi="' + p[4] + '"' : '') + (k ? ' data-k="' + esc(k.toLowerCase()) + '"' : '') + '><span class="pick-l">' + esc(p[1]) + '</span>' + (p[2] ? '<span class="pick-s">' + esc(p[2]) + '</span>' : '') + '</button>';
+        return '<button type="button" class="pick-opt' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-layer="' + p[0] + '"' + (p[3] ? ' data-fam="' + p[3] + '" data-fmi="' + p[4] + '"' : '') + (k ? ' data-k="' + esc(k.toLowerCase()) + '"' : '') + '><span class="pick-l">' + esc(p[1]) + '</span>' + (p[2] ? '<span class="pick-s">' + esc(MAPFIND.src(p[2])) + '</span>' : '') + '</button>';
       }); }); });
     return { subj: subj, byS: byS };
   }
@@ -19525,11 +19536,12 @@ var GSRUN = (function () {
     var codes = Object.keys(set).sort(function (a, b) { return set[b].at - set[a].at; }), h = '';
     codes.forEach(function (code) {
       var d = describe(code, set[code]);
-      h += '<div class="gs-run"><div class="gs-run-name">' + esc(d.name) + '<span>' + (d.analysis ? 'made ' : 'runs ') + d.every + '</span></div><div class="stat-row gs-run-tiles">' +
-        '<div class="stat"><div class="stat-label">' + (d.analysis ? 'Analysis in use' : 'Run in use') + '</div><div class="stat-value">' + d.run + '</div><div class="stat-sub">' + esc(d.day) + ' (UTC)' + (d.far ? ', ' + d.far + ' run' : '') + '</div></div>' +
-        '<div class="stat"><div class="stat-label">' + (d.analysis ? 'Analysis time' : 'Run time') + '</div><div class="stat-value">' + esc(d.made) + '</div><div class="stat-sub">' + d.age + '</div></div>' +
-        '<div class="stat' + (d.behind ? ' gs-run-late' : '') + '"><div class="stat-label">' + (d.behind ? 'Newer ' : 'Next ') + (d.far ? d.far + ' ' : '') + (d.analysis ? 'analysis' : 'run') + '</div><div class="stat-value">' + (d.behind ? d.newest : d.nextRun) + '</div><div class="stat-sub">' +
-          (d.behind ? 'should be available now. ' + (autoLeft(pid) ? 'This tab checks for it every 5 minutes.' : 'Not found after ' + AUTO_MAX + ' checks. Use Refresh.') : (d.analysis ? 'for ' : 'run time ') + esc(d.nextMade) + ', ' + (d.analysis ? '' : 'data ') + 'expected about ' + esc(d.due)) + '</div></div></div>' +
+      var cell = function (label, value, sub, late) { return '<div class="gs-run-c' + (late ? ' gs-run-late' : '') + '"><span class="gs-run-k">' + label + '</span><span class="gs-run-v">' + value + '</span><span class="gs-run-s">' + sub + '</span></div>'; };
+      h += '<div class="gs-run"><div class="gs-run-row"><div class="gs-run-name">' + esc(d.name) + '<span>' + (d.analysis ? 'made ' : 'runs ') + d.every + '</span></div>' +
+        cell(d.analysis ? 'Analysis in use' : 'Run in use', d.run, esc(d.day) + ' (UTC)' + (d.far ? ', ' + d.far + ' run' : '')) +
+        cell(d.analysis ? 'Analysis time' : 'Run time', esc(d.made), d.age) +
+        cell((d.behind ? 'Newer ' : 'Next ') + (d.far ? d.far + ' ' : '') + (d.analysis ? 'analysis' : 'run'), d.behind ? d.newest : d.nextRun,
+          d.behind ? 'should be available now. ' + (autoLeft(pid) ? 'This tab checks for it every 5 minutes.' : 'Not found after ' + AUTO_MAX + ' checks. Use Refresh.') : (d.analysis ? 'for ' : 'run time ') + esc(d.nextMade) + ', ' + (d.analysis ? '' : 'data ') + 'expected about ' + esc(d.due), d.behind) + '</div>' +
         (d.far ? '<div class="gs-run-note">The hour on screen is more than ' + d.reach + ' hours ahead, past the reach of the hourly runs, so it comes from the latest ' + d.far + ' run. Those are made every 6 hours. Hours within ' + d.reach + ' use the newest hourly run.</div>' : '') +
         (code === 'refsct' || (code === 'grefs' && !set.refsct) ? '<div class="gs-run-note">A run of this guidance reaches GribStream in pieces, about 2 to 4.5 hours after its run time. Until all of it has arrived, the hours that have are already used and the rest come from the run named here.</div>' : '') +
         (code === 'urma' ? '<div class="gs-run-note">URMA is issued about 7 hours after the hour it describes, so the most recent hours are never in it. RTMA covers those hours in the meantime.</div>' : '') +
@@ -19830,7 +19842,7 @@ function makeGsChart(type, canvasId, labels, datasets, yTitle, opts) {
   var cfg = gsChartOptions(type, labels, datasets, yTitle, opts), shown = datasets.filter(function (d) { return !d._noEnd; }).length, ro = shown >= 1 && shown <= 6;
   if (ro) { cfg.options.plugins.legend.display = false; cfg.options.plugins.tooltip.enabled = false; }
   else { if (oldRo) oldRo.remove(); cfg.options.plugins.tooltip.callbacks.labelColor = function (item) { var c = gsSeriesColor(item.dataset); return { borderColor: c, backgroundColor: c }; }; }
-  cfg.options.layout.padding.top = 20; if (cfg.$gs.endLabels) cfg.options.layout.padding.right = 48;
+  cfg.options.layout.padding.top = 20; cfg.options.layout.padding.right = 48;   // v3.171.0: bars too, so their right edge is the lines'
   cfg.options.scales.y.grid.color = GS_C.gridSoft;
   var chart = new Chart(canvas, { type: type, data: { labels: labels, datasets: datasets }, options: cfg.options, plugins: [gsDecor] });
   chart.$gs = cfg.$gs;
@@ -23089,8 +23101,8 @@ var GSRUNS = (function () {
 var THEME = (function () {
   var KEY = 'nwst_theme', root = document.documentElement;
   var PAL = {
-    dark:  { grid: '#1E2531', axis: '#2A3140', tick: '#A9B2C3', strong: '#E6EAF2', dim: '#7C8798', night: 'rgba(124,166,232,0.06)', dayAlt: 'rgba(255,255,255,0.025)', midnight: '#3A4356',
-             freeze: '#7CA6E8', freezeText: '#9DBDF0', now: '#A5D4F4', surface: '#12151C', line: 'rgba(255,255,255,0.04)', gridSoft: '#1B212C' },
+    dark:  { grid: '#263751', axis: '#3A4C6B', tick: '#A9B2C3', strong: '#E6EAF2', dim: '#7C8798', night: 'rgba(124,166,232,0.06)', dayAlt: 'rgba(255,255,255,0.025)', midnight: '#4A5D7E',
+             freeze: '#7CA6E8', freezeText: '#9DBDF0', now: '#A5D4F4', surface: '#16233A', line: 'rgba(255,255,255,0.04)', gridSoft: '#22324C' },
     light: { grid: '#E1E6EE', axis: '#CBD3DF', tick: '#465163', strong: '#111827', dim: '#6A7485', night: 'rgba(37,99,235,0.06)', dayAlt: 'rgba(16,24,40,0.025)', midnight: '#A9B4C5',
              freeze: '#2563EB', freezeText: '#1D4ED8', now: '#0F766E', surface: '#FFFFFF', line: 'rgba(16,24,40,0.07)', gridSoft: '#E9EDF3' }
   };
@@ -23446,8 +23458,9 @@ var NEXTPX = (function () {
     if (cur.key !== key) cur = { key: key, at: 0, d: null, state: 'idle', err: '' };
     if (cur.state === 'busy' || (!force && cur.d && Date.now() - cur.at < 10 * 60000)) { render(); return; }
     var my = ++seq, now = Date.now(); cur.state = 'busy'; render();
-    gsPost('hrrrsubh', { fromTime: new Date(now - Q).toISOString(), untilTime: new Date(now + 18 * 36e5).toISOString(), coordinates: [{ lat: +lat.toFixed(4), lon: +lon.toFixed(4), name: 'here' }], variables: V })
-      .then(function (rows) { if (my !== seq || cur.key !== key) return; var F = frames(rows); cur.d = { F: F, run: F.reduce(function (m, f) { return Math.max(m, f.run || 0); }, 0) }; cur.at = Date.now(); cur.err = ''; },
+    var ask; GSRUN.quiet = true;   // v3.171.0: this is the Now page's request. With a model tab open it had been listed there as that tab's run
+    try { ask = gsPost('hrrrsubh', { fromTime: new Date(now - Q).toISOString(), untilTime: new Date(now + 18 * 36e5).toISOString(), coordinates: [{ lat: +lat.toFixed(4), lon: +lon.toFixed(4), name: 'here' }], variables: V }); } finally { GSRUN.quiet = false; }
+    ask.then(function (rows) { if (my !== seq || cur.key !== key) return; var F = frames(rows); cur.d = { F: F, run: F.reduce(function (m, f) { return Math.max(m, f.run || 0); }, 0) }; cur.at = Date.now(); cur.err = ''; },
             function () { if (my === seq && cur.key === key) cur.err = 'The HRRR timing did not load.'; })
       .then(function () { if (my === seq && cur.key === key) { cur.state = 'idle'; render(); if (typeof NOWX !== 'undefined') NOWX.status(); } });
   }

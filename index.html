@@ -24,7 +24,7 @@
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <!-- v3.142.0: #tv is Terminal TV, which takes the whole screen; marked before first paint so neither the app nor the start page flashes -->
 <script>try{if(/^#tv(&|$)/.test(location.hash))document.documentElement.classList.add('tvmode');else if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.170.2">
+<link rel="stylesheet" href="/app.css?v=3.171.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -924,6 +924,7 @@
     <!-- MODELS SECTION (GribStream-powered) -->
     <div id="section-models" class="section-panel hidden">
       <div class="section">
+        <div class="gs-headrow">
         <h2 class="section-label">Model guidance</h2>
         <div class="gs-sub-nav" id="modelsSubNav">
           <button class="gs-sub-btn" data-mtab="compare" onclick="switchModelsTab('compare', this)">Compare</button>
@@ -948,34 +949,35 @@
           <button class="gs-sub-btn" data-mtab="rtma" onclick="switchModelsTab('rtma', this)">RTMA</button>
           <button class="gs-sub-btn" data-mtab="runs" onclick="switchModelsTab('runs', this)">Model runs</button>
         </div>
+        </div>
 
         <!-- ======== Airports (v3.118.0, v3.121.0): the TAF and the NWS's station guidance (MOS), from the Iowa Environmental Mesonet; filled by IEMX in app.js ======== -->
         <div id="gs-panel-mos" class="gs-panel hidden"><div id="tafBox" style="margin-bottom:var(--s3)"></div><div id="mosBox"><div class="card state-load">Load a location first.</div></div></div>
 
         <!-- ======== GFS ======== -->
         <div id="gs-panel-gfs" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">GFS &mdash; global forecast system</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              NOAA&rsquo;s flagship global model. FV3 dynamical core, 13km inner nest (25km global), 4&times; daily cycling (00/06/12/18Z) with hybrid 4D-EnVar assimilation. Forecasts to 384h (16 days). Primary input to NBM and downstream models. Best for: medium-range planning, large-scale pattern recognition, tropical cyclone tracks.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsGfsRange(3,this)" style="padding:5px 10px;">3D</button>
-              <button class="gs-sub-btn" onclick="gsGfsRange(7,this)" style="padding:5px 10px;">7D</button>
-              <button class="gs-sub-btn" onclick="gsGfsRange(10,this)" style="padding:5px 10px;">10D</button>
-              <button class="gs-sub-btn" onclick="gsGfsRange(16,this)" style="padding:5px 10px;">16D</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Global Forecast System</h3><details class="gs-about"><summary>NOAA&rsquo;s global model, 13 km, out to 16 days <span>About this model</span></summary><p>NOAA&rsquo;s flagship global model. FV3 dynamical core, 13km inner nest (25km global), 4&times; daily cycling (00/06/12/18Z) with hybrid 4D-EnVar assimilation. Forecasts to 384h (16 days). Primary input to NBM and downstream models. Best for: medium-range planning, large-scale pattern recognition, tropical cyclone tracks.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsGfsRange(3,this)">3 days</button>
+                <button class="gs-sub-btn" onclick="gsGfsRange(7,this)">7 days</button>
+                <button class="gs-sub-btn" onclick="gsGfsRange(10,this)">10 days</button>
+                <button class="gs-sub-btn" onclick="gsGfsRange(16,this)">16 days</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('gfs')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsGfsLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load GFS data...</div>
           <div id="gsGfsContent" class="hidden">
-            <div id="gsGfsSnapshot" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsGfsDailySummary" class="card" style="margin-bottom:8px;padding:0;"></div>
-            <div id="gsGfsNarrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;"><div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsGfsTempChart"></canvas></div></div>
-            <div class="card" style="padding:10px;margin-top:8px;"><div class="panel-title">Wind speed (mph)</div><div style="position:relative;height:240px;"><canvas id="gsGfsWindChart"></canvas></div></div>
-            <div class="card" style="padding:10px;margin-top:8px;"><div class="panel-title">Precipitation (in)</div><div style="position:relative;height:220px;"><canvas id="gsGfsPrecipChart"></canvas></div></div>
-            <div class="card" style="padding:10px;margin-top:8px;"><div class="panel-title">CAPE (J/kg)</div><div style="position:relative;height:220px;"><canvas id="gsGfsCapeChart"></canvas></div></div>
+            <div id="gsGfsSnapshot" class="card gs-brief"></div>
+            <div id="gsGfsDailySummary" class="card gs-brief"></div>
+            <div id="gsGfsNarrative" class="card gs-brief"></div>
+            <div class="card gs-chart"><div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsGfsTempChart"></canvas></div></div>
+            <div class="card gs-chart"><div class="panel-title">Wind speed (mph)</div><div style="position:relative;height:240px;"><canvas id="gsGfsWindChart"></canvas></div></div>
+            <div class="card gs-chart"><div class="panel-title">Precipitation (in)</div><div style="position:relative;height:220px;"><canvas id="gsGfsPrecipChart"></canvas></div></div>
+            <div class="card gs-chart"><div class="panel-title">CAPE (J/kg)</div><div style="position:relative;height:220px;"><canvas id="gsGfsCapeChart"></canvas></div></div>
             <div class="card" style="margin-top:8px;padding:0;overflow-x:auto;">
               <div onclick="toggleGfsTable(this)" style="cursor:pointer;padding:10px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);">
                 <span id="gsGfsTableChev" style="font-size:12px;color:var(--accent);transition:transform 0.2s;">&#9654;</span>
@@ -990,26 +992,26 @@
 
         <!-- ======== ECMWF IFS ======== -->
         <div id="gs-panel-ecmwf" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">ECMWF IFS &mdash; integrated forecasting system</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              European Centre&rsquo;s operational physics-based global model. Spectral transform core at TCo1279 (~9km), 4D-Var assimilation cycling 4&times; daily. Consistently ranked the world&rsquo;s most accurate medium-range NWP model. Forecasts to 360h (15 days). Best for: medium-range accuracy, European weather, tropical cyclones, jet-stream patterns.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsEcmwfRange(5,this)" style="padding:5px 10px;">5D</button>
-              <button class="gs-sub-btn" onclick="gsEcmwfRange(10,this)" style="padding:5px 10px;">10D</button>
-              <button class="gs-sub-btn" onclick="gsEcmwfRange(15,this)" style="padding:5px 10px;">15D</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Integrated Forecasting System</h3><details class="gs-about"><summary>The European Centre&rsquo;s global model, about 9 km, out to 15 days <span>About this model</span></summary><p>European Centre&rsquo;s operational physics-based global model. Spectral transform core at TCo1279 (~9km), 4D-Var assimilation cycling 4&times; daily. Consistently ranked the world&rsquo;s most accurate medium-range NWP model. Forecasts to 360h (15 days). Best for: medium-range accuracy, European weather, tropical cyclones, jet-stream patterns.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsEcmwfRange(5,this)">5 days</button>
+                <button class="gs-sub-btn" onclick="gsEcmwfRange(10,this)">10 days</button>
+                <button class="gs-sub-btn" onclick="gsEcmwfRange(15,this)">15 days</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('ecmwf')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsEcmwfLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load ECMWF IFS data...</div>
           <div id="gsEcmwfContent" class="hidden">
-            <div id="gsEcmwfSnapshot" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsEcmwfDailySummary" class="card" style="margin-bottom:8px;padding:0;"></div>
-            <div id="gsEcmwfNarrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;"><div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsEcmwfTempChart"></canvas></div></div>
-            <div class="card" style="padding:10px;margin-top:8px;"><div class="panel-title">Wind speed (mph)</div><div style="position:relative;height:240px;"><canvas id="gsEcmwfWindChart"></canvas></div></div>
-            <div class="card" style="padding:10px;margin-top:8px;"><div class="panel-title">Precipitation (in) &amp; cloud cover (%)</div><div style="position:relative;height:220px;"><canvas id="gsEcmwfPrecipChart"></canvas></div></div>
+            <div id="gsEcmwfSnapshot" class="card gs-brief"></div>
+            <div id="gsEcmwfDailySummary" class="card gs-brief"></div>
+            <div id="gsEcmwfNarrative" class="card gs-brief"></div>
+            <div class="card gs-chart"><div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsEcmwfTempChart"></canvas></div></div>
+            <div class="card gs-chart"><div class="panel-title">Wind speed (mph)</div><div style="position:relative;height:240px;"><canvas id="gsEcmwfWindChart"></canvas></div></div>
+            <div class="card gs-chart"><div class="panel-title">Precipitation (in) &amp; cloud cover (%)</div><div style="position:relative;height:220px;"><canvas id="gsEcmwfPrecipChart"></canvas></div></div>
             <div class="card" style="margin-top:8px;padding:0;overflow-x:auto;">
               <div onclick="toggleEcmwfTable(this)" style="cursor:pointer;padding:10px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);">
                 <span id="gsEcmwfTableChev" style="font-size:12px;color:var(--accent);transition:transform 0.2s;">&#9654;</span>
@@ -1024,22 +1026,22 @@
 
         <!-- ======== ENSEMBLE: GEFS spaghetti ======== -->
         <div id="gs-panel-ensemble" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">GEFS ensemble &mdash; 30 members</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              NOAA Global Ensemble Forecast System. 30 perturbed members + control run, each starting from slightly different initial conditions. Wider spaghetti spread = more uncertainty. 0.25&deg; global, 10-day range.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Global Ensemble Forecast System</h3><details class="gs-about"><summary>NOAA&rsquo;s ensemble, 30 members and a control run, out to 10 days <span>About this model</span></summary><p>NOAA Global Ensemble Forecast System. 30 perturbed members + control run, each starting from slightly different initial conditions. Wider spaghetti spread = more uncertainty. 0.25&deg; global, 10-day range.</p></details></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('ensemble')" title="Re-fetch latest run">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('ensemble')" title="Re-fetch latest run" style="margin-top:8px;">Refresh</button>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsEnsembleLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load ensemble data...
           </div>
           <div id="gsEnsembleContent" class="hidden">
-            <div class="card" style="padding:10px;">
+            <div class="card gs-chart">
               <div class="panel-title">Temperature spaghetti (&deg;F) &mdash; 10 days</div>
               <div style="position:relative;height:300px;"><canvas id="gsEnsembleTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind speed spaghetti (mph)</div>
               <div style="position:relative;height:260px;"><canvas id="gsEnsembleWindChart"></canvas></div>
             </div>
@@ -1053,12 +1055,13 @@
 
         <!-- ======== COMPARE (v3.96.0) ======== -->
         <div id="gs-panel-compare" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Compare the models</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              The US blend and the main global models of the US, Europe, Canada, Germany and the UK side by side, with the 3 km HRRR for its first two days: each one&rsquo;s warmest and coldest of each day, its rain and snow, and how far apart they are. Where they sit close together the forecast is firmer; where they spread, less so.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Compare the models</h3></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('compare')" title="Fetch again">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('compare')" title="Fetch again" style="margin-top:8px;">Refresh</button>
+            <p class="gs-mast-text">The US blend and the main global models of the US, Europe, Canada, Germany and the UK side by side, with the 3 km HRRR for its first two days: each one&rsquo;s warmest and coldest of each day, its rain and snow, and how far apart they are. Where they sit close together the forecast is firmer; where they spread, less so.</p>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="mcmpLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to compare the models...</div>
           <div id="mcmpContent" class="hidden">
@@ -1069,11 +1072,11 @@
               <div id="mcmpTable"></div>
               <div id="mcmpNote" class="ts-cap"></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Temperature, each model (&deg;F)</div>
               <div style="position:relative;height:280px;"><canvas id="gsCmpTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Rain and melted snow, running total from now (in)</div>
               <div style="position:relative;height:240px;"><canvas id="gsCmpPrecipChart"></canvas></div>
             </div>
@@ -1084,12 +1087,13 @@
 
         <!-- ======== ECMWF ENSEMBLE (v3.96.0) ======== -->
         <div id="gs-panel-ecens" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">ECMWF ensemble &mdash; 51 runs</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              The European Centre&rsquo;s global model run 51 times, each from a slightly different start, out to 15 days. Where the runs bunch together the forecast is firm; where they fan out it is not. The share of runs that bring rain or snow on a day is that day&rsquo;s chance of it.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">ECMWF ensemble</h3><p class="gs-mast-sub">51 runs, out to 15 days</p></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('ecens')" title="Fetch again">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('ecens')" title="Fetch again" style="margin-top:8px;">Refresh</button>
+            <p class="gs-mast-text">The European Centre&rsquo;s global model run 51 times, each from a slightly different start, out to 15 days. Where the runs bunch together the forecast is firm; where they fan out it is not. The share of runs that bring rain or snow on a day is that day&rsquo;s chance of it.</p>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="ecensLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load the ECMWF ensemble...</div>
           <div id="ecensContent" class="hidden">
@@ -1099,12 +1103,12 @@
               <div id="ecensTable"></div>
               <div id="ecensNote" class="ts-cap"></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Temperature, all 51 runs (&deg;F)</div>
               <div style="position:relative;height:300px;"><canvas id="gsEcensTempChart"></canvas></div>
               <div class="ts-cap">Each thin line is one run; the thick line is the middle of them at each time, and the dashed lines hold the middle 80%.</div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Rain and melted snow, running total from now, all 51 runs (in)</div>
               <div style="position:relative;height:260px;"><canvas id="gsEcensPrecipChart"></canvas></div>
             </div>
@@ -1114,40 +1118,40 @@
 
         <!-- ======== HRRR 15m ======== -->
         <div id="gs-panel-hrrr15" class="gs-panel">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">HRRR sub-hourly (15-minute resolution)</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              NOAA High-Resolution Rapid Refresh. 3km convection-allowing with hourly radar assimilation. Sub-hourly surface fields at 15-min intervals for precise storm timing. Falls back to standard HRRR (hourly) if 15-min unavailable.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" data-hrs="12" onclick="gsHrrr15Range(12,this)" style="padding:5px 10px;">12H</button>
-              <button class="gs-sub-btn" data-hrs="24" onclick="gsHrrr15Range(24,this)" style="padding:5px 10px;">24H</button>
-              <button class="gs-sub-btn" data-hrs="48" onclick="gsHrrr15Range(48,this)" style="padding:5px 10px;">48H</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">High-Resolution Rapid Refresh</h3><details class="gs-about"><summary>NOAA&rsquo;s 3 km storm-scale model, every 15 minutes in the 12-hour view and hourly in the longer ones <span>About this model</span></summary><p>NOAA High-Resolution Rapid Refresh. 3km convection-allowing with hourly radar assimilation. Sub-hourly surface fields at 15-min intervals for precise storm timing. Falls back to standard HRRR (hourly) if 15-min unavailable.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" data-hrs="12" onclick="gsHrrr15Range(12,this)">12 h</button>
+                <button class="gs-sub-btn" data-hrs="24" onclick="gsHrrr15Range(24,this)">24 h</button>
+                <button class="gs-sub-btn" data-hrs="48" onclick="gsHrrr15Range(48,this)">48 h</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('hrrr15')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsHrrr15Loading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load HRRR 15m data...
           </div>
           <div id="gsHrrr15Content" class="hidden">
-            <div id="gsHrrr15Narrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="stat-row" id="gsHrrr15Kpis" style="margin-bottom:8px;"></div>
-            <div class="card" style="padding:10px;">
+            <div class="card gs-brief">
+              <div class="gs-band" id="gsHrrr15Kpis"></div>
+              <div id="gsHrrr15Narrative"></div>
+            </div>
+            <div class="card gs-chart">
               <div class="panel-title">Temperature and dew point <span class="gs-unit">&deg;F</span></div>
-              <div style="position:relative;height:300px;"><canvas id="gsHrrr15TempChart"></canvas></div>
+              <div style="position:relative;height:250px;"><canvas id="gsHrrr15TempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind and gusts <span class="gs-unit">mph</span></div>
-              <div style="position:relative;height:250px;"><canvas id="gsHrrr15WindChart"></canvas></div>
+              <div style="position:relative;height:230px;"><canvas id="gsHrrr15WindChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Precipitation rate <span class="gs-unit">in/hr</span></div>
-              <div style="position:relative;height:200px;"><canvas id="gsHrrr15PrecipChart"></canvas></div>
+              <div style="position:relative;height:180px;"><canvas id="gsHrrr15PrecipChart"></canvas></div>
             </div>
-            <div class="card" style="margin-top:8px;padding:0;overflow-x:auto;">
-              <div style="padding:10px 14px;border-bottom:1px solid var(--border);">
-                <span class="panel-title">15-minute data table</span>
-              </div>
+            <div class="card gs-tablecard">
+              <div class="gs-tablehead"><span class="panel-title" id="gsHrrr15TableTitle">15-minute data table</span></div>
               <div id="gsHrrr15Table" style="overflow-x:auto;max-height:400px;overflow-y:auto;"></div>
             </div>
           </div>
@@ -1158,23 +1162,23 @@
 
         <!-- ======== RTMA ======== -->
         <div id="gs-panel-rtma" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">RTMA rapid update analysis (15-min)</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              NOAA Real-Time Mesoscale Analysis. 2D-Var assimilation fusing surface/mesonet/buoy obs with model background on 2.5km NDFD grid. Provides &ldquo;actuals now&rdquo; at any coordinate &mdash; no station gaps. 15-min rapid update cadence.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Real-Time Mesoscale Analysis</h3><details class="gs-about"><summary>NOAA&rsquo;s analysis of current conditions, 2.5 km, every 15 minutes <span>About this model</span></summary><p>NOAA Real-Time Mesoscale Analysis. 2D-Var assimilation fusing surface/mesonet/buoy obs with model background on 2.5km NDFD grid. Provides &ldquo;actuals now&rdquo; at any coordinate &mdash; no station gaps. 15-min rapid update cadence.</p></details></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('rtma')" title="Re-fetch latest data">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('rtma')" title="Re-fetch latest data" style="margin-top:8px;">Refresh</button>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsRtmaLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load RTMA analysis...
           </div>
           <div id="gsRtmaContent" class="hidden">
-            <div id="gsRtmaCurrent" class="card" style="margin-bottom:8px;"></div>
-            <div class="card" style="padding:10px;">
+            <div id="gsRtmaCurrent" class="card gs-brief"></div>
+            <div class="card gs-chart">
               <div class="panel-title">RTMA temperature (last 24h)</div>
               <div style="position:relative;height:240px;"><canvas id="gsRtmaTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">RTMA wind (last 24h)</div>
               <div style="position:relative;height:220px;"><canvas id="gsRtmaWindChart"></canvas></div>
             </div>
@@ -1198,28 +1202,29 @@
           </div>
         </div>
         <div id="gs-panel-verify" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Forecast verification &mdash; HRRR + RRFS vs URMA</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              Compares what HRRR and RRFS forecast, a chosen number of hours ahead, with what URMA analysed for the same hour, over the past 24 hours. URMA is NOAA&rsquo;s analysis of record &mdash; a higher-quality rerun of RTMA with late-arriving observations, issued about 7 hours after the hour it describes. MAE (mean absolute error) is the average size of the miss.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Forecast verification</h3><p class="gs-mast-sub">HRRR and RRFS against URMA</p></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('verify')" title="Re-fetch latest data">Refresh</button>
             </div>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;">
-              <span style="font-family:var(--font-mono);font-size:var(--fs-micro);letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);">Forecast made</span>
-              <div class="gs-sub-nav" style="margin-bottom:0;" role="group" aria-label="How far ahead the forecast was made">
+            <p class="gs-mast-text">Compares what HRRR and RRFS forecast, a chosen number of hours ahead, with what URMA analysed for the same hour, over the past 24 hours. URMA is NOAA&rsquo;s analysis of record &mdash; a higher-quality rerun of RTMA with late-arriving observations, issued about 7 hours after the hour it describes. MAE (mean absolute error) is the average size of the miss.</p>
+            <div class="gs-mast-extra"><div class="gs-mast-row">
+              <span class="gs-mast-k">Forecast made</span>
+              <div class="gs-seg" role="group" aria-label="How far ahead the forecast was made">
                 <button type="button" class="gs-sub-btn" aria-pressed="false" onclick="gsVerifyLeadSet(0, this)">Newest run</button>
                 <button type="button" class="gs-sub-btn" aria-pressed="false" onclick="gsVerifyLeadSet(3, this)">3 h before</button>
                 <button type="button" class="gs-sub-btn active" aria-pressed="true" onclick="gsVerifyLeadSet(6, this)">6 h before</button>
                 <button type="button" class="gs-sub-btn" aria-pressed="false" onclick="gsVerifyLeadSet(12, this)">12 h before</button>
                 <button type="button" class="gs-sub-btn" aria-pressed="false" onclick="gsVerifyLeadSet(18, this)">18 h before</button>
               </div>
-            </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('verify')" title="Re-fetch latest data" style="margin-top:8px;">Refresh</button>
+            </div></div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsVerifyLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load verification data...
           </div>
           <div id="gsVerifyContent" class="hidden">
-            <div id="gsVerifyStats" class="card" style="margin-bottom:8px;padding:14px;"></div>
+            <div id="gsVerifyStats" class="card gs-brief"></div>
             <div class="card" style="padding:0;margin-bottom:8px;">
               <div style="padding:8px 14px;cursor:pointer;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);" onclick="var b=document.getElementById('gsVerifyTableBody');var c=document.getElementById('gsVerifyTableChev');var h=document.getElementById('gsVerifyTableHint');b.classList.toggle('hidden');c.style.transform=b.classList.contains('hidden')?'':'rotate(90deg)';h.textContent=b.classList.contains('hidden')?'tap to expand':'tap to collapse';">
                 <span id="gsVerifyTableChev" style="font-size:12px;color:var(--accent);transition:transform 0.2s;">&#9654;</span>
@@ -1230,11 +1235,11 @@
                 <div id="gsVerifyTable"></div>
               </div>
             </div>
-            <div class="card" style="padding:10px;">
+            <div class="card gs-chart">
               <div class="panel-title">Temp: forecast vs URMA observed (&deg;F)</div>
               <div style="position:relative;height:280px;"><canvas id="gsVerifyTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind: forecast vs URMA observed (mph)</div>
               <div style="position:relative;height:260px;"><canvas id="gsVerifyWindChart"></canvas></div>
             </div>
@@ -1246,12 +1251,12 @@
 
         <!-- ======== SEVERE ======== -->
         <div id="gs-panel-severe" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Severe weather condition search</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:12px;">
-              Uses GribStream&rsquo;s server-side <code>filter</code> expressions to scan 48h of HRRR output. Only timesteps exceeding your thresholds are returned &mdash; no wasted data. Adjust CAPE and gust minimums below.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Severe weather condition search</h3></div>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+            <p class="gs-mast-text">Uses GribStream&rsquo;s server-side <code>filter</code> expressions to scan 48h of HRRR output. Only timesteps exceeding your thresholds are returned &mdash; no wasted data. Adjust CAPE and gust minimums below.</p>
+            <div class="gs-mast-extra"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
               <div>
                 <label style="font-size:12px;color:var(--text-muted);letter-spacing:0.5px;">MIN CAPE (J/kg)</label>
                 <input type="number" id="gsSevCape" value="1000" style="width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text-bright);padding:6px 8px;border-radius:2px;font-family:inherit;font-size:14px;margin-top:3px;">
@@ -1264,7 +1269,8 @@
             <div style="display:flex;gap:8px;align-items:center;">
               <button class="btn" onclick="fetchGsSevere()" style="padding:6px 16px;">Scan 48H</button>
               <span style="font-size:14px;color:var(--text-dim);">Filter: CAPE &ge; threshold OR Gusts &ge; threshold</span>
-            </div>
+            </div></div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsSevereLoading" class="card hidden" style="color:var(--text-dim);text-align:center;padding:30px;">
             Scanning HRRR forecast...
@@ -1277,19 +1283,20 @@
 
         <!-- ======== THUNDER ======== -->
         <div id="gs-panel-thunder" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Storm chances &mdash; SPC calibrated guidance</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              Storm Prediction Center guidance built on the REFS ensemble: the chance of at least one cloud-to-ground lightning strike within about 12 miles of this location, for each hour, each 4-hour window and each outlook day, out to 60 hours. The table adds SPC&rsquo;s calibrated chances of a tornado, severe hail and damaging wind. New runs four times a day. The same guidance is mapped under Forecast Maps &rsaquo; SPC guidance.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Storm chances</h3><p class="gs-mast-sub">SPC calibrated guidance</p></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('thunder')" title="Re-fetch latest run">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('thunder')" title="Re-fetch latest run" style="margin-top:8px;">Refresh</button>
+            <p class="gs-mast-text">Storm Prediction Center guidance built on the REFS ensemble: the chance of at least one cloud-to-ground lightning strike within about 12 miles of this location, for each hour, each 4-hour window and each outlook day, out to 60 hours. The table adds SPC&rsquo;s calibrated chances of a tornado, severe hail and damaging wind. New runs four times a day. The same guidance is mapped under Forecast Maps &rsaquo; SPC guidance.</p>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsThunderLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load thunderstorm guidance...
           </div>
           <div id="gsThunderContent" class="hidden">
             <div id="gsThunderKpis" class="stat-row"></div>
-            <div class="card" style="padding:10px;">
+            <div class="card gs-chart">
               <div class="panel-title">Chance of a thunderstorm (%)</div>
               <div style="position:relative;height:240px;"><canvas id="gsThunderChart"></canvas></div>
               <div class="ts-cap">Each point is the chance during the 1 hour, and during the 4 hours, ending at that time.</div>
@@ -1308,12 +1315,13 @@
 
         <!-- ======== SNOW ODDS ======== -->
         <div id="gs-panel-odds" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Snow and ice odds &mdash; National Blend of Models</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              For this location, hour by hour for about two days and then in 6-hour blocks out to 7 days: the snowfall the blend expects, the range it is likely to fall in, the chance of passing set amounts, the chance of each precipitation type, and ice. Days 1 to 3 are mapped under Forecast Maps &rsaquo; Winter.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Snow and ice odds</h3><p class="gs-mast-sub">National Blend of Models</p></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('odds')" title="Re-fetch latest run">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('odds')" title="Re-fetch latest run" style="margin-top:8px;">Refresh</button>
+            <p class="gs-mast-text">For this location, hour by hour for about two days and then in 6-hour blocks out to 7 days: the snowfall the blend expects, the range it is likely to fall in, the chance of passing set amounts, the chance of each precipitation type, and ice. Days 1 to 3 are mapped under Forecast Maps &rsaquo; Winter.</p>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsOddsLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load snow and ice odds...
@@ -1334,19 +1342,20 @@
 
         <!-- ======== TREND ======== -->
         <div id="gs-panel-trend" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Forecast trend &mdash; how the blend has changed</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              The National Blend of Models forecast for this location as it stands now and as it stood 12, 24 and 48 hours ago, side by side: temperature every three hours for five days, and rain and snow totals for the next three days. A forecast that keeps moving the same way is still settling; one that holds steady has earned more trust.
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Forecast trend</h3><p class="gs-mast-sub">How the blend has changed</p></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('trend')" title="Re-fetch">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('trend')" title="Re-fetch" style="margin-top:8px;">Refresh</button>
+            <p class="gs-mast-text">The National Blend of Models forecast for this location as it stands now and as it stood 12, 24 and 48 hours ago, side by side: temperature every three hours for five days, and rain and snow totals for the next three days. A forecast that keeps moving the same way is still settling; one that holds steady has earned more trust.</p>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsTrendLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load the forecast trend...
           </div>
           <div id="gsTrendContent" class="hidden">
             <div id="gsTrendKpis" class="stat-row"></div>
-            <div class="card" style="padding:10px;">
+            <div class="card gs-chart">
               <div class="panel-title">Temperature, each version of the forecast (&deg;F)</div>
               <div style="position:relative;height:260px;"><canvas id="gsTrendChart"></canvas></div>
               <div class="ts-cap">The thick line is the current forecast. Where the older lines sit above or below it, the forecast has since cooled or warmed.</div>
@@ -1365,39 +1374,39 @@
 
         <!-- ======== RAP ======== -->
         <div id="gs-panel-rap" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">RAP &mdash; rapid refresh (13km, hourly)</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              NOAA&rsquo;s hourly-cycling mesoscale model for North America. 13km grid, hybrid ensemble-3DVar assimilation ingesting radar, satellite, aircraft &amp; surface obs every hour. Key input to NBM. Forecasts to 51h. Best for: aviation, convective initiation, frontal passages, renewable energy ramps.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsRapRange(18,this)" style="padding:5px 10px;">18H</button>
-              <button class="gs-sub-btn" onclick="gsRapRange(36,this)" style="padding:5px 10px;">36H</button>
-              <button class="gs-sub-btn" onclick="gsRapRange(51,this)" style="padding:5px 10px;">51H</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Rapid Refresh</h3><details class="gs-about"><summary>NOAA&rsquo;s hourly model for North America, 13 km, out to 51 hours <span>About this model</span></summary><p>NOAA&rsquo;s hourly-cycling mesoscale model for North America. 13km grid, hybrid ensemble-3DVar assimilation ingesting radar, satellite, aircraft &amp; surface obs every hour. Key input to NBM. Forecasts to 51h. Best for: aviation, convective initiation, frontal passages, renewable energy ramps.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsRapRange(18,this)">18 h</button>
+                <button class="gs-sub-btn" onclick="gsRapRange(36,this)">36 h</button>
+                <button class="gs-sub-btn" onclick="gsRapRange(51,this)">51 h</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('rap')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsRapLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load RAP data...
           </div>
           <div id="gsRapContent" class="hidden">
             <!-- Current snapshot grid -->
-            <div id="gsRapCurrentGrid" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsRapNarrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
+            <div id="gsRapCurrentGrid" class="card gs-brief"></div>
+            <div id="gsRapNarrative" class="card gs-brief"></div>
             <!-- Charts -->
-            <div class="card" style="padding:10px;">
+            <div class="card gs-chart">
               <div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div>
               <div style="position:relative;height:260px;"><canvas id="gsRapTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind speed &amp; gusts (mph)</div>
               <div style="position:relative;height:240px;"><canvas id="gsRapWindChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Precipitation (in) &amp; visibility (mi)</div>
               <div style="position:relative;height:220px;"><canvas id="gsRapPrecipChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">CAPE (J/kg) &amp; reflectivity (dBZ)</div>
               <div style="position:relative;height:220px;"><canvas id="gsRapSevereChart"></canvas></div>
             </div>
@@ -1421,41 +1430,41 @@
 
         <!-- ======== RRFS ======== -->
         <div id="gs-panel-rrfs" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">RRFS &mdash; rapid refresh forecast system (3km)</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              NOAA&rsquo;s next-gen storm-scale model replacing HRRR &amp; RAP. FV3 dynamical core, 3km convection-allowing, hourly cycling with radar/satellite/aircraft assimilation. Unified North America domain. Forecasts to 84h. <span style="color:var(--warn);">Experimental</span> &mdash; 15-day archive, may change without notice. Best for: severe storms, lightning, hail, updraft helicity, aviation ceilings.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsRrfsRange(24,this)" style="padding:5px 10px;">24H</button>
-              <button class="gs-sub-btn" onclick="gsRrfsRange(48,this)" style="padding:5px 10px;">48H</button>
-              <button class="gs-sub-btn" onclick="gsRrfsRange(84,this)" style="padding:5px 10px;">84H</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Rapid Refresh Forecast System</h3><details class="gs-about"><summary>NOAA&rsquo;s next storm-scale model, 3 km, out to 84 hours. <span class="gs-exp">Experimental</span> <span>About this model</span></summary><p>NOAA&rsquo;s next-gen storm-scale model replacing HRRR &amp; RAP. FV3 dynamical core, 3km convection-allowing, hourly cycling with radar/satellite/aircraft assimilation. Unified North America domain. Forecasts to 84h. <span style="color:var(--warn);">Experimental</span> &mdash; 15-day archive, may change without notice. Best for: severe storms, lightning, hail, updraft helicity, aviation ceilings.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsRrfsRange(24,this)">24 h</button>
+                <button class="gs-sub-btn" onclick="gsRrfsRange(48,this)">48 h</button>
+                <button class="gs-sub-btn" onclick="gsRrfsRange(84,this)">84 h</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('rrfs')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsRrfsLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load RRFS data...
           </div>
           <div id="gsRrfsContent" class="hidden">
-            <div id="gsRrfsCurrentGrid" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsRrfsNarrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;">
+            <div id="gsRrfsCurrentGrid" class="card gs-brief"></div>
+            <div id="gsRrfsNarrative" class="card gs-brief"></div>
+            <div class="card gs-chart">
               <div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div>
               <div style="position:relative;height:260px;"><canvas id="gsRrfsTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind speed &amp; gusts (mph)</div>
               <div style="position:relative;height:240px;"><canvas id="gsRrfsWindChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Precipitation (in) &amp; visibility (mi)</div>
               <div style="position:relative;height:220px;"><canvas id="gsRrfsPrecipChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">CAPE &amp; reflectivity</div>
               <div style="position:relative;height:220px;"><canvas id="gsRrfsCapeChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Severe: helicity &bull; lightning &bull; echo tops</div>
               <div style="position:relative;height:220px;"><canvas id="gsRrfsSevereChart"></canvas></div>
             </div>
@@ -1478,34 +1487,34 @@
 
         <!-- ======== AIFS ======== -->
         <div id="gs-panel-aifs" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">AIFS &mdash; ECMWF AI forecast system</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              ECMWF&rsquo;s machine-learning weather model, trained on ERA5 reanalysis. Runs on ECMWF&rsquo;s GPU cluster at 0.25&deg; resolution (25km). Produces 15-day forecasts in seconds vs hours for IFS. Uses graph neural networks to learn atmospheric dynamics directly from data. Competitive with IFS on many metrics, especially in the tropics and for medium-range.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsAifsRange(5,this)" style="padding:5px 10px;">5D</button>
-              <button class="gs-sub-btn" onclick="gsAifsRange(10,this)" style="padding:5px 10px;">10D</button>
-              <button class="gs-sub-btn" onclick="gsAifsRange(15,this)" style="padding:5px 10px;">15D</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">AI Forecast System</h3><details class="gs-about"><summary>The European Centre&rsquo;s machine-learning model, 25 km, out to 15 days <span>About this model</span></summary><p>ECMWF&rsquo;s machine-learning weather model, trained on ERA5 reanalysis. Runs on ECMWF&rsquo;s GPU cluster at 0.25&deg; resolution (25km). Produces 15-day forecasts in seconds vs hours for IFS. Uses graph neural networks to learn atmospheric dynamics directly from data. Competitive with IFS on many metrics, especially in the tropics and for medium-range.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsAifsRange(5,this)">5 days</button>
+                <button class="gs-sub-btn" onclick="gsAifsRange(10,this)">10 days</button>
+                <button class="gs-sub-btn" onclick="gsAifsRange(15,this)">15 days</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('aifs')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsAifsLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load AIFS data...
           </div>
           <div id="gsAifsContent" class="hidden">
-            <div id="gsAifsSnapshot" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsAifsDailySummary" class="card" style="margin-bottom:8px;padding:0;"></div>
-            <div id="gsAifsNarrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;">
+            <div id="gsAifsSnapshot" class="card gs-brief"></div>
+            <div id="gsAifsDailySummary" class="card gs-brief"></div>
+            <div id="gsAifsNarrative" class="card gs-brief"></div>
+            <div class="card gs-chart">
               <div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div>
               <div style="position:relative;height:260px;"><canvas id="gsAifsTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind speed (mph)</div>
               <div style="position:relative;height:240px;"><canvas id="gsAifsWindChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Precipitation (in) &amp; cloud cover (%)</div>
               <div style="position:relative;height:220px;"><canvas id="gsAifsPrecipChart"></canvas></div>
             </div>
@@ -1528,28 +1537,28 @@
 
         <!-- ======== GRAPHCAST ======== -->
         <div id="gs-panel-graphcast" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">AIGFS &mdash; NOAA operational GraphCast</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              NOAA&rsquo;s operational AI Global Forecast System, built on Google DeepMind&rsquo;s GraphCast. It replaced the experimental GraphCastGFS feed, which stopped on May 5, 2026. Four runs a day, 6-hour steps to 16 days, 0.25&deg; grid. Temperature and wind are shown here.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsGraphcastRange(5,this)" style="padding:5px 10px;">5D</button>
-              <button class="gs-sub-btn" onclick="gsGraphcastRange(10,this)" style="padding:5px 10px;">10D</button>
-              <button class="gs-sub-btn" onclick="gsGraphcastRange(16,this)" style="padding:5px 10px;">16D</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">AI Global Forecast System</h3><details class="gs-about"><summary>NOAA&rsquo;s AI model, built on GraphCast, out to 16 days <span>About this model</span></summary><p>NOAA&rsquo;s operational AI Global Forecast System, built on Google DeepMind&rsquo;s GraphCast. It replaced the experimental GraphCastGFS feed, which stopped on May 5, 2026. Four runs a day, 6-hour steps to 16 days, 0.25&deg; grid. Temperature and wind are shown here.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsGraphcastRange(5,this)">5 days</button>
+                <button class="gs-sub-btn" onclick="gsGraphcastRange(10,this)">10 days</button>
+                <button class="gs-sub-btn" onclick="gsGraphcastRange(16,this)">16 days</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('graphcast')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsGraphcastLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load AIGFS data...
           </div>
           <div id="gsGraphcastContent" class="hidden">
-            <div id="gsGraphcastSnapshot" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;">
+            <div id="gsGraphcastSnapshot" class="card gs-brief"></div>
+            <div class="card gs-chart">
               <div class="panel-title">Temperature (&deg;F)</div>
               <div style="position:relative;height:260px;"><canvas id="gsGraphcastTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Wind speed (mph)</div>
               <div style="position:relative;height:240px;"><canvas id="gsGraphcastWindChart"></canvas></div>
             </div>
@@ -1571,23 +1580,23 @@
 
         <!-- ======== FOURCASTNET ======== -->
         <div id="gs-panel-fourcast" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">FourCastNet v2 &mdash; CIRA AIWP run</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              NVIDIA&rsquo;s FourCastNet v2-small, run by CIRA and NOAA GSL from GFS analyses (the AIWP archive). NOAA&rsquo;s own FourCastNetGFS feed stopped on March 1, 2026. Two runs a day, 6-hour steps to 10 days, 0.25&deg; grid. This is a research feed and can lag; check the run time shown with the data.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="gs-sub-btn active" onclick="gsFourcastRange(5,this)" style="padding:5px 10px;">5D</button>
-              <button class="gs-sub-btn" onclick="gsFourcastRange(10,this)" style="padding:5px 10px;">10D</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">FourCastNet v2</h3><details class="gs-about"><summary>NVIDIA&rsquo;s AI model, run by CIRA and NOAA GSL, out to 10 days <span>About this model</span></summary><p>NVIDIA&rsquo;s FourCastNet v2-small, run by CIRA and NOAA GSL from GFS analyses (the AIWP archive). NOAA&rsquo;s own FourCastNetGFS feed stopped on March 1, 2026. Two runs a day, 6-hour steps to 10 days, 0.25&deg; grid. This is a research feed and can lag; check the run time shown with the data.</p></details></div>
+              <div class="gs-seg" role="group" aria-label="How far ahead">
+                <button class="gs-sub-btn active" onclick="gsFourcastRange(5,this)">5 days</button>
+                <button class="gs-sub-btn" onclick="gsFourcastRange(10,this)">10 days</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('fourcast')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsFourcastLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load FourCastNet data...</div>
           <div id="gsFourcastContent" class="hidden">
-            <div id="gsFourcastSnapshot" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsFourcastDailySummary" class="card" style="margin-bottom:8px;padding:0;"></div>
-            <div class="card" style="padding:10px;"><div class="panel-title">Temperature (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsFourcastTempChart"></canvas></div></div>
-            <div class="card" style="padding:10px;margin-top:8px;"><div class="panel-title">Wind speed (mph)</div><div style="position:relative;height:240px;"><canvas id="gsFourcastWindChart"></canvas></div></div>
+            <div id="gsFourcastSnapshot" class="card gs-brief"></div>
+            <div id="gsFourcastDailySummary" class="card gs-brief"></div>
+            <div class="card gs-chart"><div class="panel-title">Temperature (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsFourcastTempChart"></canvas></div></div>
+            <div class="card gs-chart"><div class="panel-title">Wind speed (mph)</div><div style="position:relative;height:240px;"><canvas id="gsFourcastWindChart"></canvas></div></div>
             <div class="card" style="margin-top:8px;padding:0;overflow-x:auto;">
               <div onclick="toggleFourcastTable(this)" style="cursor:pointer;padding:10px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);">
                 <span id="gsFourcastTableChev" style="font-size:12px;color:var(--accent);transition:transform 0.2s;">&#9654;</span>
@@ -1602,33 +1611,33 @@
 
         <!-- ======== NBM PROBS ======== -->
         <div id="gs-panel-nbm" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">NBM probabilistic guidance</div>
-            <div style="font-size:14px;color:var(--text-dim);">
-              NOAA National Blend of Models. Statistically calibrated blend of GFS, HRRR, RAP, GEFS, ECMWF IFS and more, bias-corrected against URMA. 2.5km CONUS, hourly updates, 264h range. Outputs deterministic fields + probabilities (thunderstorm %, precip type, exceedance).
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">National Blend of Models</h3><details class="gs-about"><summary>NOAA&rsquo;s calibrated blend of models, 2.5 km, out to 11 days <span>About this model</span></summary><p>NOAA National Blend of Models. Statistically calibrated blend of GFS, HRRR, RAP, GEFS, ECMWF IFS and more, bias-corrected against URMA. 2.5km CONUS, hourly updates, 264h range. Outputs deterministic fields + probabilities (thunderstorm %, precip type, exceedance).</p></details></div>
+              <button class="gs-refresh-btn" onclick="gsRefresh('nbm')" title="Re-fetch latest run">Refresh</button>
             </div>
-            <button class="gs-refresh-btn" onclick="gsRefresh('nbm')" title="Re-fetch latest run" style="margin-top:8px;">Refresh</button>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="gsNbmLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load NBM data...
           </div>
           <div id="gsNbmContent" class="hidden">
-            <div id="gsNbmSnapshot" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsNbmDailySummary" class="card" style="margin-bottom:8px;padding:0;"></div>
-            <div id="gsNbmNarrative" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;">
+            <div id="gsNbmSnapshot" class="card gs-brief"></div>
+            <div id="gsNbmDailySummary" class="card gs-brief"></div>
+            <div id="gsNbmNarrative" class="card gs-brief"></div>
+            <div class="card gs-chart">
               <div class="panel-title">NBM temperature (&deg;F)</div>
               <div style="position:relative;height:240px;"><canvas id="gsNbmTempChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Thunderstorm probability (%)</div>
               <div style="position:relative;height:220px;"><canvas id="gsNbmTstmChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">Precipitation</div>
               <div style="position:relative;height:220px;"><canvas id="gsNbmPrecipChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-top:8px;">
+            <div class="card gs-chart">
               <div class="panel-title">NBM wind &amp; gusts (mph)</div>
               <div style="position:relative;height:220px;"><canvas id="gsNbmWindChart"></canvas></div>
             </div>
@@ -1646,31 +1655,31 @@
 
         <!-- ======== SOUNDING ======== -->
         <div id="gs-panel-sounding" class="gs-panel hidden">
-          <div class="card" style="margin-bottom:8px;padding:10px 14px;">
-            <div class="panel-title">Atmospheric sounding profile</div>
-            <div style="font-size:14px;color:var(--text-dim);margin-bottom:10px;">
-              HRRR hourly: a full sounding every 25 mb for any of the next 48 hours, with parcels, shear, composites, winter fields and analogs. RAP and GFS: the simpler profile at eight standard levels.
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span style="font-size:13px;color:var(--text-muted);margin-right:4px;">Model:</span>
-              <button class="gs-sub-btn active" onclick="gsSoundingModel('hrrr',this)" style="padding:5px 10px;">HRRR hourly</button>
-              <button class="gs-sub-btn" onclick="gsSoundingModel('rap',this)" style="padding:5px 10px;">RAP</button>
-              <button class="gs-sub-btn" onclick="gsSoundingModel('gfs',this)" style="padding:5px 10px;">GFS</button>
+          <div class="gs-mast">
+            <div class="gs-mast-top">
+              <div class="gs-mast-id"><h3 class="gs-mast-name">Atmospheric sounding profile</h3></div>
+              <div class="gs-seg" role="group" aria-label="Model">
+                <button class="gs-sub-btn active" onclick="gsSoundingModel('hrrr',this)">HRRR hourly</button>
+                <button class="gs-sub-btn" onclick="gsSoundingModel('rap',this)">RAP</button>
+                <button class="gs-sub-btn" onclick="gsSoundingModel('gfs',this)">GFS</button>
+              </div>
               <button class="gs-refresh-btn" onclick="gsRefresh('sounding')" title="Re-fetch latest run">Refresh</button>
             </div>
+            <p class="gs-mast-text">HRRR hourly: a full sounding every 25 mb for any of the next 48 hours, with parcels, shear, composites, winter fields and analogs. RAP and GFS: the simpler profile at eight standard levels.</p>
+            <div class="gs-runstrip" aria-live="polite"></div>
           </div>
           <div id="sndHrrr"></div>
           <div id="gsSoundingLoading" class="card hidden" style="color:var(--text-dim);text-align:center;padding:30px;">
             Fetch a location to load sounding data...
           </div>
           <div id="gsSoundingContent" class="hidden">
-            <div id="gsSoundingAssessment" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div id="gsSoundingIndices" class="card" style="margin-bottom:8px;padding:14px;"></div>
-            <div class="card" style="padding:10px;margin-bottom:8px;">
+            <div id="gsSoundingAssessment" class="card gs-brief"></div>
+            <div id="gsSoundingIndices" class="card gs-brief"></div>
+            <div class="card gs-chart gs-solo">
               <div class="panel-title">Temperature &amp; dewpoint profile</div>
               <div style="position:relative;height:350px;"><canvas id="gsSoundingProfileChart"></canvas></div>
             </div>
-            <div class="card" style="padding:10px;margin-bottom:8px;">
+            <div class="card gs-chart gs-solo">
               <div class="panel-title">Wind profile (hodograph)</div>
               <div style="position:relative;height:310px;"><canvas id="gsSoundingWindChart"></canvas></div>
             </div>
@@ -2056,6 +2065,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.170.2" defer></script>
+<script src="/app.js?v=3.171.0" defer></script>
 </body>
 </html>
