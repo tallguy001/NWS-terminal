@@ -242,6 +242,7 @@
 .tv-stage #regMapCard > :not(.regmap-wrap), .tv-stage .regmap-wrap > :not(#regMapStage) { display: none !important; }
 .tv-stage #hrMap-radar > :not(.hr-stage), .tv-stage #hrMap-satellite > :not(.hr-stage) { display: none !important; }
 .tv-stage .regmap-stage { border-radius: 10px; overflow: hidden; }
+.tv-stage .regmap-stage .state-load { font: 500 34px/1.2 var(--tv-cond); color: var(--tv-t2); padding-top: 240px; }   /* v3.163.3: a map still loading says so */
 .tv-stage .regmap-zoom, .tv-stage .hr-zoom, .tv-stage .hr-beam, .tv-stage .map-pop, .tv-stage .regmap-save, .tv-stage .regmap-range, .tv-stage .hr-home { display: none !important; }
 .tv-stage .regmap-stage, .tv-stage .regmap-stage * { pointer-events: none; }
 .tv-park { position: absolute; left: -10000px; top: 0; width: 1284px; height: 754px; overflow: hidden; visibility: hidden; pointer-events: none; container-type: size; }   /* v3.150.0: laid out off screen, so a map set up here draws before its turn */

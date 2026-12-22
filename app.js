@@ -7429,7 +7429,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.163.2';
+var APP_VERSION = '3.163.3';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11898,6 +11898,12 @@ var REGMAP = (function () {
     }).catch(function (e) { d.histP = null; throw e; });
     return d.histP;
   }
+  /* v3.163.3: the station gauges only add a line to a tap's report on the radar and gauge map, so the map waits for them no longer than
+     2.5 seconds. When Iowa State's archive hangs, that wait was over 30 seconds, and Terminal TV gave the map up. */
+  function extraHist() {
+    if (D.hist) return Promise.resolve();
+    return Promise.race([loadHist().catch(function () {}), new Promise(function (r) { setTimeout(r, 2500); })]);
+  }
   function near(arr, t, tolMs) {   // the report nearest t, within tolerance
     if (!arr) return null;
     var best = null, bd = tolMs + 1;
@@ -14300,7 +14306,7 @@ var REGMAP = (function () {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
     var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
       n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
-      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), loadHist().catch(function () {})]) :
+      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : Promise.resolve();
     return Promise.all([p, back]);
@@ -14537,6 +14543,7 @@ var REGMAP = (function () {
     if (view.overlay) { try { ctx.globalAlpha = 0.88; ctx.drawImage(view.overlay, 0, 0, W, H); ctx.globalAlpha = 1; } catch (e) { ctx.globalAlpha = 1; } }   // radar on the surface map (v3.67.0)
     if (plain) { var vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.66); vg.addColorStop(0, 'rgba(5,8,16,0)'); vg.addColorStop(1, 'rgba(5,8,16,0.42)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
 
+    var onAir = typeof TVM !== 'undefined' && TVM.on(), kalOf = function (o) { return onAir ? null : o.k; };   // v3.163.3: no market tags on Terminal TV
     // stations to label: the one nearest the loaded point, then settlement stations and larger airports, then nearest the centre
     var bw = small ? 98 : 118, bh = small ? 76 : 72, picks = [], cx = W / 2, cy = H / 2;
     if (pts[0] && pts[0].nameOnly) { bw = small ? 86 : 100; bh = 40; }
@@ -14582,11 +14589,11 @@ var REGMAP = (function () {
       var boxesOf = function (p) {   // a neighbour's boxes: its number line (arrow, number, second value), and its name beneath; a name alone is centred on its dot; a settlement station has a frame and a chip
         var nm2 = dup[p.o.city] > 1 ? p.o.alt : p.o.city, hw = String(nm2 || '').length * 3.7 + 4;
         if (p.nameOnly) return [[p.x - hw, p.y - 8, p.x + hw, p.y + 28]];
-        if (p.o.k) hw = Math.max(hw + 8, String(p.tag || 'Kalshi').length * 3.45 + 6);
+        if (kalOf(p.o)) hw = Math.max(hw + 8, String(p.tag || 'Kalshi').length * 3.45 + 6);
         var mn = String(p.main == null ? '' : p.main), fs2 = !/^[\d.+\u2212-]+$/.test(mn) ? 22 : p.wide ? 26 : 32, nw = mn.length * fs2 * 0.6;
         var mx2 = p.badge ? p.x + 4 : p.x + nw / 2, left = mx2 - nw - 3, right = p.badge ? p.x + 8 + String(p.badge).length * 9.5 + 12 + 3 : mx2 + 3;
         if (p.arrow != null) left = Math.min(left, p.x - 34 - (mn.length > 1 ? 14 : 0) - (mn.length > 3 ? (mn.length - 3) * 9 : 0) - 8);   // v3.141.0: past a longer value (−0.4)
-        return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + (p.o.k ? 50 : 28)]]; };
+        return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + (kalOf(p.o) ? 50 : 28)]]; };
       var gapTo = function (q0, b) {   // the clear distance between the label at q0 and a box, or minus the depth of their overlap
         var gx = Math.max(b[0] - (q0[0] + pw), q0[0] - b[2]), gy = Math.max(b[1] - (q0[1] + ph), q0[1] - b[3]);
         return gx > 0 || gy > 0 ? Math.hypot(Math.max(gx, 0), Math.max(gy, 0)) : Math.max(gx, gy); };
@@ -14613,7 +14620,7 @@ var REGMAP = (function () {
       if (spot) tagAt = { x: R(spot[0]), y: R(spot[1]), w: pw, h: ph, name: pnm, val: pval, unit: pun, word: wordU };
     }
     var seen = {}; picks.forEach(function (p) { seen[p.o.city] = (seen[p.o.city] || 0) + 1; });
-    picks.forEach(function (p) { if (p.o.k) loadKalshi(p.o); });
+    picks.forEach(function (p) { if (kalOf(p.o)) loadKalshi(p.o); });
 
     var F = "Inter, system-ui, sans-serif", M = F, s = [], taps = [], more = [], tapO = [];
     s.push('<svg class="regmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(view.title) + '">');
@@ -14682,9 +14689,10 @@ var REGMAP = (function () {
       s.push('<text filter="url(#mapSh)" x="' + R(mx) + '" y="' + y + '" style="font:750 ' + fs + 'px ' + F + ';fill:#fff;text-anchor:end;paint-order:stroke;stroke:rgba(6,10,18,0.72);stroke-width:3px;stroke-linejoin:round;font-variant-numeric:tabular-nums;letter-spacing:-0.3px">' + esc(main) + '</text>');
       if (badge) s.push('<rect x="' + (x + 8) + '" y="' + (y - 20) + '" width="' + R(bwid) + '" height="20" rx="10" style="fill:rgba(8,13,24,0.74)"></rect>' +   // v3.90.0: the second value as a quiet pill
                         '<text x="' + R(x + 8 + bwid / 2) + '" y="' + (y - 5.4) + '" style="font:650 13.5px ' + F + ';fill:#BFE2FF;text-anchor:middle;font-variant-numeric:tabular-nums">' + esc(badge) + '</text>');
-      s.push((o.k ? '<rect x="' + R(x + 4 - lw / 2) + '" y="' + (y + 8) + '" width="' + R(lw) + '" height="21" rx="2" style="fill:rgba(14,23,44,0.88);stroke:#F2B33D;stroke-width:1.6"></rect>' : '') +   // v3.70.0: names sit on the map, haloed, not in boxes
-             '<text ' + (o.k ? '' : 'filter="url(#mapSh)" ') + 'x="' + (x + 4) + '" y="' + (y + (o.k ? 23 : 21)) + '" style="font:' + (o.k ? '500 13px ' : '600 12.5px ') + F + ';fill:' + (o.k ? '#E6EEF6' : '#F2F6FB;letter-spacing:0.2px;paint-order:stroke;stroke:rgba(6,10,18,0.5);stroke-width:2.2px;stroke-linejoin:round') + ';text-anchor:middle">' + esc(label) + '</text>');
-      if (o.k) {   // settlement station: amber outline, and the market favourite once it has loaded
+      var kal = kalOf(o);
+      s.push((kal ? '<rect x="' + R(x + 4 - lw / 2) + '" y="' + (y + 8) + '" width="' + R(lw) + '" height="21" rx="2" style="fill:rgba(14,23,44,0.88);stroke:#F2B33D;stroke-width:1.6"></rect>' : '') +   // v3.70.0: names sit on the map, haloed, not in boxes
+             '<text ' + (kal ? '' : 'filter="url(#mapSh)" ') + 'x="' + (x + 4) + '" y="' + (y + (kal ? 23 : 21)) + '" style="font:' + (kal ? '500 13px ' : '600 12.5px ') + F + ';fill:' + (kal ? '#E6EEF6' : '#F2F6FB;letter-spacing:0.2px;paint-order:stroke;stroke:rgba(6,10,18,0.5);stroke-width:2.2px;stroke-linejoin:round') + ';text-anchor:middle">' + esc(label) + '</text>');
+      if (kal) {   // settlement station: amber outline, and the market favourite once it has loaded
         var tag = p.tag || 'Kalshi', tw2 = tag.length * 6.9 + 12;
         s.push('<rect x="' + R(x + 4 - tw2 / 2) + '" y="' + (y + 31) + '" width="' + R(tw2) + '" height="17" rx="2" style="fill:#F2B33D"></rect>' +
                '<text x="' + (x + 4) + '" y="' + (y + 43.5) + '" style="font:600 11px ' + M + ';fill:#1A1205;text-anchor:middle">' + esc(tag) + '</text>');

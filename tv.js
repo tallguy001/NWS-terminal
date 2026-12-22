@@ -969,17 +969,27 @@ var TVM = (function () {
     var a = sky ? cap(sky) + ' over ' + city() + ' now' : '', b = fp ? (fp.shortForecast || '').toLowerCase() + ' ' + pname(fp) : '';
     return a && b ? a + '; ' + b : a || cap(b);
   }
+  /* v3.163.3: what falls over a run of wet days, from the halves of each day that are likely wet, leaving out what is only a slight chance.
+     (Drizzle with a slight chance of thunder went out as "storms and rain".) */
+  function wetWord(days) {
+    var t = days.map(function (x) { return [x.d, x.n].filter(function (p) { return pop(p) >= 40; }).map(function (p) { return p.shortForecast || ''; }).join(' then '); }).join(' then ');
+    var likely = t.split(/\bthen\b|\band\b/i).filter(function (c) { return !/slight chance|isolated/i.test(c); }).join(' '); if (!likely.trim()) likely = t;
+    var has = function (re) { return re.test(likely); }, snow = has(/snow|flurr/i);
+    return has(/sleet|freezing|wintry|ice pellets/i) ? 'a wintry mix' : snow ? (has(/rain|drizzle/i) ? 'rain and snow' : 'snow') :
+      has(/thunder|t-?storm/i) ? 'storms and rain' : has(/drizzle/i) && !has(/rain|shower/i) ? 'drizzle' : 'rain';
+  }
   function weekLine(fp) {   // "Dry through Monday, then storms and rain Tuesday and Wednesday; warmest Wednesday at 72°"
     var days = [], seen = {};
     fp.forEach(function (p) { var k = ymd(Date.parse(p.startTime)); if (!seen[k]) { seen[k] = { k: k, t: Date.parse(p.startTime), d: null, n: null }; days.push(seen[k]); } if (p.isDaytime) seen[k].d = p; else seen[k].n = seen[k].n || p; });
-    var wet = function (x) { return Math.max(pop(x.d), pop(x.n)) >= 40; }, what = function (x) { var t = ((x.d && x.d.shortForecast) || '') + ' ' + ((x.n && x.n.shortForecast) || ''); return /snow/i.test(t) && /rain/i.test(t) ? 'rain and snow' : /snow/i.test(t) ? 'snow' : /sleet|freezing|wintry/i.test(t) ? 'a wintry mix' : /thunder|t-storm/i.test(t) ? 'storms and rain' : 'rain'; };
-    var dn = function (x) { var d = evDay(x.t); return d === 'today' ? 'today' : d === 'tomorrow' ? 'tomorrow' : d; };
+    var wet = function (x) { return Math.max(pop(x.d), pop(x.n)) >= 40; }, what = wetWord;
+    var dn = function (x) { var d = evDay(x.t); return d === 'today' ? (x.d ? 'today' : 'tonight') : d; };
+    var damp = function (l) { return l.some(function (x) { return Math.max(pop(x.d), pop(x.n)) >= 15; }) ? 'Mostly dry' : 'Dry'; };
     var first = -1; for (var i = 0; i < days.length; i++) if (wet(days[i])) { first = i; break; }
     var out;
-    if (first < 0) out = 'Dry all week';
+    if (first < 0) out = damp(days) + ' all week';
     else { var last = first; while (last + 1 < days.length && wet(days[last + 1])) last++;
       var span = first === last ? dn(days[first]) : last === first + 1 ? dn(days[first]) + ' and ' + dn(days[last]) : dn(days[first]) + ' through ' + dn(days[last]);
-      out = first === 0 ? cap(what(days[0])) + ' ' + span : 'Dry through ' + dn(days[first - 1]) + ', then ' + what(days[first]) + ' ' + span; }
+      var w0 = what(days.slice(first, last + 1)); out = first === 0 ? cap(w0) + ' ' + span : damp(days.slice(0, first)) + ' through ' + dn(days[first - 1]) + ', then ' + w0 + ' ' + span; }
     var hd = days.filter(function (x) { return x.d; }); if (hd.length >= 3) { var w = hd.reduce(function (a, b) { return tF(b.d) > tF(a.d) ? b : a; }), c = hd.reduce(function (a, b) { return tF(b.d) < tF(a.d) ? b : a; });
       if (tF(w.d) - tF(c.d) >= 8 && out.length < 52) out += '; warmest ' + dn(w) + ' at ' + tF(w.d) + '\u00B0'; }   // one line: the warmest only, and only when it fits
     return out;
@@ -2993,13 +3003,13 @@ var TVM = (function () {
       if (pl.wet) lead(pl.full ? 'The whole ' + (evWinter(e) ? 'storm' : 'event') + ' as the ' + pl.short + ' sees it, ' + evSpan(e.a, e.b)
                                : 'The ' + pl.short + '\u2019s newest run reaches ' + evWhen(pl.b) + '; the ' + (evWinter(e) ? 'snow' : 'rain') + ' goes on to about ' + evWhen(e.b));
     });
-    /* v3.151.0: a map that fails (a source down, a key missing) or has not drawn in 25 seconds is skipped, not left on air blank
+    /* v3.151.0: a map that fails (a source down, a key missing) or has not drawn in 15 seconds (25 to v3.163.2) is skipped, not left on air blank
        or showing its error; and an answer that arrives after its segment has gone writes nothing into the next one */
     return setup.then(function (pl) { if (my !== S.seq) return; if (id === 'future' && !pl) return false; return waitFor(function () {
       var s = $('regMapStage'); if (!s || s.classList.contains('is-loading')) return false;
       if (q('svg.regmap-svg', s)) return 'ok';
       var m = q('.state-load', s); return m && !/^Loading/.test(m.textContent.trim()) ? 'fail' : false;
-    }, 25000).then(function (res) {
+    }, layer === 'fradar' ? 25000 : 15000).then(function (res) {
       if (my !== S.seq) return;
       if (res === 'fail') { console.warn('[TV] ' + layer + ' map: ' + q('#regMapStage .state-load').textContent.trim()); return false; }
       if (layer === 'fradar') return forecastPlayback(pl, r);
@@ -3671,6 +3681,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _storm:{ coverage:coverage, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
