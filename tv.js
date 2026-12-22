@@ -97,13 +97,13 @@ var TVM = (function () {
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
         '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="leave">Leave TV</button></div>' +
-      '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for music</button>' +
+      '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for sound</button>' +
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl();
       if (!b) return; var a = b.getAttribute('data-tv');
-      if (a === 'channel') tune(b.dataset.programChoice); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.start(true);
+      if (a === 'channel') tune(b.dataset.programChoice); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.unlock();
     });
     el.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') showCtl(); });
     el.addEventListener('focusin', function (e) { if (e.target.closest('.tv-ctl')) showCtl(); });
@@ -3813,7 +3813,7 @@ var TVM = (function () {
     // iOS may ignore HTMLMediaElement.volume. Connect both decks to their own
     // gain nodes on the first gesture. Keep native playback if Web Audio is unavailable.
     function connect(a) {
-      if (!M.context || a._gain) return;
+      if (!M.context || M.context.state !== 'running' || a._gain) return;   // through a sleeping context there would be no sound at all
       try {
         var gain = M.context.createGain(); gain.gain.value = a._level || 0; gain.connect(M.context.destination);
         var source = M.context.createMediaElementSource(a); source.connect(gain); a._gain = gain; a.volume = 1;
@@ -3827,8 +3827,25 @@ var TVM = (function () {
     }
     function target() { return M.on && !M.ducked ? M.vol * (M.talking ? 0.22 : 1) : 0; }
     function talk(v) { v = !!v; if (v === !!M.talking) return; M.talking = v; var a = M.els[M.cur]; if (a && M.on && !M.ducked && M.started) ramp(a, target(), v ? 0.7 : 1.6); }   // under the narrator
-    function context(user) {   // the page's one audio context; it can only begin from a touch
-      var C = window.AudioContext || window.webkitAudioContext; try { if (user && C && !M.context) M.context = new C(); if (user && M.context && M.context.state !== 'running') M.context.resume().catch(function () {}); } catch (e) { /* no Web Audio */ } return M.context || null; }
+    /* The page's one audio context, for the music's level and the narrator. A browser lets it run only from a gesture, and which events count
+       differs: a mouse's pointerdown does, a finger's does not (only its pointerup, touchend or click). Until v3.168.1 TV asked on
+       pointerdown and only once, so on an iPad it was refused and the narrator never spoke. unlock() now runs on every such event until sound
+       is on, and again whenever the system has taken it away (a call, another app). */
+    function context(user) {
+      var C = window.AudioContext || window.webkitAudioContext;
+      try {
+        if (user && C && !M.context) { M.context = new C(); M.context.onstatechange = running; }
+        if (user && M.context && M.context.state !== 'running') { if (navigator.audioSession) navigator.audioSession.type = 'playback'; M.context.resume().then(running, function () {}); }   // playback: heard with the iPad on silent, as the music is
+      } catch (e) { /* no Web Audio */ }
+      return M.context || null;
+    }
+    function running() { prompt(); if (!M.context || M.context.state !== 'running') return; var a = M.els[M.cur]; if (a && a.src) connect(a); VOICE.wake(true); }
+    function unlock() {
+      if (!M.on && !VOICE.wanted()) return;
+      if (!M.context || M.context.state !== 'running') context(true);
+      if (M.on && !M.started && !M.ducked) start(true);
+    }
+    function prompt() { var b = q('#tvEl .tv-tap'); if (b) b.classList.toggle('hidden', !((M.blocked && M.on && !M.ducked) || VOICE.waiting())); }
     function ramp(a, to, secs, then) {
       var from = a._level || 0, t0 = Date.now(), ms = secs * 1000; clearInterval(a._ramp);
       a._ramp = setInterval(function () { var k = Math.min(1, (Date.now() - t0) / ms); a._level = Math.max(0, Math.min(1, from + (to - from) * k));
@@ -3848,21 +3865,14 @@ var TVM = (function () {
       if (old) ramp(old, 0, FADE, function () { old.pause(); });
       play(a, pick());
     }
-    function ask(v) { var b = q('#tvEl .tv-tap'); if (b) b.classList.toggle('hidden', !v || !M.on); }
+    function ask(v) { M.blocked = !!v; prompt(); }
     function label() { var b = q('#tvEl [data-tv="music"]'); if (b) b.textContent = M.on ? 'Music off' : 'Music on'; }
     function start(user) {   // user: a tap, which lets the browser play sound
       label(); if (!M.on && !user) return;
       if (user && !M.on) { M.on = true; lsSet('tv_music', '1'); label(); }
-      if (user) {
-        var AudioCtx = window.AudioContext || window.webkitAudioContext;
-        try {
-          if (AudioCtx && !M.context) M.context = new AudioCtx();
-          if (M.context && M.context.state !== 'running') M.context.resume().catch(function () {});
-        } catch (e) { /* native playback */ }
-      }
+      if (user) context(true);
       var a = el(M.cur); if (!a.src) a.src = pick();
       if (!M.ducked) play(a); else ask(false);
-      if (!user && !M._armed) { M._armed = true; document.addEventListener('pointerdown', function once() { document.removeEventListener('pointerdown', once, true); if (M.on && !M.started) start(true); }, true); }
     }
     function toggle() {
       M.on = !M.on; lsSet('tv_music', M.on ? '1' : '0'); label();
@@ -3873,7 +3883,7 @@ var TVM = (function () {
       if (v) { silence(); ask(false); } else play(a);
     }
     function vol(d) { M.vol = Math.max(0.05, Math.min(1, M.vol + d)); lsSet('tv_vol', M.vol.toFixed(2)); var a = M.els[M.cur]; if (a && M.on && !M.ducked) ramp(a, target(), 0.3); }
-    return { start: start, toggle: toggle, duck: duck, vol: vol, talk: talk, context: context, _M: M, _tracks: TRACKS, _next: next };
+    return { start: start, toggle: toggle, duck: duck, vol: vol, talk: talk, context: context, unlock: unlock, prompt: prompt, _M: M, _tracks: TRACKS, _next: next };
   })();
 
   /* ════ my places (v3.167.0) ════
@@ -4025,11 +4035,13 @@ var TVM = (function () {
   var VOICE = (function () {
     var V = { on: P.get('voice') !== '0' && lsGet('tv_voice', '1') === '1', clips: {}, at: 0, buf: {}, src: null, gain: null };
     function here() { return !!currentLat && haversine(+currentLat, +currentLon, HOME[0], HOME[1]) < 6; }
-    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.toggle('hidden', !here() || !Object.keys(V.clips).length); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } }
+    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.toggle('hidden', !here() || !Object.keys(V.clips).length); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } MUSIC.prompt(); }
+    function wanted() { return V.on && here() && !CFG.demo && P.get('voice') !== '0'; }
+    function waiting() { var x = MUSIC.context(); return wanted() && !!Object.keys(V.clips).length && (!x || x.state !== 'running'); }   // there is something to hear, and the browser has not allowed sound
     function load() {   // what has been recorded, looked at every five minutes
       if (!here() || CFG.demo || P.get('voice') === '0' || Date.now() - V.at < 5 * MIN) { button(); return Promise.resolve(); }
       V.at = Date.now();
-      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; button(); warm(); }, function () { button(); });
+      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; button(); warm(); wake(); }, function () { button(); });
     }
     function warm() {   // the recordings for the screens as they stand now, ready before their turn
       var x = MUSIC.context(); if (!x || !V.on) return;
@@ -4043,16 +4055,23 @@ var TVM = (function () {
     function cue(seg) {
       stop(); if (!here()) return 0; load();
       var x = MUSIC.context(); if (!V.on || !x || x.state !== 'running' || S.paused || document.hidden || S.alerts.some(urgent) || VOICED.indexOf(seg.id) < 0) return 0;
-      var t = script(seg.id), k = t && voiceKey(t), c = k && V.clips[k]; if (!c) return 0; var my = V.seq, turn = S.seq;
+      var t = script(seg.id), k = t && voiceKey(t), c = k && V.clips[k]; if (!c) return 0; var my = V.seq, turn = V.turn = S.seq;
       buffer(k, x).then(function (b) { if (my !== V.seq || turn !== S.seq || S.paused) return; var late = Date.now() - S.at; if (late > 4000) return;
         var s = x.createBufferSource(), g = x.createGain(); s.buffer = b; g.gain.value = 1; s.connect(g); g.connect(x.destination); MUSIC.talk(true); s.start(x.currentTime + Math.max(0, 0.9 - late / 1000)); V.src = s; V.gain = g; V.said = seg.id;
         s.onended = function () { if (V.src === s) { V.src = null; MUSIC.talk(false); } }; }).catch(function (e) { console.warn('[TV] narrator: ' + e.message); });
       return (c.d + 0.9 + 1.4) * 1000;
     }
-    function toggle() { V.on = !V.on; lsSet('tv_voice', V.on ? '1' : '0'); button(); if (V.on) { MUSIC.context(true); warm(); if (S.cur && S.dur) { S.at = Date.now(); var n = cue(S.cur); if (n > S.dur) { S.dur = n; clearTimeout(S.timer); scheduleAdvance(); } } } else stop(); }
+    /* Sound, the recordings or the forecast grid came after the screen did (v3.168.1): read it now, once, and start its time again so it
+       stays for the whole reading. Without a touch behind it, only in a screen's first seconds. */
+    function wake(user) {
+      if (!V.on || !S.cur || !S.dur || S.paused || V.src || V.turn === S.seq || (!user && Date.now() - S.at > 6000)) return;
+      var at = S.at; S.at = Date.now(); var n = cue(S.cur); if (!n) { S.at = at; return; }
+      S.dur = Math.max(S.dur, n); clearTimeout(S.timer); scheduleAdvance();
+    }
+    function toggle() { V.on = !V.on; lsSet('tv_voice', V.on ? '1' : '0'); button(); if (V.on) { V.turn = null; MUSIC.context(true); warm(); wake(true); } else stop(); }
     /* For the recording task: every voiced screen of the show as it stands, with its words and their key. */
     function lines() { var ids = rundown().map(function (s) { return s.id; }); return VOICED.filter(function (id) { return ids.indexOf(id) >= 0; }).map(function (id) { var t = script(id); return t ? { id: id, text: t, key: voiceKey(t) } : null; }).filter(Boolean); }
-    return { load: load, cue: cue, stop: stop, toggle: toggle, warm: warm, lines: lines, button: button, _V: V };
+    return { load: load, cue: cue, stop: stop, toggle: toggle, wake: wake, wanted: wanted, waiting: waiting, warm: warm, lines: lines, button: button, _V: V };
   })();
 
   /* ════ plan your day (v3.168.0) ════
@@ -4123,7 +4142,8 @@ var TVM = (function () {
     if (!document.querySelector('link[data-tvfont]')) { var f = document.createElement('link'); f.rel = 'stylesheet'; f.setAttribute('data-tvfont', '1');
       f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap'; document.head.appendChild(f); }
     build(); if (document.fonts) document.fonts.ready.then(function () { fitHead(); fitStory(); }); tickClock(); setInterval(tickClock, 1000); MUSIC.start(false);
-    document.addEventListener('pointerdown', function touch() { if (VOICE._V.on) { MUSIC.context(true); VOICE.warm(); } document.removeEventListener('pointerdown', touch, true); }, true);   // the narrator needs one touch, as the music does
+    ['pointerup', 'touchend', 'click', 'keydown'].forEach(function (t) { document.addEventListener(t, MUSIC.unlock, { capture: true, passive: true }); });   // v3.168.1: the events a browser accepts from a finger as well as a mouse
+    document.addEventListener('visibilitychange', function () { var x = MUSIC.context(); if (!document.hidden && x && x.state !== 'running') MUSIC.context(true); });
     var loc = CFG.loc || lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
     if (!loc) { pickPlace(); return; }
     CFG.loc = loc; tuneWeather(loc);
@@ -4151,7 +4171,7 @@ var TVM = (function () {
         /* v3.153.0: #tv&demo=storm plays a made-up snowstorm (tests/tv-storm-fixture.js) through event mode, for a look at it on
            a dry day. Every segment carries a "Demo" label, and the storm's numbers are not a forecast. */
         if (CFG.demo) readExtras().then(function () { var sc = document.createElement('script'); sc.src = 'tests/tv-storm-fixture.js?v=' + APP_VERSION; sc.onload = function () { try { window.__storm({ start: 10, len: 16 }); if (window.__models) window.__models(); if (window.__bulletin) window.__bulletin(); q('#tvEl').classList.add('demo'); ticker(); go(0); } catch (e) { console.warn('[TV] demo: ' + e.message); } }; document.head.appendChild(sc); });
-        else readExtras();
+        else readExtras().then(function () { VOICE.warm(); VOICE.wake(); }, function () { /* the next look, in ten minutes */ });
         setTimeout(PLACES.watch, 20000); setInterval(PLACES.watch, 2 * MIN);   // v3.167.0
         setInterval(readAlerts, MIN); setTimeout(readLive, 8000); setInterval(readLive, 2 * MIN);   // v3.154.0: the live desk
         setTimeout(eventSpread, 15000); setInterval(eventSpread, 10 * MIN);

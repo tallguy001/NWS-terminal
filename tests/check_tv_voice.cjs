@@ -41,6 +41,36 @@ async function voice(browser,base) {
     assert.deepEqual(errors,[]); console.log('PASS the narrator reads its own words only, over lowered music, at the home place');
   } finally { await p.close(); }
 }
+/* A finger, under the rule an iPad keeps: sound may start only inside an event the browser counts as a gesture, and a finger's pointerdown is
+   not one. Until v3.168.1 that was the only event TV asked on, so the narrator never spoke on an iPad and nothing said why. */
+async function finger(browser,base) {
+  for (const music of ['1','0']) {
+    const c=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true,serviceWorkers:'block'}), p=await c.newPage(), errors=[]; let clips={}; p.on('pageerror',e=>errors.push(e.message));
+    try {
+      await p.addInitScript(m=>{ localStorage.setItem('tv_music',m); const A=AudioContext.prototype, go=A.resume, st=Object.getOwnPropertyDescriptor(BaseAudioContext.prototype,'state').get;
+        A.resume=function(){ if (!navigator.userActivation.isActive) return Promise.reject(new DOMException('not from a gesture','NotAllowedError')); this.ok=true; return go.call(this); };
+        Object.defineProperty(A,'state',{configurable:true,get(){ return this.ok?st.call(this):'suspended'; }}); },music);
+      await p.route('**/*',r=>{ const u=new URL(r.request().url());
+        if (u.pathname==='/api/voice/voice.json') return r.fulfill({contentType:'application/json',body:JSON.stringify({v:1,clips})});
+        if (/^\/api\/voice\/[0-9a-f]{16}\.mp3$/.test(u.pathname)) return r.fulfill({contentType:'audio/wav',body:wav(26)});
+        return u.origin===new URL(base).origin && !/^\/(p|api)\//.test(u.pathname)?r.continue():r.abort(); });
+      await p.goto(base+'/',{waitUntil:'domcontentloaded'}); await p.evaluate(setupTV);
+      const l=await p.evaluate(()=>{ TVM._S.alerts=[]; const v=TVM._voice, t=v.script('forecast'); return {t,k:v.key(t)}; }); clips={[l.k]:{id:'forecast',d:26,t:l.t}};
+      await p.evaluate(async()=>{ await TVM._voice.V.load(); TVM._S.paused=false; TVM._CFG.seg='forecast'; TVM.go(0); }); await p.waitForFunction(()=>TVM._S.cur?.id==='forecast'&&TVM._S.dur>0&&Date.now()-TVM._S.at>1200);
+      const tap=()=>p.locator('.tv-tap'), saying=()=>p.evaluate(()=>!!TVM._voice.V._V.src);
+      assert.equal(await saying(),false); assert.ok(await tap().isVisible(),'it says that sound needs a tap'); assert.equal(await tap().textContent(),'Tap for sound');
+      await p.touchscreen.tap(500,480); await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}).catch(()=>{}); assert.ok(await saying(),'one tap anywhere, and the screen that is on is read (music '+music+')');
+      assert.ok(await tap().isHidden()); assert.equal(Math.round(await p.evaluate(()=>TVM._S.dur)),28300,'and stays for all of it');
+      // the system takes the sound away (another app): the next tap brings it back
+      await p.evaluate(()=>{ TVM._voice.V.stop(); const x=TVM._music.context(); x.ok=false; x.onstatechange(); }); assert.ok(await tap().isVisible(),'sound lost');
+      await p.waitForTimeout(5200); await p.touchscreen.tap(500,480); await p.waitForTimeout(500); assert.ok(await tap().isHidden(),'and found again');
+      // the button is still a button: a first tap on it is not undone by the unlocking
+      await tap().waitFor({state:'hidden'}); await p.locator('[data-tv="voice"]').tap(); await p.waitForTimeout(300); assert.equal(await p.evaluate(()=>TVM._voice.V._V.on),false); assert.equal(await saying(),false);
+      await p.locator('[data-tv="voice"]').tap(); await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}); assert.deepEqual(errors,[]);
+    } finally { await c.close(); }
+  }
+  console.log('PASS one tap of a finger starts the narrator, with the music on or off, and brings sound back');
+}
 async function worker(site) {   // the address the recordings come from
   const os=require('node:os'), f=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'voice-')),'w.mjs'); fs.copyFileSync(path.join(site,'_worker.js'),f); const w=(await import('file://'+f)).default, was=global.fetch, urls=[];
   global.fetch=async u=>{ urls.push(String(u.url||u)); return /voice\.json$/.test(String(u))?new Response('{"v":1,"clips":{}}'):/a{16}/.test(String(u))?new Response('mp3'):new Response('no',{status:404}); };
@@ -49,4 +79,4 @@ async function worker(site) {   // the address the recordings come from
     assert.deepEqual([a.status,b.status,b.headers.get('content-type'),c.status,d.status],[200,200,'audio/mpeg',404,404]); assert.ok(urls.length===3 && urls.every(u=>u.startsWith('https://raw.githubusercontent.com/tallguy001/NWS-terminal/narration/'))); console.log('PASS the Worker hands out recordings and nothing else'); }
   finally { global.fetch=was; }
 }
-if (require.main===module) (async()=>{ await worker(path.join(__dirname,'..')); const b=await launch(false); try { await voice(b,process.argv[2]); } finally { await b.close(); } })().catch(e=>{console.error(e);process.exitCode=1;});
+if (require.main===module) (async()=>{ await worker(path.join(__dirname,'..')); const b=await launch(false); try { await voice(b,process.argv[2]); await finger(b,process.argv[2]); } finally { await b.close(); } })().catch(e=>{console.error(e);process.exitCode=1;});
