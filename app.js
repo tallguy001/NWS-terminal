@@ -62,6 +62,20 @@ async function nwsStationsURL(lat, lon) {
   _stationsURL = d.properties.observationStations;
   return _stationsURL;
 }
+/* v3.170.2: the list of stations near a place, asked a second time when the first answer is a server error, a refusal or no answer at all.
+   api.weather.gov gives the odd 500 to 503; one on this list left the Now page without its station report until the next refresh. The second
+   time asks for ?limit=50, another address for the same list, so a bad answer held by a cache on the way is not handed back. */
+async function nwsStationsFetch(lat, lon) {
+  var url = '', hdrs = { 'Accept': 'application/geo+json' };
+  try {
+    url = await nwsStationsURL(lat, lon);
+    var r = await netFetch(url, { headers: hdrs });
+    if (r.ok || (r.status < 500 && r.status !== 429 && r.status !== 408)) return r;
+  } catch (e) { /* asked again below */ }
+  await new Promise(function (go) { setTimeout(go, 800); });
+  if (!url) url = await nwsStationsURL(lat, lon);
+  return netFetch(url + (url.indexOf('?') < 0 ? '?limit=50' : ''), { headers: hdrs });
+}
 
 var PRECIP_TO_IN = { mm: 0.03937, m: 39.3701 };
 var MODEL_PRECIP_UNIT = {
@@ -2163,7 +2177,7 @@ async function fetchCLI(lat, lon) {
 
     // Was a full /points round trip purely to reach observationStations —
     // doFetch already resolved that. nwsStationsURL() reuses it.
-    var stRes = await netFetch(await nwsStationsURL(lat, lon), { headers: { 'Accept': 'application/geo+json' } });
+    var stRes = await nwsStationsFetch(lat, lon);
     if (!stRes.ok) throw new Error('Stations API: HTTP ' + stRes.status);
     var stData = await stRes.json();
     var stations = stData.features || stData.observationStations || [];
@@ -6282,9 +6296,7 @@ async function fetchCurrentObservation(lat, lon, seq) {
   var el = document.getElementById('currentText');
   try {
     // Get nearest stations
-    var stRes = await netFetch(await nwsStationsURL(lat, lon), {
-      headers: { 'User-Agent': 'NWSTerminal/1.0', 'Accept': 'application/geo+json' }
-    });
+    var stRes = await nwsStationsFetch(lat, lon);
     if (!stRes.ok) throw new Error('Stations: HTTP ' + stRes.status);
     var stData = await stRes.json();
     /* v3.151.0: api.weather.gov has been seen answering this list empty for one request form while the same list with ?limit
@@ -6582,9 +6594,7 @@ async function fetchRegional(lat, lon) {
 
   try {
     // Get nearby stations
-    var stationsRes = await netFetch(await nwsStationsURL(lat, lon), {
-      headers: { 'User-Agent': 'NWSTerminal/1.0' }
-    });
+    var stationsRes = await nwsStationsFetch(lat, lon);
     if (!stationsRes.ok) throw new Error('Stations API: ' + stationsRes.status);
     var stationsData = await stationsRes.json();
 
@@ -7404,7 +7414,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.170.1';
+var APP_VERSION = '3.170.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23387,10 +23397,10 @@ var NEXTPX = (function () {
     }
     return out;
   }
-  function traceSay(T, F) {   // "a trace of rain possible about 3:30 PM"
+  function traceSay(T, F) {   // "a trace of rain possible about 3:30 PM", "... about 12:15 PM and 4:30 PM", "... now and then from 12:15 PM to 7:00 PM"
     var ks = {}; T.forEach(function (s) { s.run.forEach(function (f) { if (f.wet) ks[f.k] = 1; }); }); ks = Object.keys(ks);
-    var k = ks.indexOf('freezing rain') >= 0 ? 'freezing rain' : ks.length === 1 && ks[0] !== 'precipitation' ? ks[0] : 'rain or snow';
-    return 'a trace of ' + k + ' possible about ' + at(F[T[0].a].t) + (T.length === 2 ? ' and ' + at(F[T[1].a].t) : T.length > 2 ? ', and now and then to ' + at(F[T[T.length - 1].b].t) : '');
+    var k = ks.indexOf('freezing rain') >= 0 ? 'freezing rain' : ks.length === 1 && ks[0] !== 'precipitation' ? ks[0] : 'rain or snow', t0 = at(F[T[0].a].t);
+    return 'a trace of ' + k + ' possible ' + (T.length > 2 ? 'now and then from ' + t0 + ' to ' + at(F[T[T.length - 1].b].t) : 'about ' + t0 + (T.length === 2 ? ' and ' + at(F[T[1].a].t) : ''));
   }
   function changes(run) {   // type changes inside a spell, ignoring one-frame flickers
     var seq2 = [], out = [];
@@ -23414,8 +23424,7 @@ var NEXTPX = (function () {
     if (wetF.length >= 3 && s.peak.r >= 0.03 && s.peak.r >= 1.3 * mean) bits.push('heaviest about ' + at(s.peak.t) + ' (' + rate(s.peak.r) + amt(s.peak.r) + ')');
     else bits.push(rate(s.peak.r) + (wetF.length >= 3 ? ' throughout' : '') + amt(s.peak.r));
     if (S[1]) bits.push('more about ' + at(F[S[1].a].t));
-    var early = T.filter(function (x) { return x.a < s.a; }); if (early.length) bits.push(traceSay(early, F) + ' before that');
-    return { head: head, bits: bits, wet: true, F: F };
+    var early = T.filter(function (x) { return x.a < s.a; }); return { head: head, bits: bits, pre: early.length ? 'Before that, ' + traceSay(early, F) : '', wet: true, F: F };
   }
   function render() {
     var el = document.getElementById('precipTiming'); if (!el) return;
@@ -23426,7 +23435,7 @@ var NEXTPX = (function () {
     if (!x) { el.innerHTML = row('', 'The HRRR sent nothing for the coming hours here.'); return; }
     var bars = x.F.slice(0, 24).map(function (f) { var h = !f.wet ? 2 : Math.max(4, Math.min(16, Math.round(4 + f.r / 0.3 * 12))); return '<i style="height:' + h + 'px"' + (f.wet ? '' : ' class="dry"') + '></i>'; }).join('');
     var shown = x.F.slice(0, 24), hrs = Math.max(1, Math.round((shown[shown.length - 1].t - shown[0].t + Q) / 36e5));
-    el.innerHTML = row(esc(x.head), (x.bits.length ? esc(OBSUI.cap(x.bits.join(', '))) + '. ' : '') +
+    el.innerHTML = row(esc(x.head), (x.bits.length ? esc(OBSUI.cap(x.bits.join(', '))) + '. ' : '') + (x.pre ? esc(x.pre) + '. ' : '') +
         '<span class="rov-use">' + esc((cur.d.run ? fmtLocTime(new Date(cur.d.run), { hour: 'numeric' }) + ' run, m' : 'M') + 'odel forecast in 15-minute steps.') + '</span>',
       { bars: bars, from: 'Now', to: '+' + hrs + ' h', say: 'Model precipitation here, the next six hours', tip: 'HRRR, the next 6 hours in 15-minute steps: taller is heavier' }, x.wet);
   }

@@ -580,18 +580,36 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const Q = 9e5, now = Math.floor(Date.now() / Q) * Q + 24e4, t0 = Math.ceil(now / Q) * Q;
       const mk = o => Array.from({ length: 64 }, (_, i) => { const x = o[i] || 0, r = x.r || x, k = x.k || 'rain'; return { t: t0 + i * Q, run: now, r: r, d: r ? 25 : null, k: k, fz: k === 'freezing rain' ? 1 : 0, wet: r >= 0.01 }; });
       const span = (a, b, r, k) => { const o = {}; for (let i = a; i <= b; i++) o[i] = { r: r, k: k }; return o; };
-      const both = o => { const F = mk(o), n = NEXTPX.next6(F, now), s = NEXTPX._say(F, now); return { v: n.wet ? n.text : n.trace ? n.text : 'dry', row: s.head, more: s.bits.join(', ') }; };
-      return { day: both({ 21: 0.028, 24: 0.028 }), dry: both({}), rain: both(span(10, 20, 0.12)), long: both(span(18, 40, 0.12)), late: both(span(40, 50, 0.12)), wetNow: both(span(0, 6, 0.12)), ice: both({ 8: { r: 0.02, k: 'freezing rain' }, 9: { r: 0.02, k: 'freezing rain' } }), icelet: both({ 8: { r: 0.02, k: 'freezing rain' } }), lead: both(Object.assign({ 3: 0.028 }, span(12, 20, 0.12))),
+      const both = o => { const F = mk(o), n = NEXTPX.next6(F, now), s = NEXTPX._say(F, now); return { v: n.wet ? n.text : n.trace ? n.text : 'dry', row: s.head, more: s.pre || '' }; };
+      return { day: both({ 21: 0.028, 24: 0.028 }), two: both({ 4: 0.028, 14: 0.028 }), many: both({ 4: 0.028, 9: 0.028, 14: 0.028, 19: 0.028 }), leads: both(Object.assign({ 3: 0.028, 9: 0.028, 15: 0.028 }, span(40, 48, 0.12))), dry: both({}), rain: both(span(10, 20, 0.12)), long: both(span(18, 40, 0.12)), late: both(span(40, 50, 0.12)), wetNow: both(span(0, 6, 0.12)), ice: both({ 8: { r: 0.02, k: 'freezing rain' }, 9: { r: 0.02, k: 'freezing rain' } }), icelet: both({ 8: { r: 0.02, k: 'freezing rain' } }), lead: both(Object.assign({ 3: 0.028 }, span(12, 20, 0.12))),
         sky: ['', 'Clear', 'Fair and Breezy', 'Sunny', 'Unknown Precipitation', 'Overcast', 'Mostly Clear', 'A Few Clouds'].map(x => OBSUI._sky(x)).join(' ') };
     });
     const bad = [], want = (k, a, b) => { if (!a.test(v[k].v) || !b.test(v[k].row)) bad.push(k + ': "' + v[k].v + '" over "' + v[k].row + '"'); };
     want('day', /^mostly dry, a trace of rain possible about/, /^A trace of rain possible about/); want('dry', /^dry$/, /^No rain or snow/); want('rain', /^rain from about .+ to /, /^Rain starting about .+, ending about/);
     want('long', /^rain from about .+ to /, /^Rain starting about .+, ending about/); want('late', /^dry$/, /^Rain starting about/); want('wetNow', /^rain until about .+, then dry$/, /^Rain now, ending about/);
     want('ice', /^freezing rain from about/, /^Freezing rain starting about/); want('icelet', /a trace of freezing rain possible/, /^A trace of freezing rain possible/); want('lead', /^rain from about/, /^Rain starting about/);
-    if (!/a trace of rain possible about .+ before that/.test(v.lead.more)) bad.push('the trace before the rain is not mentioned: ' + v.lead.more);
+    want('two', /^mostly dry, a trace of rain possible about [^,]+ and [^,]+$/, /^A trace of rain possible about [^,]+ and [^,]+$/); want('many', /^mostly dry, a trace of rain possible now and then from [^,]+ to [^,]+$/, /^A trace of rain possible now and then from [^,]+ to [^,]+$/);   // v3.170.2
+    if (!/^Before that, a trace of rain possible about [^,]+$/.test(v.lead.more) || !/^Before that, a trace of rain possible now and then from [^,]+ to [^,]+$/.test(v.leads.more)) bad.push('the traces before the rain: "' + v.lead.more + '", "' + v.leads.more + '"');
     if (v.sky !== 'none clear clear clear rain cloud part part') bad.push('sky kinds: ' + v.sky);
     if (!bad.length) ok('Next 6 hours and the HRRR row agree', '"' + v.day.v + '"; a report with no sky is not painted clear'); else fail('Next 6 hours and the HRRR row agree', bad.join(' | ').slice(0, 300));
   } catch (e) { fail('Next 6 hours and the HRRR row agree', String(e.message || e).slice(0, 160)); }
+
+  // v3.170.2: one bad answer from the Weather Service's station list (it gives the odd 500 to 503) left the Now page without its station report until
+  // the next refresh. Refused once, it is asked again and the report comes; refused every time, the page says so and shows the forecast.
+  try {
+    const seen = []; let all = false;   // the first form of the address is always refused; the second, ?limit=50, is let through until all is set
+    const isList = u => /api\.weather\.gov\/(gridpoints\/[^?]+|points\/[^?]+)\/stations(\?|$)/.test(u.href);
+    await page.route(isList, r => { const u = r.request().url(); seen.push(u.replace(/^.*\/stations/, 'stations')); if (all || !/limit=50/.test(u)) return r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }); return r.continue(); });
+    await page.goto('about:blank'); await page.goto(link('forecast'), { waitUntil: 'domcontentloaded' });
+    const came = await page.waitForSelector('#currentText .nw-temp', { timeout: 45000 }).then(() => true, () => false), asked = seen.slice();
+    all = true; await page.goto('about:blank'); await page.goto(link('forecast'), { waitUntil: 'domcontentloaded' });
+    const told = await page.waitForFunction(() => /Station observation unavailable/.test((document.getElementById('currentText') || {}).textContent || ''), null, { timeout: 45000 }).then(() => true, () => false);
+    const kept = await page.evaluate(() => ({ fc: /\d+°/.test(document.getElementById('currentText').textContent), week: document.querySelectorAll('.wk7-row').length }));
+    await page.unroute(isList);
+    if (!asked.length) skip('A station list refused once is asked again', 'the page never asked for the list');
+    else if (came && told && kept.fc && kept.week >= 7) ok('A station list refused once is asked again', 'the report came on the next try; refused every time, the page says so and keeps the forecast');
+    else fail('A station list refused once is asked again', JSON.stringify({ came, told, kept, asked: asked.slice(0, 4) }));
+  } catch (e) { await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); fail('A station list refused once is asked again', String(e.message || e).slice(0, 160)); }
 
   // v3.132.1: a storm-based warning is its own area, not its counties. The Houston County, Alabama Tornado Warning of 4 December 2026 covered
   // the county's southeast (Cottonwood), not Dothan; the Storm Zone filled the whole county and the Now page then looked wrong.
