@@ -7429,7 +7429,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.164.0';
+var APP_VERSION = '3.165.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11466,6 +11466,130 @@ var MAPFIND = (function () {
   return { panel: panel, filter: filter, open: open, close: close, isOpen: isOpen, go: go, button: button, _extras: extras };
 })();
 
+/* ══════════════════════════════════════════════════════════════════
+   MRTRK, where a storm's rotation and hail have been (v3.165.0)
+   NOAA's MRMS keeps running tracks: at every spot, the strongest low-level rotation (0 to 2 km above ground) and the largest
+   radar-estimated hail (MESH) of the past hour, 6 hours or 24 hours. They are posted to a public archive (noaa-mrms-pds, CORS open, no
+   key): the hour's every 2 minutes, the longer ones every 30. Each file is the whole country at once, a gzipped GRIB2 message holding
+   one PNG picture: rotation at 0.005 degrees (14,000 x 7,000, about 0.1 to 0.5 MB), hail at 0.01 (7,000 x 3,500).
+     - The picture is read as it is unpacked, row by row, and only the rows and columns of the map's own area are kept, so the country's
+       100 million points are never held at once. Reading stops at the area's southern edge.
+     - A single stray point is not a track. Rotation counts where it has neighbours (five of the nine points round it at 4 or more).
+     - Radar clutter, wind farms and bad data read as rotation or hail on a clear day (21 December 2026: 1-inch "hail" over Lincoln County,
+       Wisconsin, and rotation of 61 over Toronto, both under dry skies). Real tracks are broad and have a storm around them, so a mark is
+       kept only where both hold within about 10 miles (vet, below). Checked on the 14 December 2026 Tampa and 10 March 2026 Illinois storms.
+     - Rotation is in thousandths per second; hail in inches.
+   ══════════════════════════════════════════════════════════════════ */
+var MRTRK = (function () {
+  var S3 = 'https://noaa-mrms-pds.s3.amazonaws.com/', MIN = 60000;
+  var KIND = { rot: { p: 'RotationTrack', lv: [4, 6, 8, 10, 15], c: [[242, 205, 74], [245, 152, 44], [236, 82, 48], [214, 32, 78], [235, 90, 230]], floor: 4 },
+               hail: { p: 'MESH_Max_', lv: [0.5, 1, 1.5, 2, 3], c: [[44, 122, 110], [52, 186, 150], [122, 232, 190], [205, 250, 226], [255, 255, 255]], floor: 0.5 } };
+  var files = {}, grids = {};
+  function stamp(t) { return new Date(t).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-'); }
+  /* the newest file of a product: from the last few files of today's folder, or of yesterday's just after midnight UTC */
+  function newest(prod, mins) {
+    var back = (mins > 60 ? 100 : 24) * MIN, now = Date.now(), look = function (from) {
+      var day = stamp(from).slice(0, 8), pre = 'CONUS/' + prod + '/' + day + '/';
+      return netFetch(S3 + '?list-type=2&max-keys=80&prefix=' + encodeURIComponent(pre) + '&start-after=' + encodeURIComponent(pre + 'MRMS_' + prod + '_' + stamp(from))).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(function (x) { return (x.match(/<Key>[^<]+\.grib2\.gz<\/Key>/g) || []).map(function (k) { return k.slice(5, -6); }); }); };
+    var mid = Math.floor(now / 864e5) * 864e5, froms = now - back < mid ? [mid, now - back] : [now - back];
+    return look(froms[0]).then(function (l) { return l.length || froms.length < 2 ? l : look(froms[1]); }).then(function (l) {
+      var k = l[l.length - 1], m = k && /_(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)\.grib2/.exec(k); if (!m) throw new Error('the radar tracks are behind');
+      return { key: k, at: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) }; });
+  }
+  function file(prod, mins) {   // the newest file's bytes, asked for again after two minutes (15 for the long tracks)
+    var f = files[prod], ttl = (mins > 60 ? 15 : 2) * MIN; if (f && (f.p || Date.now() - f.asked < ttl)) return f.p || Promise.resolve(f);
+    var n = files[prod] = { asked: Date.now(), p: null };
+    return (n.p = newest(prod, mins).then(function (k) {
+      if (f && f.key === k.key) { n.key = f.key; n.at = f.at; n.buf = f.buf; n.p = null; return n; }
+      return netFetch(S3 + k.key).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { n.key = k.key; n.at = k.at; n.buf = b; n.p = null; return n; });
+    }).catch(function (e) { if (f) { f.asked = Date.now() - ttl + 30000; files[prod] = f; } else delete files[prod]; if (f && f.buf && Date.now() - f.at < 60 * MIN) return f; throw e; }));
+  }
+  function gunzip(buf) { return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
+  /* One GRIB2 message with a PNG-packed field (data template 5.41) on a latitude-longitude grid, cut to box [w, s, e, n]. */
+  function read(ab, box) {
+    var d = new DataView(ab), u8 = new Uint8Array(ab); if (d.getUint32(0) !== 0x47524942 || u8[7] !== 2) throw new Error('not a GRIB2 file');
+    var o = 16, g = null, k = null, png = null, sm = function (p) { var v = d.getUint16(p); return v & 0x8000 ? -(v & 0x7fff) : v; }, end = Math.min(ab.byteLength, d.getUint32(12));
+    while (o < end - 4) { var len = d.getUint32(o), sec = u8[o + 4]; if (len < 5) break;
+      if (sec === 3) g = { nx: d.getUint32(o + 30), ny: d.getUint32(o + 34), la: d.getUint32(o + 46) / 1e6, lo: d.getUint32(o + 50) / 1e6, dx: d.getUint32(o + 63) / 1e6, dy: d.getUint32(o + 67) / 1e6, scan: u8[o + 71] };
+      if (sec === 5) k = { t: d.getUint16(o + 9), R: d.getFloat32(o + 11), E: sm(o + 15), D: sm(o + 17), n: u8[o + 19] };
+      if (sec === 7) png = [o + 5, o + len]; o += len; }
+    if (!g || !k || !png || k.t !== 41 || g.scan !== 0) throw new Error('an unexpected packing');
+    if (g.lo > 180) g.lo -= 360;
+    var i0 = Math.max(0, Math.floor((box[0] - g.lo) / g.dx)), i1 = Math.min(g.nx - 1, Math.ceil((box[2] - g.lo) / g.dx)), j0 = Math.max(0, Math.floor((g.la - box[3]) / g.dy)), j1 = Math.min(g.ny - 1, Math.ceil((g.la - box[1]) / g.dy));
+    if (!(i1 > i0 && j1 > j0)) return Promise.resolve(null);
+    var p = png[0] + 8, idat = [], w = 0, bits = 0;
+    while (p < png[1]) { var L = d.getUint32(p), ty = d.getUint32(p + 4); if (ty === 0x49484452) { w = d.getUint32(p + 8); bits = u8[p + 16]; if (u8[p + 17] !== 0 || u8[p + 20] !== 0 || (bits !== 8 && bits !== 16) || w !== g.nx) throw new Error('an unexpected picture'); }
+      if (ty === 0x49444154) idat.push(u8.subarray(p + 8, p + 8 + L)); if (ty === 0x49454E44) break; p += L + 12; }
+    var bpp = bits / 8, rowN = w * bpp, nx = i1 - i0 + 1, ny = j1 - j0 + 1, out = new Float32Array(nx * ny), k2 = Math.pow(2, k.E), k10 = Math.pow(10, -k.D);
+    var rd = new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate')).getReader(), row = new Uint8Array(rowN), prev = new Uint8Array(rowN), at = -1, ft = 0, j = 0, done = false;
+    var line = function () {   // undo the PNG filter of one row, and keep the part inside the box
+      var i, a, b, c, e;
+      if (ft === 1) for (i = bpp; i < rowN; i++) row[i] += row[i - bpp];
+      else if (ft === 2) for (i = 0; i < rowN; i++) row[i] += prev[i];
+      else if (ft === 3) for (i = 0; i < rowN; i++) row[i] += ((i >= bpp ? row[i - bpp] : 0) + prev[i]) >> 1;
+      else if (ft === 4) for (i = 0; i < rowN; i++) { a = i >= bpp ? row[i - bpp] : 0; b = prev[i]; c = i >= bpp ? prev[i - bpp] : 0; if (a | b | c) { e = a + b - c; var pa = Math.abs(e - a), pb = Math.abs(e - b), pc = Math.abs(e - c); row[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; } }
+      if (j >= j0) for (i = 0; i < nx; i++) { a = (i0 + i) * bpp; b = bpp === 2 ? row[a] << 8 | row[a + 1] : row[a]; out[(j - j0) * nx + i] = (k.R + b * k2) * k10; }
+      c = prev; prev = row; row = c; j++; if (j > j1) done = true;
+    };
+    var pump = function () { return rd.read().then(function (r) {
+      if (!r.done) { var b = r.value, x = 0, n = b.length; while (x < n && !done) { if (at < 0) { ft = b[x++]; at = 0; continue; } var take = Math.min(n - x, rowN - at); row.set(b.subarray(x, x + take), at); at += take; x += take; if (at === rowN) { line(); at = -1; } } }
+      if (done) { rd.cancel().catch(function () {}); return; } if (r.done) throw new Error('a short picture'); return pump(); }); };
+    return pump().then(function () { return { lon: g.lo + (i0 - 0.5) * g.dx, lat: g.la - (j0 - 0.5) * g.dy, dx: g.dx, dy: g.dy, nx: nx, ny: ny, v: out }; });   // lon, lat: the north-west corner
+  }
+  function clean(kind, G) {   // units, and strays out
+    var v = G.v, nx = G.nx, ny = G.ny, i, j, n = v.length;
+    if (kind === 'hail') for (i = 0; i < n; i++) v[i] = v[i] > 0 ? v[i] / 25.4 : 0;
+    else { var s = v.slice(); for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { var q = j * nx + i; if (s[q] < 4) { v[q] = 0; continue; } var c = 0; for (var b = -1; b <= 1; b++) for (var a = -1; a <= 1; a++) { var y = j + b, x = i + a; if (y >= 0 && y < ny && x >= 0 && x < nx && s[y * nx + x] >= 4) c++; } if (c < 5) v[q] = 0; } }
+    return peaks(kind, G);
+  }
+  function peaks(kind, G) {   // the largest value, and the strongest spots at least 15 miles apart
+    var v = G.v, nx = G.nx, i, n = v.length, top = 0, hot = [], cut = KIND[kind].floor; for (i = 0; i < n; i++) { if (v[i] > top) top = v[i]; if (v[i] >= cut) hot.push(i); }
+    hot.sort(function (a, b) { return v[b] - v[a]; }); var tops = [], cs = Math.cos(G.lat * Math.PI / 180);
+    for (i = 0; i < hot.length && tops.length < 8; i++) { var la = G.lat - (Math.floor(hot[i] / nx) + 0.5) * G.dy, lo = G.lon + (hot[i] % nx + 0.5) * G.dx;
+      if (!tops.some(function (t) { return Math.hypot((t.lat - la) * 69, (t.lon - lo) * 69 * cs) < 15; })) tops.push({ lat: la, lon: lo, v: v[hot[i]] }); }
+    G.max = top; G.tops = tops; G.any = hot.length; return G;
+  }
+  /* The tracks over box [w, s, e, n]: { at, kind, mins, lon, lat, dx, dy, nx, ny, v, max, tops, any }. */
+  function load(kind, mins, box) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
+    var prod = KIND[kind].p + mins + 'min_00.50';
+    return file(prod, mins).then(function (f) {
+      var key = f.key + '|' + box.map(function (x) { return x.toFixed(2); }).join(), slot = kind + mins, g = grids[slot]; if (g && g.key === key) return g.p;
+      var e = grids[slot] = { key: key, p: null };
+      return (e.p = (f.raw ? Promise.resolve(f.raw) : gunzip(f.buf)).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar tracks’ area'); G = clean(kind, G); G.at = f.at; G.kind = kind; G.mins = mins; return G; })
+        .catch(function (err) { if (grids[slot] === e) delete grids[slot]; throw err; }));
+    });
+  }
+  /* Leave out what has no storm around it. Counted in blocks of a tenth of a degree, each with its eight neighbours: rotation needs 100 points
+     (about 12 square miles) at 5 or more, and 25 points with any hail signal, which is echo reaching well above the freezing level; hail needs
+     25 points with any signal and 8 at half an inch. */
+  function vet(R, H) {
+    var B = 0.1, tally = function (G, tests) { var w = Math.ceil(G.nx * G.dx / B) + 1, h = Math.ceil(G.ny * G.dy / B) + 1, c = tests.map(function () { return new Uint32Array(w * h); });
+      for (var j = 0; j < G.ny; j++) for (var i = 0, r = Math.floor((j + 0.5) * G.dy / B) * w; i < G.nx; i++) { var v = G.v[j * G.nx + i]; if (v > 0) for (var t = 0; t < tests.length; t++) if (v >= tests[t]) c[t][r + Math.floor((i + 0.5) * G.dx / B)]++; }
+      return function (t, lon, lat) { var x = Math.floor((lon - G.lon) / B), y = Math.floor((G.lat - lat) / B), s = 0; for (var b = -1; b <= 1; b++) for (var a = -1; a <= 1; a++) { var p = x + a, q = y + b; if (p >= 0 && p < w && q >= 0 && q < h) s += c[t][q * w + p]; } return s; }; };
+    var hs = H && !H.vet && tally(H, [1e-6, 0.5]), rs = R && !R.vet && tally(R, [5]), sift = function (G, keep) {
+      var memo = {}; for (var j = 0; j < G.ny; j++) for (var i = 0; i < G.nx; i++) { var q = j * G.nx + i; if (!(G.v[q] > 0)) continue; var lon = G.lon + (i + 0.5) * G.dx, lat = G.lat - (j + 0.5) * G.dy, k = Math.floor((lon - G.lon) / B) + '/' + Math.floor((G.lat - lat) / B); if (memo[k] == null) memo[k] = keep(lon, lat); if (!memo[k]) G.v[q] = 0; } G.vet = true; };
+    if (rs) { var ht = H ? (hs || H.tally) : null; sift(R, function (lon, lat) { return ht ? rs(0, lon, lat) >= 100 && ht(0, lon, lat) >= 25 : rs(0, lon, lat) >= 200; }); peaks('rot', R); }
+    if (hs) { H.tally = hs; sift(H, function (lon, lat) { return hs(0, lon, lat) >= 25 && hs(1, lon, lat) >= 8; }); peaks('hail', H); }
+  }
+  function both(mins, box) { return Promise.all(['rot', 'hail'].map(function (k) { return load(k, mins, box).catch(function (e) { return { err: e.message || 'did not load' }; }); })).then(function (r) { if (r[0].err && r[1].err) throw new Error('the radar tracks did not load (' + r[0].err + ')'); var T = { rot: r[0].err ? null : r[0], hail: r[1].err ? null : r[1] }; vet(T.rot, T.hail); return T; }); }
+  function level(kind, v) { var l = KIND[kind].lv, n = -1; while (n + 1 < l.length && v >= l[n + 1]) n++; return n; }
+  /* Paint the tracks: hail under rotation. xy(lon, lat) gives the spot on a picture w by h; both are straight lines in longitude and latitude. */
+  function paint(ctx, xy, w, h, T, alpha) {
+    [['hail', T.hail], ['rot', T.rot]].forEach(function (z) {
+      var G = z[1]; if (!G || !G.any) return; var a = xy(G.lon, G.lat), b = xy(G.lon + G.nx * G.dx, G.lat - G.ny * G.dy), f = Math.max(1, Math.floor(G.nx / Math.max(1, b[0] - a[0]))), nx = Math.ceil(G.nx / f), ny = Math.ceil(G.ny / f);
+      var c = document.createElement('canvas'); c.width = nx; c.height = ny; var x = c.getContext('2d'), im = x.createImageData(nx, ny), C = KIND[z[0]].c;
+      for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var m = 0; for (var q = 0; q < f; q++) for (var p = 0; p < f; p++) { var jj = j * f + q, ii = i * f + p; if (jj < G.ny && ii < G.nx && G.v[jj * G.nx + ii] > m) m = G.v[jj * G.nx + ii]; }
+        var n = level(z[0], m); if (n < 0) continue; var o = (j * nx + i) * 4; im.data[o] = C[n][0]; im.data[o + 1] = C[n][1]; im.data[o + 2] = C[n][2]; im.data[o + 3] = 255; }
+      x.putImageData(im, 0, 0); ctx.save(); ctx.globalAlpha = (alpha || 1) * (z[0] === 'hail' ? 0.72 : 0.92); ctx.imageSmoothingEnabled = (b[0] - a[0]) / nx < 3; ctx.drawImage(c, a[0], a[1], (b[0] - a[0]) * nx * f / G.nx, (b[1] - a[1]) * ny * f / G.ny); ctx.restore();
+    });
+  }
+  function size(v) { return v < 0.95 ? v.toFixed(2) + ' in' : (Math.round(v * 4) / 4) + ' in'; }
+  function legend() { var css = function (c) { return 'rgb(' + c.join(',') + ')'; }, r = KIND.rot.c, h = KIND.hail.c; return [[css(r[0]), 'Weak rotation'], [css(r[2]), 'Strong'], [css(r[4]), 'Extreme'], [css(h[0]), 'Hail ½ in'], [css(h[1]), '1 in'], [css(h[3]), '2 in +']]; }
+  return { load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
+})();
+
 var REGMAP = (function () {
   var RANGES = [[60, '60 mi'], [120, '120 mi'], [200, '200 mi']];
   /* v3.26.0: every map is either Current (observed) or Forecast. The two sides have their own sidebar entry, their own
@@ -11480,7 +11604,7 @@ var REGMAP = (function () {
       ['Surface analysis', [['pfall', 'Pressure falls', '2 hours'], ['mconv', 'Moisture convergence'], ['thetae', 'Theta-e and wind']]],   // v3.141.0
       ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
       ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['rwis', 'Road sensors', 'State DOTs'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
-      ['Storms', [['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
+      ['Storms', [['swath', 'Rotation and hail tracks'], ['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
       ['Sky and visibility', [['vis', 'Visibility']]],
       ['Upper air', [['raob', 'Balloon soundings', 'Observed']]],
       ['Hazards, air and water', [['alerts', 'Alerts'], ['rivers', 'River levels']]]] },
@@ -11513,7 +11637,7 @@ var REGMAP = (function () {
   }
   function famPick(f) { var F = FAMS[f], i = st.famLast && st.famLast[f] != null ? +st.famLast[f] : 0; return F.members[i] ? i : 0; }   // the member to open from the menu
   function famGo(f, i) { var m = FAMS[f].members[i]; if (!m) return; used(st.layer); st.layer = m[0]; if (m[2]) Object.keys(m[2]).forEach(function (k) { st[k] = m[2][k]; }); (st.famLast || (st.famLast = {}))[f] = i; used(st.layer); st.back = 0; save(); }
-  var OPT_NAME = { es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
+  var OPT_NAME = { es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
   function allLayers(m) { var a = []; MODES.forEach(function (x) { if (!m || x.id === m) x.groups.forEach(function (g) { g[1].forEach(function (p) { a.push(p[0]); }); }); }); return a; }
   function modeOf(layer) { return allLayers('fc').indexOf(layer) >= 0 ? 'fc' : 'now'; }
   function modeDef(m) { return MODES.filter(function (x) { return x.id === m; })[0] || MODES[0]; }
@@ -11647,7 +11771,7 @@ var REGMAP = (function () {
     if (ok) last[modeOf(o.layer)] = o.layer;
     var recent = { now: [], fc: [] }; ['now', 'fc'].forEach(function (m) { if (o.recent && Array.isArray(o.recent[m])) recent[m] = o.recent[m].filter(function (id) { return allLayers(m).indexOf(id) >= 0; }).slice(0, 6); });
     return { last: last, recent: recent, layer: ok ? o.layer : 'temp', range: RANGES.some(function (r) { return r[0] === o.range; }) ? o.range : 120, famLast: o.famLast && typeof o.famLast === 'object' ? o.famLast : {},
-             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6 };
+             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6 };
   }
   function save() { st.last[modeOf(st.layer)] = st.layer; lsSet('nws_regmap', JSON.stringify({ layer: st.layer, range: st.range, last: st.last, recent: st.recent, famLast: st.famLast || {}, mm: st.mm })); }
   var R = Math.round;
@@ -13094,6 +13218,30 @@ var REGMAP = (function () {
              field: { levels: S.lv, colors: S.c, grid: G, flat: true, unit: S.unit, sea: G ? so.sea : null } };
   }
 
+  /* ════ rotation and hail tracks (v3.165.0): MRTRK's, for this map's area, free of any key ════ */
+  var SW = null;   // { key, T, at }
+  function swMins() { return { 60: 60, 360: 360, 1440: 1440 }[+st.tk] || 60; }
+  function loadSwath(W, H) {
+    var key = D.key + ':' + W + ':' + swMins(), b = projector(W, H).bbox;
+    if (SW && SW.key === key && Date.now() - SW.at < 2 * 6e4) return Promise.resolve();
+    return MRTRK.both(swMins(), b).then(function (T) { SW = { key: key, at: Date.now(), T: T }; });
+  }
+  function swathLayer() {
+    var T = SW && SW.T, N = swMins(), name = 'Rotation and hail tracks, past ' + (N === 60 ? 'hour' : N / 60 + ' hours');
+    if (!T) return { title: name, pts: refNames(), subText: 'NOAA radar (MRMS)', empty: 'The radar tracks did not load.' };
+    var W = frame.W, H = frame.H || 620, proj = projector(W, H), cv = document.createElement('canvas'), r = T.rot, h = T.hail, a = (r || h).at; cv.width = W * 2; cv.height = H * 2;
+    var x = cv.getContext('2d'); x.scale(2, 2); MRTRK.paint(x, function (lo, la) { return proj(lo, la); }, W, H, T);
+    var syms = [], hot = (r ? r.tops.filter(function (t) { return t.v >= 8; }) : []), big = h ? h.tops.filter(function (t) { return t.v >= 1; }) : [], put = [];
+    var apart = function (t) { var c = Math.cos(t.lat * Math.PI / 180); if (put.length >= 7 || put.some(function (o) { return Math.hypot((o.lat - t.lat) * 69, (o.lon - t.lon) * 69 * c) < st.range * 0.09; })) return false; put.push(t); return true; };   // the marks keep clear of one another: the largest hail first, then the rotation, then the rest
+    big = big.slice(0, 1).filter(apart).concat([]); hot = hot.filter(apart).slice(0, 4); big = big.concat((h ? h.tops.filter(function (t) { return t.v >= 1; }) : []).slice(1).filter(apart));
+    var lab = function (t, w) { var q = proj(t.lon, t.lat); return Math.abs(q[0] - W / 2) < 95 && Math.abs(q[1] - H / 2) < 30 ? '' : w; };   // no value under the place's own name
+    hot.forEach(function (t) { syms.push({ lat: t.lat, lon: t.lon, letter: 'R', color: t.v >= 15 ? '#EF4444' : '#F59E0B', label: lab(t, String(R(t.v))), rank: 100 + t.v, detail: '<b>Low-level rotation ' + R(t.v) + ' ×10⁻³/s</b><div class="rg-note">The strongest here in the past ' + (N === 60 ? 'hour' : N / 60 + ' hours') + ', 0 to 2 km above ground, from merged radar data. Gust fronts and bad radar data can also read high, so check the radar itself.</div>' }); });
+    big.forEach(function (t) { syms.push({ lat: t.lat, lon: t.lon, letter: 'H', color: t.v >= 2 ? '#EF4444' : '#34D399', label: lab(t, MRTRK.size(t.v)), rank: t.v, detail: '<b>Radar-estimated hail up to ' + MRTRK.size(t.v) + '</b><div class="rg-note">The largest here in the past ' + (N === 60 ? 'hour' : N / 60 + ' hours') + '. An estimate from radar (MESH), not a report.</div>' }); });
+    var bits = [r ? (r.max >= 4 ? 'rotation to ' + R(r.max) + ' ×10⁻³/s' : 'no rotation') : 'rotation did not load', h ? (h.max >= 0.5 ? 'hail to ' + MRTRK.size(h.max) : 'no hail') : 'hail did not load'];
+    return { title: name, pts: refNames(), symbols: syms, overlay: cv, legendCat: MRTRK.legend(), subText: 'NOAA radar (MRMS), to ' + clock(a) + ' · ' + bits.join(', '), swath: { rot: r && r.max, hail: h && h.max, at: a },
+             sub2: 'the strongest low-level rotation (warm colours, in thousandths per second) and the largest radar-estimated hail (greens) at each spot over the period, so a line of colour is the path of a storm. About 5 is the core of a track; 1 inch is severe hail. Marks with no storm around them (radar clutter, wind farms) are left out. Radar estimates, not reports' };
+  }
+
   /* ════ future radar (v3.40.0) ════
      v3.83.3: the reflectivity 1 km above ground (REFD) on a lattice of about 12,000 points (was the composite on 5,000).
      The HRRR's simulated reflectivity every 15 minutes, in three-hour blocks out to 15 hours: twelve frames a
@@ -13730,6 +13878,7 @@ var REGMAP = (function () {
     fcrain: { label: 'Forecast rain', needs: 'pcp', controls: function () { return pcpWin('q').wins.map(function (w) { return [w.id, w.label, 'pw']; }); }, build: function () { return pcpLayer('rain'); } },
     fcsnow: { label: 'Forecast snow', needs: 'pcp', controls: function () { return pcpWin('sn').wins.map(function (w) { return [w.id, w.label, 'pw']; }); }, build: function () { return pcpLayer('snow'); } },
     stormpot: { label: 'Storm potential', needs: 'stormpot', controls: function () { return Object.keys(SPM).map(function (k) { return [k, SPM[k].label, 'sm']; }).concat(spWin().wins.map(function (w) { return [w.id, spLabel(w), 'sw']; })); }, build: function () { return stormPotLayer(); } },
+    swath: { label: 'Rotation and hail tracks', needs: 'swath', controls: function () { return [['60', 'Past hour', 'tk'], ['360', '6 hours', 'tk'], ['1440', '24 hours', 'tk']]; }, build: function () { return swathLayer(); } },   // v3.165.0
     rot: { label: 'Rotation', needs: 'scan:rot', build: function () { return scanLayer('rot'); } },
     hail: { label: 'Hail size', needs: 'scan:hail', build: function () { return scanLayer('hail'); } },
     rivers: { label: 'River levels', needs: 'rivers', build: function () { return riversLayer(); } },
@@ -14305,7 +14454,7 @@ var REGMAP = (function () {
   function need(layer, W, H) {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
     var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
-      n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
+      n === 'swath' ? loadSwath(W, H) : n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
       n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : Promise.resolve();
@@ -25428,7 +25577,7 @@ var STORMV = (function () {
   var MIN = 60000, D2R = Math.PI / 180, KM = 111.195, MI = 1.609344, KEEP = 14, HIST = 5;
   var LADDER = [8, 12, 16, 22, 30, 42, 60, 85, 120], WANT = ['REF', 'VEL'];
   var PANES = [['REF', 'Reflectivity', 'L2REF'], ['VEL', 'Velocity', 56]];
-  var OPT = { panes: 'both', srv: false, cells: true, lsr: true, ltg: true, others: true };
+  var OPT = { panes: 'both', srv: false, cells: true, lsr: true, ltg: true, others: true, trk: true };
   var root = null, S = { on: false, key: '', want: '', last: null, pos: null, ctr: null, half: 22, free: false, V: null, base: null, pol: null, site: null, pick: '', bad: {}, frames: [], idx: -1, newest: true, play: null, vols: {}, arch: null,
                          rseq: 0, radBusy: false, radErr: '', cells: null, ltg: null, ltgErr: '', assets: null, note: '', ended: 0, timers: [], wake: null, opt: {}, hist: 0, liveOk: false };
   (function () { var sv = {}; try { sv = JSON.parse(lsGet('stv_opt', '{}')) || {}; } catch (e) { sv = {}; } Object.keys(OPT).forEach(function (k) { S.opt[k] = typeof sv[k] === typeof OPT[k] ? sv[k] : OPT[k]; }); })();
@@ -25455,7 +25604,7 @@ var STORMV = (function () {
   function build() {
     if (root) return root;
     root = document.createElement('div'); root.id = 'stormView'; root.className = 'stv'; root.hidden = true; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Storm view');
-    var pane = function (p) { return '<div class="stv-pane" data-m="' + p[0] + '"><div class="stv-map"><div class="stv-under"></div><canvas class="stv-cv"></canvas><div class="stv-over"></div></div><div class="stv-cap"></div><img class="stv-key" alt="Colour key, ' + (p[0] === 'REF' ? 'dBZ' : 'knots') + '"></div>'; };
+    var pane = function (p) { return '<div class="stv-pane" data-m="' + p[0] + '"><div class="stv-map"><div class="stv-under"></div><canvas class="stv-trk"></canvas><canvas class="stv-cv"></canvas><div class="stv-over"></div></div><div class="stv-cap"></div><img class="stv-key" alt="Colour key, ' + (p[0] === 'REF' ? 'dBZ' : 'knots') + '"></div>'; };
     root.innerHTML = '<div class="stv-top"><button type="button" class="btn stv-back" data-stv="close">\u2039 Severe live</button><div class="stv-head"><div class="stv-title"></div><div class="stv-sub"></div></div>' +
       '<div class="stv-nav"><button type="button" class="gs-refresh-btn" data-stv="prev" aria-label="Previous storm">\u2039 Previous</button><span class="stv-pos" aria-live="polite"></span><button type="button" class="gs-refresh-btn" data-stv="next" aria-label="Next storm">Next \u203A</button></div></div>' +
       '<div class="stv-main"><div class="stv-left"><div class="stv-panes">' + PANES.map(pane).join('') +
@@ -25815,10 +25964,28 @@ var STORMV = (function () {
   }
   function paint() {
     var V = S.V, f = S.frames[S.idx]; if (!V) return;
-    panes().forEach(function (p) { var cv = p.querySelector('canvas'), name = p.getAttribute('data-m'); if (f) drawMoment(cv, V, f, name); else { if (cv.width !== V.cw || cv.height !== V.ch) { cv.width = V.cw; cv.height = V.ch; } cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); }
+    panes().forEach(function (p) { var cv = p.querySelector('.stv-cv'), name = p.getAttribute('data-m'); if (f) drawMoment(cv, V, f, name); else { if (cv.width !== V.cw || cv.height !== V.ch) { cv.width = V.cw; cv.height = V.ch; } cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); }
       var cap = p.querySelector('.stv-cap'), nm = name === 'REF' ? 'Reflectivity' : S.opt.srv && warn() && warn().mot && warn().mot.kt ? 'Storm-relative velocity' : 'Velocity';
       cap.textContent = nm + (S.site ? ' \u00B7 ' + S.site.id.toUpperCase() + ' 0.5\u00B0' : '') + (f ? ' \u00B7 ' + clock(f.t, true) : '') + (f && !f.mom[name] ? ' \u00B7 not in this sweep' : ''); });
     status();
+  }
+  /* v3.165.0: where this storm's rotation and hail have been in the past hour (MRTRK), under the radar, so the trail shows behind the echoes */
+  function tracks() {
+    var V = S.V; if (!S.on || !V) return;
+    panes().forEach(function (p) { var cv = p.querySelector('.stv-trk'), x = cv.getContext('2d'); if (cv.width !== V.cw || cv.height !== V.ch) { cv.width = V.cw; cv.height = V.ch; } x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height);
+      if (!S.opt.trk || !S.trk) return; x.scale(V.cw / V.w, V.ch / V.h); MRTRK.paint(x, function (lo, la) { return V.proj(lo, la); }, V.w, V.h, S.trk, 0.45); });   // faint: the radar over them keeps its own colours
+  }
+  function loadTracks() {
+    if (!S.opt.trk || !S.V || typeof MRTRK === 'undefined') return; var V = S.V, m = Math.max(V.half, 45) * 1.6 / 69.05, k = Math.cos(V.latC * D2R), at = S.pos || S.ctr;
+    if (S.trkBox && Date.now() - S.trkAt < 100000 && Math.abs(S.trkBox[0] - at[0]) * k < m * 0.3 && Math.abs(S.trkBox[1] - at[1]) < m * 0.3 && S.trkBox[2] >= m * 0.99) return;
+    if (S.trkBox && (Math.abs(S.trkBox[0] - at[0]) * k > S.trkBox[2] || Math.abs(S.trkBox[1] - at[1]) > S.trkBox[2])) S.trk = null;   // another storm, elsewhere
+    var box = [at[0] - m / k, at[1] - m, at[0] + m / k, at[1] + m]; S.trkBox = [at[0], at[1], m]; S.trkAt = Date.now();
+    MRTRK.both(60, box).then(function (T) { if (!S.on) return; S.trk = T; S.trkErr = ''; tracks(); rail(); }, function (e) { S.trkErr = (e && e.message) || 'no answer'; rail(); });
+  }
+  function trackLine() {   // the strongest within 15 miles of the storm
+    if (!S.opt.trk) return ''; if (!S.trk) return S.trkErr ? 'The past hour\u2019s tracks did not load.' : '';
+    var near = function (G) { var b = null; (G ? G.tops : []).forEach(function (t) { if (S.pos && miles(S.pos, [t.lon, t.lat]) < 15 && (!b || t.v > b.v)) b = t; }); return b; }, r = near(S.trk.rot), h = near(S.trk.hail);
+    return (r ? 'Low-level rotation up to ' + Math.round(r.v) + ' \u00D710\u207B\u00B3/s' : 'No low-level rotation track') + '; ' + (h ? 'hail to about ' + MRTRK.size(h.v) : 'no hail') + ' within 15 miles, to ' + clock((S.trk.rot || S.trk.hail).at).replace(/ [A-Z]{2,5}$/, '') + '. Radar estimates: warm colours are rotation, greens are hail.';
   }
   function status() {
     var t = q('.stv-time'), f = S.frames[S.idx]; if (!t) return;
@@ -25862,7 +26029,7 @@ var STORMV = (function () {
       panes().forEach(function (p) { var u = p.querySelector('.stv-under'); if (u.getAttribute('data-k') !== V.key) { u.innerHTML = B.under; u.setAttribute('data-k', V.key); } p.querySelector('.stv-over').innerHTML = ov.html; });
       clearMove(); paint(); rail();
     }, function () { paint(); });
-    top(); paint();
+    top(); paint(); tracks(); loadTracks();
     var hb = q('.stv-home'); if (hb) hb.style.display = S.free ? '' : 'none';
   }
   function marks() {   // only the marks changed (new reports, cells, lightning, the storm a little further on)
@@ -25896,6 +26063,7 @@ var STORMV = (function () {
       if (S.opt.cells && S.cells && S.pos) { var best = null, bd = 1e9; S.cells.forEach(function (c) { var d = miles(S.pos, [c.lon, c.lat]); if (d < bd && (d < 12 || inside(w, c.lon, c.lat))) { bd = d; best = c; } });
         h.push('<h3 class="stv-h">The radar\u2019s storm tracking</h3>' + (best ? '<p class="stv-cell"><b>Cell ' + esc(best.id) + '</b> (' + esc(best.rad.toUpperCase()) + ', ' + Math.round(bd) + ' mi from the warning\u2019s spot): ' + esc([best.tvs ? 'tornadic vortex signature' : best.meso ? 'mesocyclone, strength ' + best.meso : 'no rotation flagged',
           best.size ? 'hail to ' + best.size + ' in' + (best.posh != null ? ' (' + best.posh + '% severe)' : '') : 'no hail', best.dbz != null ? best.dbz + ' dBZ' : '', best.top != null ? 'top ' + Math.round(best.top) + ',000 ft' : ''].filter(Boolean).join('; ')) + '. Scan of ' + esc(clock(best.t).replace(/ [A-Z]{2,5}$/, '')) + '.</p>' : '<p class="rg-note">No tracked cell within 12 miles of the warning\u2019s spot.</p>')); }
+      var tl = trackLine(); if (tl) h.push('<h3 class="stv-h">Where it has been, past hour</h3><p class="stv-cell stv-trkline">' + esc(tl) + '</p>');
       var txt = ((w.desc || '') + (w.instr ? '\n\n' + w.instr : '')).trim();
       if (txt) h.push('<details class="wg-txt stv-txt"' + (txOpen ? ' open' : '') + '><summary>Warning text' + (w.upd ? ' (updated ' + esc(clock(w.sent)) + ')' : '') + '</summary><pre>' + esc(txt) + '</pre></details>');
     }
@@ -25904,7 +26072,7 @@ var STORMV = (function () {
     h.push('<h3 class="stv-h">Show</h3><div class="cpc-nav stv-chips" role="group" aria-label="What is shown">' +
       chip('Both', S.opt.panes === 'both', 'data-stv-panes="both"') + chip('Reflectivity', S.opt.panes === 'ref', 'data-stv-panes="ref"') + chip('Velocity', S.opt.panes === 'vel', 'data-stv-panes="vel"') +
       chip('Storm-relative', S.opt.srv, 'data-stv-opt="srv"', 'Velocity with the storm\u2019s own motion (from the warning) taken out, so rotation shows as a tight green-red couplet wherever the storm is heading') +
-      chip('Storm cells', S.opt.cells, 'data-stv-opt="cells"') + chip('Reports', S.opt.lsr, 'data-stv-opt="lsr"') + (typeof lightningServerKey !== 'undefined' && lightningServerKey ? chip('Lightning', S.opt.ltg, 'data-stv-opt="ltg"') : '') + chip('Other warnings', S.opt.others, 'data-stv-opt="others"') + '</div>');
+      chip('Storm cells', S.opt.cells, 'data-stv-opt="cells"') + chip('Rotation and hail tracks', S.opt.trk, 'data-stv-opt="trk"', 'Where the strongest rotation and the largest hail have passed in the past hour, estimated by radar') + chip('Reports', S.opt.lsr, 'data-stv-opt="lsr"') + (typeof lightningServerKey !== 'undefined' && lightningServerKey ? chip('Lightning', S.opt.ltg, 'data-stv-opt="ltg"') : '') + chip('Other warnings', S.opt.others, 'data-stv-opt="others"') + '</div>');
     h.push('<p class="source-note stv-note">The storm\u2019s spot is where its warning put it, carried on at the warning\u2019s own motion; the radar shows where it really is. Reflectivity and velocity are the lowest beam (0.5\u00B0) of the nearest radar, read from NOAA\u2019s live Level II feed sweep by sweep, about 5 MB for each of the radar\u2019s volumes while this is open. Green is wind toward the radar, red away; purple is range folded. Tap the map for the readings at a spot.</p>');
     host.innerHTML = h.join(''); host.scrollTop = sc;
     var tx = host.querySelector('details.stv-txt pre'); if (tx && txTop) tx.scrollTop = txTop;
@@ -25917,6 +26085,7 @@ var STORMV = (function () {
   /* ---------- the extras that are asked for on their own clocks ---------- */
   function extras() {
     if (!S.on || document.hidden) return;
+    loadTracks();
     if (S.opt.cells) HRMAP._cells.get().then(function (l) { S.cells = l; marks(); rail(); }, function () { /* the map still draws without them */ });
     if (S.opt.ltg && S.V && typeof lightningServerKey !== 'undefined' && lightningServerKey) {
       var a = S.V.inv(0, S.V.h), b = S.V.inv(S.V.w, 0), px2 = (b[0] - a[0]) * 0.3, py2 = (b[1] - a[1]) * 0.3, box = [Math.floor((a[1] - py2) * 10) / 10, Math.ceil((b[1] + py2) * 10) / 10, Math.floor((a[0] - px2) * 10) / 10, Math.ceil((b[0] + px2) * 10) / 10];
@@ -26011,7 +26180,7 @@ var STORMV = (function () {
     if (b.hasAttribute('data-stv-go')) { MAPPOP.close(root); go(b.getAttribute('data-stv-go')); return; }
     if (b.hasAttribute('data-stv-site')) { S.pick = b.getAttribute('data-stv-site'); S.bad = {}; if (chooseSite()) radarStart(); rail(); return; }
     if (b.hasAttribute('data-stv-panes')) { S.opt.panes = b.getAttribute('data-stv-panes'); saveOpt(); layout(); bar(); S.V = null; S.pol = null; draw(); rail(); return; }
-    if (b.hasAttribute('data-stv-opt')) { var k = b.getAttribute('data-stv-opt'); S.opt[k] = !S.opt[k]; saveOpt(); if (k === 'srv') { paint(); bar(); } else { extras(); marks(); } rail(); return; }
+    if (b.hasAttribute('data-stv-opt')) { var k = b.getAttribute('data-stv-opt'); S.opt[k] = !S.opt[k]; saveOpt(); if (k === 'srv') { paint(); bar(); } else { if (k === 'trk') tracks(); extras(); marks(); } rail(); return; }
     var a = b.getAttribute('data-stv');
     if (a === 'close') close(); else if (a === 'prev') step(-1); else if (a === 'next') step(1); else if (a === 'in') zoom(-1); else if (a === 'out') zoom(1); else if (a === 'play') play();
     else if (a === 'home') { S.free = false; S.ctr = null; S.V = null; draw(); }

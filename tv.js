@@ -291,7 +291,7 @@ var TVM = (function () {
       // With no storm and nothing falling or near, velocity and the cross-section are over a minute of empty scan. They come
       // back with the first echo, and a link to either still opens it.
       var idle = kind==='local' && !wetNear();
-      return first.concat(['now', 'radar', 'future', 'tracks', 'six', 'regional'], idle ? [] : ['velocity', 'xsec'], ['satellite', 'hourly', 'outlook',
+      return first.concat(['now', 'radar', 'future', 'tracks', 'six', 'regional'], idle ? [] : ['velocity', 'xsec', 'swaths'], ['satellite', 'hourly', 'outlook',
         'storms', 'winter', 'snow', 'forecast', 'event', 'rain', 'models', 'forecaster']);
     }
     if (eventLead) first.push('event', m === 'wevent' ? 'snow' : 'rain');
@@ -2496,6 +2496,7 @@ var TVM = (function () {
     { id: 'radar', title: 'Radar', show: segRadar, len: function () { return mood() === 'storm' || wetSoon(6) ? 26 : 12; } },   // v3.158.0: an empty radar does not hold the screen
     { id: 'velocity', title: 'Velocity', show: segVelocity, len: 22 },
     { id: 'xsec', title: 'Radar cross-section', show: segXsec, len: 22 },
+    { id: 'swaths', title: 'Rotation and hail', show: function () { return segReg('swath', 'swaths'); }, len: 18, prep: prepSwaths, when: function () { return typeof MRTRK !== 'undefined' && lower48(+currentLat, +currentLon); } },
     { id: 'winter', title: 'Snow and cold', show: segWinter, len: 18, when: function () { return /winter|wevent/.test(mood()) || WINTER_RE.test(S.alerts.map(function (a) { return a.event; }).join()); } },
     { id: 'satellite', title: 'Satellite', show: segSat, len: function () { return mood() === 'quiet' && !wetSoon(12) ? 14 : 22; } },
     { id: 'temps', title: 'Temperatures across the region', show: function () { return segReg('temp'); }, len: 15 },
@@ -2905,7 +2906,7 @@ var TVM = (function () {
   }
 
   /* ---- the Weather maps: temperatures, surface map, future radar, snow, storms ---- */
-  var REG_SUB = { wssi:'WPC Winter Storm Severity Index · Days 1–3', rivers:'Latest river gauge reports', mrain:'Radar and gauge estimates · Past 24 hours', temp: 'Observed at stations near you', sfcmap: 'Fronts, pressure and station plots', fradar: 'HRRR forecast radar, not observed',
+  var REG_SUB = { swath:'Estimated by NOAA\u2019s radars', wssi:'WPC Winter Storm Severity Index · Days 1–3', rivers:'Latest river gauge reports', mrain:'Radar and gauge estimates · Past 24 hours', temp: 'Observed at stations near you', sfcmap: 'Fronts, pressure and station plots', fradar: 'HRRR forecast radar, not observed',
                   fcsnow: 'National Weather Service snow forecast', tstm: 'Storm Prediction Center outlook' };
   /* v3.153.0: what a Weather map segment asks of the map before it is shown (and the warm-up asks the same, a segment ahead).
      Snow and rain cover the event's window. Future radar plays the event: of the HRRR every 15 minutes (only for a short
@@ -2921,6 +2922,7 @@ var TVM = (function () {
     if (evWindowed(id, e)) REGMAP.tvWin({ a: e.W[0], b: e.W[1] });
     if (id==='impacts') { REGMAP._st.wc='all'; REGMAP._st.wd='13'; }
     if (id==='rainfall') REGMAP._st.mh='24';
+    if (id==='swaths') REGMAP._st.tk=String(S.sw && S.sw.mins || 60);
     REGMAP.pick(layer);
     if (id !== 'future') { REGMAP.ensure(); return Promise.resolve(null); }
     var my = S.seq;
@@ -2929,6 +2931,23 @@ var TVM = (function () {
   }
   /* v3.158.0: Future radar is a loop or it is not on: the plan is made and every frame fetched while the segment before is on air;
      with no plan (no GribStream, no run reaching ahead) or frames that did not come, the show goes on to the next segment. */
+  /* ---- Rotation and hail (v3.165.0): where storms near the place have carried rotation or hail in the past hour, or the past six when the hour has none ----
+     It goes on only when there is a track worth showing within 110 miles: rotation of 7 thousandths per second or more, or hail of ¾ inch. */
+  function prepSwaths() {
+    if (typeof MRTRK === 'undefined') return Promise.resolve(false);
+    var la = +currentLat, lo = +currentLon, k = Math.cos(la * Math.PI / 180), box = [lo - 1.6 / k, la - 1.6, lo + 1.6 / k, la + 1.6];
+    var look = function (mins) { return MRTRK.both(mins, box).then(function (T) {
+      var pick = function (G, cut) { return ((G && G.tops) || []).filter(function (t) { t.mi = haversine(la, lo, t.lat, t.lon); return t.v >= cut && t.mi < 110; }).sort(function (a, b) { return b.v - a.v; })[0] || null; };
+      var r = pick(T.rot, 7), h = pick(T.hail, 0.75); return r || h ? { mins: mins, r: r, h: h, at: (T.rot || T.hail).at, key: placeKey() } : null; }); };
+    return look(60).then(function (x) { return x || look(360); }).then(function (x) { S.sw = x; return !!x; }, function () { S.sw = null; return false; });
+  }
+  function swathSpot(t) { return t.mi < 6 ? 'Over ' + city() : rnd(t.mi) + ' miles ' + compass(+currentLat, +currentLon, t.lat, t.lon) + ' of ' + city(); }
+  function hailWord(v) { return [[2.7, 'baseball'], [2.4, 'tennis ball'], [1.95, 'hen egg'], [1.7, 'golf ball'], [1.45, 'ping pong ball'], [1.2, 'half dollar'], [0.95, 'quarter'], [0.85, 'nickel']].reduce(function (w, x) { return w || (v >= x[0] ? x[1] : ''); }, '').replace(/^$/, 'penny') + ' size'; }
+  function swathLead() { var x = S.sw; if (!x || x.key !== placeKey()) return ''; var span = x.mins === 60 ? 'in the past hour' : 'in the past ' + x.mins / 60 + ' hours';
+    return x.r ? (x.r.v >= 12 ? 'Strong rotation ' : 'Rotation ') + swathSpot(x.r).replace(/^Over/, 'over') + ' ' + span : 'Hail to ' + MRTRK.size(x.h.v) + ' ' + swathSpot(x.h).replace(/^Over/, 'over') + ' ' + span; }
+  function swathNotes() { var x = S.sw && S.sw.key === placeKey() ? S.sw : {};
+    return [x.r ? ['Strongest rotation', swathSpot(x.r)] : null, x.h ? ['Largest hail', MRTRK.size(x.h.v) + ', ' + hailWord(x.h.v) + '. ' + swathSpot(x.h)] : null,
+      ['How to read it', 'A line of color is the path a storm took. These are radar estimates: warnings and reports say what happened on the ground.']].filter(Boolean); }
   function prepFuture() {
     if (typeof REGMAP === 'undefined' || !REGMAP.tvFrPlan) return Promise.resolve(false);
     return futurePlan(event()).then(function (pl) {
@@ -2991,7 +3010,8 @@ var TVM = (function () {
     else if (layer==='wssi') {
       notes=[['At '+city(),!EX.wssi || !EX.wssi.d13 ? '' : EX.wssi.d13==='none' ? 'No winter impacts expected through day 3.' : EX.wssi.d13],
         ['What it shows','Combined effects of snow, ice, wind and other winter hazards.']];
-    } else if (layer==='rivers') notes=[['River gauges','Each marker shows conditions at one gauge. Flood stages vary by site.'],['Next 6 hours',next6()]];
+    } else if (layer==='swath') { notes=swathNotes(); lead(swathLead()); }
+    else if (layer==='rivers') notes=[['River gauges','Each marker shows conditions at one gauge. Flood stages vary by site.'],['Next 6 hours',next6()]];
     else if (layer==='mrain') notes=[['Past 24 hours','Estimated precipitation from radar and rain gauges.'],['Next 6 hours',next6()]];
     else if ((layer === 'fradar' || layer === 'fcsnow' || layer === 'fcrain') && !evWindowed(id, e) && !(id === 'future' && e && e.phase !== 'after')) lead(nextPrecip());
     railNotes(r, notes);
@@ -3186,7 +3206,7 @@ var TVM = (function () {
 
   /* v3.150.0: the radar and the Weather maps load before their turn. While the segment before them is on air, the card that the
      next segment shows is set up in the TV's drawer (laid out off screen, so it draws), and arrives drawn. */
-  var RADAR_SEGS = { regional: 1, nationalRadar: 1, radar: 1, radar2: 1, velocity: 1, xsec: 1 }, REG_SEGS = { impacts:'wssi', water:'rivers', rainfall:'mrain', temps: 'temp', surface: 'sfcmap', future: 'fradar', snow: 'fcsnow', snowE: 'fcsnow', rain: 'fcrain', storms: 'tstm' };
+  var RADAR_SEGS = { regional: 1, nationalRadar: 1, radar: 1, radar2: 1, velocity: 1, xsec: 1 }, REG_SEGS = { swaths:'swath', impacts:'wssi', water:'rivers', rainfall:'mrain', temps: 'temp', surface: 'sfcmap', future: 'fradar', snow: 'fcsnow', snowE: 'fcsnow', rain: 'fcrain', storms: 'tstm' };
   function radarWant(id) {
     var w = { base: 'site', ltg: !CFG.broadcast, tilt: 0, xs: false };   // broadcast: no lightning (the live strikes are a paid feed)
     var wide = id==='regional' || id==='nationalRadar', velocity=id==='velocity', kind=coverage(mood());
@@ -3893,6 +3913,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _haz:{ of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

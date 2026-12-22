@@ -55,5 +55,34 @@ async function week(browser,base) {
     console.log('PASS the week’s headline: likely weather only, drizzle and damp nights in their own words');
   } finally { await p.close(); }
 }
-async function run(base) { const browser=await launch(false); try { await week(browser,base); await rainSoFar(browser,base); } finally { await browser.close(); } }
+async function swaths(browser,base) {
+  const fs=require('node:fs'), path=require('node:path'), p=await browser.newPage({viewport:{width:1180,height:820},serviceWorkers:'block'}), errors=[]; let kind='storm';
+  p.on('pageerror',e=>errors.push(e.message));
+  try {
+    await p.route('**/*',r=>{
+      const u=decodeURIComponent(r.request().url()), h={'access-control-allow-origin':'*'}, m=/(RotationTrack|MESH_Max_)(\d+)min_00\.50/.exec(u);
+      if (/noaa-mrms-pds/.test(u) && m) {
+        const t=new Date(Date.now()-240000).toISOString().slice(0,19).replace(/[-:]/g,'').replace('T','-');
+        if (/list-type/.test(u)) return r.fulfill({headers:h,contentType:'application/xml',body:'<L><Key>CONUS/'+m[0]+'/'+t.slice(0,8)+'/MRMS_'+m[0]+'_'+t+'.grib2.gz</Key></L>'});
+        return r.fulfill({headers:h,contentType:'binary/octet-stream',body:fs.readFileSync(path.join(__dirname,'mrms-'+(m[1]==='RotationTrack'?'rot':'hail')+'-'+kind+'.grib2.gz'))});
+      }
+      const x=new URL(r.request().url()); return x.origin===new URL(base).origin && !/^\/(p|api)\//.test(x.pathname)?r.continue():r.abort(); });
+    await p.goto(base+'/',{waitUntil:'domcontentloaded'}); await p.evaluate(setupTV);
+    const tv=await p.evaluate(async()=>{
+      const real=window.netFetch; window.netFetch=(u,...a)=>/noaa-mrms/.test(String(u))?fetch(u):real(u,...a);
+      const rec=()=>({at:Date.now(),raw:'',t:60,d:55,rh:80,w:10,g:null,dir:180,vis:10,ceil:null,alt:29.9});
+      currentLat=41.12; currentLon=-87.86; window._lastName=window._lastLoc='Kankakee, IL';
+      const d=REGMAP._D(); d.key=currentLat.toFixed(3)+','+currentLon.toFixed(3)+','+REGMAP._st.range; d.stn=[{id:'KIKK',city:'Kankakee',alt:'Kankakee',lat:41.07,lon:-87.85,tier:1,rec:rec()},{id:'KMDW',city:'Chicago Midway',alt:'Chicago',lat:41.78,lon:-87.75,tier:3,rec:rec()}]; d.at=Date.now();
+      const seen=TVM._haz.swaths; const on=await seen(); TVM._S.paused=true; TVM._CFG.seg='swaths'; TVM.go(0); return on;
+    });
+    assert.equal(tv,true,'a storm with rotation is worth the screen');
+    await p.waitForFunction(()=>TVM._S.cur?.id==='swaths' && document.querySelector('.tv-stage #regMapStage:not(.is-loading) svg.regmap-svg'),null,{timeout:12000}).catch(async()=>{ throw new Error(errors.join()+await p.evaluate(()=>TVM._S.cur?.id+' '+JSON.stringify(TVM._S.sw)+document.querySelector('.tv-stage').innerHTML.slice(0,300))); });
+    const words=await p.locator('#tvEl').innerText(); assert.match(words,/Strong rotation over Kankakee in the past hour/); assert.match(words,/2\.5 in, tennis ball size\. Over Kankakee/);
+    kind='clutter';
+    const q=await p.evaluate(async()=>{ const was=Date.now; Date.now=()=>was()+16*60000; currentLat=44.72; currentLon=-88.5; try { return await TVM._haz.swaths(); } finally { Date.now=was; } });
+    assert.equal(q,false,'clutter on a dry day is not'); assert.deepEqual(errors,[]);
+    console.log('PASS rotation and hail: on air for a storm, passed over for clutter');
+  } finally { await p.close(); }
+}
+async function run(base) { const browser=await launch(false); try { await week(browser,base); await rainSoFar(browser,base); await swaths(browser,base); } finally { await browser.close(); } }
 if (require.main===module) run(process.argv[2]).catch(e=>{console.error(e);process.exitCode=1;});

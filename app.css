@@ -3625,7 +3625,7 @@ html.stv-open { overflow: hidden; }
 .stv-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--r-md); border: 1px solid var(--border-default); background: #070B14; cursor: grab; }
 .stv-pane[hidden] { display: none; }
 .stv-map { position: absolute; inset: 0; }
-.stv-under, .stv-over, .stv-cv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.stv-under, .stv-over, .stv-trk, .stv-cv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .stv-svg { display: block; width: 100%; height: 100%; }
 .stv-tap { cursor: pointer; }
 .stv-cap { position: absolute; left: 8px; top: 8px; z-index: 3; max-width: calc(100% - 72px); padding: 5px 9px; border-radius: 6px; background: rgba(9,14,26,.88); border: 1px solid rgba(255,255,255,.16); font: 600 13px/1.25 var(--font-ui); color: #E6EAF2; font-variant-numeric: tabular-nums; pointer-events: none; }
