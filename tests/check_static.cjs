@@ -53,6 +53,8 @@ check('Terminal TV\'s music tracks are all there', () => {
   const files = (list.match(/'\/music\/[^']+'/g) || []).map(x => x.slice(1, -1)); must(files.length, 'the TRACKS list is empty');
   files.forEach(f => { const p = path.join(root, f); must(fs.existsSync(p), f + ' is missing'); const st = fs.statSync(p), head = fs.readFileSync(p).subarray(0, 3).toString('latin1');
     must(st.size > 100000 && st.size < 25 * 1048576, f + ' is ' + st.size + ' bytes'); must(head === 'ID3' || (head.charCodeAt(0) === 0xFF), f + ' does not look like an MP3'); });
+  // v3.168.2: only what is listed is there. Two synthesised themes and a generated track had come in that the owner had not asked to keep, and everything in the folder is public.
+  fs.readdirSync(path.join(root, 'music')).forEach(f => must(files.includes('/music/' + f) || f === 'narrator-on.mp3', 'music/' + f + ' is played by nothing'));
   return files.length + ' track' + (files.length === 1 ? '' : 's');
 });
 

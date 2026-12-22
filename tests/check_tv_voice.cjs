@@ -20,7 +20,7 @@ async function voice(browser,base) {
     assert.equal(L.sky,'a slight chance of snow showers, then mostly cloudy|a chance of thunderstorms|rain likely and patchy fog|sunny');
     assert.equal(L.rain,'less than a tenth of an inch|a tenth or two of an inch|about a quarter of an inch|about a third of an inch|about half an inch|about an inch|about one and a quarter inches|about one and a half inches|about two and a half inches');
     assert.equal(L.snow,'a dusting at most|less than an inch|about an inch|3 to 5 inches|5 to 7 inches');
-    assert.match(L.list[0].t,/^Here is your Oconomowoc forecast\. Today, /); assert.match(L.list[1].t,/^The week ahead\. .+ The warmest day is .+ The coldest night is /); assert.equal(L.list[3].t+L.list[4].t,'','an observation and a radar are never recorded');
+    assert.match(L.list[0].t,/^Here is your local forecast\. Today, /); assert.match(L.list[1].t,/^The week ahead\. .+ The warmest day is .+ The coldest night is /); assert.equal(L.list[3].t+L.list[4].t,'','an observation and a radar are never recorded');
     for (const l of L.list) assert.ok(!/undefined|null|NaN|°|″|\bin of\b/.test(l.t),l.t);
     clips={[L.list[1].k]:{id:'forecast',d:26,t:L.list[1].t}};
     // no touch yet: the browser would refuse sound, so nothing is asked of it and the screen keeps its own length
@@ -45,14 +45,14 @@ async function voice(browser,base) {
    not one. Until v3.168.1 that was the only event TV asked on, so the narrator never spoke on an iPad and nothing said why. */
 async function finger(browser,base) {
   for (const music of ['1','0']) {
-    const c=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true,serviceWorkers:'block'}), p=await c.newPage(), errors=[]; let clips={}; p.on('pageerror',e=>errors.push(e.message));
+    const c=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true,serviceWorkers:'block'}), p=await c.newPage(), errors=[]; let clips={}, slow=0; p.on('pageerror',e=>errors.push(e.message));
     try {
       await p.addInitScript(m=>{ localStorage.setItem('tv_music',m); const A=AudioContext.prototype, go=A.resume, st=Object.getOwnPropertyDescriptor(BaseAudioContext.prototype,'state').get;
         A.resume=function(){ if (!navigator.userActivation.isActive) return Promise.reject(new DOMException('not from a gesture','NotAllowedError')); this.ok=true; return go.call(this); };
         Object.defineProperty(A,'state',{configurable:true,get(){ return this.ok?st.call(this):'suspended'; }}); },music);
       await p.route('**/*',r=>{ const u=new URL(r.request().url());
         if (u.pathname==='/api/voice/voice.json') return r.fulfill({contentType:'application/json',body:JSON.stringify({v:1,clips})});
-        if (/^\/api\/voice\/[0-9a-f]{16}\.mp3$/.test(u.pathname)) return r.fulfill({contentType:'audio/wav',body:wav(26)});
+        if (/^\/api\/voice\/[0-9a-f]{16}\.mp3$/.test(u.pathname)) return void setTimeout(()=>r.fulfill({contentType:'audio/wav',body:wav(26)}).catch(()=>{}),slow);
         return u.origin===new URL(base).origin && !/^\/(p|api)\//.test(u.pathname)?r.continue():r.abort(); });
       await p.goto(base+'/',{waitUntil:'domcontentloaded'}); await p.evaluate(setupTV);
       const l=await p.evaluate(()=>{ TVM._S.alerts=[]; const v=TVM._voice, t=v.script('forecast'); return {t,k:v.key(t)}; }); clips={[l.k]:{id:'forecast',d:26,t:l.t}};
@@ -66,7 +66,24 @@ async function finger(browser,base) {
       await p.waitForTimeout(5200); await p.touchscreen.tap(500,480); await p.waitForTimeout(500); assert.ok(await tap().isHidden(),'and found again');
       // the button is still a button: a first tap on it is not undone by the unlocking
       await tap().waitFor({state:'hidden'}); await p.locator('[data-tv="voice"]').tap(); await p.waitForTimeout(300); assert.equal(await p.evaluate(()=>TVM._voice.V._V.on),false); assert.equal(await saying(),false);
-      await p.locator('[data-tv="voice"]').tap(); await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}); assert.deepEqual(errors,[]);
+      await p.locator('[data-tv="voice"]').tap(); await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}); assert.ok(await p.evaluate(()=>TVM._voice.V._V.src.buffer.duration)>25,'this screen, read');
+      // v3.168.2: it says what it is doing, and turning it on is always heard, even on a screen it does not read
+      const says=()=>p.locator('.tv-says').textContent(), look=js=>p.evaluate(js+';TVM._voice.V.status()'); assert.equal(await says(),'Narrator: reading now.');
+      await p.locator('[data-tv="voice"]').tap(); assert.equal(await says(),'The narrator is off.');
+      await p.evaluate(()=>{ TVM._CFG.seg=''; const r=TVM._rundown(); TVM._S.cur=r.find(s=>s.id==='now'); TVM._S.seq++; }); await p.locator('[data-tv="voice"]').tap();
+      await p.waitForFunction(()=>TVM._voice.V._V.src,null,{timeout:4000}); assert.ok(await p.evaluate(()=>TVM._voice.V._V.src.buffer.duration)<3,'"The narrator is on"'); await p.waitForFunction(()=>!TVM._voice.V._V.src,null,{timeout:5000});
+      assert.match(await says(),/^Narrator: reads next at \u201C.*week.*\u201D\.$/i);
+      await look('TVM._S.alerts=[{e:{event:"Tornado Warning",severity:"Extreme",urgency:"Immediate"},event:"Tornado Warning"}]').catch(()=>{}); await look('TVM._S.alerts=[]');
+      await look('window._c=TVM._voice.V._V.clips;TVM._voice.V._V.clips={x:{}}'); assert.match(await says(),/^Narrator: the forecast has changed\. New recordings about (6:15 AM|12:15 PM|6:15 PM)\.$/);
+      await look('TVM._voice.V._V.clips={}'); assert.equal(await says(),'Narrator: looking for its recordings.'); await look('TVM._voice.V._V.err="a recording could not be loaded"'); assert.match(await says(),/could not be loaded\. Trying again/);
+      await look('TVM._voice.V._V.err="";TVM._voice.V._V.clips=_c;window._la=currentLat;currentLat=40'); assert.equal(await says(),'The narrator reads the Oconomowoc forecast only.'); await look('currentLat=_la');
+      // another name for the same place (a ZIP code, a nearby town) says the same words
+      assert.equal(await p.evaluate(()=>{ const a=TVM._voice.script('open'), n=window.currentCity; window.currentCity='53066'; const b=TVM._voice.script('open'); window.currentCity=n; return a===b&&!/Oconomowoc|53066/.test(a); }),true);
+      // a recording that comes slowly is still read, and the screen waits for it
+      slow=4500; await p.evaluate(()=>{ const V=TVM._voice.V._V; V.buf={}; TVM._CFG.seg='forecast'; TVM.go(0); }); await p.waitForFunction(()=>TVM._voice.V._V.src&&TVM._voice.V._V.said==='forecast',null,{timeout:14000});
+      assert.ok(await p.evaluate(()=>TVM._S.at+TVM._S.dur-Date.now())>26000,'there is time left for all of it'); slow=0;
+      const box=await p.evaluate(()=>{ TVM._voice.V.status(); const a=document.querySelector('.tv-says').getBoundingClientRect(), b=document.querySelector('.tv-ctl').getBoundingClientRect(); return [Math.round(a.top-b.bottom),a.right<=innerWidth]; }); assert.ok(box[0]>=-1&&box[0]<12&&box[1],'under the controls: '+box);
+      assert.deepEqual(errors,[]);
     } finally { await c.close(); }
   }
   console.log('PASS one tap of a finger starts the narrator, with the music on or off, and brings sound back');

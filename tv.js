@@ -96,7 +96,7 @@ var TVM = (function () {
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
-        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="leave">Leave TV</button></div>' +
+        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="leave">Leave TV</button></div><div class="tv-says" role="status"></div>' +
       '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for sound</button>' +
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
@@ -126,7 +126,7 @@ var TVM = (function () {
     if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail());
     fitHead(); fitStory();
   }
-  function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; c.classList.add('on'); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); }, 5000); }
+  function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; c.classList.add('on'); VOICE.status(); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); }, 5000); }
   function leave() {   // v3.148.0: back to the app. Changing only the address's #part does not load a page, and the app ignores it while TV is on, so the new address is loaded afresh
     var u = location.pathname + (place() ? '#loc=' + encodeURIComponent((typeof _lastLoc !== 'undefined' && _lastLoc) || place()) : '');
     try { history.pushState(null, '', u); } catch (e) { location.href = u; return; }   // pushed, so Back returns to TV
@@ -3787,12 +3787,11 @@ var TVM = (function () {
 
 
   /* ════ music ════
-     Original smooth jazz made for Terminal TV (track 1 generated in Higgsfield with ElevenLabs Music; track 2, "Warm Rhodes Ballad",
-     made by the owner in Suno). Two original instrumental themes, First Light and Blue Hour,
-     alternate with them. Start each block in the local daypart, then play each track once.
+     The owner's own songs and nothing else (v3.168.2, at his word). "Warm Rhodes Ballad" is his, made in Suno. To add a song, put the
+     file in music/ and its name in TRACKS; they play in turn with a crossfade, and a song alone comes round again.
      A warning immediately silences both sides of the crossfade, even on iPad. */
   var MUSIC = (function () {
-    var TRACKS = ['/music/tv-jazz-1.mp3', '/music/tv-jazz-2.mp3', '/music/tv-first-light.mp3', '/music/tv-blue-hour.mp3'];
+    var TRACKS = ['/music/tv-jazz-2.mp3'];
     var FADE = 4, M = { on: P.get('music') === '0' ? false : lsGet('tv_music', '1') === '1', vol: Math.max(0.05, Math.min(1, +lsGet('tv_vol', '0.55') || 0.55)), ducked: false,
       els: [], cur: 0, order: [], at: 0, started: false, fadeT: null, level: 0 };
     function el(i) {
@@ -3801,13 +3800,7 @@ var TVM = (function () {
       return M.els[i];
     }
     function pick() {
-      if (!M.order.length) {
-        var hour = +new Date().toLocaleString('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz() });
-        var ids = hour >= 5 && hour < 11 ? [2,0,3,1] : hour >= 11 && hour < 17 ? [0,2,1,3] :
-          hour >= 17 && hour < 22 ? [3,0,2,1] : [1,3,0,2];
-        if (TRACKS[ids[0]] === M.last) ids.push(ids.shift());
-        M.order = ids.map(function (i) { return TRACKS[i]; });
-      }
+      if (!M.order.length) { M.order = TRACKS.slice(); if (M.order.length > 1 && M.order[0] === M.last) M.order.push(M.order.shift()); }
       return M.last = M.order.shift();
     }
     // iOS may ignore HTMLMediaElement.volume. Connect both decks to their own
@@ -3839,7 +3832,7 @@ var TVM = (function () {
       } catch (e) { /* no Web Audio */ }
       return M.context || null;
     }
-    function running() { prompt(); if (!M.context || M.context.state !== 'running') return; var a = M.els[M.cur]; if (a && a.src) connect(a); VOICE.wake(true); }
+    function running() { prompt(); if (!M.context || M.context.state !== 'running') return; var a = M.els[M.cur]; if (a && a.src) connect(a); VOICE.wake(true); VOICE.greet(); }
     function unlock() {
       if (!M.on && !VOICE.wanted()) return;
       if (!M.context || M.context.state !== 'running') context(true);
@@ -4015,7 +4008,7 @@ var TVM = (function () {
     var fp = periods(), t = ''; if (!fp.length) return '';
     if (id === 'open') {
       var al = S.alerts.slice(0, 2).map(function (a) { var u = until(a); return (/^[AEIOU]/.test(a.event) ? 'An ' : 'A ') + a.event + ' is in effect' + (u ? ' ' + u : '') + '.'; });
-      t = 'Here is your ' + city() + ' forecast. ' + al.concat(fp.slice(0, 2).map(periodSay)).join(' ');
+      t = 'Here is your local forecast. ' + al.concat(fp.slice(0, 2).map(periodSay)).join(' ');
     } else if (id === 'forecast') {
       var wk = weekLine(fp).split(';')[0], day = fp.slice(0, 14).filter(function (p) { return p.isDaytime; }), ngt = fp.slice(0, 14).filter(function (p) { return !p.isDaytime; });
       if (day.length < 3 || ngt.length < 3) return '';
@@ -4035,13 +4028,13 @@ var TVM = (function () {
   var VOICE = (function () {
     var V = { on: P.get('voice') !== '0' && lsGet('tv_voice', '1') === '1', clips: {}, at: 0, buf: {}, src: null, gain: null };
     function here() { return !!currentLat && haversine(+currentLat, +currentLon, HOME[0], HOME[1]) < 6; }
-    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.toggle('hidden', !here() || !Object.keys(V.clips).length); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } MUSIC.prompt(); }
+    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.toggle('hidden', !here()); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } MUSIC.prompt(); status(); }
     function wanted() { return V.on && here() && !CFG.demo && P.get('voice') !== '0'; }
     function waiting() { var x = MUSIC.context(); return wanted() && !!Object.keys(V.clips).length && (!x || x.state !== 'running'); }   // there is something to hear, and the browser has not allowed sound
     function load() {   // what has been recorded, looked at every five minutes
       if (!here() || CFG.demo || P.get('voice') === '0' || Date.now() - V.at < 5 * MIN) { button(); return Promise.resolve(); }
       V.at = Date.now();
-      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; button(); warm(); wake(); }, function () { button(); });
+      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; V.err = ''; button(); warm(); wake(); }, function () { V.err = 'its recordings could not be loaded'; V.at = Date.now() - 4 * MIN; button(); });
     }
     function warm() {   // the recordings for the screens as they stand now, ready before their turn
       var x = MUSIC.context(); if (!x || !V.on) return;
@@ -4051,14 +4044,36 @@ var TVM = (function () {
     function buffer(k, x) { return V.buf[k] || (V.buf[k] = fetch('/api/voice/' + k + '.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
       .then(function (b) { return new Promise(function (ok, no) { x.decodeAudioData(b, ok, no); }); }).catch(function (e) { delete V.buf[k]; throw e; })); }
     function stop() { V.seq = (V.seq || 0) + 1; if (!V.src) return; var s = V.src, g = V.gain, x = MUSIC.context(); V.src = null; try { g.gain.setTargetAtTime(0, x.currentTime, 0.06); s.stop(x.currentTime + 0.35); } catch (e) { /* already over */ } MUSIC.talk(false); }
+    function speak(b, wait) {
+      var x = MUSIC.context(), s = x.createBufferSource(), g = x.createGain(); s.buffer = b; g.gain.value = 1; s.connect(g); g.connect(x.destination); MUSIC.talk(true); s.start(x.currentTime + wait); V.src = s; V.gain = g; status();
+      s.onended = function () { if (V.src === s) { V.src = null; MUSIC.talk(false); status(); } };
+    }
+    /* What the narrator is doing, or why it is quiet, in words under the controls (v3.168.2). It used to say nothing, which looked the same as broken. */
+    function why() {
+      if (!here()) return 'The narrator reads the Oconomowoc forecast only.';
+      if (!V.on) return 'The narrator is off.';
+      if (waiting()) return 'Narrator: tap the screen once to allow sound.';
+      if (V.src) return 'Narrator: reading now.';
+      if (S.alerts.some(urgent)) return 'Narrator: quiet during an urgent warning.';
+      if (V.err) return 'Narrator: ' + V.err + '. Trying again.';
+      if (!Object.keys(V.clips).length) return 'Narrator: looking for its recordings.';
+      if (S.paused) return 'Narrator: waiting while TV is paused.';
+      var l = rundown(), at = S.cur ? l.indexOf(S.cur) : -1, has = function (g) { var t = VOICED.indexOf(g.id) >= 0 && script(g.id); return !!(t && V.clips[voiceKey(t)]); };
+      var n = l.slice(at + 1).concat(l.slice(0, at + 1)).filter(has)[0];
+      return n ? 'Narrator: reads next at \u201C' + n.title + '\u201D.' : 'Narrator: the forecast has changed. New recordings about ' + nextTake() + '.';
+    }
+    function nextTake() { var h = new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).split(':'), m = +h[0] * 60 + +h[1]; return m < 375 || m >= 1095 ? '6:15 AM' : m < 735 ? '12:15 PM' : '6:15 PM'; }
+    function status() { var e = q('#tvEl .tv-says'); if (e) { var t = why(); if (e.textContent !== t) e.textContent = t; } }
     /* A screen has come on. Its recording, if there is one for exactly these words, starts a beat later; the answer is how long the screen must stay. */
     function cue(seg) {
       stop(); if (!here()) return 0; load();
       var x = MUSIC.context(); if (!V.on || !x || x.state !== 'running' || S.paused || document.hidden || S.alerts.some(urgent) || VOICED.indexOf(seg.id) < 0) return 0;
       var t = script(seg.id), k = t && voiceKey(t), c = k && V.clips[k]; if (!c) return 0; var my = V.seq, turn = V.turn = S.seq;
-      buffer(k, x).then(function (b) { if (my !== V.seq || turn !== S.seq || S.paused) return; var late = Date.now() - S.at; if (late > 4000) return;
-        var s = x.createBufferSource(), g = x.createGain(); s.buffer = b; g.gain.value = 1; s.connect(g); g.connect(x.destination); MUSIC.talk(true); s.start(x.currentTime + Math.max(0, 0.9 - late / 1000)); V.src = s; V.gain = g; V.said = seg.id;
-        s.onended = function () { if (V.src === s) { V.src = null; MUSIC.talk(false); } }; }).catch(function (e) { console.warn('[TV] narrator: ' + e.message); });
+      buffer(k, x).then(function (b) {
+        if (my !== V.seq || turn !== S.seq || S.paused) return; V.err = '';
+        if (Date.now() - S.at > 2500) { S.at = Date.now(); S.dur = Math.max(S.dur, (c.d + 2.3) * 1000); clearTimeout(S.timer); scheduleAdvance(); }   // a slow line: the screen waits for its reading (until v3.168.2 the reading was dropped)
+        speak(b, Math.max(0, 0.9 - (Date.now() - S.at) / 1000)); V.said = seg.id;
+      }).catch(function (e) { V.err = 'a recording could not be loaded'; status(); console.warn('[TV] narrator: ' + e.message); });
       return (c.d + 0.9 + 1.4) * 1000;
     }
     /* Sound, the recordings or the forecast grid came after the screen did (v3.168.1): read it now, once, and start its time again so it
@@ -4068,10 +4083,15 @@ var TVM = (function () {
       var at = S.at; S.at = Date.now(); var n = cue(S.cur); if (!n) { S.at = at; return; }
       S.dur = Math.max(S.dur, n); clearTimeout(S.timer); scheduleAdvance();
     }
-    function toggle() { V.on = !V.on; lsSet('tv_voice', V.on ? '1' : '0'); button(); if (V.on) { V.turn = null; MUSIC.context(true); warm(); wake(true); } else stop(); }
+    function toggle() { V.on = !V.on; lsSet('tv_voice', V.on ? '1' : '0'); button(); if (V.on) { V.turn = null; V.hello = true; MUSIC.context(true); warm(); greet(); } else stop(); status(); }
+    function greet() {   // turned on: this screen's reading, or a word to show that it can be heard
+      var x = MUSIC.context(); if (!V.hello || !x || x.state !== 'running') return; V.hello = false; wake(true); if (V.turn === S.seq || S.alerts.some(urgent)) return;
+      var my = V.seq; fetch('/music/narrator-on.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { return new Promise(function (ok, no) { x.decodeAudioData(b, ok, no); }); })
+        .then(function (b) { if (my === V.seq && V.on && !V.src) speak(b, 0.05); }).catch(function (e) { console.warn('[TV] narrator: ' + e.message); });
+    }
     /* For the recording task: every voiced screen of the show as it stands, with its words and their key. */
     function lines() { var ids = rundown().map(function (s) { return s.id; }); return VOICED.filter(function (id) { return ids.indexOf(id) >= 0; }).map(function (id) { var t = script(id); return t ? { id: id, text: t, key: voiceKey(t) } : null; }).filter(Boolean); }
-    return { load: load, cue: cue, stop: stop, toggle: toggle, wake: wake, wanted: wanted, waiting: waiting, warm: warm, lines: lines, button: button, _V: V };
+    return { load: load, cue: cue, stop: stop, toggle: toggle, wake: wake, greet: greet, status: status, why: why, wanted: wanted, waiting: waiting, warm: warm, lines: lines, button: button, _V: V };
   })();
 
   /* ════ plan your day (v3.168.0) ════
