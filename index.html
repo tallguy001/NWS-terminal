@@ -24,7 +24,7 @@
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <!-- v3.142.0: #tv is Terminal TV, which takes the whole screen; marked before first paint so neither the app nor the start page flashes -->
 <script>try{if(/^#tv(&|$)/.test(location.hash))document.documentElement.classList.add('tvmode');else if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.171.0">
+<link rel="stylesheet" href="/app.css?v=3.171.1">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1224,7 +1224,7 @@
             Fetch a location to load verification data...
           </div>
           <div id="gsVerifyContent" class="hidden">
-            <div id="gsVerifyStats" class="card gs-brief"></div>
+            <div id="gsVerifyStats" class="card gs-brief gs-text"></div>
             <div class="card" style="padding:0;margin-bottom:8px;">
               <div style="padding:8px 14px;cursor:pointer;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);" onclick="var b=document.getElementById('gsVerifyTableBody');var c=document.getElementById('gsVerifyTableChev');var h=document.getElementById('gsVerifyTableHint');b.classList.toggle('hidden');c.style.transform=b.classList.contains('hidden')?'':'rotate(90deg)';h.textContent=b.classList.contains('hidden')?'tap to expand':'tap to collapse';">
                 <span id="gsVerifyTableChev" style="font-size:12px;color:var(--accent);transition:transform 0.2s;">&#9654;</span>
@@ -1673,7 +1673,7 @@
             Fetch a location to load sounding data...
           </div>
           <div id="gsSoundingContent" class="hidden">
-            <div id="gsSoundingAssessment" class="card gs-brief"></div>
+            <div id="gsSoundingAssessment" class="card gs-brief gs-text"></div>
             <div id="gsSoundingIndices" class="card gs-brief"></div>
             <div class="card gs-chart gs-solo">
               <div class="panel-title">Temperature &amp; dewpoint profile</div>
@@ -2065,6 +2065,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.171.0" defer></script>
+<script src="/app.js?v=3.171.1" defer></script>
 </body>
 </html>

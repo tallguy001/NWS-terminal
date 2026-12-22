@@ -5086,7 +5086,7 @@ async function fetchGsHrrr15(lat, lon) {
     var dew = data.map(function(r){return r.dewpt!=null?kToF(r.dewpt):null;});
     gsHrrrKpis(data);
     // Plot tenths, not whole degrees: rounded values draw as stair steps.
-    var f1=function(k){return k!=null?Math.round(((k-273.15)*9/5+32)*10)/10:null;}, m1=function(v){return v!=null?Math.round(v*22.37)/10:null;};
+    var f1=function(k){return k!=null?Math.round(((k-273.15)*9/5+32)*100)/100:null;}, m1=function(v){return v!=null?Math.round(v*223.7)/100:null;};   // hundredths: a tenth rounded again for its label could sit 1 from the same figure in the band above
     var tDs=[{label:'Temperature',data:data.map(function(r){return f1(r.temp);}),borderColor:'#F2B33D',borderWidth:2.25,fill:false}];
     // The shaded gap is the temperature / dew point spread.
     if(dew[0]!=null)tDs.push({label:'Dew point',data:data.map(function(r){return f1(r.dewpt);}),borderColor:'#7CC0EE',borderWidth:1.75,backgroundColor:'rgba(242,179,61,0.12)',fill:'-1'});
@@ -7421,7 +7421,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.171.0';
+var APP_VERSION = '3.171.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {

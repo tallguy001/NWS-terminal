@@ -4034,6 +4034,9 @@ html.stv-open { overflow: hidden; }
 #section-models .gs-panel .card { border-radius: 12px; }
 .gs-brief { margin-bottom: 12px; padding: 0; overflow: hidden; }
 .gs-brief:empty { display: none; }
+.card.gs-text { padding: 14px 18px 15px; }   /* v3.171.1: sentences, with or without a table that keeps the panel's full width */
+#section-models .gs-panel .gs-brief.gs-text > .panel-title { padding: 0; } .gs-text > .hourly-table { width: calc(100% + 36px); margin: 0 -18px; }
+#section-models .ts-table { padding: 14px 18px; }
 #section-models .gs-brief .gs-band { border-bottom: 1px solid var(--border-default); }
 .gs-h, #section-models .gs-panel .gs-brief > .panel-title { margin: 0; padding: 14px 18px 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--text-1); }
 #section-models .gs-brief > .panel-title + .gs-grid { margin-top: 10px; border-top: 1px solid var(--border-default); }
@@ -4074,6 +4077,7 @@ html.stv-open { overflow: hidden; }
   #section-models .stat, #section-models .gs-metric { padding: 11px 14px 12px; } #section-models .stat-value, #section-models .gs-metric-value { font-size: 21px; }
   #section-models .gs-band, #section-models .gs-panel .stat-row, #section-models .gs-grid { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
   .gs-day { padding: 11px 14px; } .gs-tablehead { padding: 12px 14px; } #section-models .gs-panel .hourly-table { min-width: 0; } #section-models .gs-panel .hourly-table td, #section-models .gs-panel .hourly-table th { padding-left: 14px; padding-right: 10px; }
+  .card.gs-text, #section-models .ts-table { padding: 12px 14px; } .gs-text > .hourly-table { width: calc(100% + 28px); margin: 0 -14px; }
   .gs-ol-row { grid-template-columns: minmax(0, 1fr); gap: 0; } .gs-ol { gap: 9px; padding-left: 14px; padding-right: 14px; } .gs-h, .card .gs-foot, #section-models .gs-panel .gs-brief > .panel-title { padding-left: 14px; padding-right: 14px; }
   .gs-chart { padding: 12px 12px 10px; } .gs-chart > .panel-title + .gs-readout { grid-column: 1 / -1; justify-content: flex-start; margin-top: 4px; }
 }

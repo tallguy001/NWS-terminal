@@ -21,6 +21,15 @@ check('the version is the same in all four places', () => {
   must(app === worker && app === css && app === js, 'they differ: app.js ' + app + ', _worker.js ' + worker + ', index.html app.css?v=' + css + ' and app.js?v=' + js);
   return app;
 });
+/* v3.171.1: a file asked for by version is kept for a year, so it must be that version. While a release goes out the new page can be answered by the
+   old deployment for a few seconds; on the day of v3.171.0 that put the old code under the new version's name, where a browser would have kept it. */
+check('a file is kept for a year only under its own version', () => {
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'worker-')), f = path.join(dir, 'w.mjs'); fs.writeFileSync(f, read('_worker.js'));
+  const v = /const VERSION = '([^']+)'/.exec(read('_worker.js'))[1];
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', `import w from ${JSON.stringify('file://' + f)}; const ask = async p => (await w.fetch(new Request('https://x.test' + p), { ASSETS: { fetch: async () => new Response('x') } }, { waitUntil() {} })).headers.get('cache-control'); console.log(JSON.stringify([await ask('/app.js?v=${v}'), await ask('/app.css?v=${v}'), await ask('/app.js?v=99.0.0'), await ask('/app.css?v=99.0.0')]));`], { encoding: 'utf8' });
+  const [a, b, c, d] = JSON.parse(out.trim().split('\n').pop());
+  must(/immutable/.test(a) && /immutable/.test(b), 'its own version is not kept: ' + a + ' / ' + b); must(c === 'no-store' && d === 'no-store', 'another version is kept: ' + c + ' / ' + d);
+});
 
 /* v3.159.0: the US map and Severe live draw NOAA's national radar mosaic from opengeo, through the Worker, which passes only
    the paths it names. If its rule loses this one the map falls back to the slower mosaic and says only that the radar is old. */

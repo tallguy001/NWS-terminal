@@ -628,9 +628,13 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
         const P = document.getElementById('gs-panel-hrrr15'), T = s => (P.querySelector(s) || { textContent: '' }).textContent;
         o.head = T('.gs-h'); o.words = T('.gs-ol') || T('#gsHrrr15Narrative'); o.nums = T('#gsHrrr15Kpis'); o.rows = P.querySelectorAll('#gsHrrr15Table tbody tr').length; o.table = Array.from(P.querySelectorAll('.panel-title')).map(e => e.textContent).filter(t => /table/i.test(t)).join();
         const cs = ['Temp', 'Wind', 'Precip'].map(n => gsCharts['gsHrrr15' + n + 'Chart']).filter(Boolean); o.now = cs.map(c => Math.round(c.canvas.getBoundingClientRect().left + gsXFor(c, c.$gs.times, Date.now()))); o.drawn = cs.every(c => c.width > 100);
+        // v3.171.1: on Verify the sentences keep clear of the panel's edge (v3.171.0 had them against it)
+        const past = Array.from({ length: 24 }, (x, i) => ({ forecasted_time: new Date(Math.floor(Date.now() / 36e5) * 36e5 - (30 - i) * 36e5).toISOString(), forecasted_at: new Date(Math.floor(Date.now() / 36e5) * 36e5 - 36 * 36e5).toISOString(), temp: K(40 + i % 5), dewpt: K(30), uwind: 0, vwind: 5, wind_speed: 5, wind_dir: 180 }));
+        window.gsPost = async () => JSON.parse(JSON.stringify(past)); gsDataCache.verify = null; switchModelsTab('verify'); await fetchGsVerify(currentLat, currentLon); await new Promise(r => setTimeout(r, 400));
+        const S = document.getElementById('gsVerifyStats'), edge = S.getBoundingClientRect().left, w = document.createTreeWalker(S, NodeFilter.SHOW_TEXT), left = e => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().left); }; o.level = left(S.children[0]) - left(S.children[1]); let gap = null; while (w.nextNode()) { if (!w.currentNode.textContent.trim()) continue; const rg = document.createRange(); rg.selectNodeContents(w.currentNode); const x = rg.getBoundingClientRect().left - edge; if (gap === null || x < gap) gap = Math.round(x); } o.gap = gap;
         // the Now page's own 15-minute request, made while a model tab is open, is not that tab's run
         window.gsPost = async () => { o.quiet = GSRUN.quiet === true; return []; }; NEXTPX.load(currentLat, currentLon, true); o.after = !!GSRUN.quiet;
-      } finally { window.gsPost = keep[0]; window.gsAvailable = keep[1]; gsDataCache.hrrr15 = null; }
+      } finally { window.gsPost = keep[0]; window.gsAvailable = keep[1]; gsDataCache.hrrr15 = gsDataCache.verify = null; }
       return o;
     });
     const bad = [];
@@ -639,6 +643,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!/56°/.test(h.nums) || !/22 mph/.test(h.nums) || !/12-hour total/.test(h.nums)) bad.push('numbers ' + h.nums.slice(0, 140));
     if (h.rows !== 52 || h.table !== '15-minute data table') bad.push(h.rows + ' rows under "' + h.table + '"');
     if (h.now.length !== 3 || !h.drawn || Math.max(...h.now) - Math.min(...h.now) > 1) bad.push('"Now" at ' + h.now.join(', ') + ' px on the three charts');
+    if (!(h.gap >= 12) || Math.abs(h.level) > 1) bad.push('Verify: words ' + h.gap + ' px from the edge of their panel, its heading ' + h.level + ' px in from them');
     if (h.quiet !== true || h.after) bad.push('the Now page\'s request would be listed as the open tab\'s run');
     if (!bad.length) ok('Models: the HRRR tab speaks of the hours ahead', h.head + ', all ' + h.rows + ' rows, "Now" in one place on three charts'); else fail('Models: the HRRR tab speaks of the hours ahead', bad.join(' | ').slice(0, 420));
   } catch (e) { fail('Models: the HRRR tab speaks of the hours ahead', String(e.message || e).slice(0, 160)); }

@@ -15,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.171.0';
+const VERSION = '3.171.1';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1567,8 +1567,10 @@ function securityHeaders(res, url) {
   const isDoc = pathname === '/' || pathname.endsWith('.html');
   if (isDoc) h.set('Content-Security-Policy', CSP);
   if (res.ok && /\.(css|js)$/.test(pathname) && pathname !== '/sw.js' && url.searchParams.has('v')) {
-    // Versioned by query string from index.html: safe to keep for a year.
-    h.set('Cache-Control', 'public, max-age=31536000, immutable');
+    /* Versioned by query string from index.html: safe to keep for a year, but only when the version asked for is this one. For a few
+       seconds of each release a new page can be answered by the old deployment, whose file would then be kept for a year under the
+       new version's name (v3.171.1: seen on the day of v3.171.0, the new page with the old code). That answer is kept by no one. */
+    h.set('Cache-Control', url.searchParams.get('v') === VERSION ? 'public, max-age=31536000, immutable' : 'no-store');
   } else if (isDoc || pathname === '/sw.js' || /\.(css|js|webmanifest)$/.test(pathname)) {
     h.set('Cache-Control', 'public, max-age=0, must-revalidate');
   } else if (res.ok && /\.(woff2?|png|svg|ico|webp)$/.test(pathname)) {   // webp: the terrain squares in /geo/relief/ (v3.90.0)
