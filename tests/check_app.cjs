@@ -572,6 +572,27 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!bad.length) ok('The Now page', n.reads.join(', ') + '; ' + n.labels + ' chart labels, none crossing; the banner gives the end of the event'); else fail('The Now page', bad.join(' | ').slice(0, 260));
   } catch (e) { fail('The Now page', String(e.message || e).slice(0, 140)); }
 
+  // v3.170.1: the six-hour verdict and the HRRR row are one reading. On 22 December 2026 at 10:04 AM the page said "Dry" over "Rain starting about
+  // 3:30 PM, ending about 4:30 PM" at Oconomowoc: two lone quarter hours of 0.028 in/h, at 3:30 and 4:15, the first of them the last inside six hours.
+  // And a report with no sky condition was painted as a clear day.
+  try {
+    const v = await page.evaluate(() => {
+      const Q = 9e5, now = Math.floor(Date.now() / Q) * Q + 24e4, t0 = Math.ceil(now / Q) * Q;
+      const mk = o => Array.from({ length: 64 }, (_, i) => { const x = o[i] || 0, r = x.r || x, k = x.k || 'rain'; return { t: t0 + i * Q, run: now, r: r, d: r ? 25 : null, k: k, fz: k === 'freezing rain' ? 1 : 0, wet: r >= 0.01 }; });
+      const span = (a, b, r, k) => { const o = {}; for (let i = a; i <= b; i++) o[i] = { r: r, k: k }; return o; };
+      const both = o => { const F = mk(o), n = NEXTPX.next6(F, now), s = NEXTPX._say(F, now); return { v: n.wet ? n.text : n.trace ? n.text : 'dry', row: s.head, more: s.bits.join(', ') }; };
+      return { day: both({ 21: 0.028, 24: 0.028 }), dry: both({}), rain: both(span(10, 20, 0.12)), long: both(span(18, 40, 0.12)), late: both(span(40, 50, 0.12)), wetNow: both(span(0, 6, 0.12)), ice: both({ 8: { r: 0.02, k: 'freezing rain' }, 9: { r: 0.02, k: 'freezing rain' } }), icelet: both({ 8: { r: 0.02, k: 'freezing rain' } }), lead: both(Object.assign({ 3: 0.028 }, span(12, 20, 0.12))),
+        sky: ['', 'Clear', 'Fair and Breezy', 'Sunny', 'Unknown Precipitation', 'Overcast', 'Mostly Clear', 'A Few Clouds'].map(x => OBSUI._sky(x)).join(' ') };
+    });
+    const bad = [], want = (k, a, b) => { if (!a.test(v[k].v) || !b.test(v[k].row)) bad.push(k + ': "' + v[k].v + '" over "' + v[k].row + '"'); };
+    want('day', /^mostly dry, a trace of rain possible about/, /^A trace of rain possible about/); want('dry', /^dry$/, /^No rain or snow/); want('rain', /^rain from about .+ to /, /^Rain starting about .+, ending about/);
+    want('long', /^rain from about .+ to /, /^Rain starting about .+, ending about/); want('late', /^dry$/, /^Rain starting about/); want('wetNow', /^rain until about .+, then dry$/, /^Rain now, ending about/);
+    want('ice', /^freezing rain from about/, /^Freezing rain starting about/); want('icelet', /a trace of freezing rain possible/, /^A trace of freezing rain possible/); want('lead', /^rain from about/, /^Rain starting about/);
+    if (!/a trace of rain possible about .+ before that/.test(v.lead.more)) bad.push('the trace before the rain is not mentioned: ' + v.lead.more);
+    if (v.sky !== 'none clear clear clear rain cloud part part') bad.push('sky kinds: ' + v.sky);
+    if (!bad.length) ok('Next 6 hours and the HRRR row agree', '"' + v.day.v + '"; a report with no sky is not painted clear'); else fail('Next 6 hours and the HRRR row agree', bad.join(' | ').slice(0, 300));
+  } catch (e) { fail('Next 6 hours and the HRRR row agree', String(e.message || e).slice(0, 160)); }
+
   // v3.132.1: a storm-based warning is its own area, not its counties. The Houston County, Alabama Tornado Warning of 4 December 2026 covered
   // the county's southeast (Cottonwood), not Dothan; the Storm Zone filled the whole county and the Now page then looked wrong.
   try {

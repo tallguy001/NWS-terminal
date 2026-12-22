@@ -7404,7 +7404,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.170.0';
+var APP_VERSION = '3.170.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20767,7 +20767,7 @@ var NOWX = (function () {
       .filter(function (o) { return isFinite(o.t) && isFinite(o.f) && now - o.t < 90 * 60000; }).sort(function (a, b) { return b.t - a.t; })[0];
     var hx = typeof NEXTPX !== 'undefined' ? NEXTPX.next6() : null, pop = H.reduce(function (m, p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return v != null && v > m.v ? { v: v, p: p } : m; }, { v: 0, p: null });
     if (hx && hx.wet) parts.push(hx.text.charAt(0).toUpperCase() + hx.text.slice(1));
-    else if (hx) parts.push('Dry' + (pop.v >= 40 ? ' in the HRRR; NWS has a ' + pop.v + '% chance ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))) : ''));
+    else if (hx) parts.push((hx.trace ? hx.text.charAt(0).toUpperCase() + hx.text.slice(1) : 'Dry') + (pop.v >= 40 ? (hx.trace ? '' : ' in the HRRR') + '; NWS has a ' + pop.v + '% chance ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))) : ''));
     else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))));   // at 1:35 PM the likeliest hour can be the one under way
     else parts.push('Dry');
     /* v3.156.0: with a fresh observation, the hour already under way is that observation, not its forecast (at 6:35 PM, 51° observed
@@ -21071,7 +21071,7 @@ var OBSUI = (function () {
     if (/fog|mist|haze|smoke|dust|sand|ash/.test(d)) return 'fog';
     if (/overcast|mostly cloudy|^cloudy/.test(d)) return 'cloud';
     if (/partly|few|scattered|mostly (sunny|clear)|cloud/.test(d)) return 'part';
-    return 'clear';
+    return /clear|sunny|fair/.test(d) ? 'clear' : 'none';   // v3.170.1: no sky in the report was painted as a clear day
   }
   function sunTime(night) {   // day, night, or low: within 45 minutes of the sun crossing the horizon
     var now = Date.now(); if (!locSunrise || !locSunset) return night ? 'night' : 'day';
@@ -23369,17 +23369,28 @@ var NEXTPX = (function () {
       return { t: x.t, run: x.run, r: r, d: d, k: kind(x), wet: r >= 0.01 || (!!flag && d != null && d >= 15) };
     });
   }
-  function spells(F) {   // wet runs, gaps of up to two frames bridged, lone light blips dropped
-    var out = [], i = 0;
+  /* v3.170.1: one reading for the row and for the six-hour verdict above it, always of every hour the run gives. The verdict used to
+     cut the frames at six hours and look for itself, so it could say "Dry" over a row that said rain at 3:30.
+     - spells: wet runs, gaps of up to two frames bridged.
+     - traces: a quarter hour or two of next to nothing (under 0.05 in/h, no more than two wet frames, or one under 0.03). They are said
+       as a trace, not as an hour of rain. Freezing rain that lasts past a single light frame is never one. */
+  function read(F) {   // -> { spells, traces }, each { a, b, peak, run }
+    var out = { spells: [], traces: [] }, i = 0;
     while (i < F.length) {
       if (!F[i].wet) { i++; continue; }
       var a = i, b = i;
       for (var j = i + 1; j < F.length; j++) { if (F[j].wet) b = j; else if (j - b > 2) break; }
-      var run = F.slice(a, b + 1), peak = run.reduce(function (m, f) { return f.r > m.r ? f : m; }, run[0]);
-      if (!(a === b && F[a].r < 0.03)) out.push({ a: a, b: b, peak: peak, run: run });
+      var run = F.slice(a, b + 1), peak = run.reduce(function (m, f) { return f.r > m.r ? f : m; }, run[0]), n = run.filter(function (f) { return f.wet; }).length;
+      var ice = run.some(function (f) { return f.wet && f.fz; }), tr = a === b ? F[a].r < (ice ? 0.03 : 0.05) : n <= 2 && peak.r < 0.05 && !ice;
+      out[tr ? 'traces' : 'spells'].push({ a: a, b: b, peak: peak, run: run });
       i = b + 1;
     }
     return out;
+  }
+  function traceSay(T, F) {   // "a trace of rain possible about 3:30 PM"
+    var ks = {}; T.forEach(function (s) { s.run.forEach(function (f) { if (f.wet) ks[f.k] = 1; }); }); ks = Object.keys(ks);
+    var k = ks.indexOf('freezing rain') >= 0 ? 'freezing rain' : ks.length === 1 && ks[0] !== 'precipitation' ? ks[0] : 'rain or snow';
+    return 'a trace of ' + k + ' possible about ' + at(F[T[0].a].t) + (T.length === 2 ? ' and ' + at(F[T[1].a].t) : T.length > 2 ? ', and now and then to ' + at(F[T[T.length - 1].b].t) : '');
   }
   function changes(run) {   // type changes inside a spell, ignoring one-frame flickers
     var seq2 = [], out = [];
@@ -23393,7 +23404,8 @@ var NEXTPX = (function () {
     now = now || Date.now();
     F = F.filter(function (f) { return f.t >= now - Q / 2; });
     if (!F.length) return null;
-    var S = spells(F), end = F[F.length - 1].t, bits = [], head;
+    var got = read(F), S = got.spells, T = got.traces, end = F[F.length - 1].t, bits = [], head;
+    if (!S.length && T.length) { var ts = traceSay(T, F); return { head: ts.charAt(0).toUpperCase() + ts.slice(1), bits: ['otherwise dry through ' + at(end)], wet: true, F: F }; }
     if (!S.length) return { head: 'No rain or snow in the next ' + Math.max(1, Math.round((end - now) / 36e5)) + ' hours', bits: ['dry through ' + at(end)], wet: false, F: F };
     var s = S[0], ch = changes(s.run), nowWet = s.a === 0, last = s.b === F.length - 1;
     head = nowWet ? word(ch.first) + ' now, ' + (last ? 'continuing past ' + at(end) : 'ending about ' + at(F[s.b].t + Q)) : word(ch.first) + ' starting about ' + at(F[s.a].t) + (last ? '' : ', ending about ' + at(F[s.b].t + Q));
@@ -23402,6 +23414,7 @@ var NEXTPX = (function () {
     if (wetF.length >= 3 && s.peak.r >= 0.03 && s.peak.r >= 1.3 * mean) bits.push('heaviest about ' + at(s.peak.t) + ' (' + rate(s.peak.r) + amt(s.peak.r) + ')');
     else bits.push(rate(s.peak.r) + (wetF.length >= 3 ? ' throughout' : '') + amt(s.peak.r));
     if (S[1]) bits.push('more about ' + at(F[S[1].a].t));
+    var early = T.filter(function (x) { return x.a < s.a; }); if (early.length) bits.push(traceSay(early, F) + ' before that');
     return { head: head, bits: bits, wet: true, F: F };
   }
   function render() {
@@ -23430,14 +23443,16 @@ var NEXTPX = (function () {
       .then(function () { if (my === seq && cur.key === key) { cur.state = 'idle'; render(); if (typeof NOWX !== 'undefined') NOWX.status(); } });
   }
   function refresh(force) { if (typeof currentLat !== 'undefined' && currentLat != null) load(currentLat, currentLon, force); }
-  function next6() {   // v3.78.0: the same read over the next six hours only, for the Now page's verdict; null until loaded
-    if (!cur.d || !cur.d.F || !cur.d.F.length) return null;
-    var now = Date.now(), F = cur.d.F.filter(function (f) { return f.t >= now - Q / 2 && f.t <= now + 6 * 36e5; });
-    if (F.length < 8) return null;
-    var S = spells(F); if (!S.length) return { wet: false, text: '' };
-    var s = S[0], ch = changes(s.run), nowWet = s.a === 0, last = s.b === F.length - 1, k = ch.first === 'precipitation' ? 'rain or snow' : ch.first;
-    var t = nowWet ? k + (last ? ' through the period' : ' until about ' + at(F[s.b].t + Q) + (S[1] ? ', more about ' + at(F[S[1].a].t) : ', then dry'))
+  function next6(frames0, now0) {   // v3.78.0: the next six hours of that same reading, for the Now page's verdict; null until loaded (the arguments are for the tests)
+    var all = frames0 || (cur.d && cur.d.F); if (!all || !all.length) return null;
+    var now = now0 || Date.now(), end = now + 6 * 36e5, F = all.filter(function (f) { return f.t >= now - Q / 2; }), soon = function (x) { return F[x.a].t <= end; };
+    if (F.filter(function (f) { return f.t <= end; }).length < 8) return null;
+    var got = read(F), S = got.spells.filter(soon), T = got.traces.filter(soon);
+    if (!S.length) return T.length ? { wet: false, trace: true, text: 'mostly dry, ' + traceSay(T, F) } : { wet: false, text: '' };
+    var s = S[0], ch = changes(s.run), nowWet = s.a === 0, past = F[s.b].t > end, last = s.b === F.length - 1, k = ch.first === 'precipitation' ? 'rain or snow' : ch.first;
+    var t = nowWet ? k + (past || last ? ' through the period' : ' until about ' + at(F[s.b].t + Q) + (S[1] ? ', more about ' + at(F[S[1].a].t) : ', then dry'))
                    : k + ' from about ' + at(F[s.a].t) + (last ? '' : ' to ' + at(F[s.b].t + Q));
+    ch.list = ch.list.filter(function (c) { return c.t <= end; });
     if (ch.list.length) t += ', turning to ' + ch.list[0].k + ' about ' + at(ch.list[0].t);
     return { wet: true, text: t };
   }

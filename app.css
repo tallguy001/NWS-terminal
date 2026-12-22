@@ -2735,11 +2735,12 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
 .nw-face[data-sky="snow"]  { --sky-a: #3E556F; --sky-b: #536C88; --sky-c: #61778F; }
 .nw-face[data-sky="fog"]   { --sky-a: #46515E; --sky-b: #58636F; --sky-c: #66707A; }
 .nw-face[data-sky="storm"] { --sky-a: #1E2338; --sky-b: #333A58; --sky-c: #4A4B66; }
+.nw-face[data-sky="none"]  { --sky-a: #37475B; --sky-b: #46586E; --sky-c: #52657B; }   /* v3.170.1: the station did not report its sky */
 .nw-face[data-sun="low"][data-sky="clear"], .nw-face[data-sun="low"][data-sky="part"] { --sky-a: #1F2F5C; --sky-b: #5A4B77; --sky-c: #A3603F; }
 .nw-face[data-sun="low"][data-sky="cloud"] { --sky-a: #2C364C; --sky-b: #4C4F66; --sky-c: #77605D; }
 .nw-face[data-sun="night"] { --sky-a: #0C1532; --sky-b: #172750; --sky-c: #22365F; }
 .nw-face[data-sun="night"][data-sky="part"]  { --sky-a: #111B33; --sky-b: #1E2D4C; --sky-c: #2A3B5A; }
-.nw-face[data-sun="night"][data-sky="cloud"], .nw-face[data-sun="night"][data-sky="fog"] { --sky-a: #18202E; --sky-b: #263246; --sky-c: #324056; }
+.nw-face[data-sun="night"][data-sky="cloud"], .nw-face[data-sun="night"][data-sky="fog"], .nw-face[data-sun="night"][data-sky="none"] { --sky-a: #18202E; --sky-b: #263246; --sky-c: #324056; }
 .nw-face[data-sun="night"][data-sky="rain"], .nw-face[data-sun="night"][data-sky="storm"] { --sky-a: #131B2A; --sky-b: #1F2E44; --sky-c: #2B3D55; }
 .nw-face[data-sun="night"][data-sky="snow"]  { --sky-a: #1D2A40; --sky-b: #30435E; --sky-c: #415672; }
 
