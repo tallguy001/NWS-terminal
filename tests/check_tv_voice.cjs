@@ -1,0 +1,52 @@
+'use strict';
+// Terminal TV's narrator, on made-up recordings: it speaks only when a recording's words are the words the screen would say now.
+const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
+const {launch}=require('./lib.cjs');
+const {setupTV}=require('./check_tv.cjs');
+const wav=secs=>{ const n=8000*secs, b=Buffer.alloc(44+n*2); b.write('RIFF',0); b.writeUInt32LE(36+n*2,4); b.write('WAVEfmt ',8); b.writeUInt32LE(16,16); b.writeUInt16LE(1,20); b.writeUInt16LE(1,22); b.writeUInt32LE(8000,24); b.writeUInt32LE(16000,28); b.writeUInt16LE(2,32); b.writeUInt16LE(16,34); b.write('data',36); b.writeUInt32LE(n*2,40);
+  for(let i=0;i<n;i++) b.writeInt16LE(Math.round(3000*Math.sin(i/8000*2*Math.PI*220)),44+i*2); return b; };
+async function voice(browser,base) {
+  const p=await browser.newPage({viewport:{width:1180,height:820},serviceWorkers:'block'}), errors=[], asked=[]; let clips={};
+  p.on('pageerror',e=>errors.push(e.message));
+  try {
+    await p.route('**/*',r=>{ const u=new URL(r.request().url());
+      if (u.pathname==='/api/voice/voice.json') { asked.push('list'); return r.fulfill({contentType:'application/json',body:JSON.stringify({v:1,clips})}); }
+      if (/^\/api\/voice\/[0-9a-f]{16}\.mp3$/.test(u.pathname)) { asked.push(u.pathname.slice(11,27)); return r.fulfill({contentType:'audio/wav',body:wav(26)}); }
+      return u.origin===new URL(base).origin && !/^\/(p|api)\//.test(u.pathname)?r.continue():r.abort(); });
+    await p.goto(base+'/',{waitUntil:'domcontentloaded'}); await p.evaluate(setupTV);
+    const L=await p.evaluate(()=>{ TVM._S.alerts=[]; TVM._CFG.seg=''; const v=TVM._voice; return {list:['open','forecast','event','now','radar'].map(id=>({id,t:v.script(id),k:v.key(v.script(id))})),
+      deg:[-14,-1,5,14,31,35,38,71,101].map(v.say.deg).join('|'), sky:['Slight Chance Snow Showers then Mostly Cloudy','Chance T-storms','Rain Likely And Patchy Fog','Sunny'].map(v.say.sky).join('|'), rain:[.04,.15,.25,.36,.5,1,1.3,1.6,2.59].map(v.say.rain).join('|'), snow:[.05,.5,1,4,5.9].map(v.say.snow).join('|')}; });
+    assert.equal(L.deg,'near 15 below zero|near zero|in the single digits|in the teens|in the lower 30s|in the middle 30s|in the upper 30s|in the lower 70s|near 100');
+    assert.equal(L.sky,'a slight chance of snow showers, then mostly cloudy|a chance of thunderstorms|rain likely and patchy fog|sunny');
+    assert.equal(L.rain,'less than a tenth of an inch|a tenth or two of an inch|about a quarter of an inch|about a third of an inch|about half an inch|about an inch|about one and a quarter inches|about one and a half inches|about two and a half inches');
+    assert.equal(L.snow,'a dusting at most|less than an inch|about an inch|3 to 5 inches|5 to 7 inches');
+    assert.match(L.list[0].t,/^Here is your Oconomowoc forecast\. Today, /); assert.match(L.list[1].t,/^The week ahead\. .+ The warmest day is .+ The coldest night is /); assert.equal(L.list[3].t+L.list[4].t,'','an observation and a radar are never recorded');
+    for (const l of L.list) assert.ok(!/undefined|null|NaN|°|″|\bin of\b/.test(l.t),l.t);
+    clips={[L.list[1].k]:{id:'forecast',d:26,t:L.list[1].t}};
+    // no touch yet: the browser would refuse sound, so nothing is asked of it and the screen keeps its own length
+    await p.evaluate(async()=>{ await TVM._voice.V.load(); TVM._CFG.seg='forecast'; TVM.go(0); }); await p.waitForFunction(()=>TVM._S.cur?.id==='forecast'&&TVM._S.dur>0);
+    assert.equal(await p.evaluate(()=>TVM._S.dur),16000); assert.ok(!(await p.locator('[data-tv="voice"]').evaluate(b=>b.classList.contains('hidden'))),'the button shows once there is something to hear');
+    await p.mouse.click(400,400); await p.waitForTimeout(500);
+    const play=seg=>p.evaluate(async seg=>{ const S=TVM._S; S.paused=false; TVM._CFG.seg=seg; TVM.go(0); const t=Date.now(); while((S.cur?.id!==seg||!S.dur||Date.now()-S.at<1900)&&Date.now()-t<9000) await new Promise(r=>setTimeout(r,100)); return {dur:S.dur,on:!!TVM._voice.V._V.src}; },seg);
+    let r=await play('forecast'); assert.ok(r.on,'its words are on file, so it is read'); assert.equal(Math.round(r.dur),28300,'the screen stays for the whole reading');
+    r=await play('now'); assert.equal(r.on,false,'and stops with its screen');
+    await play('forecast'); assert.equal(await p.evaluate(()=>{ TVM._voice.V.toggle(); return !!TVM._voice.V._V.src; }),false,'Narrator off'); await p.evaluate(()=>TVM._voice.V.toggle());
+    // the forecast changes by six degrees: the old recording is not played
+    r=await (await p.evaluate(()=>{ window.keep=forecastPeriods.map(x=>x.temperature); forecastPeriods.forEach(x=>{x.temperature+=11;}); }),play('forecast')); assert.deepEqual([r.on,r.dur],[false,16000],'words that are no longer true are not said');
+    await p.evaluate(()=>forecastPeriods.forEach((x,i)=>{x.temperature=keep[i];}));
+    r=await p.evaluate(async()=>{ const S=TVM._S; TVM._CFG.seg='forecast'; S.alerts=[{id:'t',event:'Tornado Warning',status:'Actual',onset:Date.now()-1e5,ends:Date.now()+1e6,area:'x'}]; TVM._crawl(); TVM.go(0); await new Promise(r=>setTimeout(r,2600)); const on=!!TVM._voice.V._V.src; S.alerts=[]; TVM._crawl(); return on; });
+    assert.equal(r,false,'nothing is read during a tornado warning');
+    const al=await p.evaluate(()=>{ TVM._S.alerts=[{id:'w',event:'Winter Storm Watch',status:'Actual',onset:Date.now()-1e5,ends:Date.now()+9e7,area:'x'}]; const t=TVM._voice.script('open'); TVM._S.alerts=[]; return t; }); assert.match(al,/A Winter Storm Watch is in effect until /);
+    asked.length=0; await p.evaluate(async()=>{ currentLat=41.88; currentLon=-87.63; TVM._voice.V._V.at=0; await TVM._voice.V.load(); }); assert.deepEqual(asked,[],'another place asks for nothing'); assert.ok(await p.locator('[data-tv="voice"]').evaluate(b=>b.classList.contains('hidden')));
+    assert.deepEqual(errors,[]); console.log('PASS the narrator reads its own words only, over lowered music, at the home place');
+  } finally { await p.close(); }
+}
+async function worker(site) {   // the address the recordings come from
+  const os=require('node:os'), f=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'voice-')),'w.mjs'); fs.copyFileSync(path.join(site,'_worker.js'),f); const w=(await import('file://'+f)).default, was=global.fetch, urls=[];
+  global.fetch=async u=>{ urls.push(String(u.url||u)); return /voice\.json$/.test(String(u))?new Response('{"v":1,"clips":{}}'):/a{16}/.test(String(u))?new Response('mp3'):new Response('no',{status:404}); };
+  const get=n=>w.fetch(new Request('https://x.test/api/voice/'+n),{ASSETS:{fetch:()=>new Response('')}},{waitUntil(){}});
+  try { const a=await get('voice.json'), b=await get('a'.repeat(16)+'.mp3'), c=await get('secrets.txt'), d=await get('b'.repeat(16)+'.mp3');
+    assert.deepEqual([a.status,b.status,b.headers.get('content-type'),c.status,d.status],[200,200,'audio/mpeg',404,404]); assert.ok(urls.length===3 && urls.every(u=>u.startsWith('https://raw.githubusercontent.com/tallguy001/NWS-terminal/narration/'))); console.log('PASS the Worker hands out recordings and nothing else'); }
+  finally { global.fetch=was; }
+}
+if (require.main===module) (async()=>{ await worker(path.join(__dirname,'..')); const b=await launch(false); try { await voice(b,process.argv[2]); } finally { await b.close(); } })().catch(e=>{console.error(e);process.exitCode=1;});

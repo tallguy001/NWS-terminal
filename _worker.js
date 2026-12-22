@@ -15,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.165.0';
+const VERSION = '3.166.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1541,6 +1541,22 @@ async function normals(request, ctx) {
   return out;
 }
 
+/* Terminal TV's narrator (v3.166.0): the recordings for the home place, kept on this public repository's narration branch by the task that
+   makes them (tools/narrate.cjs). voice.json lists them; each recording is named for a hash of its words, so it never changes. */
+const VOICE_SRC = 'https://raw.githubusercontent.com/tallguy001/NWS-terminal/narration/';
+async function voice(name, ctx) {
+  const clip = /^[0-9a-f]{16}\.mp3$/.test(name);
+  if (!clip && name !== 'voice.json') return json({ error: 'not found' }, 404);
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, key = new Request('https://nws-terminal.internal/voice/' + name);
+  const hit = cache ? await cache.match(key).catch(() => null) : null;
+  if (hit) return hit;
+  let r; try { r = await fetch(VOICE_SRC + name, { cf: { cacheTtl: 0 } }); } catch (e) { return json({ error: 'no answer' }, 502, { 'Cache-Control': 'no-store' }); }
+  if (!r.ok) return json({ error: 'not recorded' }, r.status === 404 ? 404 : 502, { 'Cache-Control': 'no-store' });
+  const out = new Response(await r.arrayBuffer(), { status: 200, headers: { 'Content-Type': clip ? 'audio/mpeg' : 'application/json; charset=utf-8', 'Cache-Control': clip ? 'public, max-age=86400' : 'public, max-age=120', 'X-Content-Type-Options': 'nosniff' } });
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(key, out.clone()));
+  return out;
+}
+
 function securityHeaders(res, url) {
   const pathname = url.pathname;
   const h = new Headers(res.headers);
@@ -1969,6 +1985,7 @@ export default {
       return json({ gsServerToken: !!env.GS_TOKEN, lightningServerKey: !!env.LIGHTNING_KEY, radarServerKey: !!env.RADAR_TILES_KEY, camsServerKey: !!env.WINDY_WEBCAMS_KEY, wi511ServerKey: !!env.WI511_KEY, youtubeServerKey: !!env.YOUTUBE_API_KEY, claudeServerKey: !!env.ANTHROPIC_API_KEY, wethrServerKey: !!env.WETHR_API_KEY, pushStore: !!env.PUSH,
                     passcode: !!env.APP_PASSCODE, locked: !(await unlocked(request, env)), version: VERSION }, 200, { 'Cache-Control': 'no-store' });
     }
+    if (path.startsWith('/api/voice/')) return voice(path.slice(11), ctx);   // v3.166.0
     if (path === '/api/health') {
       return json({ ok: true, version: VERSION, time: new Date().toISOString() }, 200, { 'Cache-Control': 'no-store' });
     }

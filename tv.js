@@ -96,14 +96,14 @@ var TVM = (function () {
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
-        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" data-tv="leave">Leave TV</button></div>' +
+        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="leave">Leave TV</button></div>' +
       '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for music</button>' +
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl();
       if (!b) return; var a = b.getAttribute('data-tv');
-      if (a === 'channel') tune(b.dataset.programChoice); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'music-start') MUSIC.start(true);
+      if (a === 'channel') tune(b.dataset.programChoice); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'music-start') MUSIC.start(true);
     });
     el.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') showCtl(); });
     el.addEventListener('focusin', function (e) { if (e.target.closest('.tv-ctl')) showCtl(); });
@@ -2566,7 +2566,7 @@ var TVM = (function () {
   }
   function go(step, automatic, interrupt) {
     clearTimeout(S.timer); if (!S.on) return;
-    S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
+    VOICE.stop(); S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
     if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; }
     S.radarStandby = null;
     S.loopPending = false; S.loopProgress = 0;
@@ -2633,7 +2633,7 @@ var TVM = (function () {
         if (ok === false) {   // nothing to show: on to the next (a single segment asked for says so and tries again in a minute)
           if (list.length === 1) { park(null); layout('full'); st.innerHTML = '<div class="tv-msg">Nothing to show here for ' + esc(city()) + ' right now. Trying again in a minute.</div>'; }
           S.timer = setTimeout(function () { go(list.length > 1 ? 1 : 0); }, list.length > 1 ? 400 : 60000); return; }
-        S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len);
+        S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len); S.dur = Math.max(S.dur, VOICE.cue(seg));
         if (seg === UPDATE || seg.id === 'open') S.lastLocal = S.at;
         fitHead(); fitStory(); buildIn(st, r);
         if (!S.paused) { scheduleAdvance(); upNext(list, seg); }
@@ -2660,7 +2660,7 @@ var TVM = (function () {
     S.timer = setTimeout(advance, S.dur);
   }
   function pause(v) {
-    S.paused = v; var b = q('#tvEl [data-tv="pause"]'); if (b) b.textContent = v ? 'Play' : 'Pause';
+    S.paused = v; if (v) VOICE.stop(); var b = q('#tvEl [data-tv="pause"]'); if (b) b.textContent = v ? 'Play' : 'Pause';
     clearTimeout(S.timer); hideNext();
     if (!v && S.dur) { S.at = Date.now(); scheduleAdvance(); }
   }
@@ -3817,7 +3817,10 @@ var TVM = (function () {
         if (deck._gain) deck._gain.gain.value = 0;
       });
     }
-    function target() { return M.on && !M.ducked ? M.vol : 0; }
+    function target() { return M.on && !M.ducked ? M.vol * (M.talking ? 0.22 : 1) : 0; }
+    function talk(v) { v = !!v; if (v === !!M.talking) return; M.talking = v; var a = M.els[M.cur]; if (a && M.on && !M.ducked && M.started) ramp(a, target(), v ? 0.7 : 1.6); }   // under the narrator
+    function context(user) {   // the page's one audio context; it can only begin from a touch
+      var C = window.AudioContext || window.webkitAudioContext; try { if (user && C && !M.context) M.context = new C(); if (user && M.context && M.context.state !== 'running') M.context.resume().catch(function () {}); } catch (e) { /* no Web Audio */ } return M.context || null; }
     function ramp(a, to, secs, then) {
       var from = a._level || 0, t0 = Date.now(), ms = secs * 1000; clearInterval(a._ramp);
       a._ramp = setInterval(function () { var k = Math.min(1, (Date.now() - t0) / ms); a._level = Math.max(0, Math.min(1, from + (to - from) * k));
@@ -3861,8 +3864,81 @@ var TVM = (function () {
       if (v === M.ducked) return; M.ducked = v; var a = M.els[M.cur]; if (!a || !M.on) return;
       if (v) { silence(); ask(false); } else play(a);
     }
-    function vol(d) { M.vol = Math.max(0.05, Math.min(1, M.vol + d)); lsSet('tv_vol', M.vol.toFixed(2)); var a = M.els[M.cur]; if (a && M.on && !M.ducked) ramp(a, M.vol, 0.3); }
-    return { start: start, toggle: toggle, duck: duck, vol: vol, _M: M, _tracks: TRACKS, _next: next };
+    function vol(d) { M.vol = Math.max(0.05, Math.min(1, M.vol + d)); lsSet('tv_vol', M.vol.toFixed(2)); var a = M.els[M.cur]; if (a && M.on && !M.ducked) ramp(a, target(), 0.3); }
+    return { start: start, toggle: toggle, duck: duck, vol: vol, talk: talk, context: context, _M: M, _tracks: TRACKS, _next: next };
+  })();
+
+  /* ════ the narrator (v3.166.0) ════
+     A recorded voice (Higgsfield, the voice of Mike's forecast videos) reads the main screens at the home place, over the music turned down.
+     The words are written here, by script(), from the same forecast the screen is drawn from. A task a few times a day asks this
+     same code for the words, records the ones it has not recorded yet and puts them on the repository's narration branch; the Worker
+     hands them out at /api/voice/. Each recording is filed under a hash of its exact words, and TV plays one only when the words it
+     would say right now have that hash. So a recording can never say what the screen does not: when the forecast changes, or an alert is
+     issued, that screen goes without a voice until it is recorded again. Temperatures are said in words that hold through small changes ("in the
+     middle 30s"). Nothing is read while a tornado, thunderstorm, flash flood or squall warning is up. */
+  var HOME = [43.1117, -88.4993];
+  var SAY = {
+    deg: function (n) { if (n < 0) return n > -3 ? 'near zero' : 'near ' + Math.round(-n / 5) * 5 + ' below zero'; if (n < 10) return n < 3 ? 'near zero' : 'in the single digits'; if (n < 20) return 'in the teens'; var d = Math.floor(n / 10) * 10, r = n - d;
+      return n >= 100 ? 'near ' + Math.round(n / 5) * 5 : 'in the ' + (r <= 3 ? 'lower ' : r <= 6 ? 'middle ' : 'upper ') + d + 's'; },
+    sky: function (t) { return String(t || '').toLowerCase().replace(/t-storms?/g, 'thunderstorms').replace(/\bslight chance\b/g, 'a slight chance of').replace(/(^|then |and )chance\b/g, '$1a chance of').replace(/ then /g, ', then ').replace(/\s*\/\s*/g, ' and ').replace(/ and a (slight )?chance of/g, ' and a $1chance of').trim(); },
+    rain: function (q) { if (q < 0.1) return 'less than a tenth of an inch'; if (q < 0.2) return 'a tenth or two of an inch'; if (q < 0.29) return 'about a quarter of an inch'; if (q < 0.42) return 'about a third of an inch'; if (q < 0.63) return 'about half an inch'; if (q < 0.88) return 'about three quarters of an inch'; if (q < 1.13) return 'about an inch'; if (q < 1.38) return 'about one and a quarter inches';
+      var w = Math.floor(q + 0.25), f = q - w, n = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][w] || String(w); return 'about ' + (f >= 0.25 ? n + ' and a half' : n) + (w === 1 && f < 0.25 ? ' inch' : ' inches'); },
+    snow: function (s) { if (s < 0.1) return 'a dusting at most'; if (s < 0.8) return 'less than an inch'; if (s < 1.5) return 'about an inch'; var a = Math.max(1, Math.floor(s - 0.3)), b = Math.max(a + 1, Math.ceil(s + 0.3)); return a + ' to ' + b + ' inches'; },
+    list: function (a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  };
+  function periodSay(p) { return p.name + ', ' + SAY.sky(p.shortForecast) + ', with a ' + (p.isDaytime ? 'high ' : 'low ') + SAY.deg(tF(p)) + '.'; }
+  function script(id) {   // the words for one screen, or '' when it has none
+    var fp = periods(), t = ''; if (!fp.length) return '';
+    if (id === 'open') {
+      var al = S.alerts.slice(0, 2).map(function (a) { var u = until(a); return (/^[AEIOU]/.test(a.event) ? 'An ' : 'A ') + a.event + ' is in effect' + (u ? ' ' + u : '') + '.'; });
+      t = 'Here is your ' + city() + ' forecast. ' + al.concat(fp.slice(0, 2).map(periodSay)).join(' ');
+    } else if (id === 'forecast') {
+      var wk = weekLine(fp).split(';')[0], day = fp.slice(0, 14).filter(function (p) { return p.isDaytime; }), ngt = fp.slice(0, 14).filter(function (p) { return !p.isDaytime; });
+      if (day.length < 3 || ngt.length < 3) return '';
+      var hi = day.reduce(function (a, b) { return tF(b) > tF(a) ? b : a; }), lo = ngt.reduce(function (a, b) { return tF(b) < tF(a) ? b : a; });
+      t = 'The week ahead. ' + cap(wk) + '. The warmest day is ' + pname(hi).replace(/^this .*/, 'today') + ', ' + SAY.deg(tF(hi)) + '. The coldest night is ' + pname(lo) + ', ' + SAY.deg(tF(lo)) + '.';
+    } else if (id === 'event' || id === 'event2') {
+      var e = event(); if (!e || e.phase === 'after') return ''; var w = evWord(e), am = evWinter(e) ? (e.kind === 'ice' || !(e.sn > 0) ? '' : SAY.snow(e.sn) + ' of snow') : e.q == null ? '' : SAY.rain(e.q) + ' of rain';
+      am = am.replace(' at most of snow', ' of snow at most'); var pk = pkPhrase(e);
+      t = (e.phase === 'ongoing' ? w + ' now, ending ' + endPhrase(e.b) : cap(w.toLowerCase()) + (/ and /.test(w) ? ' are' : ' is') + ' on the way, ' + evSpan(e.a, e.b)) + '.' + (pk && e.phase !== 'outlook' ? ' It is heaviest ' + pk + '.' : '') + (am ? ' The forecast is for ' + am + (e.phase === 'outlook' ? ', and that is an early number.' : '.') : '');
+    } else if (typeof SCRIPT_MORE[id] === 'function') t = SCRIPT_MORE[id]() || '';
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  var SCRIPT_MORE = {};   // screens that write their own
+  var VOICED = ['open', 'event', 'forecast'];
+  function voiceKey(t) { var a = 0xdeadbeef, b = 0x41c6ce57; for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909); b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909); return ('0000000' + (b >>> 0).toString(16)).slice(-8) + ('0000000' + (a >>> 0).toString(16)).slice(-8); }
+  var VOICE = (function () {
+    var V = { on: P.get('voice') !== '0' && lsGet('tv_voice', '1') === '1', clips: {}, at: 0, buf: {}, src: null, gain: null };
+    function here() { return !!currentLat && haversine(+currentLat, +currentLon, HOME[0], HOME[1]) < 6; }
+    function button() { var b = q('#tvEl [data-tv="voice"]'); if (b) { b.classList.toggle('hidden', !here() || !Object.keys(V.clips).length); b.textContent = V.on ? 'Narrator off' : 'Narrator on'; } }
+    function load() {   // what has been recorded, looked at every five minutes
+      if (!here() || CFG.demo || P.get('voice') === '0' || Date.now() - V.at < 5 * MIN) { button(); return Promise.resolve(); }
+      V.at = Date.now();
+      return fetch('/api/voice/voice.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { V.clips = (j && j.v === 1 && j.clips) || {}; button(); warm(); }, function () { button(); });
+    }
+    function warm() {   // the recordings for the screens as they stand now, ready before their turn
+      var x = MUSIC.context(); if (!x || !V.on) return;
+      VOICED.forEach(function (id) { var t = script(id), k = t && voiceKey(t); if (k && V.clips[k]) buffer(k, x); });
+      Object.keys(V.buf).forEach(function (k) { if (!V.clips[k]) delete V.buf[k]; });
+    }
+    function buffer(k, x) { return V.buf[k] || (V.buf[k] = fetch('/api/voice/' + k + '.mp3').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+      .then(function (b) { return new Promise(function (ok, no) { x.decodeAudioData(b, ok, no); }); }).catch(function (e) { delete V.buf[k]; throw e; })); }
+    function stop() { V.seq = (V.seq || 0) + 1; if (!V.src) return; var s = V.src, g = V.gain, x = MUSIC.context(); V.src = null; try { g.gain.setTargetAtTime(0, x.currentTime, 0.06); s.stop(x.currentTime + 0.35); } catch (e) { /* already over */ } MUSIC.talk(false); }
+    /* A screen has come on. Its recording, if there is one for exactly these words, starts a beat later; the answer is how long the screen must stay. */
+    function cue(seg) {
+      stop(); if (!here()) return 0; load();
+      var x = MUSIC.context(); if (!V.on || !x || x.state !== 'running' || S.paused || document.hidden || S.alerts.some(urgent) || VOICED.indexOf(seg.id) < 0) return 0;
+      var t = script(seg.id), k = t && voiceKey(t), c = k && V.clips[k]; if (!c) return 0; var my = V.seq, turn = S.seq;
+      buffer(k, x).then(function (b) { if (my !== V.seq || turn !== S.seq || S.paused) return; var late = Date.now() - S.at; if (late > 4000) return;
+        var s = x.createBufferSource(), g = x.createGain(); s.buffer = b; g.gain.value = 1; s.connect(g); g.connect(x.destination); MUSIC.talk(true); s.start(x.currentTime + Math.max(0, 0.9 - late / 1000)); V.src = s; V.gain = g; V.said = seg.id;
+        s.onended = function () { if (V.src === s) { V.src = null; MUSIC.talk(false); } }; }).catch(function (e) { console.warn('[TV] narrator: ' + e.message); });
+      return (c.d + 0.9 + 1.4) * 1000;
+    }
+    function toggle() { V.on = !V.on; lsSet('tv_voice', V.on ? '1' : '0'); button(); if (V.on) { MUSIC.context(true); warm(); if (S.cur && S.dur) { S.at = Date.now(); var n = cue(S.cur); if (n > S.dur) { S.dur = n; clearTimeout(S.timer); scheduleAdvance(); } } } else stop(); }
+    /* For the recording task: every voiced screen of the show as it stands, with its words and their key. */
+    function lines() { var ids = rundown().map(function (s) { return s.id; }); return VOICED.filter(function (id) { return ids.indexOf(id) >= 0; }).map(function (id) { var t = script(id); return t ? { id: id, text: t, key: voiceKey(t) } : null; }).filter(Boolean); }
+    return { load: load, cue: cue, stop: stop, toggle: toggle, warm: warm, lines: lines, button: button, _V: V };
   })();
 
   /* ════ start ════ */
@@ -3872,6 +3948,7 @@ var TVM = (function () {
     if (!document.querySelector('link[data-tvfont]')) { var f = document.createElement('link'); f.rel = 'stylesheet'; f.setAttribute('data-tvfont', '1');
       f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap'; document.head.appendChild(f); }
     build(); if (document.fonts) document.fonts.ready.then(function () { fitHead(); fitStory(); }); tickClock(); setInterval(tickClock, 1000); MUSIC.start(false);
+    document.addEventListener('pointerdown', function touch() { if (VOICE._V.on) { MUSIC.context(true); VOICE.warm(); } document.removeEventListener('pointerdown', touch, true); }, true);   // the narrator needs one touch, as the music does
     var loc = CFG.loc || lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
     if (!loc) { pickPlace(); return; }
     CFG.loc = loc; tuneWeather(loc);
@@ -3913,6 +3990,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

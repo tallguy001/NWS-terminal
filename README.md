@@ -16,6 +16,10 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `tools/star_offsets.py --check` re-measures how far NOAA's cloud-type and fire satellite pictures sit from where they belong, against the table the radar screen corrects them by (`ST_FIX` in `app.js`), and exits 1 if NOAA has changed them. Run it now and then, and whenever those pictures look out of place against the map's lines.
 
+## Terminal TV's narrator
+
+`tools/narrate.cjs` keeps the recorded readings of the home forecast on this repository's `narration` branch, which holds nothing else and is not a build. TV plays a recording only when its words are exactly what the screen would say at that moment.
+
 ## Keys
 
 No API key belongs in this repository, which is public. The app's keys are Cloudflare secrets on the Pages project, read only by `_worker.js`: `GS_TOKEN`, `ANTHROPIC_API_KEY`, `WETHR_API_KEY`, `WINDY_WEBCAMS_KEY`, `LIGHTNING_KEY`, `RADAR_TILES_KEY`, `WI511_KEY`, `YOUTUBE_API_KEY`, and the optional `APP_PASSCODE`. "Settings & keys" in the app shows which are set.
