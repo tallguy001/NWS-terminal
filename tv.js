@@ -280,7 +280,8 @@ var TVM = (function () {
     return wetSoon(8) || !!(window._nowObs && /rain|snow|thunder|shower|sleet|drizzle/i.test(_nowObs.desc || '')) || !!(watch && nearestTrack(watch,true));
   }
   function program(m) {   // the mood's order, with my places after the week ahead (v3.167.0)
-    var o = order(m), v = PLACES.segs().map(function (s) { return s.id; }), i = o.indexOf('forecast');
+    var o = order(m), n = o.indexOf('forecast'); if (n >= 0) o = o.slice(0, n + 1).concat('day', o.slice(n + 1));   // v3.168.0: plan your day, after the week ahead, which stays inside the first 90 seconds
+    var v = PLACES.segs().map(function (s) { return s.id; }), i = Math.max(o.indexOf('forecast'), o.indexOf('day'));
     return v.length ? o.slice(0, i + 1).concat(v, o.slice(i + 1)) : o;
   }
   function order(m) {
@@ -2491,6 +2492,7 @@ var TVM = (function () {
     { id:'six', title:'The next six hours', show:segSix, len:16, when:function () { return deskHours(6).length===6; } },
     { id: 'open', title: 'The story', show: segOpen, len: 10 },
     { id: 'outlook', title: 'Tonight and tomorrow', show: segOutlook, len: 12, when: function () { return nextPair().length === 2; } },
+    { id: 'day', title: 'Plan your day', show: segDay, len: 18, when: function () { return !!dayPlan(); } },
     { id: 'regional', title: 'Regional radar', show: segRadar, len: 12, when: function () { return lower48(+currentLat, +currentLon); } },
     { id: 'nationalRadar', title: 'U.S. radar', show: segRadar, len: 12 },
     { id: 'now', title: 'Right now', show: segNow, len: 12 },
@@ -4053,6 +4055,67 @@ var TVM = (function () {
     return { load: load, cue: cue, stop: stop, toggle: toggle, warm: warm, lines: lines, button: button, _V: V };
   })();
 
+  /* ════ plan your day (v3.168.0) ════
+     One screen in plain words from the National Weather Service hourly forecast: the way to work and home, the best hours to be outside, and
+     when to shovel, or carry an umbrella, or what to wear. Until 5 PM it is about today (and what is left of it); after that, tomorrow.
+     An hour outside is Good when it is dry, light enough in wind and feels between 35 and 88; Poor when it is likely wet, icy, thundery,
+     over 28 mph or feels below 10 or above 98; Fair between. Best hours are the best the day has, said as they are. */
+  function dayHours() {
+    var now = Date.now(), all = hours(42).map(function (p) { var t = Date.parse(p.startTime), w = mphOf(p), T = tF(p), rh = (p.relativeHumidity || {}).value, wc = windChillF(T, w), hi = T >= 80 ? heatIndexF(T, rh) : null, ty = pop(p) >= 15 ? typeAt(t + 1, p) : '';
+      return { t: t, h: hzHour(t), k: ymd(t), T: T, f: Math.round(wc != null ? Math.min(T, wc) : hi != null ? Math.max(T, hi) : T), pop: pop(p), w: w || 0, ty: ty, sf: p.shortForecast || '', fog: /fog/i.test(p.shortForecast || '') }; });
+    if (all.length < 24) return null; var tomorrow = hzHour(now) >= 17, key = tomorrow ? ymd(now + 864e5) : ymd(now), day = all.filter(function (x) { return x.k === key; });
+    return day.length < 4 ? null : { all: all, day: day, key: key, tomorrow: tomorrow, noon: day[Math.floor(day.length / 2)].t };
+  }
+  function outside(x) {   // 0 to 100: how good an hour is to be outside
+    var s = 100; s -= x.f < 35 ? (35 - x.f) * 1.7 : x.f < 55 ? (55 - x.f) * 0.5 : x.f > 88 ? (x.f - 88) * 4 : x.f > 80 ? (x.f - 80) * 1.2 : 0; s -= x.pop >= 15 ? (x.pop - 10) * (x.ty === 'snow' ? 0.55 : 0.85) : 0; s -= x.w > 12 ? (x.w - 12) * 2 : 0; if (x.ty === 'thunder' && x.pop >= 20) s -= 45; if (x.ty === 'ice' && x.pop >= 15) s -= 60; return Math.max(0, Math.round(s)); }
+  function outWord(x) { return (x.pop >= 50 && x.ty) || (x.ty === 'thunder' && x.pop >= 30) || (x.ty === 'ice' && x.pop >= 20) || x.w > 28 || x.f < 10 || x.f > 98 ? 'Poor' : x.pop < 25 && x.w <= 18 && x.f >= 35 && x.f <= 88 ? 'Good' : 'Fair'; }
+  function dayClock(h) { return h === 12 ? 'noon' : h === 0 || h === 24 ? 'midnight' : (h % 12) + (h < 12 ? ' AM' : ' PM'); }
+  function span2(a, b) { return a < 12 === b < 12 && b !== 12 && b !== 24 && a !== 0 && a !== 12 ? (a % 12 || 12) + ' to ' + dayClock(b) : dayClock(a) + ' to ' + dayClock(b); }
+  function drive(rows) {   // what a commute meets, worst first; the hours before it count for snow and ice on the road
+    var p = Math.max.apply(null, rows.map(function (x) { return x.pop; })), wet = rows.filter(function (x) { return x.pop >= 40 && x.ty; }).map(function (x) { return x.ty; }), a = rows[0].t - 6 * HOUR, b = rows[rows.length - 1].t + HOUR, g = EX.grid || {}, sn = total(g.snow, Math.max(a, Date.now() - HOUR), b) || 0, ic = total(g.ice, Math.max(a, Date.now() - HOUR), b) || 0, lo = Math.min.apply(null, rows.map(function (x) { return x.T; }));
+    if (ic >= 0.01 || wet.indexOf('ice') >= 0) return { w: 'Icy roads', n: 'Leave much more time, or wait', bad: 2 };
+    if (sn >= 2) return { w: 'Snow-covered roads', n: 'Leave much more time', bad: 2 }; if (wet.indexOf('snow') >= 0 || wet.indexOf('mix') >= 0 || sn >= 0.3) return { w: 'Slick in spots', n: 'Leave some extra time', bad: 1 };
+    if (wet.indexOf('thunder') >= 0) return { w: 'Storms', n: 'Downpours can slow things', bad: 1 }; if (rows.some(function (x) { return x.fog; })) return { w: 'Fog', n: p >= 40 ? 'And wet roads' : 'Leave some extra time', bad: 1 };
+    if (lo <= 31 && (total(g.qpf, rows[0].t - 12 * HOUR, rows[0].t) || 0) >= 0.02) return { w: 'Watch for ice', n: 'Wet roads can freeze', bad: 1 };
+    if (wet.length) return { w: p >= 60 ? 'Wet roads' : 'Could be wet', n: p + '% chance of rain', bad: p >= 60 || lo <= 32 ? 1 : 0 }; if (rows.some(function (x) { return x.w > 28; })) return { w: 'Windy', n: 'Gusts across open roads', bad: 1 };
+    return p >= 25 ? { w: 'Mostly dry', n: p + '% chance of ' + (rows.some(function (x) { return x.ty === 'snow'; }) ? 'snow' : 'rain'), bad: 0 } : { w: 'Clear going', n: 'No rain or snow expected', bad: 0 }; }
+  function dayPlan() {
+    var D = dayHours(); if (!D) return null; var now = Date.now(), at = function (a, b) { return D.day.filter(function (x) { return x.h >= a && x.h < b && x.t + HOUR > now; }); };
+    var wd = locDTF({ weekday: 'short' }).format(new Date(D.noon)), work = !/Sat|Sun/.test(wd), L = sunOf(D.noon), am = at(6, 9), pm = at(16, 19), out = { D: D, work: work, name: D.tomorrow ? locDTF({ weekday: 'long' }).format(new Date(D.noon)) : 'today' };
+    var trip = function (r, need) { return r.length >= need ? { r: r, d: drive(r), lo: Math.min.apply(null, r.map(function (x) { return x.f; })), hi: Math.max.apply(null, r.map(function (x) { return x.f; })) } : null; };
+    out.am = trip(am, 2); out.pm = trip(pm, 1);
+    var light = D.day.filter(function (x) { return x.t + HOUR > now && x.t >= L[0] - 30 * MIN && x.t + HOUR <= L[1] + 40 * MIN && x.h >= 6 && x.h < 21; }), best = null; [3, 2].forEach(function (n) { if (best) return; for (var i = 0; i + n <= light.length; i++) { var s = light.slice(i, i + n), v = s.reduce(function (a, x) { return a + outside(x) + { Good: 40, Fair: 0, Poor: -40 }[outWord(x)]; }, 0) / n; if (!best || v > best.v + 0.5) best = { v: v, r: s }; } });
+    if (best) { var ws = best.r.map(outWord); best.w = ws.indexOf('Poor') >= 0 ? 'Poor' : ws.indexOf('Fair') >= 0 ? 'Fair' : 'Good'; out.best = best; } out.light = light;
+    /* snow to move: once it is over, or in two goes when it is deep; else rain to dodge; else what to wear */
+    var e = event(), g = EX.grid, start = Math.floor(now / HOUR) * HOUR, sn = e && evWinter(e) && e.kind !== 'ice' && e.sn >= 1 && e.a < now + 40 * HOUR && e.b > now ? e : null;
+    if (sn) { var end = sn.b, h = hzHour(end), go2 = h >= 21 || h < 6 ? 'by ' + (h >= 21 || h < 1 ? '7 AM ' + evDay(end + 9 * HOUR) : '7 AM ' + evDay(end)) : evWhen(end); out.last = { k: 'Shovel', w: sn.sn >= 6 ? 'Twice' : (/^by/.test(go2) ? 'Start ' : 'After ') + go2, n: sn.sn >= 6 ? 'Once partway, and again ' + (/^by/.test(go2) ? go2 : 'after ' + go2) + '. ' + cap(SAY.snow(sn.sn)) + ' in all' : cap(SAY.snow(sn.sn)) + ' by then', say: 'Plan to shovel ' + (sn.sn >= 6 ? 'twice, once partway through and again ' : '') + (/^by/.test(go2) ? go2 : 'after ' + go2) + ', with ' + SAY.snow(sn.sn) + ' of snow.' }; }
+    else { var wet = D.day.filter(function (x) { return x.t + HOUR > now && x.h >= 6 && x.pop >= 40 && /rain|thunder|mix|ice/.test(x.ty); });
+      if (wet.length) { var a = wet[0], z = wet[wet.length - 1], solid = wet.length >= (z.t - a.t) / HOUR * 0.6, mx = Math.max.apply(null, wet.map(function (x) { return x.pop; })), all = wet.length >= 12; out.last = { k: 'Umbrella', w: all ? 'All day' : wet.length === 1 ? 'Around ' + dayClock(a.h) : span2(a.h, z.h + 1), n: (solid ? '' : 'On and off. ') + mx + '% chance at most', say: 'Carry an umbrella' + (all ? ' all day.' : wet.length === 1 ? ' around ' + dayClock(a.h) + '.' : ' from ' + span2(a.h, z.h + 1) + '.') }; }
+      else { var on = D.day.filter(function (x) { return x.t + HOUR > now && x.h >= 6 && x.h < 21; }), lo = on.reduce(function (p, x) { return !p || x.f < p.f ? x : p; }, null), hi = on.reduce(function (p, x) { return !p || x.f > p.f ? x : p; }, null); if (lo) { var coat = lo.f < 5 ? 'Every layer' : lo.f < 20 ? 'Heavy coat' : lo.f < 38 ? 'Winter coat' : lo.f < 52 ? 'A jacket' : lo.f < 64 ? 'A light layer' : hi.f >= 90 ? 'As little as you can' : 'Short sleeves'; out.last = { k: 'Wear', w: coat, n: (function (p, q1) { return 'Feels like ' + p.f + '° at ' + dayClock(p.h) + (hi.f - lo.f >= 8 ? ', ' + q1.f + '° by ' + dayClock(q1.h) : ''); })(lo.h <= hi.h || hi.f - lo.f < 8 ? lo : hi, lo.h <= hi.h ? hi : lo), say: (/^(Every|As)/.test(coat) ? cap(coat.toLowerCase()) + ' is what to wear' : coat === 'Short sleeves' ? 'Short sleeves will do' : 'You will want ' + (/^A /.test(coat) ? coat.toLowerCase() : 'a ' + coat.toLowerCase())) + (hi.f - lo.f >= 12 && lo.h < hi.h ? ' early on.' : '.') }; } } }
+    return out;
+  }
+  function sunOf(t) { var k = ymd(t).split(/[-/]/).map(Number), y = k[0] > 31 ? k[0] : k[2], m = k[0] > 31 ? k[1] : k[0], d = k[0] > 31 ? k[2] : k[1]; try { var s = ASTRO.solarDay(y, m, d, +currentLat, +currentLon); if (s.sunrise && s.sunset) return [+s.sunrise, +s.sunset]; } catch (e) { /* fall back to 7 to 7 */ } return [t - 6 * HOUR, t + 6 * HOUR]; }
+  function bestLine(b) { var r = b.r, f = Math.round(r.reduce(function (a, x) { return a + x.f; }, 0) / r.length), p = Math.max.apply(null, r.map(function (x) { return x.pop; })), w = Math.max.apply(null, r.map(function (x) { return x.w; })); return { f: f, pop: p, w: w }; }
+  function segDay(st) {
+    var P1 = dayPlan(); if (!P1 || (!P1.best && !P1.pm)) return false; layout('full'); var D = P1.D, b = P1.best, bl = b && bestLine(b), day = D.tomorrow ? P1.name : 'Today';
+    head(D.tomorrow ? 'Plan your ' + P1.name : 'Plan your day', city() + '  ·  ' + locDTF({ weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(D.noon)));
+    lead(b ? (b.w === 'Poor' ? 'No good hours outside' + (D.tomorrow ? ' ' + P1.name : ' today') + '. The least bad: ' : 'Best outside: ') + span2(b.r[0].h, b.r[b.r.length - 1].h + 1) : 'What is left of the day');
+    var card = function (k, w, n, m, cls) { return '<div class="tv-plan-c ' + (cls || '') + '"><span>' + esc(k) + '</span><b>' + esc(w) + '</b><p>' + esc(n) + '</p><small>' + esc(m) + '</small></div>'; }, feel = function (t) { return 'Feels like ' + (t.hi - t.lo >= 3 ? t.lo + '° to ' + t.hi + '°' : Math.round((t.lo + t.hi) / 2) + '°'); }, lv = ['ok', 'mid', 'bad'], c = [];
+    if (P1.am) c.push(card(P1.work ? 'Morning commute' : 'Morning drive', P1.am.d.w, P1.am.d.n, '6 to 9 AM  ·  ' + feel(P1.am), lv[P1.am.d.bad]));
+    if (b) c.push(card(b.w === 'Poor' ? 'Least bad outside' : 'Best hours outside', cap(span2(b.r[0].h, b.r[b.r.length - 1].h + 1)), 'Feels like ' + bl.f + '°, ' + (bl.pop >= 15 ? bl.pop + '% chance of ' + (b.r.some(function (x) { return x.ty === 'snow'; }) ? 'snow' : 'rain') : 'dry'), (bl.w < 4 ? 'Calm' : 'Wind ' + bl.w + ' mph') + '  ·  ' + b.w, { Good: 'ok', Fair: 'mid', Poor: 'bad' }[b.w]));
+    if (P1.pm) c.push(card(P1.work ? 'Evening commute' : 'Evening drive', P1.pm.d.w, P1.pm.d.n, '4 to 7 PM  ·  ' + feel(P1.pm), lv[P1.pm.d.bad]));
+    if (P1.last) c.push(card(P1.last.k, P1.last.w, P1.last.n, '', 'last'));
+    var strip = D.day.filter(function (x) { return x.h >= 6 && x.h <= 21 && x.t + HOUR > Date.now(); });
+    st.innerHTML = '<section class="tv-plan"><div class="tv-plan-cs n' + c.length + '">' + c.join('') + '</div><div class="tv-plan-h"><h3>Hour by hour outside</h3><div class="tv-plan-strip">' + strip.map(function (x) { var w = outWord(x), on = b && x.t >= b.r[0].t && x.t <= b.r[b.r.length - 1].t; return '<div class="' + w.toLowerCase() + (on ? ' on' : '') + '"><b>' + x.f + '°</b><i></i><span>' + esc(x.h === 12 ? 'Noon' : (x.h % 12 || 12) + (x === strip[0] || x.h === 13 || x.h === 6 ? (x.h < 12 ? ' AM' : ' PM') : '')) + '</span></div>'; }).join('') + '</div>' +
+      '<div class="tv-plan-key"><span class="good">Good</span><span class="fair">Fair</span><span class="poor">Poor</span><em>Feels-like temperature, rain or snow, and wind</em></div></div>' + stamp('From the National Weather Service hourly forecast' + (typeof _secStamp !== 'undefined' && _secStamp.hourly ? ', issued ' + clock(_secStamp.hourly.ts) : '') + '. Road conditions here are what the weather suggests, not reports') + '</section>';
+  }
+  SCRIPT_MORE.day = function () {
+    var p = dayPlan(); if (!p || !p.D.tomorrow && !p.am && !p.pm) return ''; var t = ['Planning ' + p.name + '.'], road = { 'Icy roads': 'looks icy, so leave much more time', 'Snow-covered roads': 'will be on snow-covered roads, so leave much more time', 'Slick in spots': 'could be slick in spots', 'Watch for ice': 'could have icy spots where wet roads freeze', 'Storms': 'runs into storms', 'Fog': 'may be slowed by fog', 'Wet roads': 'looks wet', 'Could be wet': 'could be wet', 'Windy': 'will be windy', 'Mostly dry': 'looks mostly dry', 'Clear going': 'looks clear' };
+    var A = p.am && road[p.am.d.w], E = p.pm && road[p.pm.d.w], kind = p.work ? 'commute' : 'drive'; if (A && E && A === E) t.push('Both the morning and evening ' + kind + (/^looks/.test(A) ? 's look' + A.slice(5) : /^will/.test(A) ? 's ' + A : /^runs/.test(A) ? 's run' + A.slice(4) : 's ' + A) + '.'); else { if (A) t.push('The morning ' + kind + ' ' + A + '.'); if (E) t.push('The evening ' + kind + ' ' + E + '.'); }
+    if (p.best) { var l = bestLine(p.best); t.push((p.best.w === 'Poor' ? 'It is not much of a day to be outside. The least bad hours are ' : 'The best hours to be outside are ') + span2(p.best.r[0].h, p.best.r[p.best.r.length - 1].h + 1) + ', feeling like it is ' + SAY.deg(l.f) + '.'); } if (p.last) t.push(p.last.say); return t.join(' ');
+  };
+  VOICED.push('day');
+
   /* ════ start ════ */
   function start() {
     if (S.on) return; S.on = true;
@@ -4103,6 +4166,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
