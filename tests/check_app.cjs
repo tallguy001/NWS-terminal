@@ -550,6 +550,28 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else fail('Country names stay off the United States', JSON.stringify(c));
   } catch (e) { fail('Country names stay off the United States', String(e.message || e).slice(0, 120)); }
 
+  // v3.170.0: the Now page, redrawn. Its banner gave a message's expiry as the event's end (a Flood Watch until Friday read "until" that same
+  // afternoon), and its observation log printed NaN for a report with no gust; both had reached the live site. The chart's labels used to cross.
+  try {
+    await page.goto(link('forecast'), { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#currentText .nw-temp', { timeout: 60000 }); await page.waitForTimeout(6000);
+    const n = await page.evaluate(() => {
+      const ban = document.createElement('div'); ban.innerHTML = alertBanner({ event: 'Flood Watch', severity: 'severe', headline: 'Flood Watch issued December 21 at 11:51PM EST until December 25 at 10:00AM EST by NWS Boston/Norton MA', ends: '2026-12-25T10:00:00-05:00', expires: '2026-12-22T14:45:00-05:00' }, 0);
+      const logB = document.querySelector('.nw-logb'); if (logB) logB.click();
+      const T = [...document.querySelectorAll('#nwTrace svg text')].map(t => ({ s: t.textContent, b: t.getBoundingClientRect() })), box = document.querySelector('#nwTrace svg').getBoundingClientRect(), hit = [], out = [];
+      T.forEach((a, i) => { if (a.b.left < box.left - 1 || a.b.right > box.right + 1) out.push(a.s); T.slice(i + 1).forEach(c => { if (a.b.left < c.b.right - 1 && a.b.right > c.b.left + 1 && a.b.top < c.b.bottom - 3 && a.b.bottom > c.b.top + 3) hit.push(a.s + ' x ' + c.s); }); });
+      const p = document.getElementById('section-forecast');
+      const r = { until: (ban.querySelector('.alert-exp') || {}).textContent || '', head: ban.textContent, nan: /NaN|undefined|null/.test(p.textContent), hit, out, labels: T.length,
+        reads: [...p.querySelectorAll('.nw-read dt')].map(x => x.textContent), n6: document.getElementById('nwNext6').textContent, src: (p.querySelector('.nw-src') || {}).textContent, log: !!logB && !document.getElementById('currentExpand').classList.contains('hidden'), week: p.querySelectorAll('.wk7-row').length, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      if (logB) logB.click(); return r;
+    });
+    const bad = [];
+    if (!/Dec 25/.test(n.until)) bad.push('the banner says "' + n.until + '" for a watch that ends Dec 25'); if (/Flood Watch.*Flood Watch/.test(n.head)) bad.push('the banner says its name twice');
+    if (n.nan) bad.push('NaN, undefined or null in the text'); if (n.hit.length) bad.push('chart labels overlap: ' + n.hit.slice(0, 3).join('; ')); if (n.out.length) bad.push('chart labels cut off: ' + n.out.join('; '));
+    if (n.reads.length < 3) bad.push('only ' + n.reads.join(', ') + ' in the readings'); if (!n.n6) bad.push('no next six hours'); if (!/at .+\(\w+\)/.test(n.src || '')) bad.push('no station named'); if (!n.log) bad.push('the observation log did not open'); if (n.week < 7) bad.push(n.week + ' days in the week'); if (n.wide > 0) bad.push('the page is ' + n.wide + ' px too wide');
+    if (!bad.length) ok('The Now page', n.reads.join(', ') + '; ' + n.labels + ' chart labels, none crossing; the banner gives the end of the event'); else fail('The Now page', bad.join(' | ').slice(0, 260));
+  } catch (e) { fail('The Now page', String(e.message || e).slice(0, 140)); }
+
   // v3.132.1: a storm-based warning is its own area, not its counties. The Houston County, Alabama Tornado Warning of 4 December 2026 covered
   // the county's southeast (Cottonwood), not Dothan; the Storm Zone filled the whole county and the Now page then looked wrong.
   try {

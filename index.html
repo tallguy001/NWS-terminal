@@ -24,7 +24,7 @@
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <!-- v3.142.0: #tv is Terminal TV, which takes the whole screen; marked before first paint so neither the app nor the start page flashes -->
 <script>try{if(/^#tv(&|$)/.test(location.hash))document.documentElement.classList.add('tvmode');else if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.169.0">
+<link rel="stylesheet" href="/app.css?v=3.170.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -195,44 +195,58 @@
 
     <!-- FORECAST SECTION -->
     <div id="section-forecast" class="section-panel">
+      <!-- v3.170.0: the station's report on the sky over it, beside what comes next -->
       <section class="section nw-cur" aria-labelledby="nwCurH">
-        <h2 class="sr-only" id="nwCurH">Current conditions</h2><span class="sec-age nw-age" data-age="forecast"></span>
+        <h2 class="sr-only" id="nwCurH">Current conditions</h2>
         <div id="currentText"></div>
-        <div class="nw-details"><div id="rtmaCurrent"></div><div id="radarOverhead"></div><div id="precipTiming"></div><div id="observersNear"></div></div>
+        <aside class="nw-next" aria-labelledby="nwNextH">
+          <h2 class="nw-h" id="nwNextH">Next 6 hours</h2>
+          <div class="nw-n6" id="nwNext6"></div>
+          <div id="radarOverhead"></div>
+          <div id="precipTiming"></div>
+          <ul class="nw-status" id="nwStatus" aria-label="At a glance"></ul>
+        </aside>
       </section>
 
-      <section class="section nw-trace-sec hidden" id="nwTraceSec" aria-labelledby="nwTraceH">
+      <section class="section nw-panel nw-trace-sec hidden" id="nwTraceSec" aria-labelledby="nwTraceH">
         <div class="nw-trace-head">
           <h2 class="nw-h" id="nwTraceH">The last 24 hours and the next 48</h2>
-          <span class="nw-key"><svg width="26" height="6" aria-hidden="true"><line x1="1" x2="25" y1="3" y2="3" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>Observed</span>
-          <span class="nw-key fc"><svg width="26" height="6" aria-hidden="true"><line x1="1" x2="25" y1="3" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4"/></svg><span id="nwTraceFc">NWS hourly forecast</span></span>
-          <span class="nw-key"><i class="nw-night-sw" aria-hidden="true"></i>Night</span>
-          <span class="nw-key"><i class="nw-norm-sw" aria-hidden="true"></i>Normal range</span>
+          <div class="nw-keys">
+            <span class="nw-key"><svg width="28" height="8" aria-hidden="true"><line x1="2" x2="26" y1="4" y2="4" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>Observed</span>
+            <span class="nw-key"><svg width="28" height="8" aria-hidden="true"><line x1="2" x2="26" y1="4" y2="4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="5 6"/></svg><span id="nwTraceFc">NWS hourly forecast</span></span>
+            <span class="nw-key"><i class="nw-night-sw" aria-hidden="true"></i>Night</span>
+            <span class="nw-key"><i class="nw-norm-sw" aria-hidden="true"></i>Normal range</span>
+          </div>
         </div>
         <div id="nwTrace" class="nw-trace"></div>
       </section>
 
-      <section class="section nw-lfx hidden" id="lakeFxSec" aria-labelledby="lakeFxH">
+      <section class="section nw-panel nw-lfx hidden" id="lakeFxSec" aria-labelledby="lakeFxH">
         <h2 class="nw-h" id="lakeFxH">Lake effect, next 48 hours</h2>
         <div id="lakeFx"></div>
       </section>
 
       <div class="nw-pair">
-        <section class="section nw-afd" id="nwAfd" aria-labelledby="nwAfdH">
-          <h2 class="nw-h" id="nwAfdH">From the forecaster</h2>
-          <div id="nwAfdBody"><p class="nw-muted">Loading the forecast discussion…</p></div>
-        </section>
-        <section class="section nw-week" aria-labelledby="nwWeekH">
+        <section class="section nw-panel nw-week" aria-labelledby="nwWeekH">
           <h2 class="nw-h" id="nwWeekH">The week</h2>
           <div class="week-strip" id="weekStrip"></div>
         </section>
+        <section class="section nw-panel nw-afd" id="nwAfd" aria-labelledby="nwAfdH">
+          <h2 class="nw-h" id="nwAfdH">From the forecaster</h2>
+          <div id="nwAfdBody"><p class="nw-muted">Loading the forecast discussion…</p></div>
+        </section>
       </div>
 
-      <div class="section">
-        <h2 class="section-label">Forecast by period</h2>
+      <section class="section nw-panel nw-near" aria-labelledby="nwNearH">
+        <h2 class="nw-h" id="nwNearH">Other readings here</h2>
+        <div class="nw-near-in"><div id="observersNear"></div><div id="rtmaCurrent"></div></div>
+      </section>
+
+      <section class="section nw-panel nw-periods" aria-labelledby="nwPerH">
+        <h2 class="nw-h" id="nwPerH">Forecast by period</h2>
         <div class="tab-row" id="tabsContainer"></div>
         <div class="tab-panel" id="periodDetail"></div>
-      </div>
+      </section>
     </div>
 
     <!-- HOURLY SECTION -->
@@ -2042,6 +2056,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.169.0" defer></script>
+<script src="/app.js?v=3.170.0" defer></script>
 </body>
 </html>
