@@ -1027,3 +1027,133 @@
 .tv-ctl.on ~ .tv-says, .tv-ctl:has(button:focus-visible) ~ .tv-says { opacity:1; }
 .tv-says:empty { display:none; }
 .tv.upright .tv-says { width:474px; right:27px; top:246px; }
+
+/* ---- a tornado warning has the channel (v3.173.0; TORN in tv.js) ----
+   The storm on the left, how it stands to the place on the right, what to do along the foot, the minutes left in the header. Red is for a place in
+   the warning; a place near it gets amber, so the two are told apart from across a room. */
+.tor { --hot:#e02b35; --deep:#3b0a12; --ink:#fff; position:absolute; inset:0; z-index:3; pointer-events:none; }
+.tor[hidden] { display:none; }
+.tv.tornado .tv-main, .tv.tornado .tv-tick, .tv.tornado .wx-monitor, .tv.tornado .tv-next, .tv.tornado .tv-wipe { visibility:hidden; }
+.tv.tornado .tv-top { background:linear-gradient(100deg,#c31521,#7d0f1a 58%,#2a0a12); border-bottom:4px solid #ff6a70; }
+.tv.tornado .tv-h { font-size:76px; font-weight:700; }
+.tv.tornado .tv-bug-now, .tv.tornado .tv-tap { display:none; }
+.tv.tornado .tv-slab { grid-template-rows:58px 150px; }
+.tv.tornado .tv-title { border-left-width:10px; border-color:#fff; padding-right:250px; }
+.tv.tornado .tv-lead { font-size:31px; font-weight:600; margin-top:0; }
+.tv.tornado .tv-sub { color:#ffd9da; font-size:22px; }
+.tv.tornado .tv-crawl { background:#b3121d; }
+.tv.tornado .tv-ci { font-weight:500; }
+.tor-left { position:absolute; top:46px; right:590px; display:flex; align-items:center; gap:14px; color:#fff; }
+.tor-left b { font:700 118px/.8 var(--tv-cond); font-variant-numeric:tabular-nums; }
+.tor-left span { font:600 30px/1.02 var(--tv-cond); }
+.tor-map { position:absolute; left:0; top:210px; right:560px; bottom:250px; background:#070b14; }
+.tor-stv, .tor .stv-panes { position:absolute; inset:0; }
+.tor .stv-panes { display:grid; grid-template-columns:1fr; grid-template-rows:1fr; gap:5px; background:#0b1526; }
+.tor [data-panes="both"] .stv-panes { grid-template-columns:1fr 1fr; }
+.tor .stv-pane { border:0; border-radius:0; }
+.tor .stv-cap { left:18px; top:16px; max-width:calc(100% - 36px); padding:10px 16px; border:0; border-radius:6px; background:rgba(6,12,26,.86); font:500 24px/1.2 var(--tv-ui); color:#dbe8f8; }
+.tor .stv-cap b { font:700 32px/1 var(--tv-cond); color:#fff; margin-right:12px; }
+.tor .stv-cap i { display:inline-block; margin-right:12px; padding:3px 10px; border-radius:4px; background:#45566e; font:700 22px/1.1 var(--tv-cond); color:#fff; }
+.tor .stv-cap i.on { background:var(--hot); }
+.tor .stv-cap small { display:block; margin-top:6px; font:500 20px/1.25 var(--tv-ui); color:#b9cbe2; white-space:normal; }
+.tor .stv-key { left:18px; bottom:16px; width:min(420px,46%); }
+.tor .stv-msg { font-size:28px; padding:20px 28px; }
+.tor-note { position:absolute; z-index:6; left:50%; bottom:86px; transform:translateX(-50%); padding:12px 24px; border-radius:6px; background:#fff; color:#8c0f1a; font:700 30px/1.1 var(--tv-cond); opacity:0; transition:opacity .3s; white-space:nowrap; }
+.tor-note.on { opacity:1; }
+.tor-rail { position:absolute; top:210px; right:0; bottom:250px; width:560px; display:flex; flex-direction:column; overflow:hidden; background:#12070c; color:#fff; }
+.tor-where { padding:26px 34px 24px; background:var(--deep); }
+.tor-where > span, .tor-eta > span { display:block; font:500 24px/1.2 var(--tv-ui); color:#ffc9cb; }
+.tor-where > b { display:block; margin:4px 0 6px; font:700 76px/.95 var(--tv-cond); text-wrap:balance; }
+.tor-where > b.long { font-size:62px; }
+.tor-where > b span { white-space:nowrap; }
+.tor-where > i { display:block; font:500 27px/1.25 var(--tv-ui); font-style:normal; }
+.tor-where.now { background:var(--hot); }
+.tor-where.now > span, .tor-where.now .tor-eta > span, .tor-where.now p { color:#fff; }
+.tor-eta { margin-top:18px; padding-top:16px; border-top:2px solid #ffffff3d; }
+.tor-eta b { display:block; font:700 68px/1 var(--tv-cond); color:#ffcf5f; font-variant-numeric:tabular-nums; }
+.tor-where.now .tor-eta b { color:#fff; }
+.tor-eta i { display:block; font:500 26px/1.25 var(--tv-ui); font-style:normal; }
+.tor-where p { margin:12px 0 0; font:400 21px/1.3 var(--tv-ui); color:#f1c6c9; }
+.tor-where p b { color:#fff; }
+.tor-known { display:grid; grid-template-columns:1.25fr 1fr; gap:16px 22px; padding:20px 34px; border-bottom:2px solid #ffffff1f; }
+.tor-known div:only-child { grid-column:1/-1; }
+.tor-known .sig { grid-column:1/-1; padding-top:14px; border-top:2px solid #ffffff1f; }
+.tor-known span { display:block; font:500 20px/1.2 var(--tv-ui); color:#c9b3bb; }
+.tor-known b { display:block; font:600 36px/1.05 var(--tv-cond); }
+.tor-known i { display:block; font:400 20px/1.25 var(--tv-ui); font-style:normal; color:#e6d5da; }
+.tor-known .hot b { color:#ff8d92; }
+.tor-rail h3 { margin:0 0 6px; font:600 24px/1.2 var(--tv-cond); color:#c9b3bb; }
+.tor-path, .tor-rep { padding:18px 34px 0; }
+.tor-path ol { list-style:none; margin:0; padding:0; }
+.tor-path li { display:flex; justify-content:space-between; align-items:baseline; gap:20px; padding:8px 0; border-bottom:1px solid #ffffff24; font:600 34px/1.1 var(--tv-cond); }
+.tor-path li b { font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tor-path li span { flex:none; color:#ffcf5f; font-variant-numeric:tabular-nums; }
+.tor-rep p { margin:0 0 8px; font:400 24px/1.3 var(--tv-ui); color:#f0e4e8; }
+.tor-rep p b { font-weight:700; color:#fff; }
+.tor-do { position:absolute; left:0; right:0; bottom:116px; height:134px; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:stretch; background:#fff; color:#16060a; }
+.tor-do h2 { margin:0; display:flex; align-items:center; padding:0 40px; max-width:330px; font:700 54px/.95 var(--tv-cond); color:#fff; background:var(--hot); }
+.tor-do ul { list-style:none; margin:0; padding:0 18px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:center; }
+.tor-do li { padding:0 22px; font:500 25px/1.22 var(--tv-ui); }
+.tor-do li + li { border-left:2px solid #d9c3c6; }
+.tor-do li b { display:block; font:700 30px/1.1 var(--tv-cond); color:#a30f1a; }
+/* near, not in it; and the warning over */
+.tv.tor-near .tor { --hot:#b56a00; --deep:#33230a; }
+.tv.tor-near .tv-top { background:linear-gradient(100deg,#9a5a00,#5b3a08 58%,#1c1408); border-bottom-color:#ffc266; }
+.tv.tor-near .tv-crawl { background:#7d4b05; }
+.tv.tor-near .tor-where > span, .tv.tor-near .tor-eta > span, .tv.tor-near .tor-where p { color:#f3ddb8; }
+.tv.tor-near .tor-do li b { color:#8a5000; }
+.tv.tor-near .tor .stv-cap i.on { background:#e02b35; }
+.tv.tor-emer .tv-top { background:linear-gradient(100deg,#8e0f8a,#5d0b5f 58%,#210722); border-bottom-color:#ff7dfa; }
+.tv.tor-emer .tor { --hot:#a5119f; --deep:#360a38; }
+/* a wide, low screen (16:9): the same, closer together, so the towns fit */
+.tor[data-size="low"] .tor-where { padding:18px 30px 16px; }
+.tor[data-size="low"] .tor-where > b { font-size:62px; margin:0 0 4px; }
+.tor[data-size="low"] .tor-where > i { font-size:24px; }
+.tor[data-size="low"] .tor-eta { display:grid; grid-template-columns:auto 1fr; column-gap:18px; align-items:center; margin-top:12px; padding-top:10px; }
+.tor[data-size="low"] .tor-eta > span { grid-column:1/-1; font-size:22px; }
+.tor[data-size="low"] .tor-eta b { font-size:56px; }
+.tor[data-size="low"] .tor-eta i { font-size:22px; line-height:1.18; }
+.tor[data-size="low"] .tor-where p { margin-top:8px; font-size:19px; }
+.tor[data-size="low"] .tor-known { padding:12px 30px; }
+.tor[data-size="low"] .tor-known b { font-size:32px; }
+.tor[data-size="low"] .tor-known i, .tor[data-size="low"] .tor-known span { font-size:18px; }
+.tor[data-size="low"] .tor-path, .tor[data-size="low"] .tor-rep { padding:10px 30px 0; }
+.tor[data-size="low"] .tor-path h3 { display:none; }
+.tor[data-size="low"] .tor-path li { padding:5px 0; font-size:30px; }
+/* upright: the storm across the width, the rest in two columns under it */
+.tv.upright.tornado .tv-h { font-size:70px; }
+.tv.upright.tornado .tv-title { padding-right:0; }
+.tv.upright.tornado .tv-lead { font-size:29px; }
+.tv.upright .tor-left { top:20px; right:530px; gap:10px; }
+.tv.upright .tor-left b { font-size:76px; }
+.tv.upright .tor-left span { font-size:26px; }
+.tv.upright.tornado .tv-acts { display:none; }
+.tv.upright .tor { --rail:500px; }
+.tv.upright .tor-map { top:450px; right:0; bottom:calc(116px + var(--rail)); }
+.tv.upright .tor-do { top:246px; bottom:auto; height:204px; }
+.tv.upright .tor-do h2 { max-width:260px; padding:0 30px; font-size:50px; }
+.tv.upright .tor-rail { top:calc(100% - 116px - var(--rail)); width:auto; left:0; bottom:116px; display:block; columns:2; column-gap:0; column-fill:auto; }
+.tv.upright .tor-where { height:100%; }
+.tv.upright .tor-where, .tv.upright .tor-known, .tv.upright .tor-path, .tv.upright .tor-rep { break-inside:avoid; }
+/* a phone held upright: the same page, with type that can be read at that size */
+.tv.upright .tor[data-size="tall"] { --rail:880px; }
+.tor[data-size="tall"] .tor-where > b { font-size:116px; }
+.tor[data-size="tall"] .tor-where > b.long { font-size:92px; }
+.tor[data-size="tall"] .tor-eta b { font-size:104px; }
+.tor[data-size="tall"] .tor-where > span, .tor[data-size="tall"] .tor-where > i, .tor[data-size="tall"] .tor-eta > span, .tor[data-size="tall"] .tor-eta i { font-size:40px; }
+.tor[data-size="tall"] .tor-where p, .tor[data-size="tall"] .tor-rep p { font-size:34px; }
+.tor[data-size="tall"] .tor-known { grid-template-columns:1fr; }
+.tor[data-size="tall"] .tor-known b { font-size:54px; }
+.tor[data-size="tall"] .tor-known span, .tor[data-size="tall"] .tor-known i { font-size:32px; }
+.tor[data-size="tall"] .tor-path li { font-size:50px; }
+.tor[data-size="tall"] .tor-rail h3 { font-size:34px; }
+.tv.upright .tor[data-size="tall"] .tor-do { height:330px; }
+.tv.upright .tor[data-size="tall"] .tor-do h2 { font-size:68px; }
+.tv.upright .tor[data-size="tall"] .tor-do li { font-size:34px; padding:0 18px; }
+.tv.upright .tor[data-size="tall"] .tor-do li b { font-size:42px; }
+.tv.upright .tor[data-size="tall"] .tor-map { top:576px; }
+.tor[data-size="tall"] .stv-cap { font-size:34px; }
+.tor[data-size="tall"] .stv-cap b { font-size:44px; }
+.tor[data-size="tall"] .stv-cap i { font-size:32px; }
+.tor[data-size="tall"] .stv-cap small { display:none; }
+@media (prefers-reduced-motion: reduce) { .tor-note { transition:none; } }

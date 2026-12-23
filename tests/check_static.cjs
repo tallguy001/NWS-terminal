@@ -71,6 +71,8 @@ check('Terminal TV\'s music tracks are all there', () => {
 check('every Terminal TV screen has its spoken name', () => {
   const src = read('tv.js'), body = (/var TITLES = \{([\s\S]*?)\n  \};/.exec(src) || [])[1]; must(body, 'no TITLES in tv.js');
   const T = Function('return {' + body + '}')(), ids = new Set([...src.matchAll(/id: *'([a-zA-Z0-9]+)', *title: *'/g)].map(m => m[1])); must(ids.size > 45, 'only ' + ids.size + ' screens found');
+  /* v3.173.0: the tornado coverage has none on purpose: the narrator is quiet under an urgent warning, and must stay so. */
+  must(/TORN\.on\(\)\) return 'Narrator: quiet during an urgent warning\.'/.test(src), 'the narrator is not held quiet during the tornado coverage'); must(!T.tornado, 'the tornado coverage has a spoken name'); ids.delete('tornado');
   ids.forEach(id => must(T[id], id + ' has no spoken name'));
   const want = new Set(['the-narrator-is-on.mp3', ...Object.values(T).map(t => t.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.mp3')]), have = fs.readdirSync(path.join(root, 'voice'));
   want.forEach(f => { must(have.includes(f), 'voice/' + f + ' is missing'); const b = fs.readFileSync(path.join(root, 'voice', f)); must(b.length > 4000 && b.length < 60000 && (b.subarray(0, 3).toString('latin1') === 'ID3' || b[0] === 0xFF), 'voice/' + f + ' is not a short MP3'); });

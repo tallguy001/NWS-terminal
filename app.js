@@ -7641,7 +7641,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.172.1';
+var APP_VERSION = '3.173.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -25923,7 +25923,7 @@ var SEVL = (function () {
   }
   function init() { document.addEventListener('click', click); document.addEventListener('keydown', keys); document.addEventListener('visibilitychange', wake); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  return { start: start, stop: stop, on: function () { return S.on; }, svg: svg, chips: chips, status: status, rail: rail, pick: pick, follow: follow, followTo: followTo, resume: resume, _S: S, _rank: rankOf, _stormNow: stormNow, _lsrKind: lsrKind };
+  return { start: start, stop: stop, on: function () { return S.on; }, svg: svg, chips: chips, status: status, rail: rail, pick: pick, follow: follow, followTo: followTo, resume: resume, _S: S, _rank: rankOf, _stormNow: stormNow, _lsrKind: lsrKind, _lsr: loadLsr, _rankOf: rankOf };
 })();
 /* ══════════════════════════════════════════════════════════════════
    STORMV, Storm view (v3.160.0): one warned storm, followed on the radar's own data. "Follow this storm" opens it.
@@ -25950,18 +25950,22 @@ var SEVL = (function () {
    Nothing here loads a place: it runs over Severe live, which keeps asking for the warnings underneath, and closing it
    returns there. The screen is kept awake while it is up (where the browser allows). Address: #storm=<warning>.
    ══════════════════════════════════════════════════════════════════ */
-var STORMV = (function () {
+/* v3.173.0: the same view can be put inside another screen: STORMV.make(H) gives a second one with its own storm and radar, drawn into H.root.
+   Terminal TV's tornado coverage is one. H: root; k, how many pixels one of this view's own is worth there (its type and lines grow with it);
+   res(), the pixels a screen point holds; sev, the warnings and reports in SEVL's own form; opt; frame(w, pos), the view's middle and half
+   width; mark(V, tools), what that screen draws over the map; skip, a town it names itself; cap(name, sweep), a pane's caption; changed(). */
+var STORMV = (function make(H) {
   var MIN = 60000, D2R = Math.PI / 180, KM = 111.195, MI = 1.609344, KEEP = 14, HIST = 5;
   var LADDER = [8, 12, 16, 22, 30, 42, 60, 85, 120], WANT = ['REF', 'VEL'];
   var PANES = [['REF', 'Reflectivity', 'L2REF'], ['VEL', 'Velocity', 56]];
   var OPT = { panes: 'both', srv: false, cells: true, lsr: true, ltg: true, others: true, trk: true };
   var root = null, S = { on: false, key: '', want: '', last: null, pos: null, ctr: null, half: 22, free: false, V: null, base: null, pol: null, site: null, pick: '', bad: {}, frames: [], idx: -1, newest: true, play: null, vols: {}, arch: null,
                          rseq: 0, radBusy: false, radErr: '', cells: null, ltg: null, ltgErr: '', assets: null, note: '', ended: 0, timers: [], wake: null, opt: {}, hist: 0, liveOk: false };
-  (function () { var sv = {}; try { sv = JSON.parse(lsGet('stv_opt', '{}')) || {}; } catch (e) { sv = {}; } Object.keys(OPT).forEach(function (k) { S.opt[k] = typeof sv[k] === typeof OPT[k] ? sv[k] : OPT[k]; }); })();
-  function saveOpt() { lsSet('stv_opt', JSON.stringify(S.opt)); }
+  (function () { var sv = {}; if (H) sv = H.opt || {}; else try { sv = JSON.parse(lsGet('stv_opt', '{}')) || {}; } catch (e) { sv = {}; } Object.keys(OPT).forEach(function (k) { S.opt[k] = typeof sv[k] === typeof OPT[k] ? sv[k] : OPT[k]; }); })();
+  function saveOpt() { if (!H) lsSet('stv_opt', JSON.stringify(S.opt)); }
   function q(sel) { return root ? root.querySelector(sel) : null; }
   function qa(sel) { return root ? Array.prototype.slice.call(root.querySelectorAll(sel)) : []; }
-  function sev() { return typeof SEVL !== 'undefined' ? SEVL : null; }
+  function sev() { return H ? H.sev : typeof SEVL !== 'undefined' ? SEVL : null; }
   function list() { var s = sev(); return (s && s._S.list) || []; }
   function byKey(k) { var l = (sev() && sev()._S.d.warn) || []; for (var i = 0; i < l.length; i++) if (l[i].key === k) return l[i]; return null; }
   function warn() { var w = byKey(S.key); if (w) S.last = w; return w || (S.last && S.last.key === S.key ? S.last : null); }
@@ -25978,10 +25982,19 @@ var STORMV = (function () {
   function left(w) { var m = Math.round((w.end - Date.now()) / MIN); return m <= 0 ? 'ending' : m < 60 ? m + ' min left' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min left'; }
 
   /* ---------- the screen ---------- */
+  function paneHtml(p) { return '<div class="stv-pane" data-m="' + p[0] + '"><div class="stv-map"><div class="stv-under"></div><canvas class="stv-trk"></canvas><canvas class="stv-cv"></canvas><div class="stv-over"></div></div><div class="stv-cap"></div><img class="stv-key" alt="Colour key, ' + (p[0] === 'REF' ? 'dBZ' : 'knots') + '"></div>'; };
+  function resized() { if (!S.on) return; clearTimeout(build.t); build.t = setTimeout(function () { S.V = null; S.pol = null; draw(); }, 200); }
+  function back() { if (!S.on || document.hidden) return; wake(); poll(); extras(); }
   function build() {
     if (root) return root;
+    if (H) {
+      root = H.root; root.classList.add('stv-in');
+      root.innerHTML = '<div class="stv-panes">' + PANES.map(paneHtml).join('') + '<div class="stv-msg" role="status"></div></div>';
+      window.addEventListener('resize', resized); document.addEventListener('visibilitychange', back);
+      return root;
+    }
     root = document.createElement('div'); root.id = 'stormView'; root.className = 'stv'; root.hidden = true; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Storm view');
-    var pane = function (p) { return '<div class="stv-pane" data-m="' + p[0] + '"><div class="stv-map"><div class="stv-under"></div><canvas class="stv-trk"></canvas><canvas class="stv-cv"></canvas><div class="stv-over"></div></div><div class="stv-cap"></div><img class="stv-key" alt="Colour key, ' + (p[0] === 'REF' ? 'dBZ' : 'knots') + '"></div>'; };
+    var pane = paneHtml;
     root.innerHTML = '<div class="stv-top"><button type="button" class="btn stv-back" data-stv="close">\u2039 Severe live</button><div class="stv-head"><div class="stv-title"></div><div class="stv-sub"></div></div>' +
       '<div class="stv-nav"><button type="button" class="gs-refresh-btn" data-stv="prev" aria-label="Previous storm">\u2039 Previous</button><span class="stv-pos" aria-live="polite"></span><button type="button" class="gs-refresh-btn" data-stv="next" aria-label="Next storm">Next \u203A</button></div></div>' +
       '<div class="stv-main"><div class="stv-left"><div class="stv-panes">' + PANES.map(pane).join('') +
@@ -25995,9 +26008,9 @@ var STORMV = (function () {
     root.addEventListener('click', click);
     q('.stv-slider').addEventListener('input', function () { stop(); show(+this.value); });
     gestures(q('.stv-panes'));
-    window.addEventListener('resize', function () { if (!S.on) return; clearTimeout(build.t); build.t = setTimeout(function () { S.V = null; S.pol = null; draw(); }, 200); });
+    window.addEventListener('resize', resized);
     document.addEventListener('keydown', keys, true);   // before the pop-ups' own Escape, so one press closes a pop-up and the next closes the view
-    document.addEventListener('visibilitychange', function () { if (!S.on || document.hidden) return; wake(); poll(); extras(); });
+    document.addEventListener('visibilitychange', back);
     return root;
   }
   function panes() { return qa('.stv-pane').filter(function (p) { return p.offsetParent !== null; }); }
@@ -26011,8 +26024,8 @@ var STORMV = (function () {
 
   /* ---------- the view: a flat map centred on a point, north up, half miles from the middle to each side ---------- */
   function size() {
-    var p = panes()[0], m = p && p.querySelector('.stv-map'); if (!m) return null; var w = m.clientWidth, h = m.clientHeight; if (!(w > 40 && h > 40)) return null;
-    var sc = Math.min(window.devicePixelRatio || 1, 2); if (w * h * sc * sc > 1.5e6) sc = Math.sqrt(1.5e6 / (w * h));   // the radar is drawn gate by gate: enough pixels to be sharp, few enough for a tablet
+    var p = panes()[0], m = p && p.querySelector('.stv-map'); if (!m) return null; var K = H ? H.k() : 1, w = m.clientWidth / K, h = m.clientHeight / K; if (!(w > 40 && h > 40)) return null;
+    var sc = H ? K * H.res() : Math.min(window.devicePixelRatio || 1, 2); if (w * h * sc * sc > 1.5e6) sc = Math.sqrt(1.5e6 / (w * h));   // the radar is drawn gate by gate: enough pixels to be sharp, few enough for a tablet
     return { w: w, h: h, cw: Math.max(2, Math.round(w * sc)), ch: Math.max(2, Math.round(h * sc)) };
   }
   function viewOf(ctr, half, z) {
@@ -26028,6 +26041,11 @@ var STORMV = (function () {
     var w = warn(); if (!w) return false;
     S.pos = (sev() && sev()._stormNow(w)) || centroid(w);
     if (S.free && S.ctr) return false;
+    if (H) {   // that screen says what is in the frame; small moves are let go, so the ground is not drawn again for each
+      var fr = H.frame(w, S.pos), near = S.ctr && S.V && Math.abs(fr.half / S.half - 1) < 0.12;
+      if (near && miles(fr.ctr, S.ctr) * MI * S.V.ppk < 0.05 * S.V.w) return false;
+      if (!near) S.half = fr.half; S.ctr = fr.ctr; return true;
+    }
     var lead = w.mot && w.mot.kt ? Math.min(S.half * 0.4, w.mot.mph * 0.2) : 0, c = lead ? stepMi(S.pos, w.mot.to, lead) : S.pos;
     if (S.ctr && S.V && S.V.half === S.half && miles(c, S.ctr) * MI * S.V.ppk < 0.05 * S.V.w) return false;
     S.ctr = c; return true;
@@ -26066,8 +26084,8 @@ var STORMV = (function () {
     return (S.base = { key: V.key, head: head, under: under, lines: o.join(''), cand: cand, towns: towns });
   }
   function label(x, y, text, o) {   // a name beside its dot, with a dark edge so it holds up over the radar
-    o = o || {}; var fs = o.fs || 11, w = text.length * fs * 0.56;
-    return '<text x="' + (x + (o.side < 0 ? -6 - w : 6)).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (o.wt || 500) + ' ' + fs + 'px Inter,system-ui,sans-serif;fill:' + (o.fill || '#fff') + ';paint-order:stroke;stroke:rgba(7,11,20,0.92);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(text) + '</text>';
+    o = o || {}; var fs = o.fs || 11;
+    return '<text x="' + (x + (o.side < 0 ? -6 : 6)).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="' + (o.side < 0 ? 'text-anchor:end;' : '') + 'font:' + (o.wt || 500) + ' ' + fs + 'px Inter,system-ui,sans-serif;fill:' + (o.fill || '#fff') + ';paint-order:stroke;stroke:rgba(7,11,20,0.92);stroke-width:3px;stroke-linejoin:round;pointer-events:none">' + esc(text) + '</text>';
   }
   /* Everything drawn over the radar: the lines of the ground, then the weather's own marks, then the names. One string for
      both panes. taps: what a tap on a mark opens. */
@@ -26076,7 +26094,7 @@ var STORMV = (function () {
     var tap = function (html) { taps.push(html); return taps.length - 1; }, inV = function (g, m) { return g[0] > -m && g[0] < V.w + m && g[1] > -m && g[1] < V.h + m; };
     var hit = function (b) { for (var i = 0; i < boxes.length; i++) { var c = boxes[i]; if (b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]) return true; } return false; };
     var ringD = function (rs) { var d = ''; rs.forEach(function (r) { r.forEach(function (p, i) { var g = P(p[0], p[1]); d += (i ? 'L' : 'M') + g[0].toFixed(1) + ',' + g[1].toFixed(1); }); d += 'Z'; }); return d; };
-    boxes.push([V.w - 58, 0, V.w, 150]);   // the zoom buttons
+    if (H) boxes.push([0, 0, V.w * 0.62, 30], [0, V.h - 26, V.w * 0.3, V.h]); else boxes.push([V.w - 58, 0, V.w, 150]);   // the zoom buttons
     /* warnings: the others in view as outlines, the one followed with a white edge under its own colour */
     var ws = list().slice().reverse();
     if (w && !byKey(w.key)) ws.push(w);
@@ -26094,7 +26112,7 @@ var STORMV = (function () {
       if (m && m.kt) {
         var mins = Math.max(15, Math.min(90, (w.end - now) / MIN)), pe = stepMi(S.pos, m.to, m.mph * mins / 60), qe = P(pe[0], pe[1]), ang = Math.atan2(qe[1] - p0[1], qe[0] - p0[0]), ah = 9, t = '';
         var q15 = Math.ceil(now / (15 * MIN)) * 15 * MIN;
-        for (var tk = q15; tk < now + mins * MIN; tk += 15 * MIN) { var pk = stepMi(S.pos, m.to, m.mph * (tk - now) / 36e5), qk = P(pk[0], pk[1]); if (!inV(qk, 0)) continue;
+        for (var tk = q15; tk < now + mins * MIN; tk += 15 * MIN) { var pk = stepMi(S.pos, m.to, m.mph * (tk - now) / 36e5), qk = P(pk[0], pk[1]); if (!inV(qk, 0)) continue; if (H) boxes.push([qk[0] - 5, qk[1] - 21, qk[0] + 38, qk[1] + 5]);
           t += '<circle cx="' + qk[0].toFixed(1) + '" cy="' + qk[1].toFixed(1) + '" r="3.2" style="fill:#fff;stroke:rgba(7,11,20,.9);stroke-width:1' + NP + '"></circle>' + label(qk[0], qk[1] - 11, clock(tk).replace(/ [A-Z]{2,5}$/, '').replace(/ [AP]M$/, ''), { fs: 10.5, wt: 700 }); }
         o.push('<path d="M' + p0[0].toFixed(1) + ',' + p0[1].toFixed(1) + 'L' + qe[0].toFixed(1) + ',' + qe[1].toFixed(1) + '" style="fill:none;stroke:rgba(7,11,20,.85);stroke-width:4.4' + NP + '"></path>' +
           '<path d="M' + p0[0].toFixed(1) + ',' + p0[1].toFixed(1) + 'L' + qe[0].toFixed(1) + ',' + qe[1].toFixed(1) + '" style="fill:none;stroke:#fff;stroke-width:1.8;stroke-dasharray:7 5' + NP + '"></path>' +
@@ -26124,8 +26142,9 @@ var STORMV = (function () {
     /* where the warning puts the storm now */
     if (w && S.pos) { var sp = P(S.pos[0], S.pos[1]); if (inV(sp, 0)) { o.push('<circle class="stv-pulse" cx="' + sp[0].toFixed(1) + '" cy="' + sp[1].toFixed(1) + '" r="11" style="fill:none;stroke:#fff;stroke-width:1.6' + NP + '"></circle><circle cx="' + sp[0].toFixed(1) + '" cy="' + sp[1].toFixed(1) + '" r="4.6" style="fill:' + w.col + ';stroke:#fff;stroke-width:1.6' + NP + '"></circle>'); boxes.push([sp[0] - 12, sp[1] - 12, sp[0] + 12, sp[1] + 12]); } }
     /* names: the towns in the path first, with when the storm reaches them, then the rest where there is room */
-    var named = {};
-    pathTowns(w).forEach(function (x) { if (x.la == null) return; var g = P(x.lo, x.la); if (!inV(g, -4)) return; var txt = x.name + ' \u00B7 ' + (x.eta <= 1 ? 'now' : clock(now + x.eta * MIN).replace(/ [A-Z]{2,5}$/, '')), tw = txt.length * 12 * 0.56, side = g[0] + tw + 12 > V.w ? -1 : 1, bx = side > 0 ? [g[0] - 6, g[1] - 10, g[0] + tw + 12, g[1] + 10] : [g[0] - tw - 12, g[1] - 10, g[0] + 6, g[1] + 10];
+    var named = {}; if (H && H.skip) named[H.skip()] = 1;
+    if (H && H.mark) o.push(H.mark(V, { boxes: boxes, label: label, inV: inV, pos: S.pos, w: w }));
+    pathTowns(w).forEach(function (x) { if (x.la == null || named[x.name]) return; var g = P(x.lo, x.la); if (!inV(g, -4)) return; var txt = x.name + ' \u00B7 ' + (x.eta <= 1 ? 'now' : clock(now + x.eta * MIN).replace(/ [A-Z]{2,5}$/, '')), tw = txt.length * 12 * 0.56, side = g[0] + tw + 12 > V.w ? -1 : 1, bx = side > 0 ? [g[0] - 6, g[1] - 10, g[0] + tw + 12, g[1] + 10] : [g[0] - tw - 12, g[1] - 10, g[0] + 6, g[1] + 10];
       if (hit(bx)) return; boxes.push(bx); named[x.name] = 1;
       o.push('<circle cx="' + g[0].toFixed(1) + '" cy="' + g[1].toFixed(1) + '" r="3" style="fill:#FDE68A;stroke:#070B14;stroke-width:1' + NP + '"></circle>' + label(g[0], g[1], txt, { fs: 12, wt: 700, fill: '#FDE68A', side: side })); });
     var shown = 0, max = Math.round(V.w * V.h / 9000);
@@ -26343,7 +26362,7 @@ var STORMV = (function () {
     var V = S.V, f = S.frames[S.idx]; if (!V) return;
     panes().forEach(function (p) { var cv = p.querySelector('.stv-cv'), name = p.getAttribute('data-m'); if (f) drawMoment(cv, V, f, name); else { if (cv.width !== V.cw || cv.height !== V.ch) { cv.width = V.cw; cv.height = V.ch; } cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); }
       var cap = p.querySelector('.stv-cap'), nm = name === 'REF' ? 'Reflectivity' : S.opt.srv && warn() && warn().mot && warn().mot.kt ? 'Storm-relative velocity' : 'Velocity';
-      cap.textContent = nm + (S.site ? ' \u00B7 ' + S.site.id.toUpperCase() + ' 0.5\u00B0' : '') + (f ? ' \u00B7 ' + clock(f.t, true) : '') + (f && !f.mom[name] ? ' \u00B7 not in this sweep' : ''); });
+      cap.textContent = nm + (S.site ? ' \u00B7 ' + S.site.id.toUpperCase() + ' 0.5\u00B0' : '') + (f ? ' \u00B7 ' + clock(f.t, true) : '') + (f && !f.mom[name] ? ' \u00B7 not in this sweep' : ''); if (H && H.cap) H.cap(cap, name, f, S); });
     status();
   }
   /* v3.165.0: where this storm's rotation and hail have been in the past hour (MRTRK), under the radar, so the trail shows behind the echoes */
@@ -26387,7 +26406,7 @@ var STORMV = (function () {
   function show(i) { if (!S.frames.length) return; S.idx = Math.max(0, Math.min(S.frames.length - 1, i)); S.newest = S.idx === S.frames.length - 1; var sl = q('.stv-slider'); if (sl) sl.value = String(S.idx); paint(); }
   function play() {
     if (S.play) { stop(); return; } if (S.frames.length < 2) return; var hold = 0;
-    S.play = setInterval(function () { if (S.idx === S.frames.length - 1 && hold++ < 3) return; hold = 0; S.idx = (S.idx + 1) % S.frames.length; var sl = q('.stv-slider'); if (sl) sl.value = String(S.idx); paint(); }, 420);
+    S.play = setInterval(function () { if (S.idx === S.frames.length - 1 && hold++ < (H ? 7 : 3)) return; hold = 0; S.idx++; if (S.idx >= S.frames.length) S.idx = H ? Math.max(0, S.frames.findIndex(function (f) { return f.t > S.frames[S.frames.length - 1].t - 25 * MIN; })) : 0; var sl = q('.stv-slider'); if (sl) sl.value = String(S.idx); paint(); }, 420);
     S.newest = true; bar();
   }
   function stop() { if (S.play) { clearInterval(S.play); S.play = null; bar(); } }
@@ -26426,6 +26445,7 @@ var STORMV = (function () {
   }
   function chip(label, on, attr, title) { return '<button type="button" class="cpc-nav-btn' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" ' + attr + (title ? ' title="' + esc(title) + '"' : '') + '>' + label + '</button>'; }
   function rail() {
+    if (H) { if (H.changed) H.changed(S); return; }
     var host = q('.stv-rail'); if (!host) return; var w = warn(), now = Date.now(), h = [], keepTx = host.querySelector('details.stv-txt'), txOpen = keepTx ? keepTx.open : false, txTop = keepTx ? (keepTx.querySelector('pre') || {}).scrollTop || 0 : 0, sc = host.scrollTop;
     if (S.note) h.push('<div class="sv-follow" role="status">' + esc(S.note) + '</div>');
     if (w) {
@@ -26529,16 +26549,17 @@ var STORMV = (function () {
   function open(key) {
     build(); var fresh = !S.on || key !== S.key;
     S.key = key; S.want = ''; S.note = ''; S.on = true; S.free = false; S.ended = 0;
-    var hv = +lsGet('stv_half', '22'); S.half = LADDER.indexOf(hv) >= 0 ? hv : 22;
+    var hv = H ? 22 : +lsGet('stv_half', '22'); S.half = LADDER.indexOf(hv) >= 0 ? hv : 22;
     if (fresh) { S.ctr = null; S.V = null; S.pos = null; S.last = null; }
-    root.hidden = false; document.documentElement.classList.add('stv-open'); layout(); setHash(true); top(); rail(); msg();
+    root.hidden = false; if (!H) { document.documentElement.classList.add('stv-open'); setHash(true); } layout(); top(); rail(); msg();
     if (!S.timers.length) { S.timers.push(setInterval(poll, 20000)); S.timers.push(setInterval(function () { if (S.on && !document.hidden) { marks(); top(); status(); } }, 15000)); S.timers.push(setInterval(extras, 60000)); S.timers.push(setInterval(function () { if (S.on && !document.hidden) status(); }, 1000)); }
-    wake(); draw(); extras();
+    wake(); draw(); extras(); if (H) return;
     try { q('.stv-back').focus({ preventScroll: true }); } catch (e) { /* older browsers */ }
   }
   function close() {
     if (!S.on) return; S.on = false; stop(); S.rseq++; S.timers.forEach(clearInterval); S.timers = []; S.frames = []; S.idx = -1; S.vols = {}; S.pol = null; S.site = null; S.arch = null; S.pick = '';
     try { if (S.wake) S.wake.release(); } catch (e) { /* already let go */ } S.wake = null;
+    if (H) { root.hidden = true; return; }
     if (root) { root.hidden = true; MAPPOP.close(root); } document.documentElement.classList.remove('stv-open');
     if (sev() && sev().on()) { setHash(false); sev().resume(); }   // closed by hand: back on Severe live (when another screen is taking over, the address is its to set)
   }
@@ -26572,7 +26593,9 @@ var STORMV = (function () {
   /* #storm=<warning>: opened once Severe live has the warnings */
   function want(key) { S.want = key || ''; if (S.want && byKey(S.want)) data(); }
   function bootKey() { var m = /^#storm=([^&]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; }
-  return { open: open, close: close, on: function () { return S.on; }, data: data, want: want, bootKey: bootKey, _S: S, _t: { viewOf: viewOf, polar: polar, feed: feed, sweeps: sweeps, emit: emit, scan: scan, named: named, volOf: volOf, pathTowns: pathTowns, valueAt: valueAt, flat: flat } };
+  /* One pane or two, and a new frame: for a screen that changes its shot (H). The sweeps stay; only the drawing changes. */
+  function shot(panes, loop) { stop(); S.opt.panes = panes; layout(); S.V = null; S.pol = null; S.ctr = null; draw(); if (S.frames.length) show(S.frames.length - 1); if (loop) play(); }
+  return { make: make, shot: shot, pathTowns: pathTowns, miles: miles, open: open, close: close, on: function () { return S.on; }, data: data, want: want, bootKey: bootKey, _S: S, _t: { viewOf: viewOf, polar: polar, feed: feed, sweeps: sweeps, emit: emit, scan: scan, named: named, volOf: volOf, pathTowns: pathTowns, valueAt: valueAt, flat: flat } };
 })();
 /* ════ ZONEMAP (v3.162.0): the home page's map. The country by forecast zone; a state; one zone up close ════
    The home page is this map. The Weather Service forecasts and warns by zone (a county, or part of one split by height
@@ -28646,7 +28669,7 @@ var WARNG = (function () {
       var issued = sent; (p.references || []).forEach(function (r) { var t = Date.parse(r.sent || ''); if (t && t < issued) issued = t; });
       var w = { key: key, id: p.id || '', ev: p.event, col: e[1], order: e[2], chip: e[3], rings: rings, b: b, sent: sent, issued: issued, upd: p.messageType === 'Update' && issued < sent,
                 end: end, office: p.senderName || 'NWS', area: p.areaDesc || '', desc: p.description || '', instr: p.instruction || '', z: zoneOf(p), mot: motion(p),
-                tdt: prm(p, 'tornadoDamageThreat').toUpperCase(), fdt: prm(p, 'flashFloodDamageThreat').toUpperCase() };
+                act: (/^\/[A-Z]\.([A-Z]{3})\./.exec(prm(p, 'VTEC')) || [])[1] || '', tdt: prm(p, 'tornadoDamageThreat').toUpperCase(), fdt: prm(p, 'flashFloodDamageThreat').toUpperCase() };
       w.tags = tags(p, w); by[key] = w;
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, c) { return a.order - c.order || (c.tags.length && c.tags[0][2] ? 1 : 0) - (a.tags.length && a.tags[0][2] ? 1 : 0) || c.sent - a.sent; });
