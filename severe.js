@@ -190,8 +190,8 @@ var SEVERE = (function () {
   var hseq = 0;
   function loadDay() {
     var my = ++hseq, end = now(), from = dayStart(end); if (S.asof || D.from !== from) D.ready = false; D.err = '';
-    return messages(from, S.asof ? end + 2 * HOUR : end + 5 * MIN).then(function (fs) { if (my !== hseq) return; if (S.asof || D.from !== from) B = book(); fs.forEach(function (f) { take(B, f); }); D.from = from; D.to = end; D.ready = true; if (!S.asof) liveIn(); relink(); })
-      .catch(function (e) { if (my !== hseq) return; D.err = (e && e.message) || 'no answer'; if (!S.asof) { liveIn(); relink(); } setTimeout(function () { if (S.on && my === hseq && !D.ready) loadDay(); }, 20000); });
+    return messages(from, S.asof ? end + 2 * HOUR : end + 5 * MIN).then(function (fs) { if (my !== hseq) return; if (S.asof || D.from !== from) B = book(); fs.forEach(function (f) { take(B, f); }); D.from = from; D.to = end; D.ready = true; D.tries = 0; if (!S.asof) liveIn(); relink(); })
+      .catch(function (e) { if (my !== hseq) return; D.err = (e && e.message) || 'no answer'; if (!S.asof) { liveIn(); relink(); } setTimeout(function () { if (S.on && my === hseq && !D.ready) loadDay(); }, [2000, 5000, 12000, 20000][Math.min(3, D.tries || 0)]); D.tries = (D.tries || 0) + 1; });   // asked again soon: until it is in, the storms have no numbers
   }
   /* the warnings in force now, from the shared reader: new messages go in; one that is not on two looks running, before its time, is over */
   function liveIn() {
@@ -330,6 +330,7 @@ var SEVERE = (function () {
     }
   }
   function tile(q, ctl) {
+    if (/^sevm:\/\/trk\//.test(q.url)) return createImageBitmap(TRK.cv).then(function (im) { return { data: im }; });   // the rotation and hail tracks, handed over as a picture: the site's security rule lets no script fetch a data: address (v3.174.1)
     var m = /^sevm:\/\/(og|iem)\/(\d+)\/(.+)$/.exec(q.url), og = m[1] === 'og';
     var u = og ? px('https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows?service=WMS&version=1.1.1&request=GetMap&layers=conus_bref_qcd&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=512&height=512&bbox=' + m[3] + '&time=' + encodeURIComponent(new Date(+m[2]).toISOString()))
       : IEM + '/cache/tile.py/1.0.0/ridge::USCOMP-N0Q-' + m[2] + '/' + m[3] + '.png';
@@ -638,14 +639,14 @@ var SEVERE = (function () {
   }
 
   /* ════ rotation and hail tracks of the past hour, under the radar, round the storm open or the map's middle ════ */
-  var TRK = { key: '', at: 0, d: null, busy: false };
+  var TRK = { key: '', at: 0, d: null, cv: null, busy: false };
   function loadTracks(force) {
     if (!MAP.a || !MAP.a._ok) return; var m = MAP.a, z = m.getZoom(), ok = S.lay.trk && !S.asof && z >= 6.8 && T() > now() - 6 * MIN && typeof MRTRK !== 'undefined'; if (!ok) { trkShow(null); return; }
     var it = S.sel && !S.free ? pick() : null, c = it ? it.p : m.getCenter().toArray(), h = 1.5, k = Math.cos(c[1] * D2R), box = [c[0] - h / k, c[1] - h, c[0] + h / k, c[1] + h];
     if (TRK.d && Date.now() - TRK.at < 110000 && Math.abs(TRK.c[0] - c[0]) * k < 0.6 && Math.abs(TRK.c[1] - c[1]) < 0.6) { trkShow(TRK.d); return; } if (TRK.busy) return; TRK.busy = true;
     MRTRK.both(60, box).then(function (G) {
       TRK.busy = false; TRK.at = Date.now(); TRK.c = c; var a = merc(box[0], box[3]), b = merc(box[2], box[1]), W = 1200, H = R(W * (b[1] - a[1]) / (b[0] - a[0])), cv = document.createElement('canvas'); cv.width = W; cv.height = H; MRTRK.paint(cv.getContext('2d'), function (lo, la) { var q = merc(lo, la); return [(q[0] - a[0]) / (b[0] - a[0]) * W, (q[1] - a[1]) / (b[1] - a[1]) * H]; }, W, H, G, 1);
-      TRK.G = G; TRK.d = { url: cv.toDataURL('image/png'), c: [[box[0], box[3]], [box[2], box[3]], [box[2], box[1]], [box[0], box[1]]], n: TRK.at }; if (S.on) { trkShow(TRK.d); panel(); }
+      TRK.G = G; TRK.cv = cv; TRK.d = { url: 'sevm://trk/' + TRK.at, c: [[box[0], box[3]], [box[2], box[3]], [box[2], box[1]], [box[0], box[1]]], n: TRK.at }; if (S.on) { trkShow(TRK.d); panel(); }
     }, function () { TRK.busy = false; TRK.at = Date.now() - 80000; });
   }
   function trkShow(d) { both(function (m) { var on = m._trk || 0, n = d ? d.n : 0; if (on === n) return; if (m.getLayer('trk')) { m.removeLayer('trk'); m.removeSource('trk'); } m._trk = n; if (d) { m.addSource('trk', { type: 'image', url: d.url, coordinates: d.c }); m.addLayer({ id: 'trk', type: 'raster', source: 'trk', paint: { 'raster-opacity': 0.5, 'raster-fade-duration': 0 } }, 'polar'); } }); }

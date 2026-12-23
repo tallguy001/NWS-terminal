@@ -80,7 +80,7 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_app.cjs` | The app end to end |
 | `check_alerts.cjs` | How fast a new warning, watch and discussion reach every screen |
 | `check_tv_tornado.cjs` | Terminal TV under a tornado warning: it has the channel to itself, says how far, when and what to do, and never says a storm has passed on an estimate |
-| `check_severe.cjs` | The severe portal on the real warnings of the evening of 22 December 2026 (`data/severe-20261222.json.gz`): a storm keeps one number through every warning, two side by side stay two, arrival times, the list and the timeline agree with what was in force, every radar gate is drawn where it is, and the plain map opens without WebGL |
+| `check_severe.cjs` | The severe portal on the real warnings of the evening of 22 December 2026 (`data/severe-20261222.json.gz`): a storm keeps one number through every warning, two side by side stay two, arrival times, the list and the timeline agree with what was in force, every radar gate is drawn where it is, and the plain map opens without WebGL. The page is held to the site's own security rule, read from `_worker.js` (the test server sends none): in v3.174.0 it had stopped the rotation tracks from drawing. |
 | `check_push.cjs` | One run of the phone notifications' timer |
 | `compare.cjs` | What changed between two builds |
 | `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |
