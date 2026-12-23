@@ -82,7 +82,7 @@ async function finger(browser,base) {
       // a recording that comes slowly is still read, and the screen waits for it
       slow=4500; await p.evaluate(()=>{ const V=TVM._voice.V._V; V.buf={}; TVM._CFG.seg='forecast'; TVM.go(0); }); await p.waitForFunction(()=>TVM._voice.V._V.src&&TVM._voice.V._V.said==='forecast',null,{timeout:14000});
       assert.ok(await p.evaluate(()=>TVM._S.at+TVM._S.dur-Date.now())>26000,'there is time left for all of it'); slow=0;
-      const box=await p.evaluate(()=>{ TVM._voice.V.status(); const a=document.querySelector('.tv-says').getBoundingClientRect(), b=document.querySelector('.tv-ctl').getBoundingClientRect(); return [Math.round(a.top-b.bottom),a.right<=innerWidth]; }); assert.ok(box[0]>=-1&&box[0]<12&&box[1],'under the controls: '+box);
+      const box=await p.evaluate(()=>{ TVM._voice.V.status(); const r=s=>document.querySelector(s).getBoundingClientRect(), a=r('.tv-says'), m=r('.tv-modes'); return [Math.round(a.top-m.bottom),a.right<=innerWidth]; }); assert.ok(box[0]>=-1&&box[0]<20&&box[1],'under Local, Pro and Storm: '+box);
       assert.deepEqual(errors,[]);
     } finally { await c.close(); }
   }

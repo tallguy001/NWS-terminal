@@ -116,12 +116,15 @@ var TVM = (function () {
   }
   function fit() {
     var c = q('#tvEl .tv-c'); if (!c) return;
-    var ratio = window.innerHeight / window.innerWidth, tall = ratio > 1.08;
+    /* v3.172.1: the picture fills what is left under the device's status bar. Opened from the Home Screen, an iPad gives the page the whole
+       screen but reports a height without the bar, and the picture was centred on the whole: its top, with the controls, ran 16 points under the clock. */
+    var box = $('tvEl'), bar = parseFloat(getComputedStyle(box).paddingTop) || (navigator.standalone ? Math.max(0, box.clientHeight - window.innerHeight) : 0), wide = box.clientWidth || window.innerWidth, high = (box.clientHeight || window.innerHeight) - bar;
+    var ratio = high / wide, tall = ratio > 1.08;
     var width = tall ? 1440 : W, h = Math.max(H, Math.min(2400, Math.round(width * ratio)));
-    var k = Math.min(window.innerWidth / width, window.innerHeight / h);
+    var k = Math.min(wide / width, high / h);
     var changed = $('tvEl').classList.contains('upright') !== tall;
     $('tvEl').classList.toggle('upright', tall);
-    c.style.width = width + 'px'; c.style.height = h + 'px';
+    c.style.width = width + 'px'; c.style.height = h + 'px'; c.style.top = bar + high / 2 + 'px';
     c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(5) + ')';
     if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail());
     fitHead(); fitStory();

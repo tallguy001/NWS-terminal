@@ -8,6 +8,7 @@
   --tv-t1: #EEF3FA; --tv-t2: #B9C5D5; --tv-t3: #BCCBDB;
   --tv-cond: 'Barlow Condensed', 'Public Sans', system-ui, Arial, sans-serif; --tv-ui: 'Public Sans', system-ui, Arial, sans-serif;
   position: fixed; inset: 0; background: var(--tv-ink); overflow: hidden; z-index: 50; cursor: default;
+  padding-top: env(safe-area-inset-top);   /* v3.172.1: read by fit() in tv.js: from the Home Screen an iPad's status bar lies over the page */
   -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
 }
 .tv-c { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 50% 50%; background: var(--tv-bg); color: var(--tv-t1); font-family: var(--tv-ui); overflow: hidden; }
@@ -1020,8 +1021,9 @@
 .tv.upright .tv-plan-c>b { font-size:66px; }
 .tv.upright .tv-plan-strip span { font-size:21px; }
 
-/* ---- what the narrator is doing (v3.168.2): under the controls, and only while they show ---- */
-.tv-says { position:absolute; z-index:5; right:40px; top:134px; width:510px; padding:11px 16px; font:500 23px/1.25 var(--tv-ui); color:#eaf4ff; background:#0a203b; opacity:0; pointer-events:none; transition:opacity .25s; }
+/* ---- what the narrator is doing (v3.168.2): only while the controls show ----
+   v3.172.1: under the header, below Local, Pro and Storm. Until now it sat on those three buttons, so they could not be seen to be changed. */
+.tv-says { position:absolute; z-index:5; right:40px; top:208px; width:510px; padding:11px 16px; font:500 23px/1.25 var(--tv-ui); color:#eaf4ff; background:#0a203b; opacity:0; pointer-events:none; transition:opacity .25s; }
 .tv-ctl.on ~ .tv-says, .tv-ctl:has(button:focus-visible) ~ .tv-says { opacity:1; }
 .tv-says:empty { display:none; }
-.tv.upright .tv-says { width:474px; right:27px; top:147px; }
+.tv.upright .tv-says { width:474px; right:27px; top:246px; }

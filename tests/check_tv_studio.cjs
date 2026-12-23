@@ -106,6 +106,31 @@ async function studio(browser, base) {
     }
   }
   console.log('TV 2.0: '+ids.length*sizes.length+' layouts passed');
+  // v3.172.1: with the controls up, Local, Pro and Storm are in full view (the narrator's line lay on them), and nothing lies under an iPad's
+  // status bar. The bar is given both ways a device reports it: as an inset, and only as a height that is short of the page.
+  const cdp=await page.context().newCDPSession(page), LONG='Narrator: naming each screen. Full readings return about 12:15 PM.';
+  const inset=top=>cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:{top}});
+  const covered=async(name,bar)=>{
+    await page.evaluate(()=>{ window.dispatchEvent(new Event('resize')); document.querySelector('#tvEl .tv-stage').click(); });
+    await page.waitForFunction(()=>+getComputedStyle(document.querySelector('.tv-ctl')).opacity===1&&+getComputedStyle(document.querySelector('.tv-says')).opacity===1,null,{timeout:4000});
+    const bad=await page.evaluate(([text,bar])=>{
+      const bad=[], r=e=>(typeof e==='string'?document.querySelector('#tvEl '+e):e).getBoundingClientRect(), says=document.querySelector('.tv-says'), was=says.textContent; says.textContent=text;
+      const over=[...document.querySelectorAll('.tv-ctl button:not(.hidden)'),says], c=r('.tv-c');
+      for(const m of document.querySelectorAll('.tv-modes button')) for(const o of over){ const x=r(m), y=r(o); if(x.width<40||x.height<20||(y.left<x.right-1&&y.right>x.left+1&&y.top<x.bottom-1&&y.bottom>x.top+1)) bad.push(m.textContent+' under '+(o===says?'the narrator line':o.textContent)); }
+      for(const b of document.querySelectorAll('.tv-ctl button:not(.hidden),.tv-modes button')){ const x=r(b), at=document.elementFromPoint(x.left+x.width/2,x.top+x.height/2); if(at!==b) bad.push(b.textContent+' cannot be tapped'); }
+      if(says.scrollWidth>says.clientWidth+1||r(says).right>innerWidth+1) bad.push('the narrator line is cut');
+      if(c.top<bar-1||c.bottom>document.getElementById('tvEl').clientHeight+1||c.left<-1||c.right>innerWidth+1) bad.push('picture '+[c.top,c.bottom].map(Math.round)+' with a bar of '+bar);
+      says.textContent=was; return bad;
+    },[LONG,bar]);
+    assert.deepEqual(bad,[],name+': '+bad.join(', '));
+  };
+  let n=0;
+  for(const [width,height] of [...sizes,[1376,1032],[1032,1376],[390,844]]) for(const bar of [0,32]) { await page.setViewportSize({width,height}); await inset(bar); await covered(width+'x'+height+', bar '+bar,bar); n++; }
+  await inset(0); await page.setViewportSize({width:1376,height:1032});
+  await page.evaluate(()=>{ window.__ih=Object.getOwnPropertyDescriptor(window,'innerHeight'); Object.defineProperty(navigator,'standalone',{value:true,configurable:true}); Object.defineProperty(window,'innerHeight',{get:()=>1000,configurable:true}); });
+  await covered('Home Screen, a short height and no inset',32);
+  await page.evaluate(()=>{ delete navigator.standalone; Object.defineProperty(window,'innerHeight',window.__ih); window.dispatchEvent(new Event('resize')); });
+  console.log('TV 2.0: Local, Pro and Storm in view with the controls up, clear of the status bar ('+(n+1)+' set-ups)');
   // A long Thursday and a night-only first column used to shift all seven rows.
   const original=await page.evaluate(()=>{
     const original=window.forecastPeriods;
