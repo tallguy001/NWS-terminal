@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════════
-   SEVERE (v3.176.0): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
+   SEVERE (v3.176.1): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
 
    Until now Severe live listed warnings on the US map, and following a storm left that map for a second screen. A warning lasts half an
    hour to an hour and a storm several, so a long-lived storm changed its name on the list every time it was warned again: on
@@ -195,8 +195,12 @@ var SEVERE = (function () {
     if (t - (SEVL._S.at.warn || 0) < 30000) Object.keys(B.by).forEach(function (k) { var e = B.by[k]; if (here[k] || !e.ms.length || e.miss || endOf(e) <= t ) return; if (!e.gone) e.gone = t; else if (t - e.gone > 11000) { e.miss = e.gone; ch = true; } });
     return ch;
   }
-  function relink() { B.sure = D.ready; link(B); soonSync();   // no storm is numbered until the whole day is in: the numbers never change after that
+  function relink() { B.sure = D.ready; link(B); keep(); soonSync();   // no storm is numbered until the whole day is in: the numbers never change after that
     memo = {}; news(); changed(); }
+  /* v3.176.1: a storm goes by the first of its warnings. Opened from a link before the day's earlier warnings were in, it went by a later one; once
+     they joined it to its first, no storm went by the name the page had, and the page said "Warning ended" with the warning in force. The page stays
+     with the storm that holds the warning it was opened on. */
+  function keep() { if (!S.sel) return; var s = stormOf(S.open) || stormOf(S.sel); if (s && s.id !== S.sel) S.sel = s.id; }
 
   /* ════ reports, watches, discussions, the outlook ════ */
   function getJ(u) { return netFetch(px(u)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
@@ -1006,7 +1010,7 @@ var SEVERE = (function () {
   function soundIcon() { var b = q('[data-sp="sound"]'); b.innerHTML = I('<path d="M11 5 6 9H2v6h4l5 4z"/>' + (S.snd ? '<path d="M15.500 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>' : '<path d="m16 9 6 6M22 9l-6 6"/>')); b.setAttribute('aria-pressed', String(S.snd)); b.title = S.snd ? 'Sound is on for new tornado warnings' : 'Sound is off'; }
 
   /* ════ picking a storm ════ */
-  function go(id) { var it = calm(function () { return find(id) || gone(id); }); if (!it) return; S.sel = it.id; S.more = false; S.text = false; S.free = false; if (S.t != null && S.t > now()) S.t = null; unpop(); menu(''); if (phone() && S.sh !== 1) sheet.to(1); hash(); changed(); motion(); frame(it); setTimeout(function () { chooseSite(); loadTracks(); }, 60); }
+  function go(id) { var it = calm(function () { return find(id) || gone(id); }); if (!it) return; S.sel = it.id; S.open = it.act.some(function (w) { return w.key === id; }) ? id : it.w.key; S.more = false; S.text = false; S.free = false; if (S.t != null && S.t > now()) S.t = null; unpop(); menu(''); if (phone() && S.sh !== 1) sheet.to(1); hash(); changed(); motion(); frame(it); setTimeout(function () { chooseSite(); loadTracks(); }, 60); }
   function unsel() { if (!S.sel) return; S.sel = ''; S.free = false; hash(); motion(); }
   function all() { unsel(); S.tab = S.tab || 'storms'; changed(); country(); }
   function step1(d) { var l = view().filter(shown), i = -1; if (!l.length) return; l.forEach(function (x, n) { if (x.id === S.sel) i = n; }); go(l[i < 0 ? (d > 0 ? 0 : l.length - 1) : (i + d + l.length) % l.length].id); }
