@@ -3352,13 +3352,14 @@ var TVM = (function () {
      No other screen, bulletin, place, ticker, narration or music comes on until it ends. When another warning takes over the storm the
      coverage goes with it. At the end it says so, for twenty seconds, with what is still in force, and the channel carries on.
      Which warning: one the place is in, else one within 10 miles of the place, else, on the Storm channel, one within 60 miles. A place
-     that is near and not in it is told so, in amber, with what to have ready. The storm's spot is where its warning put it, carried on at
-     the warning's motion: an estimate, and said to be; the radar under it is what is really there. */
+     that is near and not in it is told so, in amber, with what to have ready. The storm's spot is measured on each radar sweep (v3.176.0,
+     SYNC) and drawn at that sweep's own time, so it lies on its echo; the distance and the arrival time carry it on from the newest sweep to
+     now at the warning's motion. Until a sweep has placed it, it is where the warning put it, carried on the same way. The words say which. */
   var TORNADO = { id: 'tornado', title: 'Tornado Warning', show: function () { return TORN.show(); }, len: 3600 };
   var TORN = (function () {
     var NEAR = 10, REACH = 60, SHOTS = [['track', 26], ['rotation', 20]], D2R = Math.PI / 180;
     var C = { w: null, mi: 0, raw: [], all: [], lsr: [], lsrAt: 0, on: false, el: null, view: null, shot: 0, shotAt: 0, tick: null, ended: null, note: '', noteAt: 0, sig: '' };
-    var SEV = { _S: { list: [], d: { warn: [], lsr: [] }, follow: null, note: '' }, _stormNow: function (w, t) { return SEVL._stormNow(w, t); } };
+    var SEV = { _S: { list: [], d: { warn: [], lsr: [] }, follow: null, note: '' } };
     function ready() { return typeof STORMV !== 'undefined' && STORMV.make && typeof SEVL !== 'undefined' && typeof WARNG !== 'undefined'; }
     function tor(a) { return a.event === 'Tornado Warning' && a.status !== 'Test'; }
     /* miles from the place to a warning: 0 inside it, else to its nearest edge */
@@ -3375,9 +3376,11 @@ var TVM = (function () {
     function listed(w) {
       var t = city().toLowerCase(); return !!t && STORMV._t.named(w).some(function (n) { var x = n.name.toLowerCase(); return x === t || (x.slice(-t.length - 1) === ' ' + t && /^(?:(?:far |extreme )?(?:north|south|east|west|central|downtown)[a-z]*|portions? of|parts? of) /.test(x)); });
     }
+    /* where the storm is at a time (now): measured on the radar for the one on screen, else as its warning states it */
+    function spotOf(w, t) { return (C.view && C.view.spot(w, t)) || SEVL._stormNow(w, t); }
     /* The storm from the place: how far and which way, and, when the warning gives its motion, when it is nearest, how far off and on which side. */
     function approach(w, la, lo, now) {
-      var p = SEVL._stormNow(w, now || Date.now()); if (!p) return null;
+      var p = spotOf(w, now || Date.now()); if (!p) return null;
       var kx = 69.05 * Math.cos((la + p[1]) / 2 * D2R), x = (p[0] - lo) * kx, y = (p[1] - la) * 69.05, o = { mi: Math.hypot(x, y), dir: compass16(Math.atan2(x, y) / D2R + 360), pos: p }, m = w.mot;
       if (!m || !m.kt) return o;
       var v = m.kt * 1.15078, ux = Math.sin(m.to * D2R), uy = Math.cos(m.to * D2R), along = -(x * ux + y * uy), cx = x + along * ux, cy = y + along * uy;
@@ -3442,7 +3445,7 @@ var TVM = (function () {
       q('#tvEl .tv-c').insertBefore(e, q('#tvEl .tv-crawl')); C.el = e;
       // no lightning here: over a warned storm it is hundreds of marks, on the very part that matters
       C.view = STORMV.make({ root: q('.tor-stv', e), sev: SEV, opt: { panes: 'ref', srv: true, cells: true, lsr: true, ltg: false, others: true, trk: true },
-        k: function () { return $('tvEl').classList.contains('upright') ? 2.5 : 2.1; }, res: function () { return fitScale() * Math.min(window.devicePixelRatio || 1, 2); }, skip: city, frame: frame, mark: mark, cap: capOf, changed: function () { if (C.on && !C.ended) draw(); } });
+        k: function () { return $('tvEl').classList.contains('upright') ? 2.5 : 2.1; }, res: function () { return fitScale() * Math.min(window.devicePixelRatio || 1, 2); }, skip: city, frame: frame, mark: mark, link: link, place: function () { return [+currentLon, +currentLat]; }, cap: capOf, changed: function () { if (C.on && !C.ended) draw(); } });
       return e;
     }
     function fitScale() { var c = q('#tvEl .tv-c'), r = c && c.getBoundingClientRect(); return r && c.offsetWidth ? r.width / c.offsetWidth : 1; }
@@ -3452,13 +3455,18 @@ var TVM = (function () {
       var la = +currentLat, lo = +currentLon, m = q('.stv-pane:not([hidden]) .stv-map', C.el), asp = m && m.clientHeight ? m.clientWidth / m.clientHeight : 1.3, b = [Math.min(w.b[0], lo, pos[0]), Math.min(w.b[1], la, pos[1]), Math.max(w.b[2], lo, pos[0]), Math.max(w.b[3], la, pos[1])];
       var c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], kx = 69.05 * Math.cos(c[1] * D2R); return { ctr: c, half: Math.max(9, Math.min(75, Math.max((b[2] - b[0]) / 2 * kx, (b[3] - b[1]) / 2 * 69.05 * asp) * 1.2)) };
     }
-    /* On the map: the place, larger than any town, and the line from the storm to it with the miles. */
+    /* On the map: the line from the storm to the place, with the miles and the minute they are for: the sweep on show, which in the loop goes back and
+       forth in time. The panel beside it has the distance now. */
+    function link(V, T) {
+      var g = V.proj(+currentLon, +currentLat), o = '', NP = ';pointer-events:none', mi = STORMV.miles(T.pos, [+currentLon, +currentLat]); if (mi < 1.5 || !T.inV(g, -6)) return '';
+      var p = V.proj(T.pos[0], T.pos[1]), mx = (p[0] + g[0]) / 2, my = (p[1] + g[1]) / 2, len = Math.hypot(p[0] - g[0], p[1] - g[1]), t = Math.round(mi) + ' mi at ' + clock(T.t).replace(/ [AP]M$/, ''), tw = t.length * 7.2 + 10, d = 'M' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + 'L' + g[0].toFixed(1) + ',' + g[1].toFixed(1);
+      o = '<path d="' + d + '" style="fill:none;stroke:rgba(7,11,20,.8);stroke-width:4' + NP + '"></path><path d="' + d + '" style="fill:none;stroke:#ffcf5f;stroke-width:1.8;stroke-dasharray:3 4' + NP + '"></path>';
+      if (len > tw + 22 && T.inV([mx, my], -20)) { o += '<rect x="' + (mx - tw / 2).toFixed(1) + '" y="' + (my - 9).toFixed(1) + '" width="' + tw.toFixed(1) + '" height="18" rx="4" style="fill:#ffcf5f' + NP + '"></rect><text x="' + mx.toFixed(1) + '" y="' + (my + 4.6).toFixed(1) + '" style="font:800 13px Inter,system-ui,sans-serif;fill:#0b1526;text-anchor:middle' + NP + '">' + t + '</text>'; T.boxes.push([mx - tw / 2, my - 9, mx + tw / 2, my + 9]); }
+      return o;
+    }
+    /* and the place itself, larger than any town */
     function mark(V, T) {
-      var g = V.proj(+currentLon, +currentLat), o = '', name = city(), NP = ';pointer-events:none', a = C.w && approach(C.w, +currentLat, +currentLon);
-      if (!T.inV(g, -6)) return '';
-      if (a && a.mi >= 1.5 && T.pos) { var p = V.proj(T.pos[0], T.pos[1]), mx = (p[0] + g[0]) / 2, my = (p[1] + g[1]) / 2, len = Math.hypot(p[0] - g[0], p[1] - g[1]), t = Math.round(a.mi) + ' mi', tw = t.length * 7.4 + 10;
-        o += '<path d="M' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + 'L' + g[0].toFixed(1) + ',' + g[1].toFixed(1) + '" style="fill:none;stroke:rgba(7,11,20,.8);stroke-width:4' + NP + '"></path><path d="M' + p[0].toFixed(1) + ',' + p[1].toFixed(1) + 'L' + g[0].toFixed(1) + ',' + g[1].toFixed(1) + '" style="fill:none;stroke:#ffcf5f;stroke-width:1.8;stroke-dasharray:3 4' + NP + '"></path>';
-        if (len > 70 && T.inV([mx, my], -20)) { o += '<rect x="' + (mx - tw / 2).toFixed(1) + '" y="' + (my - 9).toFixed(1) + '" width="' + tw.toFixed(1) + '" height="18" rx="4" style="fill:#ffcf5f' + NP + '"></rect><text x="' + mx.toFixed(1) + '" y="' + (my + 4.6).toFixed(1) + '" style="font:800 13px Inter,system-ui,sans-serif;fill:#0b1526;text-anchor:middle' + NP + '">' + t + '</text>'; T.boxes.push([mx - tw / 2, my - 9, mx + tw / 2, my + 9]); } }
+      var g = V.proj(+currentLon, +currentLat), o = '', name = city(), NP = ';pointer-events:none'; if (!T.inV(g, -6)) return '';
       /* its name on the side away from the storm; where there is no room there, under it (or over it), never across the storm */
       var nw = wide(name) + 18, away = T.pos && V.proj(T.pos[0], T.pos[1])[0] > g[0] + 4 ? -1 : 1, room = away > 0 ? g[0] + nw + 18 < V.w : g[0] - nw - 18 > 0;
       var nx = room ? (away > 0 ? g[0] + 13 : g[0] - 13 - nw) : Math.max(4, Math.min(V.w - nw - 4, g[0] - nw / 2)), ny = room ? g[1] - 11 : g[1] + 36 < V.h - 34 ? g[1] + 14 : g[1] - 36;
@@ -3488,10 +3496,10 @@ var TVM = (function () {
       return x[5].replace(/\s+/g, ' ').trim().toLowerCase() === city().toLowerCase() ? 'At ' + x[1] + ':' + x[2] + ' ' + x[3] + ' the Weather Service had it ' + x[4].toLowerCase() + ' ' + city() + '.' : '';
     }
     function where(w) {   // the storm from the place, in words
-      var a = approach(w, +currentLat, +currentLon), t = esc(city()), now = Date.now(), from = 'Worked out from where the warning put it at ' + clock((w.mot && w.mot.at) || w.sent) + '. It can be a few miles off.'; if (!a) return { big: 'On the radar', of: 'This warning does not say where in it the storm is, or which way it is moving.', eta: '' };
+      var a = approach(w, +currentLat, +currentLon), t = esc(city()), now = Date.now(), S1 = C.view && C.view.seen(w), from = (S1 ? 'Measured on the ' + clock(S1.t) + ' radar scan and carried on from there.' : 'Worked out from where the warning put it at ' + clock((w.mot && w.mot.at) || w.sent) + '.') + ' It can be a few miles off.'; if (!a) return { big: 'On the radar', of: 'This warning does not say where in it the storm is, or which way it is moving.', eta: '' };
       var own = /moving ([a-z]+(?:-[a-z]+)?) at (\d+) mph/i.exec(String(w.desc || ''));   // the office's own words for its motion, where it wrote them: it rounds them
       var o = { big: a.mi < 1.5 ? 'Here now' : rnd(a.mi) + ' <span>' + longDir(a.dir) + '</span>', long: rnd(a.mi).length + longDir(a.dir).length > 14, of: (a.mi < 1.5 ? 'At or beside ' + t : 'of ' + t) + (a.v ? ', moving ' + (own ? own[1].toLowerCase() + ' at ' + own[2] : longDir(compass16(a.to)) + ' at ' + Math.round(a.v)) + ' mph' : ''), eta: '', now: a.mi < 1.5 || (a.min != null && !a.past && a.min <= 5 && a.off < 6) };   // red while it could be over the place
-      var hr = here(w); if (hr && a.mi < 10 && a.along < 1) { o.now = true; o.eta = '<p><b>' + esc(hr) + '</b> It may not be clear yet. The spot here is carried on from ' + clock((w.mot && w.mot.at) || w.sent) + ' and can be a few miles off.</p>'; return o; }
+      var hr = here(w); if (hr && a.mi < 10 && a.along < 1) { o.now = true; o.eta = '<p><b>' + esc(hr) + '</b> It may not be clear yet. The spot here is carried on from ' + (S1 ? 'the ' + clock(S1.t) + ' radar scan' : clock((w.mot && w.mot.at) || w.sent)) + ' and can be a few miles off.</p>'; return o; }
       if (!a.v) o.eta = '<p>This warning gives no direction of travel, so no arrival time.</p>';
       else if (a.past) o.eta = C.hit ? '<p><b>It has moved past ' + t + '.</b> Stay sheltered until the warning ends.</p>' : '<p><b>It is moving away from ' + t + '.</b> Other storms may follow it.</p>';
       else if (a.along < 0.7) o.eta = '<p><b>' + (a.off < 5 ? (a.along < -1 ? 'It may not be clear of ' + t + ' yet.' : 'It may be over ' + t + ' now.') : 'It is passing about ' + rnd(a.off) + ' to the ' + a.side + ' now.') + '</b> ' + from + '</p>';
@@ -3508,15 +3516,15 @@ var TVM = (function () {
       if (hail) o.push(['Hail', hail[0] + ' inch' + (hail[0] === 1 ? '' : 'es'), hail[1] ? 'Size of a ' + hail[1] : '']); if (gust) o.push(['Wind', gust, 'Gusts']);
       return o.map(function (x) { return '<div class="' + (x[3] ? 'hot' : '') + '"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b>' + (x[2] ? '<i>' + esc(x[2]) + '</i>' : '') + '</div>'; }).join('');
     }
-    /* Where the radar's own software has a tornado signature in this storm: measured, where the warning's spot is worked out. Scans up to 12 minutes old. */
+    /* Where the radar's own software has a tornado signature in this storm. Scans up to 12 minutes old. */
     function signature(w) {
-      var p = SEVL._stormNow(w), l = (C.view && C.view._S.cells) || [], now = Date.now(), b = null; if (!p) return '';
+      var p = spotOf(w), l = (C.view && C.view._S.cells) || [], now = Date.now(), b = null; if (!p) return '';
       l.forEach(function (c) { var d = STORMV.miles(p, [c.lon, c.lat]); if (c.tvs && now - c.t < 12 * MIN && d < 12 && (!b || d < b.d)) b = { c: c, d: d }; }); if (!b) return '';
       var la = +currentLat, lo = +currentLon, x = (b.c.lon - lo) * 69.05 * Math.cos(la * D2R), y = (b.c.lat - la) * 69.05, mi = Math.hypot(x, y);
       return '<div class="hot sig"><span>Tornado signature on the radar</span><b>' + (mi < 1 ? 'At ' + esc(city()) : rnd(mi) + ' ' + longDir(compass16(Math.atan2(x, y) / D2R + 360))) + '</b><i>' + (mi < 1 ? '' : 'of ' + esc(city()) + ', ') + clock(b.c.t) + ' scan, the pink triangle</i></div>';
     }
     function near2(w) {   // the reports from this storm in the past hour and a half, a tornado first
-      var p = SEVL._stormNow(w), now = Date.now(); return C.lsr.filter(function (r) { return now - r.t < 90 * MIN && p && STORMV.miles(p, [r.lo, r.la]) < 25; }).sort(function (a, b) { return (b.k[1] === 'T') - (a.k[1] === 'T') || b.t - a.t; }).slice(0, 2);
+      var p = spotOf(w), now = Date.now(); return C.lsr.filter(function (r) { return now - r.t < 90 * MIN && p && STORMV.miles(p, [r.lo, r.la]) < 25; }).sort(function (a, b) { return (b.k[1] === 'T') - (a.k[1] === 'T') || b.t - a.t; }).slice(0, 2);
     }
     /* "The tornado threat has diminished and the Tornado Warning will be allowed to expire": the office's last message (EXP), five or ten minutes before the
        end. The warning still holds, so nobody is told to come out; but the storm's distance, its arrival and "take cover now" are no longer what it says. */

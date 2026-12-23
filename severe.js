@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════════
-   SEVERE (v3.175.1): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
+   SEVERE (v3.176.0): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
 
    Until now Severe live listed warnings on the US map, and following a storm left that map for a second screen. A warning lasts half an
    hour to an hour and a storm several, so a long-lived storm changed its name on the list every time it was warned again: on
@@ -12,7 +12,7 @@
                  fetched only here). Far out it carries the national mosaic; close in, the nearest radar's own Level II sweeps, gate by
                  gate, drawn by the graphics chip (Polar, below) from the same reader and live feed Storm view uses (STORMV.make).
                  Reflectivity, velocity or both side by side; velocity as measured, or with the storm's own motion taken out.
-     Sync        every marker, path and arrow is drawn at the time of the scan under it, at the place measured on that scan (SYNC, below).
+     Sync        every marker, path and arrow is drawn at the time of the scan under it, at the place measured on that scan (SYNC, in app.js).
                  The loop goes from scan to scan, every low sweep of the last hour; a radar whose feed stops hands over to the next.
      Time        the bar under the map runs from an hour back (or 3, or 6) to 45 minutes on. Drag it and the radar, the warnings, the
                  storms and the reports are all as they were at that minute; ahead of now, each storm is carried on at its warning's
@@ -122,15 +122,8 @@ var SEVERE = (function () {
     });
     return out;
   }
-  /* A storm's spot at time t, by one of its warnings (key) or by its whole path: between two stated positions, on the line joining them; after
-     the last, carried on at the stated motion. */
-  function posAt(s, t, key) {
-    var N = (key && s.spots[key] && s.spots[key].length ? s.spots[key] : s.nodes), i, a = null, b = null; if (!N.length) return null;
-    for (i = 0; i < N.length; i++) { if (N[i].at <= t) a = N[i]; else { b = N[i]; break; } }
-    if (!a) return { p: N[0].mph && N[0].at - t < 40 * MIN ? step(N[0].p, N[0].to, -N[0].mph * (N[0].at - t) / HOUR) : N[0].p, n: N[0] };
-    if (b && b.at - a.at < 75 * MIN) { var f = (t - a.at) / (b.at - a.at); return { p: [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f], n: a }; }
-    return { p: a.mph ? step(a.p, a.to, a.mph * Math.min(t - a.at, 3 * HOUR) / HOUR) : a.p, n: a };
-  }
+  /* A storm's spot at time t, by one of its warnings (key) or by its whole path, as its warnings state it (SYNC.stated). */
+  function posAt(s, t, key) { return SYNC.stated(key && s.spots[key] && s.spots[key].length ? s.spots[key] : s.nodes, t); }
 
   /* ════ what a warning says, in a few words ════ */
   function threat(w) {
@@ -395,20 +388,14 @@ var SEVERE = (function () {
   }
   /* A radar whose feed has stopped (KEVX, 23 December 2026: nothing from 7:07 to 7:33 in the morning with two storms on it) hands over to the next one
      near enough that is up to date, and takes over again once its own scans are coming. */
-  function newest(id) {   // { t: when its newest volume began, live: its scans come piece by piece as they are made, not only as whole volumes afterwards }
-    var P = HRMAP._pro; return P.times(id).then(function (l) { var a = l[l.length - 1]; return P.live(id, l).catch(function () { return []; }).then(function (v) {
-      if (v.length) return { t: Math.max(a ? a.t : 0, v[v.length - 1].t), live: true }; if (!a) return { t: 0, live: false };
-      return L2.num(a.url).then(function (n) { return n ? P.vol(id.toUpperCase(), n) : null; }).then(function (c) { return { t: a.t, live: !!c && Math.abs(c.t - a.t) < 90000 }; }, function () { return { t: a.t, live: false }; }); }); });
-  }
-  function current(z) { return z.live && Date.now() - z.t < 11 * MIN; }
+  var newest = SYNC.feed, current = SYNC.current;
   /* v3.175.1: what counts is whether a radar's own feed runs. KVAX that same morning sent only whole volumes, five to eleven minutes behind; each new one
      looked fresh for a minute, and the map would have gone back to it and left again, reading everything anew each time. */
   function watchRadar() {
     if (S.asof || !RAD.site || RAD.pick || RAD.wb) return; var t = Date.now(), L = RAD.late;
     if (L && t - L.at > 60000) { L.at = t; newest(L.id).then(function (z) { if (RAD.late !== L) return; L.z = z.t; if (current(z)) { RAD.late = null; chooseSite(); } key(); }, function () {}); }
     var e = engine()._S, l = e.frames, z0 = l.length ? l[l.length - 1].t : 0; if (e.radBusy || (z0 && t - z0 < (e.liveOk ? 7.5 : 4.5) * MIN)) return; var from = RAD.site, next = (RAD.near || []).filter(function (x) { return x.id !== from.id && x.mi < 170 && !(L && L.id === x.id); }).slice(0, 3); if (!next.length) return; RAD.wb = true;
-    var go1 = function (i) { if (i >= next.length) return Promise.resolve(null); return newest(next[i].id).then(function (n) { if (current(n)) return next[i]; RAD.bad[next[i].id] = Date.now() + 10 * MIN; return go1(i + 1); }, function () { return go1(i + 1); }); }, own = null;   // one that is late as well is left alone for a quarter hour
-    newest(from.id).then(function (z) { own = z; return current(z) ? null : go1(0); }, function () { return go1(0); }).then(function (w) { RAD.wb = false; if (!w || RAD.site !== from || !S.on || RAD.pick) return; RAD.late = { id: from.id, at: Date.now(), z: Math.max(z0, own ? own.t : 0) }; setSite(w); }, function () { RAD.wb = false; });
+    SYNC.relay(from.id, next, function (id) { RAD.bad[id] = Date.now() + 10 * MIN; }).then(function (r) { RAD.wb = false; if (!r.to || RAD.site !== from || !S.on || RAD.pick) return; RAD.late = { id: from.id, at: Date.now(), z: Math.max(z0, r.own ? r.own.t : 0) }; setSite(r.to); }, function () { RAD.wb = false; });   // one that is late as well is left alone for a quarter hour
   }
   function volsOf(id, day) {   // one radar's volumes on one UTC day: { t, url }
     var ID = id.toUpperCase(), k = ID + day, c = RAD.lists[k], today = Date.now() - day < DAY; if (c && (!today || Date.now() - c.at < 90000)) return c.p; var d = new Date(day), p2 = function (n) { return ('0' + n).slice(-2); }, pre = d.getUTCFullYear() + '/' + p2(d.getUTCMonth() + 1) + '/' + p2(d.getUTCDate()) + '/' + ID + '/';
@@ -441,11 +428,7 @@ var SEVERE = (function () {
     'vec4 c;if(kind==0){float d;if(soft){float ac=texelFetch(azs,ivec2(j,0),0).r;float f=mod(az-ac+540.,360.)-180.;f=clamp(f/(g.w>400.?.5:1.),-.5,.5);int n=int(g.w),k=(j+(f>0.?1:n-1))%n;float e=q-.5;int i=int(floor(e));float t=fract(e);d=mix(mix(val(j,i),val(j,i+1),t),mix(val(k,i),val(k,i+1),t),abs(f));}else d=val(j,int(q));' +
     'if(d<5.)discard;c=texelFetch(lut,ivec2(clamp(int((d-5.)*2.),0,159),0),0);}else{uint r=texelFetch(grid,ivec2(int(q),j),0).r;if(r==0u)discard;if(r==1u)c=rf;else{float ac=radians(texelFetch(azs,ivec2(j,0),0).r);float k=(float(r)-s.y)/s.x*1.943844-dot(mot,vec2(sin(ac),cos(ac)));c=texelFetch(lut,ivec2(clamp(int(k*2.+320.5),0,640),0),0);}}' +
     'if(c.a<.5)discard;o=vec4(c.rgb*alpha,alpha);}';
-  /* the gate at a spot, by the same geometry as the disc: undefined no such measurement, null no echo, Infinity range-folded */
-  function gateAt(f, name, ll) {
-    var M = f && f.mom && f.mom[name]; if (!M) return undefined; STORMV._t.flat(M); var a = f.lat * D2R, b = ll[1] * D2R, dl = (ll[0] - f.lon) * D2R, c = Math.acos(Math.max(-1, Math.min(1, Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(dl)))), az = (Math.atan2(Math.sin(dl) * Math.cos(b), Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(dl)) / D2R + 360) % 360;
-    var ke = 6371 * 4 / 3, s = c * 6371 / ke, r = ke * Math.sin(s) / Math.cos(s + 0.5 * D2R) * 1000, j = M.bin[Math.min(1439, (az * 4) | 0)], g = Math.floor((r - M.r0) / M.dr + 0.5); if (!j || g < 0 || g >= M.ng) return null; var raw = M.grid[(j - 1) * M.ng + g]; return raw === 0 ? null : raw === 1 ? Infinity : (raw - M.of) / M.sc;
-  }
+  var gateAt = SYNC.gateAt;   // the gate at a spot: undefined no such measurement, null no echo, Infinity range-folded
   var RINGS = [0, .3, .7, 1.5, 3, 5, 8, 12, 17, 23, 30, 38, 47, 57, 68, 80, 93, 107, 122, 138, 155, 173, 192, 212, 233, 255, 278, 302, 327, 353, 380, 408, 437, 460];
   function merc(lon, lat) { return [(lon + 180) / 360, 0.5 - Math.log(Math.tan(Math.PI / 4 + lat * D2R / 2)) / (2 * Math.PI)]; }
   function Disc(mom) {
@@ -478,83 +461,9 @@ var SEVERE = (function () {
       } };
   }
 
-  /* ════ SYNC: where each storm is on the radar ════
-     A warning states where its storm was when the forecaster looked, to a mile or two, or gives a line of storms by its ends; carried on at one
-     speed that spot runs ahead of the storm, or off it, and a line's middle jumps when its ends are drawn anew (v3.174.0 showed both). Here each
-     storm's place is measured on every sweep of the radar on show, and everything about it is drawn at that sweep's own time.
-       For each sweep, every spot of a one-kilometre grid round the stated path is marked for what is there: the turning of the wind for a
-       tornado warning, the front of the heavy rain for the rest (mark), and how far it lies from what the warning states. Between one sweep and
-       the next the echo's own motion is measured by sliding the first picture over the second (slide). The storm's path is the one through all
-       the sweeps with the best marks that moves as the echo moves (best path, one step at a time: Viterbi's method).
-     Ten storms of 22 and 23 December 2026, 515 pairs of sweeps: the marker lay in the storm's heavy rain on 89 sweeps in 100 (42 as v3.174.0 drew
-     it, three minutes ahead of its radar), and moved apart from the echo by 0.4 km a sweep at the median (0.7). It says no better than the
-     warnings do where a forecaster will put the next one (5 km either way); it says where the storm is. tests/check_severe.cjs holds two of them. */
-  var KMD = 111.195, KPM = 1.609344, TK = {}, G1 = 16, TKR = 0, WT = { f: 0.5, pr: 0.6, pd: 144, mid: 0.12, fix: 2, fd: 22, stiff: 0.35, core: 38, span: 14, rot: 0.65, rl: 16, rs: 26 };
-  function by(p, x, y) { return [p[0] + x / (KMD * Math.cos(p[1] * D2R)), p[1] + y / KMD]; }   // a spot x km east and y km north of p
-  function kmTo(a, b) { return [(b[0] - a[0]) * KMD * Math.cos((a[1] + b[1]) / 2 * D2R), (b[1] - a[1]) * KMD]; }
-  function lim(x, a, b) { return x < a ? a : x > b ? b : x; }
-  function echo(f, c, half, st) {   // the echo round a spot on a square grid, rows from the north, evened over three by three
-    var n = R(2 * half / st) + 1, a = new Float32Array(n * n), o = new Float32Array(n * n), i, j, x, y;
-    for (j = 0; j < n; j++) for (i = 0; i < n; i++) { var v = gateAt(f, 'REF', by(c, i * st - half, half - j * st)); a[j * n + i] = v == null || !isFinite(v) ? 15 : lim(v, 15, 60); }
-    for (j = 0; j < n; j++) for (i = 0; i < n; i++) { var s = 0, k = 0; for (y = Math.max(0, j - 1); y <= Math.min(n - 1, j + 1); y++) for (x = Math.max(0, i - 1); x <= Math.min(n - 1, i + 1); x++) { s += a[y * n + x]; k++; } o[j * n + i] = s / k; }
-    return { n: n, o: o };
-  }
-  /* the wind's turning across the beam, in m/s over about two kilometres: the strongest in each cell of the grid. Only the northern hemisphere's
-     way round counts, and a jump of nearly the whole scale is the scale folding over, not wind. */
-  function turning(f, c, half) {
-    var M = f.mom.VEL; if (!M) return null; STORMV._t.flat(M); var n = 2 * half + 1, o = new Float32Array(n * n), kx = KMD * Math.cos(f.lat * D2R), cx = (c[0] - f.lon) * kx, cy = (c[1] - f.lat) * KMD, rc = Math.hypot(cx, cy), nr = M.azs.length, i, j; if (rc > 200) return null;
-    if (!M.top) { M.top = 1; for (i = 0; i < M.grid.length; i += 7) if (M.grid[i] > 1) M.top = Math.max(M.top, Math.abs((M.grid[i] - M.of) / M.sc)); }
-    var g = function (r, q) { var v = M.grid[((r + nr) % nr) * M.ng + q]; return v > 1 ? (v - M.of) / M.sc : null; }, wd = 2 * Math.PI / nr, g0 = Math.max(4, Math.floor((Math.max(3, rc - half * 1.5) * 1000 - M.r0) / M.dr)), g1 = Math.min(M.ng - 4, Math.ceil(((rc + half * 1.5) * 1000 - M.r0) / M.dr));
-    for (j = 0; j < nr; j++) { var az = M.azs[j] * D2R, s = Math.sin(az), q = Math.cos(az); if (rc > half * 1.5 && (s * cx + q * cy < 0 || Math.abs(s * cy - q * cx) > half * 1.5)) continue;
-      for (i = g0; i < g1; i += 2) { var r = (M.r0 + i * M.dr) / 1000, x = r * s - cx, y = r * q - cy; if (Math.abs(x) > half || Math.abs(y) > half) continue; var w = lim(R(0.9 / (r * wd)), 1, 4), a = 0, na = 0, b = 0, nb = 0, k, e, v;
-        for (k = 1; k <= w; k++) for (e = -1; e <= 1; e++) { v = g(j + k, i + e); if (v != null) { a += v; na++; } v = g(j - k, i + e); if (v != null) { b += v; nb++; } }
-        if (na < w * 2 || nb < w * 2) continue; var d = a / na - b / nb; if (d <= 0 || d > 1.4 * M.top) continue; var at1 = R(half - y) * n + R(x + half); if (d > o[at1]) o[at1] = d; } }
-    return { n: n, o: o };
-  }
-  /* how the echo round p moved from one sweep to the next, in km an hour: the first picture slid over the second, near where v would put it */
-  function slide(f0, f1, p, v) {
-    var dt = (f1.t - f0.t) / HOUR, st = 0.75, H = 12, reachs = Math.ceil((1.5 + Math.hypot(v[0], v[1]) * dt * 0.35 + 20 * dt) / st), A = echo(f0, p, H, st), Q = echo(f1, by(p, v[0] * dt, v[1] * dt), H + reachs * st, st), n = A.n, m = Q.n, N = n * n, W = 2 * reachs + 1, S1 = new Float32Array(W * W), i, j, k, ma = 0, sa = 0, best = -9, at1 = 0;
-    for (i = 0; i < N; i++) ma += A.o[i]; ma /= N; for (i = 0; i < N; i++) sa += (A.o[i] - ma) * (A.o[i] - ma); if (sa < 4 * N) return null;
-    for (var y = 0; y < W; y++) for (var x = 0; x < W; x++) { var sb = 0, sbb = 0, sab = 0; for (j = 0; j < n; j++) for (i = 0, k = (j + y) * m + x; i < n; i++, k++) { var b = Q.o[k]; sb += b; sbb += b * b; sab += A.o[j * n + i] * b; }
-      var vb = sbb - sb * sb / N, ex = (x - reachs) * st, ey = (reachs - y) * st, c = (vb > 1 ? (sab - ma * sb) / Math.sqrt(sa * vb) : 0) - 0.03 * (ex * ex + ey * ey) / (dt * dt * 3600 + 1); S1[y * W + x] = c; if (c > best) { best = c; at1 = y * W + x; } }
-    if (best < 0.3) return null; var bx = at1 % W, bw = (at1 / W) | 0, fine = function (a, b2) { var d = a - 2 * best + b2; return d < 0 ? lim((a - b2) / (2 * d), -0.5, 0.5) : 0; };
-    return [v[0] + (bx + (bx > 0 && bx < W - 1 ? fine(S1[at1 - 1], S1[at1 + 1]) : 0) - reachs) * st / dt, v[1] + (reachs - bw - (bw > 0 && bw < W - 1 ? fine(S1[at1 - W], S1[at1 + W]) : 0)) * st / dt];
-  }
-  /* a smooth path through what the warnings state, for the grid to lie round: a straight piece fitted to the 40 minutes about each time, a spot far
-     off the others counting for little */
-  function rough(s, ts) {
-    var t0 = ts[0], raw = ts.map(function (t) { return kmTo(s.nodes[0].p, posAt(s, t).p); }), fit = function (t, w0) { var a = 0, b = 0, c = 0, px = 0, py = 0, qx = 0, qy = 0; ts.forEach(function (u, i) { var d = Math.abs(u - t) / (40 * MIN); if (d >= 1) return; var w = Math.pow(1 - d * d * d, 3) * w0[i], h = (u - t) / HOUR; a += w; b += w * h; c += w * h * h; px += w * raw[i][0]; py += w * raw[i][1]; qx += w * h * raw[i][0]; qy += w * h * raw[i][1]; }); var D1 = a * c - b * b; return D1 > 1e-6 * a * a ? [(c * px - b * qx) / D1, (c * py - b * qy) / D1] : [px / a, py / a]; };
-    var w = raw.map(function () { return 1; }), o = null; for (var k = 0; k < 3; k++) { o = ts.map(function (t) { return fit(t, w); }); w = raw.map(function (p, i) { return 1 / (1 + Math.pow(Math.hypot(p[0] - o[i][0], p[1] - o[i][1]) / 6, 2)); }); }
-    return o.map(function (p) { return by(s.nodes[0].p, p[0], p[1]); });
-  }
-  /* The path itself: [{ t, p, v }] for the sweeps this storm was warned in, and a quarter hour before. mem keeps what has been worked out, so one more sweep
-     costs only itself. */
-  function measure(s, F, mem) {
-    var N = s.nodes; if (!N.length) return []; var fs = F.filter(function (f) { return f.t >= N[0].at - 15 * MIN && f.t <= s.end + 5 * MIN && f.mom && f.mom.REF && miles([f.lon, f.lat], N[0].p) < 400; }), K = fs.length, H = G1, n = 2 * H + 1, NN = n * n; if (!K) return [];
-    var C = rough(s, fs.map(function (f) { return f.t; })), U = [], V = [], v = null, i, j, k;
-    var mark = function (f, c) {
-      var nd = posAt(s, f.t).n, to = (nd.to || 0) * D2R, u = new Float32Array(NN), P = 6, E = echo(f, c, H + P, 1), rot = nd.tor ? turning(f, c, H) : null, ax = R(5 * Math.sin(to)), ay = R(5 * Math.cos(to)), run = nd.mph * KPM * (f.t - nd.at) / HOUR, L = nd.line.map(function (p) { return kmTo(c, by(p, run * Math.sin(to), run * Math.cos(to))); }), fix = null;
-      N.forEach(function (q) { if (Math.abs(q.at - f.t) < 75000) fix = q.line.map(function (p) { return kmTo(c, p); }); });
-      var far = function (l, x, y) { if (l.length === 1) return Math.hypot(x - l[0][0], y - l[0][1]); var b = 1e9; for (var i2 = 1; i2 < l.length; i2++) { var a = l[i2 - 1], dx = l[i2][0] - a[0], dy = l[i2][1] - a[1], q = dx * dx + dy * dy, t = q ? lim(((x - a[0]) * dx + (y - a[1]) * dy) / q, 0, 1) : 0; b = Math.min(b, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } return b; };
-      for (var j2 = 0; j2 < n; j2++) for (var i3 = 0; i3 < n; i3++) { var x = i3 - H, y = H - j2, here = E.o[(j2 + P) * E.n + i3 + P], front = E.o[lim(j2 + P - ay, 0, E.n - 1) * E.n + lim(i3 + P + ax, 0, E.n - 1)], g = lim((here - WT.core) / WT.span, 0, 1) * (0.65 + 0.35 * lim((here - front) / 15, 0, 1));
-        if (rot) { var m = 0; for (var y1 = Math.max(0, j2 - 1); y1 <= Math.min(n - 1, j2 + 1); y1++) for (var x1 = Math.max(0, i3 - 1); x1 <= Math.min(n - 1, i3 + 1); x1++) m = Math.max(m, rot.o[y1 * n + x1]); g = (1 - WT.rot) * g + WT.rot * lim((m - WT.rl) / WT.rs, 0, 1); }
-        var d = far(L, x, y), z = WT.f * (1 - g) + WT.pr * Math.min(1, d * d / WT.pd) + WT.mid * Math.min(1, (x * x + y * y) / (H * H)); if (fix) { d = far(fix, x, y); z += WT.fix * Math.min(1, d * d / WT.fd); } u[j2 * n + i3] = z; }
-      return u; };
-    var hold = function (u, q) { var o = u.slice(); for (var j4 = 0; j4 < n; j4++) for (var i4 = 0; i4 < n; i4++) { var x = i4 - H - q[0], y = H - j4 - q[1]; o[j4 * n + i4] += 0.7 * Math.min(1, (x * x + y * y) / 9); } return o; };   // what has been on the screen stays where it was
-    for (k = 0; k < K; k++) {
-      var f = fs[k], c = C[k], nd1 = posAt(s, f.t).n, key1 = f.t + (f.mom.VEL ? 'v' : '') + '|' + nd1.at + nd1.key + N.length + '|' + c[0].toFixed(2) + c[1].toFixed(2), e = mem.u[f.t]; if (!e || e.k !== key1) e = mem.u[f.t] = { k: key1, u: mark(f, c) }; var held = mem.p && mem.p[f.t]; U.push(held ? hold(e.u, kmTo(c, held)) : e.u); if (!k) continue;
-      var dt = (f.t - fs[k - 1].t) / HOUR, a = nd1.to * D2R, nv = nd1.mph ? [nd1.mph * KPM * Math.sin(a), nd1.mph * KPM * Math.cos(a)] : [0, 0], g2 = v ? [(v[0] + nv[0]) / 2, (v[1] + nv[1]) / 2] : nv, key2 = fs[k - 1].t + '|' + f.t + '|' + C[k - 1][0].toFixed(1) + C[k - 1][1].toFixed(1); e = mem.v[f.t]; if (!e || e.k !== key2) e = mem.v[f.t] = { k: key2, v: dt < 0.2 ? slide(fs[k - 1], f, C[k - 1], g2) : null }; v = e.v || g2; V.push([v, dt]);
-    }
-    var cost = U[0].slice(), back = [], W = 3; for (k = 1; k < K; k++) { var nx = new Float32Array(NN), bk = new Int16Array(NN), sh = kmTo(C[k - 1], C[k]), bx = V[k - 1][0][0] * V[k - 1][1] - sh[0], by1 = V[k - 1][0][1] * V[k - 1][1] - sh[1], stiff = WT.stiff / (1 + 20 * V[k - 1][1]);
-      for (j = 0; j < n; j++) for (i = 0; i < n; i++) { var fx = i - bx, fy = j + by1, ci = R(fx), cj = R(fy), b2 = 1e9, bi = -1; for (var q2 = Math.max(0, cj - W); q2 <= Math.min(n - 1, cj + W); q2++) for (var q1 = Math.max(0, ci - W); q1 <= Math.min(n - 1, ci + W); q1++) { var z2 = cost[q2 * n + q1] + stiff * ((fx - q1) * (fx - q1) + (fy - q2) * (fy - q2)); if (z2 < b2) { b2 = z2; bi = q2 * n + q1; } }
-        nx[j * n + i] = b2 + U[k][j * n + i]; bk[j * n + i] = bi; } back.push(bk); cost = nx; }
-    var end = 0; for (i = 1; i < NN; i++) if (cost[i] < cost[end]) end = i; var idx = [end]; for (k = K - 2; k >= 0; k--) { end = back[k][end]; if (end < 0) end = H * n + H; idx.unshift(end); }
-    var raw = idx.map(function (z3, k3) { return by(C[k3], z3 % n - H, H - ((z3 / n) | 0)); }), o = raw.map(function (p) { return kmTo(raw[0], p); }); if (mem.whole) { mem.p = mem.p || {}; raw.forEach(function (p, k5) { if (k5 < K - 2) mem.p[fs[k5].t] = p; }); }
-    return fs.map(function (f3, k4) {   // finer than the grid: a straight piece through the sweeps about this one
-      var a1 = 0, b3 = 0, c3 = 0, px = 0, py = 0, qx = 0, qy = 0; fs.forEach(function (u, i4) { var h = (u.t - f3.t) / MIN; if (Math.abs(h) > 14) return; var w = Math.exp(-h * h / 32); a1 += w; b3 += w * h; c3 += w * h * h; px += w * o[i4][0]; py += w * o[i4][1]; qx += w * h * o[i4][0]; qy += w * h * o[i4][1]; });
-      var D2 = a1 * c3 - b3 * b3, ok = D2 > 0.5 * a1, p = ok ? [(c3 * px - b3 * qx) / D2, (c3 * py - b3 * qy) / D2] : o[k4], sp = ok ? [(a1 * qx - b3 * px) / D2 * 60, (a1 * qy - b3 * py) / D2 * 60] : null; return { t: f3.t, p: by(raw[0], p[0], p[1]), v: sp }; });
-  }
-
+  /* ════ SYNC: every marker, path and arrow at the time and place of the scan under it. The measuring itself is SYNC in app.js, which Storm view and
+     Terminal TV use too. ════ */
+  var TK = {}, TKR = 0, by = SYNC.by, kmTo = SYNC.kmTo, lim = SYNC.lim, rough = SYNC.rough, measure = SYNC.measure;
   /* TK[storm]: { P: its measured path, mem }. Worked out storm by storm, the open one first, whenever a sweep or a message comes in. */
   var syt = 0, syq = [], syb = 0;
   function soonSync() { clearTimeout(syt); syt = setTimeout(sync, 150); }
@@ -570,10 +479,7 @@ var SEVERE = (function () {
   }
   /* A storm's spot at a time: on its measured path; after the last sweep, carried on from there at the stated motion; without a path, as the
      warnings state it. seen: measured. */
-  function spotAt(s, t, key) {
-    var q = posAt(s, t, key), e = TK[s.id], P = e && e.P; if (!P || !q || t < P[0].t - MIN) return q; var z = P[P.length - 1], n = posAt(s, t).n; if (t >= z.t) return t - z.t < 30 * MIN ? { p: n.mph ? step(z.p, n.to, n.mph * (t - z.t) / HOUR) : z.p, n: n, seen: true } : q;
-    for (var i = 1; i < P.length; i++) if (P[i].t >= t) { var a = P[i - 1], b = P[i], f = lim((t - a.t) / (b.t - a.t), 0, 1); return { p: [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f], n: n, seen: true }; } return q;
-  }
+  function spotAt(s, t, key) { var e = TK[s.id], q = posAt(s, t, key); return q && e ? SYNC.at(s, e.P, t) || q : q; }
   function settle(it, t) {   // one item of the list, put on its measured spot; a line of storms is shifted across, not along
     if (!it.s) return it; var q = spotAt(it.s, t, it.w.key); if (!q || !q.seen) return it; var L = null; if (q.n.line.length > 1) { var o = posAt(it.s, t), l = carry(q.n.line, q.n.p, q.n.mph ? step(q.n.p, q.n.to, q.n.mph * (t - q.n.at) / HOUR) : q.n.p), b = null, bd = 1e9; if (!o) return it;
       for (var i = 1; i < l.length; i++) { var u = kmTo(l[i - 1], l[i]), v = kmTo(l[i - 1], q.p), d2 = u[0] * u[0] + u[1] * u[1], f = d2 ? lim((u[0] * v[0] + u[1] * v[1]) / d2, 0, 1) : 0, p = [l[i - 1][0] + (l[i][0] - l[i - 1][0]) * f, l[i - 1][1] + (l[i][1] - l[i - 1][1]) * f], d = miles(p, q.p); if (d < bd) { bd = d; b = p; } } L = carry(l, b, q.p); }
@@ -1193,5 +1099,5 @@ var SEVERE = (function () {
   function snap() { var it = S.sel ? find(S.sel) || gone(S.sel) : null, k = it ? it.w.key : '', a = S.asof; return { key: 'severe' + (k ? ':' + it.id : ''), label: it ? (it.num ? 'Storm ' + it.num : it.w.ev) : 'Severe weather', restore: function () { HOME.open('severe', { key: k, at: a }); } }; }
 
   return { open: open, off: off, data: data, on: function () { return S.on; }, want: function (k) { S.want = k; if (S.on) changed(); }, bootHash: bootHash, snap: snap, replay: replay, _S: S, _D: D, _map: MAP, _rad: RAD,
-           _t: { slide: slide, offScale: offScale, sync: sync, marks: marks, stormOf: stormOf, RT: RT, spotAt: spotAt, pathOf: pathOf, stops: stops, fill: fill, watchRadar: watchRadar, newest: newest, tracks: function () { return TK; }, measure: measure, turning: turning, echo: echo, rough: rough, kmTo: kmTo, by: by, book: book, take: take, put: put, link: link, items: items, posAt: posAt, reach: reach, threat: threat, msgAt: msgAt, endOf: endOf, at: at, find: find, go: go, all: all, seek: seek, play: play, frames: frames, gateAt: gateAt, recolour: recolour, where: where, ahead: ahead, coming: coming, news: function () { return B.news; }, storms: function () { return B.storms; }, view: view, step: step, miles: miles, country: country } };
+           _t: { slide: SYNC.slide, offScale: offScale, sync: sync, marks: marks, stormOf: stormOf, RT: RT, spotAt: spotAt, pathOf: pathOf, stops: stops, fill: fill, watchRadar: watchRadar, newest: newest, tracks: function () { return TK; }, measure: measure, turning: SYNC.turning, echo: SYNC.echo, rough: rough, kmTo: kmTo, by: by, book: book, take: take, put: put, link: link, items: items, posAt: posAt, reach: reach, threat: threat, msgAt: msgAt, endOf: endOf, at: at, find: find, go: go, all: all, seek: seek, play: play, frames: frames, gateAt: gateAt, recolour: recolour, where: where, ahead: ahead, coming: coming, news: function () { return B.news; }, storms: function () { return B.storms; }, view: view, step: step, miles: miles, country: country } };
 })();

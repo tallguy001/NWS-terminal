@@ -4,7 +4,7 @@
    What is checked: it comes on by itself on Local; nothing else gets on; how far the storm is and when it comes nearest are right; what to do is
    always in view; every part fits and none lies on another, in both shots and at every size; an update, the next warning, a place beside one, a
    place the warning names, the Storm channel's longer reach, a feed that fails, and the end. */
-const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib');
 const { launch } = require('./lib.cjs'), { setupTV } = require('./check_tv.cjs');
 const SIZES = [[1920, 1080], [1376, 1032], [1366, 992], [1180, 820], [1024, 768], [1032, 1376], [820, 1180], [390, 844]];
 
@@ -142,5 +142,48 @@ async function tornado(browser, base) {
     assert.deepEqual(errors, []); console.log('PASS a place beside a warning, one the warning names, the Storm channel\'s reach, and the end');
   } catch (e) { if (process.env.TOR_SHOTS) await p.screenshot({ path: path.join(process.env.TOR_SHOTS, 'fail.jpg'), type: 'jpeg' }); if (errors.length) console.error(errors.slice(0, 3)); throw e; } finally { await p.close(); }
 }
-async function run() { const b = await launch(true); try { await tornado(b, process.argv[2] || 'http://127.0.0.1:8080'); } finally { await b.close(); } }
+/* In step with the radar (v3.176.0). The storm of the warning for Chickasha and Tuttle, Oklahoma, of 22 December 2026 on KTLX's own sweeps (tests/data/
+   sweeps-20261222.json.gz), moved to Oconomowoc with its warning, whose last message was 18 minutes old: what it states lies in the storm's heavy
+   rain on one of the last seven sweeps. The spot has to lie in it on every sweep, on the tornado screen and in Storm view, and what is drawn and
+   said has to be of the sweep on show. */
+async function measured(browser, base) {
+  const p = await browser.newPage({ viewport: { width: 1376, height: 1032 }, hasTouch: true, serviceWorkers: 'block' }), errors = []; p.on('pageerror', e => errors.push(e.message + '\n' + e.stack));
+  await p.route('**/*', r => { const u = new URL(r.request().url()); return u.origin === new URL(base).origin && !/^\/(p|api)\//.test(u.pathname) ? r.continue() : r.abort(); });
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.evaluate(setupTV); await p.evaluate(fixture);
+  const SW = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'data', 'sweeps-20261222.json.gz'))))[0], wait = (f, a) => p.waitForFunction(f, a, { timeout: 20000 });
+  await p.evaluate(SW => {
+    const KM = 111.195, D = Math.PI / 180, LA = 43.1117, LO = -88.4993, lat = LA + 35 / KM, lon = LO + 18 / (KM * Math.cos(lat * D)), last = SW.sweeps[SW.sweeps.length - 1].t; window.__lag = {}; window.__live = {};
+    const now0 = Date.now(), shift = now0 - 100000 - last, F = SW.sweeps.map(w => { const b = atob(w.v), v = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) v[i] = b.charCodeAt(i); return { t: w.t + shift, mom: { REF: { n: w.ng, r0: w.r0, dr: w.dr, sc: w.sc, of: w.of, rads: w.az.map((az, i) => ({ az, w: 0.5, v: v.subarray(i * w.ng, (i + 1) * w.ng) })) }, VEL: null } }; });
+    HRMAP._pro.times = id => Promise.resolve(F.map((f, i) => ({ url: 'fix:' + i + ':' + (__lag[id] || 0), t: f.t - (__lag[id] || 0) * 60000 }))); HRMAP._pro.live = id => Promise.resolve(__live[id] ? [{ t: Date.now() - 60000, src: { key: id, chunks: [], end: false } }] : []); L2.num = () => Promise.resolve(null);
+    L2.read = u => { const q = u.split(':'), f = F[+q[1]]; return Promise.resolve({ lat, lon, cut: { t: f.t - q[2] * 60000, mom: Object.assign({}, f.mom) } }); };
+    /* what the message of 5:59 PM states: 34.87, -97.90 from 247 degrees at 41 knots */
+    const kx = KM * Math.cos(SW.lat * D), e = ((-97.9 - SW.lon) * kx + 18) / 1.609344, n = ((34.87 - SW.lat) * KM + 35) / 1.609344, age = (now0 - (Date.parse('2026-12-22T23:59:00Z') + shift)) / 60000, back = 41 * 1.15078 * age / 60; window.__storm = { n: 41, box: [-32, -18, 14, 9], storm: [e + back * Math.sin(67 * D), n + back * Math.cos(67 * D)], from: 247, kt: 41, age, left: 30 };
+    /* the spot drawn in a pane, and the heaviest rain within a mile of it on the sweep on show */
+    window.__spot = (S, T, pane) => { const f = S.frames[S.idx], g = pane.querySelector('.stv-spot'), c = pane.querySelector('.stv-pulse'), m = g && /translate\(([-\d.]+),([-\d.]+)\)/.exec(g.getAttribute('transform') || ''), xy = m ? [+m[1], +m[2]] : c ? [+c.getAttribute('cx'), +c.getAttribute('cy')] : null; if (!f || !xy) return null; const ll = S.V.inv(xy[0], xy[1]); let k = 0; for (let y = -1.5; y <= 1.5; y += .75) for (let x = -1.5; x <= 1.5; x += .75) { const v = T.valueAt(f, 'REF', ll[0] + x / (KM * Math.cos(ll[1] * D)), ll[1] + y / KM); if (v != null && isFinite(v) && v > k) k = v; } return { t: f.t, ll, dbz: Math.round(k) }; };
+  }, SW);
+  try {
+    await p.evaluate(() => TVM.go(1)); await wait(() => TVM._S.cur && TVM._S.dur > 0); await p.evaluate(async () => { window.__feed = [__tor(__storm)]; await __look(); }); await wait(() => TVM._torn.on());
+    await wait(() => TVM._torn._C.view._S.frames.length >= 6 && document.querySelector('.tor-where')); await p.waitForTimeout(1200);
+    // 10. Every sweep of the loop: the spot on its storm, the line's miles for that minute, the radar's own rotation mark carried to it
+    await p.evaluate(() => { const S = TVM._torn._C.view._S, t = S.frames[S.frames.length - 1].t; S.cells = [{ id: 'B2', rad: 'kmkx', lat: 43, lon: -88.7, tvs: false, meso: '9', t: t - 4 * 60000, size: 1, dbz: 60, top: 40, sknt: 41, drct: 247 }]; });
+    await p.evaluate(() => TVM._torn._C.view.data());
+    const l = await p.evaluate(async () => { const C = TVM._torn._C, S = C.view._S, o = {}, t0 = Date.now(); while (Date.now() - t0 < 9000) { const pane = document.querySelector('.tor .stv-pane:not([hidden])'), x = pane && S.V && __spot(S, C.view._t, pane); if (x) { const lb = pane.querySelector('.stv-link text'), cm = pane.querySelector('.stv-cellm'), m = cm && cm.style.display !== 'none' && /translate\(([-\d.]+),([-\d.]+)\)/.exec(cm.getAttribute('transform')); x.link = lb ? lb.textContent : ''; x.cap = pane.querySelector('.stv-cap').innerText.replace(/\s+/g, ' '); x.cell = m ? S.V.inv(+m[1], +m[2]) : null; x.mi = STORMV.miles(x.ll, [+currentLon, +currentLat]); o[x.t] = x; } await new Promise(r => setTimeout(r, 25)); } return Object.values(o).sort((a, b) => a.t - b.t); });
+    assert.ok(l.length >= 5, 'the loop runs by itself, sweep by sweep: ' + l.length); const dry = l.filter(x => x.dbz < 44); assert.equal(dry.length, 0, 'off its storm on ' + dry.length + ' of ' + l.length + ' sweeps: ' + l.map(x => x.dbz).join(', '));
+    const mi = (a, b) => Math.hypot((a[0] - b[0]) * 69.05 * Math.cos(43.1 * Math.PI / 180), (a[1] - b[1]) * 69.05), hm = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }), z = l[l.length - 1];
+    assert.ok(mi(l[0].ll, z.ll) > 8, 'it moves with the loop'); for (const x of l) { assert.ok(x.cap.includes(hm(x.t)), x.cap); if (x.link) assert.equal(x.link, Math.round(x.mi) + ' mi at ' + hm(x.t).replace(/ [AP]M/, '')); } assert.ok(l.some(x => x.link), 'the miles are on the map');
+    const c0 = [-88.7, 43]; assert.ok(z.cell && Math.abs(mi(z.cell, c0) - 41 * 1.15078 * 4 / 60) < 0.3, 'a rotation mark four minutes older than the sweep is carried on to it'); assert.ok(l.every(x => !x.cell || Math.abs(mi(x.cell, c0) - 41 * 1.15078 * Math.abs(x.t - (z.t - 240000)) / 36e5) < 0.3), 'and back with the loop');
+    let s = await p.evaluate(state); const run = 41 * 1.15078 * (await p.evaluate(() => Date.now()) - z.t) / 36e5, a = 67 * Math.PI / 180, far = mi([z.ll[0] + run * Math.sin(a) / (69.05 * Math.cos(z.ll[1] * Math.PI / 180)), z.ll[1] + run * Math.cos(a) / 69.05], [-88.4993, 43.1117]);
+    assert.ok(Math.abs(+/The storm is (\d+) mile/.exec(s.where)[1] - far) < 1.1, s.where + ' against ' + far.toFixed(1)); assert.match(s.where, new RegExp('Measured on the ' + hm(z.t) + ' radar scan and carried on from there\\. It can be a few miles off\\.')); if (process.env.TOR_SHOTS) await p.screenshot({ path: path.join(process.env.TOR_SHOTS, 'measured.jpg'), type: 'jpeg' });
+    // 11. The radar falls 13 minutes behind: the next one whose own scans come takes over, and gives it back
+    const was = await p.evaluate(() => TVM._torn._C.view._S.site.id), site = () => p.evaluate(() => { const S = TVM._torn._C.view._S; return { id: S.site.id, late: S.late && S.late.id }; });
+    await p.evaluate(async id => { __lag[id] = 13; const v = TVM._torn._C.view, S = v._S; (S.near || []).forEach(x => { if (x.id !== id) __live[x.id] = 1; }); S.site = null; v.shot('ref', true); }, was); await wait(() => { const S = TVM._torn._C.view._S; return S.whole && !S.radBusy; }); await p.evaluate(() => TVM._torn._C.view._t.keepUp()); await wait(id => { const S = TVM._torn._C.view._S; return S.site.id !== id && S.whole; }, was); let r = await site(); assert.equal(r.late, was);
+    await p.evaluate(() => { TVM._torn._C.view._S.late.at = 0; TVM._torn._C.view._t.keepUp(); }); await p.waitForTimeout(700); r = await site(); assert.notEqual(r.id, was, 'not back while it is still late');
+    await p.evaluate(id => { __lag[id] = 0; __live[id] = 1; TVM._torn._C.view._S.late.at = 0; TVM._torn._C.view._t.keepUp(); }, was); await wait(id => { const S = TVM._torn._C.view._S; return S.site.id === id && !S.late && S.whole; }, was);
+    // 12. Storm view, the same storm: on it on every sweep, and it says that it was measured
+    const v = await p.evaluate(async () => { const w = TVM._torn._C.w; SEVL._S.d.warn = [w]; SEVL._S.list = [w]; STORMV.open(w.key); const S = STORMV._S; for (let i = 0; i < 200 && !(S.whole && S.st && S.st.P); i++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 600)); const sl = document.querySelector('.stv-slider'), o = []; for (let i = 0; i < S.frames.length; i++) { sl.value = String(i); sl.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 40)); o.push(__spot(S, STORMV._t, document.querySelector('#stormView .stv-pane'))); } const t = document.querySelector('.stv-note').textContent; STORMV.close(); return { o, t }; });
+    assert.ok(v.o.length >= 6 && v.o.every(x => x && x.dbz >= 44), 'Storm view off its storm: ' + v.o.map(x => x && x.dbz).join(', ')); assert.match(v.t, /measured on each sweep/);
+    assert.deepEqual(errors, []); console.log('PASS in step with the radar: the spot on its storm on ' + l.length + ' of ' + l.length + ' sweeps of the loop and ' + v.o.length + ' of ' + v.o.length + ' in Storm view, and a late radar handed over and back');
+  } catch (e) { if (process.env.TOR_SHOTS) await p.screenshot({ path: path.join(process.env.TOR_SHOTS, 'fail.jpg'), type: 'jpeg' }); if (errors.length) console.error(errors.slice(0, 3)); throw e; } finally { await p.close(); }
+}
+async function run() { const b = await launch(true); try { const base = process.argv[2] || 'http://127.0.0.1:8080'; if (!process.env.TOR_ONLY) await tornado(b, base); await measured(b, base); } finally { await b.close(); } }
 if (require.main === module) run().catch(e => { console.error(e); process.exitCode = 1; });
