@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════════
-   SEVERE (v3.175.0): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
+   SEVERE (v3.175.1): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
 
    Until now Severe live listed warnings on the US map, and following a storm left that map for a second screen. A warning lasts half an
    hour to an hour and a storm several, so a long-lived storm changed its name on the list every time it was warned again: on
@@ -395,13 +395,20 @@ var SEVERE = (function () {
   }
   /* A radar whose feed has stopped (KEVX, 23 December 2026: nothing from 7:07 to 7:33 in the morning with two storms on it) hands over to the next one
      near enough that is up to date, and takes over again once its own scans are coming. */
-  function newest(id) { return HRMAP._pro.times(id).then(function (l) { var a = l[l.length - 1]; return HRMAP._pro.live(id, l).catch(function () { return []; }).then(function (v) { return Math.max(a ? a.t : 0, v.length ? v[v.length - 1].t : 0); }); }); }
+  function newest(id) {   // { t: when its newest volume began, live: its scans come piece by piece as they are made, not only as whole volumes afterwards }
+    var P = HRMAP._pro; return P.times(id).then(function (l) { var a = l[l.length - 1]; return P.live(id, l).catch(function () { return []; }).then(function (v) {
+      if (v.length) return { t: Math.max(a ? a.t : 0, v[v.length - 1].t), live: true }; if (!a) return { t: 0, live: false };
+      return L2.num(a.url).then(function (n) { return n ? P.vol(id.toUpperCase(), n) : null; }).then(function (c) { return { t: a.t, live: !!c && Math.abs(c.t - a.t) < 90000 }; }, function () { return { t: a.t, live: false }; }); }); });
+  }
+  function current(z) { return z.live && Date.now() - z.t < 11 * MIN; }
+  /* v3.175.1: what counts is whether a radar's own feed runs. KVAX that same morning sent only whole volumes, five to eleven minutes behind; each new one
+     looked fresh for a minute, and the map would have gone back to it and left again, reading everything anew each time. */
   function watchRadar() {
     if (S.asof || !RAD.site || RAD.pick || RAD.wb) return; var t = Date.now(), L = RAD.late;
-    if (L && t - L.at > 60000) { L.at = t; newest(L.id).then(function (z) { if (RAD.late === L && Date.now() - z < 6 * MIN) { RAD.late = null; chooseSite(); key(); } }, function () {}); }
-    var e = engine()._S, l = e.frames, z = l.length ? l[l.length - 1].t : 0; if (e.radBusy || (z && t - z < 7.5 * MIN)) return; var from = RAD.site, next = (RAD.near || []).filter(function (x) { return x.id !== from.id && x.mi < 170 && !(L && L.id === x.id); }).slice(0, 3); if (!next.length) return; RAD.wb = true;
-    var go1 = function (i) { if (i >= next.length) return Promise.resolve(null); return newest(next[i].id).then(function (n) { if (Date.now() - n < 7 * MIN) return next[i]; RAD.bad[next[i].id] = Date.now() + 10 * MIN; return go1(i + 1); }, function () { return go1(i + 1); }); };   // one that has stopped as well is left alone for a quarter hour
-    go1(0).then(function (w) { RAD.wb = false; if (!w || RAD.site !== from || !S.on || RAD.pick) return; RAD.late = { id: from.id, at: Date.now() }; setSite(w); }, function () { RAD.wb = false; });
+    if (L && t - L.at > 60000) { L.at = t; newest(L.id).then(function (z) { if (RAD.late !== L) return; L.z = z.t; if (current(z)) { RAD.late = null; chooseSite(); } key(); }, function () {}); }
+    var e = engine()._S, l = e.frames, z0 = l.length ? l[l.length - 1].t : 0; if (e.radBusy || (z0 && t - z0 < (e.liveOk ? 7.5 : 4.5) * MIN)) return; var from = RAD.site, next = (RAD.near || []).filter(function (x) { return x.id !== from.id && x.mi < 170 && !(L && L.id === x.id); }).slice(0, 3); if (!next.length) return; RAD.wb = true;
+    var go1 = function (i) { if (i >= next.length) return Promise.resolve(null); return newest(next[i].id).then(function (n) { if (current(n)) return next[i]; RAD.bad[next[i].id] = Date.now() + 10 * MIN; return go1(i + 1); }, function () { return go1(i + 1); }); }, own = null;   // one that is late as well is left alone for a quarter hour
+    newest(from.id).then(function (z) { own = z; return current(z) ? null : go1(0); }, function () { return go1(0); }).then(function (w) { RAD.wb = false; if (!w || RAD.site !== from || !S.on || RAD.pick) return; RAD.late = { id: from.id, at: Date.now(), z: Math.max(z0, own ? own.t : 0) }; setSite(w); }, function () { RAD.wb = false; });
   }
   function volsOf(id, day) {   // one radar's volumes on one UTC day: { t, url }
     var ID = id.toUpperCase(), k = ID + day, c = RAD.lists[k], today = Date.now() - day < DAY; if (c && (!today || Date.now() - c.at < 90000)) return c.p; var d = new Date(day), p2 = function (n) { return ('0' + n).slice(-2); }, pre = d.getUTCFullYear() + '/' + p2(d.getUTCMonth() + 1) + '/' + p2(d.getUTCDate()) + '/' + ID + '/';
@@ -1009,7 +1016,7 @@ var SEVERE = (function () {
   function key() {   // the radar's name, its age and its colours
     if (!root) return; var k = q('.sp-key'), z = MAP.a ? MAP.a.getZoom() : 4, f = RAD.frame, near = RAD.site && z >= 6.6, m = S.prod, on = near && f, t = Math.min(T(), now()), s = '', oz = S.sel ? calm(pick) : null, z1 = oz ? oz.w.z : null;
     if (near) s = '<b>' + RAD.site.id.toUpperCase() + '</b> ' + (f ? esc(hm(f.t, z1, 1)) + (live() ? ', ' + secs(Date.now() - f.t) + ' old' : t - f.t < 90000 ? '' : ', the scan before') : RAD.err && !RAD.busy ? 'did not load, showing the national mosaic' : RAD.busy || engine()._S.radBusy ? 'loading\u2026' : 'no scan at this time, showing the national mosaic');
-    else s = '<b>National mosaic</b> ' + (MOS.f ? esc(hm(MOS.shown || MOS.f.t, z1, 1)) + (live() ? ', ' + mins((Date.now() - MOS.f.t) / MIN) + ' old' : '') : ''); if (near && RAD.late) s += '<em>' + RAD.late.id.toUpperCase() + ' is nearer, but its scans have stopped</em>'; var more = near && S.play ? (RAD.fill && RAD.fill.site === RAD.site && !RAD.fill.done ? RAD.fill.left : RAD.todo > 0 ? RAD.todo : 0) : 0; if (more) s += '<em>Reading ' + more + ' more</em>';
+    else s = '<b>National mosaic</b> ' + (MOS.f ? esc(hm(MOS.shown || MOS.f.t, z1, 1)) + (live() ? ', ' + mins((Date.now() - MOS.f.t) / MIN) + ' old' : '') : ''); if (near && RAD.late) s += '<em>' + RAD.late.id.toUpperCase() + ' is nearer, but its newest scan is ' + mins((Date.now() - RAD.late.z) / MIN) + ' old</em>'; var more = near && S.play ? (RAD.fill && RAD.fill.site === RAD.site && !RAD.fill.done ? RAD.fill.left : RAD.todo > 0 ? RAD.todo : 0) : 0; if (more) s += '<em>Reading ' + more + ' more</em>';
     k.querySelector('.w').innerHTML = s; var pr = near && !S.both ? m : 'REF', kk = pr + (S.two ? '2' : ''); if (k._k !== kk) { k._k = kk; k.querySelector('.c').innerHTML = scale(pr) + (S.two ? scale('VEL') : ''); }
     var mk1 = MAP.a && MAP.a.getZoom() >= 6.8 ? marks() : '', me = k.querySelector('.m'); if (me._h !== mk1) { me._h = mk1; me.innerHTML = mk1; } var seg = q('.sp-prod'); seg.classList.toggle('far', !near); Array.prototype.forEach.call(seg.querySelectorAll('[data-sp-prod]'), function (b) { var v = b.getAttribute('data-sp-prod'); b.setAttribute('aria-pressed', String(S.both ? v === 'BOTH' : v === S.prod)); });
     var it = S.sel ? find(S.sel) : null, sr = !!(it && it.w.mot && it.w.mot.kt && S.lay.srv), lab = root.querySelectorAll('.sp-lab'); if (lab[1]) lab[1].textContent = sr ? 'Storm-relative velocity' : 'Velocity'; root.classList.toggle('vel', near && (S.both || S.prod === 'VEL')); 
