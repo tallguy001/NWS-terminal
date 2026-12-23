@@ -1041,7 +1041,8 @@
 .tv.tornado .tv-title { border-left-width:10px; border-color:#fff; padding-right:250px; }
 .tv.tornado .tv-lead { font-size:31px; font-weight:600; margin-top:0; }
 .tv.tornado .tv-sub { color:#ffd9da; font-size:22px; }
-.tv.tornado .tv-crawl { background:#b3121d; }
+.tv.tornado .tv-crawl { bottom:0; height:116px; border-top:5px solid #ff9384; background:#b3121d; }   /* its own place and size, whatever else is in force (v3.173.1) */
+.tv.tornado .tv-crawl-k, .tv.tornado .tv-ci { font-size:36px; }
 .tv.tornado .tv-ci { font-weight:500; }
 .tor-left { position:absolute; top:46px; right:590px; display:flex; align-items:center; gap:14px; color:#fff; }
 .tor-left b { font:700 118px/.8 var(--tv-cond); font-variant-numeric:tabular-nums; }

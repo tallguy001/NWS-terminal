@@ -115,6 +115,15 @@ async function tornado(browser, base) {
     assert.equal(s.h, 'Tornado warning over'); assert.match(s.where, /was lifted/); assert.match(s.rep, /Still in force here.*Severe Thunderstorm Warning.*Tornado Watch/); assert.doesNotMatch(s.rep, /Flash Flood/, 'one that ends this minute is not listed'); assert.doesNotMatch(s.act, /Take cover now/);
     await wait(() => !TVM._torn.on() && TVM._S.cur && TVM._S.cur.id !== 'tornado'); s = await S(); assert.doesNotMatch(s.cls, /\btornado\b|tor-/); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#tvEl .tv-main')).visibility), 'visible'); await p.evaluate(() => { window.__also = []; TVM._CFG.fast = false; });
 
+    /* v3.173.1: the ending with only a watch left, and with nothing left: the strip keeps its place and says something. At DeRidder, Louisiana, on
+       22 December 2026 it dropped behind the advice and left the foot of the screen bare for the twenty seconds. */
+    for (const left of ['watch', 'nothing']) {
+      await feed([{ ...ONE, n: left === 'watch' ? 11 : 12 }]); await wait(() => TVM._torn.on() && TVM._S.dur > 0); await p.evaluate(l => { TVM._CFG.fast = true; window.__also = l === 'watch' ? [{ id: 'tw', event: 'Tornado Watch', status: 'Actual', onset: Date.now() - 6e6, ends: Date.now() + 36e5, desc: '', area: '' }] : []; }, left); await feed([]); s = await S(); assert.equal(s.h, 'Tornado warning over');
+      const foot = await p.evaluate(() => { const r = x => document.querySelector('#tvEl ' + x).getBoundingClientRect(), c = r('.tv-crawl'), d = r('.tor-do'), can = r('.tv-c'); return { gap: Math.round(c.top - d.bottom), end: Math.round(can.bottom - c.bottom), h: Math.round(c.height), shown: !document.querySelector('#tvEl .tv-crawl').classList.contains('hidden') }; });
+      assert.ok(foot.shown && Math.abs(foot.gap) <= 2 && Math.abs(foot.end) <= 1 && foot.h > 40, left + ' left: ' + JSON.stringify(foot)); assert.match(s.crawl, left === 'watch' ? /warning for Oconomowoc is over.*Tornado Watch until/ : /warning for Oconomowoc is over/); if (process.env.TOR_SHOTS) await p.screenshot({ path: path.join(process.env.TOR_SHOTS, 'over-' + left + '.jpg'), type: 'jpeg', quality: 85 });
+      await wait(() => !TVM._torn.on()); await p.evaluate(() => { TVM._CFG.fast = false; window.__also = []; });
+    }
+
     // 7. Beside it, 6 miles from its edge: amber, not told to take cover. Named by it, a mile outside: told to.
     const NEAR = { n: 3, box: [6, -4, 24, 8], storm: [12, 2], from: 90, kt: 30, names: 'Pewaukee, Sussex and Hartland' };
     await feed([NEAR]); await wait(() => TVM._torn.on() && TVM._S.dur > 0); s = await S(); assert.match(s.cls, /tor-near/); assert.equal(s.lead, 'Oconomowoc is not in this warning. Its edge is 6 miles away'); assert.match(s.act, /^Be ready/); assert.match(s.where, /12 miles east/); assert.match(s.where, /Nearest Oconomowoc about/); assert.equal(s.held, true); assert.match(s.k, /nearby/); assert.match(s.crawl, /For anyone in the warning: Move to/);

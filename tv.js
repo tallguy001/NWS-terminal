@@ -3557,6 +3557,7 @@ var TVM = (function () {
     }
     function note() { var n = q('.tor-note', C.el), on = C.note && Date.now() - C.noteAt < 25000; n.textContent = on ? C.note : ''; n.classList.toggle('on', !!on); }
     function strip() {   // the foot of the screen: the office's own words, then whatever else is in force
+      if (C.ended) return { k: 'Tornado warning over', html: ['The tornado warning for ' + city() + ' is over, as of ' + clock(C.ended.at)].concat(S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); })).map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };   // v3.173.1: said here too, so the strip is never empty
       var w = C.w; if (!w) return null; if (w.act === 'EXP') return { k: 'Tornado warning ending', html: [String(w.desc || '').replace(/\s+/g, ' ').trim()].concat(S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); })).filter(Boolean).map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };
       var p = [place1(), said(w, 'HAZARD') && 'Hazard: ' + said(w, 'HAZARD'), said(w, 'IMPACT') && 'Impact: ' + said(w, 'IMPACT')], loc = /locations impacted[^\n]*?include\.{0,3}\s*([\s\S]*?)\.\s*(?:\n\s*\n|$)/i.exec(String(w.desc || ''));
       if (loc) p.push('In the warning: ' + loc[1].replace(/\s+/g, ' ')); if (w.instr) p.push((C.hit ? '' : 'For anyone in the warning: ') + w.instr.replace(/\s+/g, ' ').trim());
