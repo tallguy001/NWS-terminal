@@ -50,6 +50,13 @@ check('the lists of radar and satellite times are asked for fresh', () => {
   must(n >= 3, 'only ' + n + ' of the three lists (one radar, the satellite, the national mosaic) carry the time in their address');
 });
 
+/* v3.174.0: the severe portal's files and the map library are fetched by app.js and severe.js, with the version, only when the portal opens. */
+check('severe.js parses, and the portal\'s files and map library are where they are asked for', () => {
+  execFileSync(process.execPath, ['--check', path.join(root, 'severe.js')], { stdio: 'pipe' }); ['vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js'].forEach(f => execFileSync(process.execPath, ['--check', '--input-type=module'], { input: read(f), stdio: 'pipe', maxBuffer: 1 << 26 }));
+  const a = read('app.js'), s = read('severe.js'), lib = (/maplibre-gl-js\/blob\/v([\d.]+)\//.exec(read('vendor/maplibre-gl.js')) || [])[1]; must(a.indexOf("'/severe.css' + v") >= 0 && a.indexOf("'/severe.js' + v") >= 0 && read('severe.css').length > 5000, 'app.js no longer loads /severe.js and /severe.css with its version');
+  must(s.indexOf("'/vendor/maplibre-gl.js' + v") >= 0 && s.indexOf("'/vendor/maplibre-gl-worker.js' + v") >= 0, 'severe.js no longer loads the map library from /vendor/'); must(lib && s.indexOf('MapLibre GL JS ' + lib) >= 0, 'severe.js names another version of the map library than the one in /vendor/ (' + lib + ')');
+  must(/Redistribution/.test(read('vendor/maplibre-gl-LICENSE.txt')), 'the map library\'s licence is missing'); must(!/sourceMappingURL/.test(read('vendor/maplibre-gl.js').slice(-300)), 'the map library points at a source map that is not here'); return 'MapLibre GL JS ' + lib;
+});
 /* v3.142.0: Terminal TV's two files are not named in index.html: app.js fetches them, with its version, only for #tv. */
 check('tv.js parses, and Terminal TV\'s files are where app.js asks for them', () => {
   execFileSync(process.execPath, ['--check', path.join(root, 'tv.js')], { stdio: 'pipe' });

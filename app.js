@@ -6200,6 +6200,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // Primary actions
   on('navHome', 'click', function () { HOME.open(); });
+  on('navSevere', 'click', function () { HOME.open('severe'); });   // v3.174.0
   on('navStart', 'click', function () { LAND.open(); });   // v3.92.0
   on('brandBtn', 'click', function () { LAND.open(); });
   on('fetchBtn', 'click', doFetch);
@@ -6275,6 +6276,10 @@ document.addEventListener('DOMContentLoaded', function () {
   if (document.readyState === 'complete') setTimeout(warm, 1200);
   else window.addEventListener('load', function () { setTimeout(warm, 1200); });
 
+  function severeHash() {
+    var m = /^#(?:severe|storm=([^&]+))(?:&at=([0-9TZ:.\-]+))?$/.exec(location.hash) || [], t = m[2] ? Date.parse(m[2]) : NaN;
+    HOME.open('severe', { key: m[1] ? decodeURIComponent(m[1]) : '', at: t > Date.now() - 7 * 864e5 && t < Date.now() - 24e4 ? t : null });
+  }
   // Boot: a deep link opens its place; otherwise the start page (v3.92.0; the US map from v3.42.0 until then, now at #us).
   _serverCfgP = loadServerConfig();
   renderEmptyRecents();
@@ -6287,13 +6292,13 @@ document.addEventListener('DOMContentLoaded', function () {
     $('locationInput').value = startLoc;
     doFetch({ section: boot && boot.s ? boot.s : undefined });
   } else if (/^#us$/.test(location.hash)) HOME.open();
-  else if (/^#severe$/.test(location.hash)) HOME.open('severe');   // v3.136.0
-  else if (typeof STORMV !== 'undefined' && STORMV.bootKey()) { var svk = STORMV.bootKey(); HOME.open('severe'); STORMV.want(svk); }
+  else if (/^#(?:severe|storm=)/.test(location.hash)) severeHash();   // v3.136.0; v3.174.0: the severe portal, one storm in it (#storm=<warning>), or either at a past time (&at=2026-12-22T23:40Z)
   else if (typeof ZONEMAP !== 'undefined' && ZONEMAP.bootHash()) ZONEMAP.fromHash();   // v3.161.0: a state's zone map, or a zone up close   // v3.160.0: #storm=<warning> opens Severe live, then Storm view on that warning once the warnings are in
   else LAND.open();
   window.addEventListener('hashchange', function () {
     if (typeof TVM !== 'undefined' && TVM.on()) return;   // v3.142.0
     if (/^#tv(&|$)/.test(location.hash)) { location.reload(); return; }   // a link to Terminal TV followed from inside the app
+    if (/^#(?:severe|storm=)/.test(location.hash)) { severeHash(); return; }   // v3.174.0: a link to the portal, or to one storm in it, followed from inside the app
     var h = readHash();
     if (!h || !h.loc) return;
     if (_lastLoc && h.loc.toLowerCase() === _lastLoc.toLowerCase()) {
@@ -7641,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.173.1';
+var APP_VERSION = '3.174.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -22302,25 +22307,40 @@ var USNOW = (function () {
    with no place loaded yet a section has nothing to show, so the map stays and says so. */
 var HOME = (function () {
   var isOn = false;
-  function navMark(v) { var b = document.getElementById('navHome'); if (b) { b.classList.toggle('active', v); if (v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  function navMark(v, m) { var nsv = document.getElementById('navSevere'), sv = v && m === 'severe'; if (nsv) { nsv.classList.toggle('active', sv); if (sv) nsv.setAttribute('aria-current', 'page'); else nsv.removeAttribute('aria-current'); } v = v && !sv; var b = document.getElementById('navHome'); if (b) { b.classList.toggle('active', v); if (v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
     if (v) Array.prototype.forEach.call(document.querySelectorAll('.nav-item[data-section]'), function (x) { x.classList.remove('active'); x.removeAttribute('aria-current'); }); }
-  function open(m) {
+  function open(m, o) {   // o: for the severe portal, { key: the warning whose storm to open, at: a past time to replay }
     m = m === 'severe' ? 'severe' : 'us';   // v3.136.0: Severe live is the same map in its own mode, at #severe
     if (typeof BACK !== 'undefined' && (!isOn || (typeof USNOW !== 'undefined' && USNOW._state.mode !== m))) BACK.leaving();   // v3.138.0
+    if (m !== 'severe') portalOff();
     if (typeof STORMZ !== 'undefined') STORMZ.off();   // v3.84.0
     if (typeof LAND !== 'undefined') LAND.off();   // v3.92.0
     if (typeof ZONEMAP !== 'undefined') ZONEMAP.off();   // v3.161.0
     isOn = true; _fetchSeq++;   // a place still loading no longer owns the screen
     var fb = document.getElementById('fetchBtn'); if (fb && fb.disabled) { fb.disabled = false; if (fb.dataset.label) { fb.innerHTML = fb.dataset.label; delete fb.dataset.label; } }
-    ['resultsEl', 'loadingEl', 'errorEl', 'emptyEl', 'homePick'].forEach(hide); show('homeEl'); navMark(true);
+    ['resultsEl', 'loadingEl', 'errorEl', 'emptyEl', 'homePick'].forEach(hide); show('homeEl'); navMark(true, m);
     var sb = document.getElementById('sidebar'); if (sb) sb.classList.remove('open');
     try { history.replaceState(null, '', location.pathname + location.search + '#' + m); } catch (e) { /* the address keeps its place */ }
-    USNOW.mode(m); USNOW.show(); window.scrollTo(0, 0);
-    if (m === 'severe') { if (typeof SEVL !== 'undefined') SEVL.start(); }
+    USNOW.mode(m); var portal = m === 'severe' && !old(); if (!portal) { USNOW.show(); window.scrollTo(0, 0); }   // v3.174.0: the portal has its own map, so the one behind it is not drawn
+    if (m === 'severe') { if (typeof SEVL !== 'undefined') SEVL.start(); if (portal) portalOn(o); else if (o && o.key && typeof STORMV !== 'undefined') STORMV.want(o.key); }
     else { if (typeof SEVL !== 'undefined') SEVL.stop(); if (typeof EVENTS !== 'undefined') EVENTS.show(); }   // v3.135.0
     if (typeof BACK !== 'undefined') BACK.render();
   }
-  function off() { if (!isOn) return; isOn = false; hide('homeEl'); hide('homePick'); navMark(false); USNOW.leave(); if (typeof SEVL !== 'undefined') SEVL.stop(); }
+  /* v3.174.0: the severe portal (severe.js, severe.css, the map library in /vendor/) is fetched the first time it is opened. While its files come, and if
+     they or WebGL fail, Severe live as it was before (SEVL's list on the US map, with Storm view) is the screen. */
+  var files = null;
+  function old() { return lsGet('sev_old', '') === '1' || (typeof SEVERE !== 'undefined' && SEVERE._S.old); }
+  function portalFiles() {
+    if (files) return files; var v = '?v=' + APP_VERSION;
+    return (files = Promise.all([new Promise(function (res, rej) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/severe.css' + v; l.onload = res; l.onerror = function () { rej(new Error('severe.css')); }; document.head.appendChild(l); }), new Promise(function (res, rej) { var s = document.createElement('script'); s.src = '/severe.js' + v; s.onload = res; s.onerror = function () { rej(new Error('severe.js')); }; document.head.appendChild(s); })]).catch(function (e) { files = null; throw e; }));
+  }
+  function portalOn(o) {
+    var plain = function (key) { if (!isOn || USNOW._state.mode !== 'severe') return; USNOW.show(); SEVL.rail(); var n = document.querySelector('#homeEl .regmap-detail'); if (n && typeof SEVERE !== 'undefined' && SEVERE._S.why) n.textContent = 'The full severe screen could not open here (' + SEVERE._S.why + '), so this is the plain map and list.'; if (key && typeof STORMV !== 'undefined') STORMV.want(key); };
+    document.documentElement.classList.add('sp-coming');
+    portalFiles().then(function () { document.documentElement.classList.remove('sp-coming'); if (!isOn || USNOW._state.mode !== 'severe') return; return SEVERE.open(Object.assign({ fail: plain }, o || {})); }, function () { document.documentElement.classList.remove('sp-coming'); plain(o && o.key); });
+  }
+  function portalOff() { if (typeof SEVERE !== 'undefined' && SEVERE.on()) SEVERE.off(); }
+  function off() { portalOff(); if (!isOn) return; isOn = false; hide('homeEl'); hide('homePick'); navMark(false); USNOW.leave(); if (typeof SEVL !== 'undefined') SEVL.stop(); }
   /* A section was asked for while the map is up. With a place already loaded, show it. With none (the app has just opened), open the
      place last viewed, or failing that the first saved place, at the section asked for: a tab must never do nothing (v3.42.2). */
   function leaveFor(name) {
@@ -22333,7 +22353,7 @@ var HOME = (function () {
     if (typeof PLACESW !== 'undefined') PLACESW.open();
     return false;
   }
-  return { open: open, off: off, on: function () { return isOn; }, leaveFor: leaveFor };
+  return { open: open, off: off, on: function () { return isOn; }, leaveFor: leaveFor, portal: function () { return isOn && USNOW._state.mode === 'severe' && !old(); } };
 })();
 
 /* ════ The start page (v3.92.0) ════
@@ -25627,7 +25647,7 @@ var EVENTS = (function () {
   function click(ev) {
     var t = ev.target, b = t.closest ? t.closest('[data-ev],[data-ev-step],[data-ev-all],[data-ev-storm],[data-ev-radar],[data-ev-open],[data-ev-sev],[data-ev-sev-open]') : null; if (!b) return;
     if (b.hasAttribute('data-ev-sev-open')) { if (typeof HOME !== 'undefined') HOME.open('severe'); return; }
-    if (b.hasAttribute('data-ev-sev')) { var se = byId(b.getAttribute('data-ev-sev')); if (typeof HOME !== 'undefined') HOME.open('severe'); if (se && typeof USNOW !== 'undefined') USNOW.flyTo(se.b, { max: 6 }); return; }
+    if (b.hasAttribute('data-ev-sev')) { var se = byId(b.getAttribute('data-ev-sev')); if (typeof HOME !== 'undefined') { HOME.open('severe', { box: se ? se.b : null }); if (se && !HOME.portal() && typeof USNOW !== 'undefined') USNOW.flyTo(se.b, { max: 6 }); } return; }
     var land = !!(t.closest && t.closest('#ldEvents'));
     if (b.hasAttribute('data-ev')) { var id = b.getAttribute('data-ev'); if (land) { S.sel = id; if (typeof HOME !== 'undefined') HOME.open(); pick(id); } else pick(id === S.sel ? id : id); return; }
     if (b.hasAttribute('data-ev-step')) { var d = +b.getAttribute('data-ev-step'); if (land) { if (typeof HOME !== 'undefined') HOME.open(); } step(d); return; }
@@ -25785,7 +25805,7 @@ var SEVL = (function () {
     var keep = host.querySelector('.ev-list'), st = keep ? keep.scrollTop : 0, sl = keep ? keep.scrollLeft : 0;
     var tx0 = host.querySelector('details.sv-txt'), txp = tx0 && tx0.querySelector('pre'); if (tx0) S.tx = { k: tx0.getAttribute('data-k'), open: tx0.open, top: txp ? txp.scrollTop : 0 };
     host.innerHTML = '<div class="ev-head"><span class="ev-title">Severe weather, live</span><span class="ev-count">' + esc(sum) + (S.d.md && S.d.md.length ? ' · ' + S.d.md.length + ' SPC discussion' + (S.d.md.length > 1 ? 's' : '') : '') + ' · ' + esc(upd) + (S.err.warn ? ' · <b class="sv-err">alerts did not load</b>' : '') + '</span>' +
-      '<span class="ev-nav"><button type="button" class="gs-refresh-btn" data-sv-step="-1" aria-label="Previous warning">‹ Previous</button><button type="button" class="gs-refresh-btn" data-sv-step="1" aria-label="Next warning">Next ›</button><button type="button" class="gs-refresh-btn" data-sv-exit="1">Events</button></span></div>' +
+      '<span class="ev-nav"><button type="button" class="gs-refresh-btn" data-sv-step="-1" aria-label="Previous warning">‹ Previous</button><button type="button" class="gs-refresh-btn" data-sv-step="1" aria-label="Next warning">Next ›</button><button type="button" class="gs-refresh-btn" data-sv-exit="1">Events</button>' + (typeof SEVERE !== 'undefined' && SEVERE._S.old ? '<button type="button" class="gs-refresh-btn sv-go" data-sv-portal="1">Full screen</button>' : '') + '</span></div>' +
       (S.follow ? '<div class="sv-follow" role="status">' + (fol ? 'Following the ' + esc(fol.ev.replace(' Warning', '').toLowerCase()) + ' storm near ' + esc(near(fol) || fol.area.split(';')[0]) : 'Following: ' + esc(S.note || 'the warning has ended')) + (S.note && fol ? '. ' + esc(S.note) : '') + ' <button type="button" class="btn-link" data-sv-unfollow="1">Stop</button></div>' : '') +
       '<div class="ev-detail" aria-live="polite">' + detail(sel) + '</div>' +
       '<div class="ev-list" role="list">' + (l.length ? l.map(function (w) { return card(w, w.key === S.sel); }).join('') : '<div class="rg-note sv-none">' + (!S.d.warn ? (S.err.warn ? 'The warnings could not be loaded (' + esc(S.err.warn) + '). They are asked for again every 15 seconds.' : 'Loading the warnings…') : 'No tornado, severe thunderstorm, flash flood or snow squall warnings are in force anywhere in the country.') + '</div>') + '</div>';
@@ -25849,9 +25869,10 @@ var SEVL = (function () {
     f.lostAt = 0; var p = stormNow(w, now) || [(w.b[0] + w.b[2]) / 2, (w.b[1] + w.b[3]) / 2]; f.last = p; f.lastAt = now; f.mot = w.mot && w.mot.kt ? w.mot : null;
     if (typeof USNOW !== 'undefined' && !under()) { if (fly) USNOW.flyTo([p[0] - 0.9, p[1] - 0.6, p[0] + 0.9, p[1] + 0.6], { max: 7, pad: 0 }); else USNOW.center(p[0], p[1]); }
   }
-  function under() { return typeof STORMV !== 'undefined' && STORMV.on(); }   // v3.160.0: Storm view is up over this screen: the map here is not moved or given new radar until it closes
+  function portal() { return typeof SEVERE !== 'undefined' && SEVERE.on(); }   // v3.174.0
+  function under() { return portal() || (typeof STORMV !== 'undefined' && STORMV.on()); }   // v3.160.0: Storm view is up over this screen: the map here is not moved or given new radar until it closes
   /* ---------- running it ---------- */
-  function changed() { S.list = list(); if (S.follow) track(false); rail(); if (typeof USNOW !== 'undefined' && !under()) USNOW.redraw(); if (S.wantPick && byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } if (typeof STORMV !== 'undefined') STORMV.data(); }
+  function changed() { S.list = list(); if (portal()) { SEVERE.data(); return; } if (S.follow) track(false); rail(); if (typeof USNOW !== 'undefined' && !under()) USNOW.redraw(); if (S.wantPick && byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } if (typeof STORMV !== 'undefined') STORMV.data(); }
   function reload(force) {
     need('warn', 55000, function () { return loadWarn(force); }, force);
     if (on.watch) need('watch', 13000, loadWatch, force);
@@ -25901,9 +25922,10 @@ var SEVL = (function () {
     var c = typeof USNOW !== 'undefined' && USNOW.nearCity ? USNOW.nearCity(p[1], p[0]) : null; if (!c) return; document.getElementById('locationInput').value = c.q; doFetch({ section: 'radar' });
   }
   function click(ev) {
-    var b = ev.target.closest ? ev.target.closest('[data-sv],[data-sv-step],[data-sv-exit],[data-sv-follow],[data-sv-unfollow],[data-sv-radar],[data-sv-open],[data-sv-pick],[data-sly],[data-sv-open-key],[data-sv-storm]') : null; if (!b) return;
+    var b = ev.target.closest ? ev.target.closest('[data-sv],[data-sv-step],[data-sv-exit],[data-sv-follow],[data-sv-unfollow],[data-sv-radar],[data-sv-open],[data-sv-pick],[data-sly],[data-sv-open-key],[data-sv-storm],[data-sv-portal]') : null; if (!b) return;
+    if (b.hasAttribute('data-sv-portal')) { SEVERE._S.old = false; SEVERE._S.why = ''; HOME.open('severe'); return; }   // v3.174.0: back to the severe portal
     if (b.hasAttribute('data-sv-storm')) { if (typeof STORMV !== 'undefined') STORMV.open(b.getAttribute('data-sv-storm')); return; }   // v3.160.0
-    if (b.hasAttribute('data-sv-open-key')) { S.wantPick = b.getAttribute('data-sv-open-key'); if (typeof HOME !== 'undefined') HOME.open('severe'); if (byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } return; }   // v3.137.0: from a warning on the radar
+    if (b.hasAttribute('data-sv-open-key')) { S.wantPick = b.getAttribute('data-sv-open-key'); if (typeof HOME !== 'undefined') HOME.open('severe', { key: S.wantPick }); if (typeof HOME !== 'undefined' && HOME.portal()) { S.wantPick = null; return; } if (byKey(S.wantPick)) { var wk = S.wantPick; S.wantPick = null; pick(wk); } return; }   // v3.137.0: from a warning on the radar
     if (b.hasAttribute('data-sv')) pick(b.getAttribute('data-sv'));
     else if (b.hasAttribute('data-sv-pick')) pick(b.getAttribute('data-sv-pick'));
     else if (b.hasAttribute('data-sv-step')) stepTo(+b.getAttribute('data-sv-step'));
@@ -25955,7 +25977,7 @@ var SEVL = (function () {
    res(), the pixels a screen point holds; sev, the warnings and reports in SEVL's own form; opt; frame(w, pos), the view's middle and half
    width; mark(V, tools), what that screen draws over the map; skip, a town it names itself; cap(name, sweep), a pane's caption; changed(). */
 var STORMV = (function make(H) {
-  var MIN = 60000, D2R = Math.PI / 180, KM = 111.195, MI = 1.609344, KEEP = 14, HIST = 5;
+  var MIN = 60000, D2R = Math.PI / 180, KM = 111.195, MI = 1.609344, KEEP = (H && H.keep) || 14, HIST = (H && H.hist) || 5;
   var LADDER = [8, 12, 16, 22, 30, 42, 60, 85, 120], WANT = ['REF', 'VEL'];
   var PANES = [['REF', 'Reflectivity', 'L2REF'], ['VEL', 'Velocity', 56]];
   var OPT = { panes: 'both', srv: false, cells: true, lsr: true, ltg: true, others: true, trk: true };
@@ -26274,8 +26296,11 @@ var STORMV = (function make(H) {
     var cur = S.frames[S.idx];
     S.frames.push(fr); S.frames.sort(function (a, b) { return a.t - b.t; }); while (S.frames.length > KEEP) S.frames.shift();
     S.idx = S.newest || !cur ? S.frames.length - 1 : Math.max(0, S.frames.indexOf(cur));
-    bar(); msg(); if (!S.play) paint();
+    bar(); msg(); if (!S.play) paint(); if (H && H.got) H.got(fr);
   }
+  /* v3.174.0: only the sweeps, for a screen that draws them itself (H.got is told of each): one radar at a time; look() asks for more, quiet() stops */
+  function radar(site) { S.on = true; S.bad = {}; S.site = site; radarStart(); }
+  function quiet() { S.on = false; S.rseq++; S.site = null; S.frames = []; S.idx = -1; S.vols = {}; S.arch = null; S.radBusy = false; }
   function archFrame(x, my) {   // the lowest beam of one archived volume
     return L2.read(x.url, { angle: 0, moments: WANT }).then(function (v) {
       if (my !== S.rseq || !v.cut) return;
@@ -26595,7 +26620,7 @@ var STORMV = (function make(H) {
   function bootKey() { var m = /^#storm=([^&]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; }
   /* One pane or two, and a new frame: for a screen that changes its shot (H). The sweeps stay; only the drawing changes. */
   function shot(panes, loop) { stop(); S.opt.panes = panes; layout(); S.V = null; S.pol = null; S.ctr = null; draw(); if (S.frames.length) show(S.frames.length - 1); if (loop) play(); }
-  return { make: make, shot: shot, pathTowns: pathTowns, miles: miles, open: open, close: close, on: function () { return S.on; }, data: data, want: want, bootKey: bootKey, _S: S, _t: { viewOf: viewOf, polar: polar, feed: feed, sweeps: sweeps, emit: emit, scan: scan, named: named, volOf: volOf, pathTowns: pathTowns, valueAt: valueAt, flat: flat } };
+  return { make: make, shot: shot, radar: radar, quiet: quiet, look: poll, pathTowns: pathTowns, miles: miles, open: open, close: close, on: function () { return S.on; }, data: data, want: want, bootKey: bootKey, _S: S, _t: { viewOf: viewOf, polar: polar, feed: feed, sweeps: sweeps, emit: emit, scan: scan, named: named, volOf: volOf, pathTowns: pathTowns, valueAt: valueAt, flat: flat } };
 })();
 /* ════ ZONEMAP (v3.162.0): the home page's map. The country by forecast zone; a state; one zone up close ════
    The home page is this map. The Weather Service forecasts and warns by zone (a county, or part of one split by height
@@ -27632,6 +27657,7 @@ var BACK = (function () {
   function snap() {
     if (typeof HOME !== 'undefined' && HOME.on() && typeof USNOW !== 'undefined') {
       var z = { z: USNOW._state.z.z, ox: USNOW._state.z.ox, oy: USNOW._state.z.oy };
+      if (typeof SEVERE !== 'undefined' && SEVERE.on()) return SEVERE.snap();   // v3.174.0
       if (USNOW._state.mode === 'severe') return { key: 'severe', label: 'Severe weather, live', restore: function () { HOME.open('severe'); USNOW.setZ(z, false); } };
       var es = typeof EVENTS !== 'undefined' ? EVENTS.sel() : '';
       return { key: 'us', label: 'US map', restore: function () { HOME.open('us'); USNOW.setZ(z, false); if (es) EVENTS.pick(es, false); } };
@@ -28655,22 +28681,27 @@ var WARNG = (function () {
     }).catch(function (e) { S.err = (e && e.message) || 'error'; }).then(function () { S.pend = null; return S.list; });
     return S.pend;
   }
+  /* v3.174.0: one alert of the feed as this module's own record of a warning, whenever it was sent; null for anything else */
+  function one(f) {
+    var p = f.properties || {}, e = EV[p.event], g = f.geometry; if (!e || !g || p.messageType === 'Cancel') return null;
+    var rings = g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : null;
+    if (!rings || !rings[0] || rings[0].length < 3) return null;
+    var end = Date.parse(p.ends || '') || Date.parse(p.expires || ''), sent = Date.parse(p.sent || '');
+    var vt = prm(p, 'VTEC').match(/\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./), key = vt ? (vt[1] + '-' + vt[2] + vt[3] + '-' + vt[4]).toLowerCase() : String(p.id || '').replace(/\W+/g, '').slice(-24);
+    var b = [180, 90, -180, -90];
+    rings.forEach(function (r) { r.forEach(function (q) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; }); });
+    var issued = sent; (p.references || []).forEach(function (r) { var t = Date.parse(r.sent || ''); if (t && t < issued) issued = t; });
+    var w = { key: key, id: p.id || '', ev: p.event, col: e[1], order: e[2], chip: e[3], rings: rings, b: b, sent: sent, issued: issued, upd: p.messageType === 'Update' && issued < sent, wire: !!p.wire,
+              end: end, office: p.senderName || 'NWS', area: p.areaDesc || '', desc: p.description || '', instr: p.instruction || '', z: zoneOf(p), mot: motion(p),
+              act: (/^\/[A-Z]\.([A-Z]{3})\./.exec(prm(p, 'VTEC')) || [])[1] || '', tdt: prm(p, 'tornadoDamageThreat').toUpperCase(), fdt: prm(p, 'flashFloodDamageThreat').toUpperCase(),
+              sdt: prm(p, 'thunderstormDamageThreat').toUpperCase(), tor: prm(p, 'tornadoDetection').toUpperCase(), hail: parseFloat(prm(p, 'maxHailSize')) || 0, gust: prm(p, 'maxWindGust') };
+    w.tags = tags(p, w); return w;
+  }
   function parse(fs) {
     var by = {}, now = Date.now();
     fs.forEach(function (f) {
-      var p = f.properties || {}, e = EV[p.event], g = f.geometry; if (!e || !g || p.messageType === 'Cancel') return;
-      var rings = g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : null;
-      if (!rings || !rings[0] || rings[0].length < 3) return;
-      var end = Date.parse(p.ends || '') || Date.parse(p.expires || ''), sent = Date.parse(p.sent || ''); if (end && end < now) return;
-      var vt = prm(p, 'VTEC').match(/\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./), key = vt ? (vt[1] + '-' + vt[2] + vt[3] + '-' + vt[4]).toLowerCase() : String(p.id || '').replace(/\W+/g, '').slice(-24);
-      if (by[key] && by[key].sent >= sent) return;   // the newest message of each warning
-      var b = [180, 90, -180, -90];
-      rings.forEach(function (r) { r.forEach(function (q) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; }); });
-      var issued = sent; (p.references || []).forEach(function (r) { var t = Date.parse(r.sent || ''); if (t && t < issued) issued = t; });
-      var w = { key: key, id: p.id || '', ev: p.event, col: e[1], order: e[2], chip: e[3], rings: rings, b: b, sent: sent, issued: issued, upd: p.messageType === 'Update' && issued < sent,
-                end: end, office: p.senderName || 'NWS', area: p.areaDesc || '', desc: p.description || '', instr: p.instruction || '', z: zoneOf(p), mot: motion(p),
-                act: (/^\/[A-Z]\.([A-Z]{3})\./.exec(prm(p, 'VTEC')) || [])[1] || '', tdt: prm(p, 'tornadoDamageThreat').toUpperCase(), fdt: prm(p, 'flashFloodDamageThreat').toUpperCase() };
-      w.tags = tags(p, w); by[key] = w;
+      var w = one(f); if (!w || (w.end && w.end < now) || (by[w.key] && by[w.key].sent >= w.sent)) return;   // the newest message of each warning
+      by[w.key] = w;
     });
     return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, c) { return a.order - c.order || (c.tags.length && c.tags[0][2] ? 1 : 0) - (a.tags.length && a.tags[0][2] ? 1 : 0) || c.sent - a.sent; });
   }
@@ -29013,5 +29044,5 @@ var WARNG = (function () {
     if (!S.list) return '';
     return S.list.length ? S.list.length + ' severe warning' + (S.list.length > 1 ? 's' : '') + ' in force nationwide: ' + S.list.slice(0, 20).map(caption).join(' ') : 'No tornado, extreme wind, severe thunderstorm, snow squall or flash flood warnings are in force.';
   }
-  return { mount: mount, load: load, describe: describe, paint: paint, CW: CW, CH: CH, _S: S, _parse: parse, _view: view, _draw: draw, _base: base, _spot: spot, _where: where, _inside: inside };   // paint, CW, CH: v3.142.0, Terminal TV
+  return { mount: mount, load: load, one: one, describe: describe, paint: paint, CW: CW, CH: CH, _S: S, _parse: parse, _view: view, _draw: draw, _base: base, _spot: spot, _where: where, _inside: inside };   // paint, CW, CH: v3.142.0, Terminal TV
 })();

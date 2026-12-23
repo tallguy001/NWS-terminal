@@ -755,6 +755,15 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const ev = await page.waitForFunction(() => { const h = document.querySelector('#usnEvents .ev-head'); return h && !/Looking/.test(h.textContent) ? h.textContent : false; }, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => null);
     if (!ev) fail('US map: Happening now lists the events', 'nothing after a minute'); else ok('US map: Happening now lists the events', ev.replace(/\s+/g, ' ').slice(0, 80));
   } catch (e) { fail('US map: zooms and lists events', String(e.message || e).slice(0, 120)); }
+  /* v3.174.0. #severe opens the severe portal (its own checks: check_severe.cjs). Here, on the day's real data: it opens, and what it lists is what is in force. */
+  try {
+    await page.goto(base + '/#severe', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
+    const look = () => { const S = SEVERE, V = S._t.view(), R = document.querySelectorAll('.sp-in .sp-row:not(.low)').length, held = V.reduce((n, i) => n + i.act.length, 0), feed = SEVL._S.d.warn.length, quiet = !!document.querySelector('.sp-quiet'); return { rows: R, items: V.length, held, feed, quiet, right: R === V.length && Math.abs(held - feed) <= 1 && quiet === !V.length }; };
+    const pt = await page.waitForFunction(() => { if (typeof SEVERE === 'undefined') return false; const S = SEVERE; return S._S.why ? 'why ' + S._S.why : !!(S.on() && S._map.a && S._map.a._ok && SEVL._S.at.warn && (S._D.ready || S._D.err)) && 'up'; }, null, { timeout: 90000 }).then(h => h.jsonValue()).catch(() => null);
+    let o = null; if (pt === 'up') for (let i = 0; i < 30 && !(o && o.right); i++) { await page.waitForTimeout(500); o = await page.evaluate(look); }   // the list is drawn a tenth of a second after the data: a storm left off it stays off, and fails
+    if (!pt) fail('The severe portal opens', 'not within 90 seconds'); else if (!o) fail('The severe portal opens', pt); else if (o.right) ok('The severe portal opens and lists what is in force', o.feed + ' warnings on ' + o.items + ' storms and floods'); else fail('The severe portal opens and lists what is in force', JSON.stringify(o));
+    await page.evaluate(() => localStorage.setItem('sev_old', '1'));   // from here to the end of the Severe live checks: the plain map and list, which open where the portal cannot
+  } catch (e) { fail('The severe portal opens', String(e.message || e).slice(0, 120)); }
   /* v3.136.0. Severe live (#severe) lists the warnings in force, ranked, or says there are none, from the NWS alert feed. */
   try {
     await page.goto(base + '/#severe', { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' });
@@ -865,6 +874,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       }
     }
   } catch (e) { fail('Storm view', String(e.message || e).slice(0, 160)); }
+  await page.evaluate(() => localStorage.removeItem('sev_old')).catch(() => {});   // v3.174.0
   await page.unroute(/api\.weather\.gov\/alerts\/active/, svRoute).catch(() => {}); await page.unroute(WIRE, svWire).catch(() => {});
   /* v3.159.0: the Radar screen takes each new scan as it is published, on every product, not only on Radar Pro */
   try {

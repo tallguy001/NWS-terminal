@@ -24,7 +24,7 @@
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <!-- v3.142.0: #tv is Terminal TV, which takes the whole screen; marked before first paint so neither the app nor the start page flashes -->
 <script>try{if(/^#tv(&|$)/.test(location.hash))document.documentElement.classList.add('tvmode');else if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.173.1">
+<link rel="stylesheet" href="/app.css?v=3.174.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -63,6 +63,10 @@
           <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 9.5c-.9-3.7-4.4-6.2-8.3-5.9-3.4.3-6 2.8-6.6 6"/><path d="M3.5 14.5c.9 3.7 4.4 6.2 8.3 5.9 3.4-.3 6-2.8 6.6-6"/><circle cx="12" cy="12" r="2.6"/><path d="M5.6 10C7 8.6 9.6 8 12 9.4M18.4 14c-1.4 1.4-4 2-6.4.6"/></svg>
           <span class="nl">Storms</span>
           <span id="stormBadge" class="nav-badge hidden"></span>
+        </button>
+        <button class="nav-item" type="button" id="navSevere">
+          <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.500 5.500 13.500h5.500l-1.500 8 9-11.500h-5.500z"/></svg>
+          <span class="nl">Severe</span>
         </button>
         <button class="nav-item" type="button" data-section="hourly" data-group="hourly afd models spc wpc cpc tropical">
           <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 14 4-4 3 3 5-5"/></svg>
@@ -2065,6 +2069,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.173.1" defer></script>
+<script src="/app.js?v=3.174.0" defer></script>
 </body>
 </html>

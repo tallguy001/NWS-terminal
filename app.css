@@ -4082,3 +4082,6 @@ html.stv-open { overflow: hidden; }
   .gs-chart { padding: 12px 12px 10px; } .gs-chart > .panel-title + .gs-readout { grid-column: 1 / -1; justify-content: flex-start; margin-top: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .gs-about summary span:last-child::after { transition: none; } }
+
+/* v3.174.0: while the severe portal's files come (severe.js, severe.css, the map library), the first time it is opened */
+html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: #0A111C; color: #B9C5D5; font: 600 16px var(--font-ui); }

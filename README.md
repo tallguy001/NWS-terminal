@@ -16,6 +16,10 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `tools/star_offsets.py --check` re-measures how far NOAA's cloud-type and fire satellite pictures sit from where they belong, against the table the radar screen corrects them by (`ST_FIX` in `app.js`), and exits 1 if NOAA has changed them. Run it now and then, and whenever those pictures look out of place against the map's lines.
 
+## The severe portal
+
+`#severe` opens the severe portal: `severe.js` and `severe.css`, fetched the first time it is opened, with MapLibre GL JS 6.23.1 (BSD 3-clause, `vendor/`). The note at the top of `severe.js` says how a storm keeps its number from warning to warning, how the radar is drawn and where each thing comes from. `#storm=<warning>` opens one storm, and `&at=2026-12-22T23:40Z` on either shows it as it was at a time in the past week. Streets come from OpenFreeMap (OpenStreetMap data, no key); without them the app's own highways and towns are there. To move to a newer map library, put its `maplibre-gl.mjs` and `maplibre-gl-worker.mjs` in `vendor/` as `.js` without their last (`sourceMappingURL`) line, and change the version named in `severe.js`.
+
 ## Terminal TV's narrator
 
 Every Terminal TV screen has a spoken name, at every place: the words are in `TITLES` in `tv.js` and the recordings in `voice/`, one MP3 for each line, named for its words ("Current conditions." is `voice/current-conditions.mp3`). They are part of the site and need no task. A new screen needs a line and a file; `tests/check_static.cjs` says which is missing. What follows is about the full readings, for the home place only.
