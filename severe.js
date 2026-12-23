@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════════
-   SEVERE (v3.174.0): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
+   SEVERE (v3.175.0): the severe weather portal, at #severe. One screen for the whole country's severe weather, and for one storm.
 
    Until now Severe live listed warnings on the US map, and following a storm left that map for a second screen. A warning lasts half an
    hour to an hour and a storm several, so a long-lived storm changed its name on the list every time it was warned again: on
@@ -12,6 +12,8 @@
                  fetched only here). Far out it carries the national mosaic; close in, the nearest radar's own Level II sweeps, gate by
                  gate, drawn by the graphics chip (Polar, below) from the same reader and live feed Storm view uses (STORMV.make).
                  Reflectivity, velocity or both side by side; velocity as measured, or with the storm's own motion taken out.
+     Sync        every marker, path and arrow is drawn at the time of the scan under it, at the place measured on that scan (SYNC, below).
+                 The loop goes from scan to scan, every low sweep of the last hour; a radar whose feed stops hands over to the next.
      Time        the bar under the map runs from an hour back (or 3, or 6) to 45 minutes on. Drag it and the radar, the warnings, the
                  storms and the reports are all as they were at that minute; ahead of now, each storm is carried on at its warning's
                  motion, marked as an estimate. "Another day" replays any day of the past week the same way.
@@ -109,7 +111,7 @@ var SEVERE = (function () {
   function nodes(B, s) {
     var all = []; s.spots = {};
     s.keys.forEach(function (k) { var l = s.spots[k] = [];
-      B.by[k].ms.forEach(function (w) { if (!w.mot || !w.mot.pts.length) return; var n = { at: w.mot.at || w.sent, p: mid(pts(w)), line: pts(w), to: w.mot.to, mph: w.mot.kt ? w.mot.kt * 1.15078 : 0, key: k, tor: w.ph === 'to' }, o = l[l.length - 1];
+      B.by[k].ms.forEach(function (w) { if (!w.mot || !w.mot.pts.length) return; var n = { at: w.mot.at || w.sent, sent: w.sent, p: mid(pts(w)), line: pts(w), to: w.mot.to, mph: w.mot.kt ? w.mot.kt * 1.15078 : 0, key: k, tor: w.ph === 'to' }, o = l[l.length - 1];
         if (o && n.at - o.at < MIN) l[l.length - 1] = n; else l.push(n); });
       all = all.concat(l); });
     all.sort(function (a, b) { return a.at - b.at || b.tor - a.tor; }); var out = [];
@@ -159,9 +161,9 @@ var SEVERE = (function () {
   /* When the storm reaches a spot: the hours for its line (or point), moved at its motion, to pass over it. Miles off the track when it misses. */
   function reach(it, lo, la) {
     if (it.to == null || it.mph < 3) return null; var k = MI * Math.cos(it.p[1] * D2R), ux = Math.sin(it.to * D2R), uy = Math.cos(it.to * D2R), x = (lo - it.p[0]) * k, y = (la - it.p[1]) * MI, along = x * ux + y * uy, off = x * uy - y * ux;   // off: positive to the right of the track
-    var L = it.n && it.n.line.length > 1 ? it.n.line : null;
+    var L = it.L || (it.n && it.n.line.length > 1 ? it.n.line : null);
     if (L) {   // a line of storms: where the line crosses this spot's own strip
-      var m = it.n.p, best = null; for (var i = 1; i < L.length; i++) { var q = [L[i - 1], L[i]].map(function (p) { var a = (p[0] - m[0]) * k, b = (p[1] - m[1]) * MI; return [a * ux + b * uy, a * uy - b * ux]; }), lo2 = Math.min(q[0][1], q[1][1]), hi2 = Math.max(q[0][1], q[1][1]);
+      var m = it.L ? it.p : it.n.p, best = null; for (var i = 1; i < L.length; i++) { var q = [L[i - 1], L[i]].map(function (p) { var a = (p[0] - m[0]) * k, b = (p[1] - m[1]) * MI; return [a * ux + b * uy, a * uy - b * ux]; }), lo2 = Math.min(q[0][1], q[1][1]), hi2 = Math.max(q[0][1], q[1][1]);
         if (off < lo2 || off > hi2 || hi2 - lo2 < 0.05) continue; var f = (off - q[0][1]) / (q[1][1] - q[0][1]), al = q[0][0] + (q[1][0] - q[0][0]) * f; if (best == null || al > best) best = al; }
       if (best != null) return { mi: along - best, off: 0, min: (along - best) / it.mph * 60, side: '' };
       var ends = [L[0], L[L.length - 1]].map(function (p) { var a = (p[0] - m[0]) * k, b = (p[1] - m[1]) * MI; return [a * ux + b * uy, a * uy - b * ux]; }), e = Math.abs(off - ends[0][1]) < Math.abs(off - ends[1][1]) ? ends[0] : ends[1]; along -= e[0]; off -= e[1];
@@ -200,7 +202,7 @@ var SEVERE = (function () {
     if (t - (SEVL._S.at.warn || 0) < 30000) Object.keys(B.by).forEach(function (k) { var e = B.by[k]; if (here[k] || !e.ms.length || e.miss || endOf(e) <= t ) return; if (!e.gone) e.gone = t; else if (t - e.gone > 11000) { e.miss = e.gone; ch = true; } });
     return ch;
   }
-  function relink() { B.sure = D.ready; link(B);   // no storm is numbered until the whole day is in: the numbers never change after that
+  function relink() { B.sure = D.ready; link(B); soonSync();   // no storm is numbered until the whole day is in: the numbers never change after that
     memo = {}; news(); changed(); }
 
   /* ════ reports, watches, discussions, the outlook ════ */
@@ -269,11 +271,11 @@ var SEVERE = (function () {
 
   /* ════ the list at a time, kept while nothing changes ════ */
   var memo = {};
-  function at(t) { var k = Math.floor(t / 5000); if (memo.k === k && memo.rev === B.rev) return memo.v; memo = { k: k, rev: B.rev, v: items(B, t) }; return memo.v; }
+  function at(t) { var k = Math.floor(t / 5000); if (memo.k === k && memo.rev === B.rev) return memo.v; memo = { k: k, rev: B.rev, v: items(B, t).map(function (it) { return settle(it, t); }) }; return memo.v; }
   function find(id, t) { var l = at(t == null ? T() : t); for (var i = 0; i < l.length; i++) if (l[i].id === id || l[i].act.some(function (w) { return w.key === id; })) return l[i]; return null; }
   function stormOf(id) { for (var i = 0; i < B.storms.length; i++) if (B.storms[i].id === id || B.storms[i].keys.indexOf(id) >= 0) return B.storms[i]; return null; }
   function gone(id) {   // a storm no warning holds any more: its last one, for its page
-    var s = stormOf(id), k = s ? s.keys[s.keys.length - 1] : id, e = B.by[k]; if (!e || !e.ms.length) return null; var w = e.ms[e.ms.length - 1], q = s ? posAt(s, Math.min(T(), endOf(e) + 20 * MIN), k) : null;
+    var s = stormOf(id), k = s ? s.keys[s.keys.length - 1] : id, e = B.by[k]; if (!e || !e.ms.length) return null; var w = e.ms[e.ms.length - 1], q = s ? spotAt(s, Math.min(T(), endOf(e) + 20 * MIN), k) : null;
     return { id: s ? s.id : k, s: s, num: s ? s.num : 0, act: [w], w: w, rank: 0, p: q ? q.p : boxMid(w.b), n: q ? q.n : null, to: q ? q.n.to : null, mph: q ? q.n.mph : 0, end: endOf(e), last: w.sent, over: true };
   }
 
@@ -310,24 +312,27 @@ var SEVERE = (function () {
      NOAA's quality-controlled mosaic (NATRAD's faster one: a picture every two minutes, the last two hours kept), and the Iowa Environmental
      Mesonet's five-minute mosaic for anything older. Both come as pictures in their own colours; each tile is turned back into dBZ by its
      source's own colour scale and painted in this app's radar colours, so the two agree with each other and with the single radars close in.
-     SCALE: each source's colours from 5 to 74.5 dBZ, every half (NOAA's from its legend, whose 0 is at pixel 125 of 500: checked against the
-     other mosaic's values, 23 December 2026). */
-  var SCALE = { og: '6275a75f73a75c71a6586da5556ba4536aa34f67a24b64a14862a046609f435fa04669a5486fa94b75ad4e7fb35188b8538fbc5595c0599fc65ca8cc5dadce5cb1ca5bb6c559babf59bebc58c1b856c6b355cbad54ceaa53d2a650d69f48d68e43d6823dd67735d6662dd65527d64922d63e1ad62d12d61c0ed4140dce130dc5130dbb120cb5110caf110ca5110b9c100b96100b8f0f0b870f0a820e0a7e0d0a7b0d0a760c09710b096e0b096a0a09650a0960090d6008216b083f7b075c8a0570950584a004a1b003bfbf02d2ca01e6d401fee101fcdb06fad70af8d30df6ce13f3c818f2c41cf0c120eebb26ebb52beab32decb229eeb224f1b21ef2b21af4b217f7b211f9b10bfbb108fcb104fd0000f20202ea0303e30405d80707cc0809c50a0abd0b0bb30d0ea70f10a20f10a30e0fa50c0da70a0ba80909a90808ab0606ad0404ae0203af0101fefcfffbebfef8e0fef6d5fef3c4feefb4fdeda8fdeb9dfce88dfce47cfce374fce574fce974fdec74fdee74fdf174fdf474fef774fefa74fefc74feaa00fba000f69900f29300ef8900ea7f00e57800e27100de6800d95e00d4',
+     SCALE: each source's colours to 74.5 dBZ, every half: NOAA's from -25, the other's from 5. NOAA's are the ones its pictures use, which are not its legend's from 40 dBZ up:
+     read off 60 pictures of 23 December 2026 and checked against the other mosaic (v3.175.0; by the legend's, 45 dBZ and more came out as holes). */
+  var SCALE = { og: '8d817f8e837b8f847690867291876d928969928b65938c60948e5c958f579691539994589c985d9f9b62a29e66a5a26ba8a570aba875aeac7ab1af7fb4b284b6b688b9b98dbcbd92bfc097c2c39cc5c7a1c8caa5cbcdaaced1afd1d4b4ced1b4cbceb4c8cbb4c5c8b4c2c6b4bec3b4bbc0b4b8bdb4b5bab4b2b7b4afb4b5acb1b5a9aeb5a6abb5a2a8b59fa6b59ca3b599a0b5969db5939ab58e96b48993b2858fb1808cb07b88ae7684ad7181ac6d7dab687aa96376a86074a75d71a6596fa5566ca4536aa45068a34d65a24963a14660a0435e9f4666a4486ea94b76ad4e7eb25086b7538dbc5695c1599dc55ba5ca5eadcf5db1ca5cb5c65ab9c259bdbd58c2b857c6b456cab054ceab53d2a652d6a24bd69444d6863ed67737d66930d65b29d64d22d63f1cd63015d6220ed6140ece140dc6130dbf120db7120caf120ca7110c9f100c98100b90100b880f0b840e0b800e0a7b0d0a770d0a730c0a6f0b0a6b0b09660a09620a095e09226b083a78075386066b930584a0049dad04b5ba03cec802e6d501ffe200ffdd00ffd800ffd300ffce00ffca00ffc500ffc000ffbb00ffb600ffb100ff9f00ff8e00ff7c00ff6a00ff5800ff4700ff3500ff2300ff1200ff0000f70000ef0000e80000e00000d80000d00000c80000c10000b90000b10000b91a1ac13333c84c4cd06666d88080e09999e8b2b2efccccf7e6e6ffffffffe6ffffccffffb2ffff99ffff80ffff66ffff4cffff33ffff1affff00fff800fdf000fbe900f9e200f7db00f5d400f3cc00f1c500efbe00edb600ebaf00e9a800e7a100e59a00e39200e18b00df8400dd7c00db7500d9',
                 iem: '6376a85f73a75b70a6576da44f67a24b64a14761a0435e9f415b9e4361a24568a6486faa4a76ae4d7db24f84b6518bbb5699c3599fc75ba6cb5eadcf60b4d462bbd865c2dc67c9e06ad0e46fd6e868d6d759d6b352d6a24bd69043d67e3cd66d35d65b11d51811d11710cd1710c81610c4160fbc150fb7140eb3140eaf130eab130da6120da2120d9e110c99110c95100c91100b880f0b840e0a800e0a7c0d0a770d09730c096f0c096b0b08660b08620a095e09327308467d085b88076f9207849d0698a806adb205c1bd05d6c704ead204ffe200ffd800ffd300ffce00ffc900ffc400ffc000ffbb00ffb600ffb100ffac00ffa700ffa200ff9900ff9400ff8f00ff8a00ff8500ff8000ff0000f80000f10000ea0000e30000d50000cd0000c60000bf0000b80000b10000aa0000a300009b00009400008d00007f0000780000710000fffffffff5ffffeaffffdfffffd4ffffc9ffffbeffffb3ffff9dffff92ffff75fffc6bfdf960faf656f7f34bf4f040f1ed36efea2bece720e9e10be3b200ffac00fca400f79b00f49300ef8800ea8300e87900e27200dd6900db05ecf005ebf0' };
   var MOS = { list: null, at: 0, cur: '', want: '', tab: {}, lut: null, err: '' }, FLOOR = 15;
   function refRGB(v) { var c = HRMAP._pro.pal.L2REF.f(v); return c ? c.map(R) : null; }
   function recolour(src, u32) {   // in place: NOAA's or IEM's colour -> dBZ -> this app's
-    var C = MOS.tab[src]; if (!C) { C = MOS.tab[src] = { known: new Map(), ref: [] }; for (var i = 0; i < 140; i++) C.ref.push([parseInt(SCALE[src].substr(i * 6, 2), 16), parseInt(SCALE[src].substr(i * 6 + 2, 2), 16), parseInt(SCALE[src].substr(i * 6 + 4, 2), 16)]); }
+    var C = MOS.tab[src]; if (!C) { C = MOS.tab[src] = { known: new Map(), ref: [], z0: src === 'og' ? -25 : 5, off: src === 'og' ? 6000 : 900 }; for (var i = 0; i < SCALE[src].length / 6; i++) C.ref.push([parseInt(SCALE[src].substr(i * 6, 2), 16), parseInt(SCALE[src].substr(i * 6 + 2, 2), 16), parseInt(SCALE[src].substr(i * 6 + 4, 2), 16)]); }
     var known = C.known, last = 0, lastV = 0;
     for (var p = 0; p < u32.length; p++) {
       var x = u32[p]; if (x === last) { u32[p] = lastV; continue; } last = x; if (x >>> 24 < 128) { lastV = u32[p] = 0; continue; }
       var v = known.get(x);
       if (v === undefined) {
-        var r = x & 255, g = x >> 8 & 255, b = x >> 16 & 255, best = 1e9, bi = 0; for (var k = 0; k < 140; k++) { var q = C.ref[k], d = (q[0] - r) * (q[0] - r) + (q[1] - g) * (q[1] - g) + (q[2] - b) * (q[2] - b); if (d < best) { best = d; bi = k; } }
-        var z = 5 + bi / 2, c = best > 900 || z < FLOOR ? null : refRGB(z); v = c ? (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0 : 0; known.set(x, v);
+        var r = x & 255, g = x >> 8 & 255, b = x >> 16 & 255, best = 1e9, bi = 0; for (var k = 0; k < C.ref.length; k++) { var q = C.ref[k], d = (q[0] - r) * (q[0] - r) + (q[1] - g) * (q[1] - g) + (q[2] - b) * (q[2] - b); if (d < best) { best = d; bi = k; } }
+        var z = C.z0 + bi / 2, c = best > C.off || z < FLOOR ? null : refRGB(z); v = c ? (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0 : 0; known.set(x, v);
       }
       lastV = u32[p] = v;
     }
+  }
+  function offScale(src, u32) {   // the share of a picture's pixels whose colour its scale does not know: for the checks, which would see NOAA change it
+    recolour(src, new Uint32Array(0)); var C = MOS.tab[src], n = 0, bad = 0, m = new Map(); u32.forEach(function (x) { if (x >>> 24 < 128) return; n++; var b = m.get(x); if (b === undefined) { b = 1e9; C.ref.forEach(function (q) { b = Math.min(b, Math.pow(q[0] - (x & 255), 2) + Math.pow(q[1] - (x >> 8 & 255), 2) + Math.pow(q[2] - (x >> 16 & 255), 2)); }); m.set(x, b); } if (b > 120) bad++; }); return n ? bad / n : 0;
   }
   function tile(q, ctl) {
     if (/^sevm:\/\/trk\//.test(q.url)) return createImageBitmap(TRK.cv).then(function (im) { return { data: im }; });   // the rotation and hail tracks, handed over as a picture: the site's security rule lets no script fetch a data: address (v3.174.1)
@@ -343,7 +348,7 @@ var SEVERE = (function () {
   function mosAt(t) {   // which picture shows at t: { key, t, url, size }
     var l = MOS.list, i, f = null;
     if (!S.asof && l && l.length && t >= l[0] - MIN) {
-      if (S.t == null) f = l[l.length - 1]; else { var g = R(t / (5 * MIN)) * 5 * MIN; for (i = 0; i < l.length; i++) if (f == null || Math.abs(l[i] - g) < Math.abs(f - g)) f = l[i]; }   // on the timeline, one picture for each five minutes: the same few serve the loop and the finger
+      if (S.t == null) f = l[l.length - 1]; else if (l.indexOf(t) >= 0) f = t; else { var g = R(t / (5 * MIN)) * 5 * MIN; for (i = 0; i < l.length; i++) if (f == null || Math.abs(l[i] - g) < Math.abs(f - g)) f = l[i]; }   // on the timeline, one picture for each five minutes: the same few serve the loop and the finger
       return { key: 'og' + f, t: f, url: 'sevm://og/' + f + '/{bbox-epsg-3857}', size: 512 };
     }
     var q = Math.min(t, now() - 6 * MIN), s = stamp5(q); return { key: 'iem' + s, t: Math.floor(q / (5 * MIN)) * 5 * MIN, url: 'sevm://iem/' + s + '/{z}/{x}/{y}', size: 256 };
@@ -352,23 +357,52 @@ var SEVERE = (function () {
   /* ════ RADAR, close in: the nearest radar's own sweeps ════
      The live feed is read by the same engine as Storm view (STORMV.make, which walks each volume as it is scanned and gives every low sweep);
      anything older is one volume of the archive, its lowest beam, read when the timeline comes to it. */
-  var RAD = { site: null, pick: '', eng: null, old: {}, lists: {}, busy: '', bad: {}, err: '', timer: null, frame: null };
-  function engine() { return RAD.eng || (RAD.eng = STORMV.make({ root: document.createElement('div'), k: function () { return 1; }, res: function () { return 1; }, keep: 30, hist: 6, opt: {}, sev: { _S: { list: [], d: { warn: [], lsr: [] } }, _stormNow: function () { return null; } }, got: function () { if (S.on) radarIn(); } })); }
+  var RAD = { site: null, pick: '', eng: null, old: {}, low: [], vol: {}, lists: {}, busy: '', bad: {}, err: '', timer: null, frame: null, late: null, fill: null };
+  function engine() { return RAD.eng || (RAD.eng = STORMV.make({ root: document.createElement('div'), k: function () { return 1; }, res: function () { return 1; }, keep: 30, hist: 1, opt: {}, sev: { _S: { list: [], d: { warn: [], lsr: [] } }, _stormNow: function () { return null; } }, got: function () { if (S.on) { radarIn(); if (!S.play) draw(); soonSync(); } } })); }
   function sitesBy(p) { var c = Math.cos(p[1] * D2R); return (HRMAP._sites() || []).map(function (x) { return { id: x[0], lat: x[1], lon: x[2], name: x[3], mi: Math.hypot((x[1] - p[1]) * MI, (x[2] - p[0]) * MI * c) }; }).sort(function (a, b) { return a.mi - b.mi; }).slice(0, 4); }
   /* The storm's radar when one is open, the map's own middle when the map is close in, else none. Kept until another is 12 miles nearer. */
   function chooseSite() {
     var it = S.sel ? find(S.sel) || gone(S.sel) : null, z = MAP.a ? MAP.a.getZoom() : 4, p = z < 6.4 ? null : it && !S.free ? it.p : MAP.a ? MAP.a.getCenter().toArray() : null; if (!p) return RAD.site && z < 6 ? setSite(null) : null;
-    var l = sitesBy(p), t = Date.now(), ok = l.filter(function (x) { return !(RAD.bad[x.id] && t - RAD.bad[x.id] < 5 * MIN); }), w = null; RAD.near = l;
+    var l = sitesBy(p), t = Date.now(), ok = l.filter(function (x) { return !(RAD.bad[x.id] && t - RAD.bad[x.id] < 5 * MIN) && !(RAD.late && RAD.late.id === x.id); }), w = null; RAD.near = l;
     if (RAD.pick) w = l.filter(function (x) { return x.id === RAD.pick; })[0] || null; if (RAD.pick && !w) RAD.pick = '';
     if (!w) { var cur = RAD.site && ok.filter(function (x) { return x.id === RAD.site.id; })[0], b = ok[0] || l[0]; w = cur && b && cur.mi - b.mi < 12 ? cur : b; }
     if (!w || w.mi > 260) return setSite(null); if (RAD.site && RAD.site.id === w.id) { RAD.site.mi = w.mi; return; } setSite(w);
   }
   function setSite(w) {
-    if (!w && !RAD.site) return; RAD.site = w; RAD.old = {}; RAD.busy = ''; RAD.err = ''; RAD.frame = null; polar(null); var e = engine();
-    if (w && !S.asof) e.radar(w); else e.quiet(); if (w) radarIn(); if (S.two !== twoUp()) product(); key();
+    if (!w && !RAD.site) return; RAD.site = w; RAD.old = {}; RAD.low = []; RAD.vol = {}; RAD.fill = null; RAD.busy = ''; RAD.err = ''; RAD.frame = null; polar(null); var e = engine();
+    if (w && !S.asof) e.radar(w); else e.quiet(); if (w) { radarIn(); clearTimeout(RAD.ft); var n1 = 0, start = function () { if (RAD.site !== w || !S.on) return; if (!S.asof && !e._S.frames.length && ++n1 < 12) { RAD.ft = setTimeout(start, 1500); return; } var t = Math.min(T(), now()); fill(t - 35 * MIN, t + 2 * MIN); }; RAD.ft = setTimeout(start, S.asof ? 100 : 1500); }   // the newest sweep first, then the half hour before it if (S.two !== twoUp()) product(); key();
   }
-  function frames() { var f = S.asof || !RAD.site ? [] : engine()._S.frames.slice(), k; for (k in RAD.old) if (RAD.old[k].mom && !f.some(function (x) { return Math.abs(x.t - RAD.old[k].t) < 20000; })) f.push(RAD.old[k]); return f.sort(function (a, b) { return a.t - b.t; }); }
-  function sweepAt(t) { var l = frames(), b = null; l.forEach(function (f) { if (f.t <= t + 40000 && t - f.t < 14 * MIN) b = f; }); return b; }
+  function frames() { var f = S.asof || !RAD.site ? [] : engine()._S.frames.slice(), k; RAD.low.forEach(function (x) { if (!f.some(function (y) { return Math.abs(y.t - x.t) < 45000; })) f.push(x); }); for (k in RAD.old) if (RAD.old[k].mom && !f.some(function (x) { return Math.abs(x.t - RAD.old[k].t) < 20000; })) f.push(RAD.old[k]); return f.sort(function (a, b) { return a.t - b.t; }); }
+  function sweepAt(t) { var l = frames(), b = null, lim1 = live() ? 11 * MIN : 14 * MIN; l.forEach(function (f) { if (f.t <= t + 40000 && t - f.t < lim1) b = f; }); return b; }
+  /* Every low sweep of a stretch of time, the newest volumes first, two at a time (v3.175.0). A radar on a storm looks along the ground every one
+     and a half to two and a half minutes; the archive's first beam alone gives one look in six. The live feed keeps its pieces for two days or
+     more; for anything older the archive's first beam does. The surveillance pass is read (its echoes never fold over), and the Doppler pass as well
+     for a tornado-warned storm, or once velocity is asked for. */
+  function fill(a, b) {
+    var site = RAD.site; if (!site) return Promise.resolve(); var one0 = S.sel ? stormOf(S.sel) : null, vel = S.both || S.prod === 'VEL' || !!(one0 && one0.nodes.some(function (q) { return q.tor && q.at > b - 90 * MIN; })), ID = site.id.toUpperCase(), F1 = RAD.fill = { site: site, a: a, left: 0 }, on = function () { return S.on && RAD.site === site; };
+    return volsIn(site.id, a - 6 * MIN, Math.min(b, now())).then(function (l) {
+      if (!on() || !l.length) return; var e0 = engine()._S.frames.filter(function (f) { return f.live; })[0], todo = l.map(function (v, i) { return { v: v, i: i }; }).filter(function (x) { var h = RAD.vol[x.v.url]; return !(h && (h.v || h.arch || !vel)) && !(e0 && !S.asof && x.v.t >= e0.t - 60000); }).reverse(); if (!todo.length) return; F1.left = todo.length; key();
+      var n0 = Date.now() - l[l.length - 1].t < 2.2 * DAY ? L2.num(l[l.length - 1].url).catch(function () { return null; }) : Promise.resolve(null);
+      return n0.then(function (nz) {
+        var one = function (x) {   // the folder's number counts up by one a volume; its own start time says whether it is the right one
+          var v = x.v, n = nz ? ((nz - 1 - (l.length - 1 - x.i)) % 999 + 999) % 999 + 1 : 0, got = 0, h = RAD.vol[v.url], how = !vel ? 'sur' : h ? 'dop' : 'both'; h = RAD.vol[v.url] = { v: vel };
+          return (n ? HRMAP._pro.vol(ID, n) : Promise.resolve(null)).then(function (c) { if (!on()) return; if (!c || Math.abs(c.t - v.t) > 90000) throw new Error('not there'); return STORMV.low(c, function (f) { if (!on()) return; got++; if (how === 'dop') { var m = RAD.low.filter(function (y) { return Math.abs(y.t - f.t) < 45000; })[0]; if (m) { m.mom.VEL = f.mom.VEL; if (RAD.frame === m && !S.play) polar(m); soonSync(); return; } } RAD.low.push(f); if (RAD.low.length > 64) { RAD.low.sort(function (p, q) { return Math.abs(p.t - T()) - Math.abs(q.t - T()); }); RAD.low.pop(); } soonSync(); }, on, how); })
+            .catch(function () { if (on() && !got) { h.arch = true; return readVol(v).catch(function () { delete RAD.vol[v.url]; }); } });
+        }, run = function () { var x = todo.shift(); if (!x || !on()) return Promise.resolve(); return one(x).then(function () { F1.left--; if (on() && !S.play) { radarIn(); draw(); } return run(); }); };
+        return Promise.all([run(), run()]);
+      });
+    }, function () { /* the loop runs on what is here */ }).then(function () { if (RAD.fill === F1) { F1.done = true; soonSync(); key(); } });
+  }
+  /* A radar whose feed has stopped (KEVX, 23 December 2026: nothing from 7:07 to 7:33 in the morning with two storms on it) hands over to the next one
+     near enough that is up to date, and takes over again once its own scans are coming. */
+  function newest(id) { return HRMAP._pro.times(id).then(function (l) { var a = l[l.length - 1]; return HRMAP._pro.live(id, l).catch(function () { return []; }).then(function (v) { return Math.max(a ? a.t : 0, v.length ? v[v.length - 1].t : 0); }); }); }
+  function watchRadar() {
+    if (S.asof || !RAD.site || RAD.pick || RAD.wb) return; var t = Date.now(), L = RAD.late;
+    if (L && t - L.at > 60000) { L.at = t; newest(L.id).then(function (z) { if (RAD.late === L && Date.now() - z < 6 * MIN) { RAD.late = null; chooseSite(); key(); } }, function () {}); }
+    var e = engine()._S, l = e.frames, z = l.length ? l[l.length - 1].t : 0; if (e.radBusy || (z && t - z < 7.5 * MIN)) return; var from = RAD.site, next = (RAD.near || []).filter(function (x) { return x.id !== from.id && x.mi < 170 && !(L && L.id === x.id); }).slice(0, 3); if (!next.length) return; RAD.wb = true;
+    var go1 = function (i) { if (i >= next.length) return Promise.resolve(null); return newest(next[i].id).then(function (n) { if (Date.now() - n < 7 * MIN) return next[i]; RAD.bad[next[i].id] = Date.now() + 10 * MIN; return go1(i + 1); }, function () { return go1(i + 1); }); };   // one that has stopped as well is left alone for a quarter hour
+    go1(0).then(function (w) { RAD.wb = false; if (!w || RAD.site !== from || !S.on || RAD.pick) return; RAD.late = { id: from.id, at: Date.now() }; setSite(w); }, function () { RAD.wb = false; });
+  }
   function volsOf(id, day) {   // one radar's volumes on one UTC day: { t, url }
     var ID = id.toUpperCase(), k = ID + day, c = RAD.lists[k], today = Date.now() - day < DAY; if (c && (!today || Date.now() - c.at < 90000)) return c.p; var d = new Date(day), p2 = function (n) { return ('0' + n).slice(-2); }, pre = d.getUTCFullYear() + '/' + p2(d.getUTCMonth() + 1) + '/' + p2(d.getUTCDate()) + '/' + ID + '/';
     c = RAD.lists[k] = { at: Date.now() }; c.p = netFetch(S3 + '?list-type=2&prefix=' + pre).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (x) { var out = [], re = /<Key>(\d{4}\/\d\d\/\d\d\/[A-Z0-9]{4}\/[A-Z0-9]{4}(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)_V\d\d)<\/Key>/g, m; while ((m = re.exec(x))) out.push({ url: S3 + m[1], t: Date.UTC(+m[2], m[3] - 1, +m[4], +m[5], +m[6], +m[7]) }); return out; });
@@ -378,7 +412,7 @@ var SEVERE = (function () {
   function readVol(x) {
     if (RAD.old[x.url]) return RAD.old[x.url].p; var site = RAD.site, e = RAD.old[x.url] = { t: x.t, mom: null };
     e.p = L2.read(x.url, { angle: 0, moments: ['REF', 'VEL'] }).then(function (v) { if (!v.cut) throw new Error('no low beam'); e.t = v.cut.t || x.t; e.lat = v.lat; e.lon = v.lon; e.id = x.url; e.mom = { REF: v.cut.mom.REF || null, VEL: v.cut.mom.VEL || null };
-      var ks = Object.keys(RAD.old).filter(function (k) { return RAD.old[k].mom; }); if (ks.length > 26) { ks.sort(function (p, q) { return Math.abs(RAD.old[q].t - T()) - Math.abs(RAD.old[p].t - T()); }); delete RAD.old[ks[0]]; } if (site === RAD.site && S.on) radarIn(); return e; });
+      var ks = Object.keys(RAD.old).filter(function (k) { return RAD.old[k].mom; }); if (ks.length > 26) { ks.sort(function (p, q) { return Math.abs(RAD.old[q].t - T()) - Math.abs(RAD.old[p].t - T()); }); delete RAD.old[ks[0]]; } if (site === RAD.site && S.on) { if (!S.play) { radarIn(); draw(); } soonSync(); } return e; });
     e.p.catch(function () { delete RAD.old[x.url]; }); return e.p;
   }
   function radarIn() {   // the sweep for the time shown; one that is not here yet is asked for
@@ -437,6 +471,118 @@ var SEVERE = (function () {
       } };
   }
 
+  /* ════ SYNC: where each storm is on the radar ════
+     A warning states where its storm was when the forecaster looked, to a mile or two, or gives a line of storms by its ends; carried on at one
+     speed that spot runs ahead of the storm, or off it, and a line's middle jumps when its ends are drawn anew (v3.174.0 showed both). Here each
+     storm's place is measured on every sweep of the radar on show, and everything about it is drawn at that sweep's own time.
+       For each sweep, every spot of a one-kilometre grid round the stated path is marked for what is there: the turning of the wind for a
+       tornado warning, the front of the heavy rain for the rest (mark), and how far it lies from what the warning states. Between one sweep and
+       the next the echo's own motion is measured by sliding the first picture over the second (slide). The storm's path is the one through all
+       the sweeps with the best marks that moves as the echo moves (best path, one step at a time: Viterbi's method).
+     Ten storms of 22 and 23 December 2026, 515 pairs of sweeps: the marker lay in the storm's heavy rain on 89 sweeps in 100 (42 as v3.174.0 drew
+     it, three minutes ahead of its radar), and moved apart from the echo by 0.4 km a sweep at the median (0.7). It says no better than the
+     warnings do where a forecaster will put the next one (5 km either way); it says where the storm is. tests/check_severe.cjs holds two of them. */
+  var KMD = 111.195, KPM = 1.609344, TK = {}, G1 = 16, TKR = 0, WT = { f: 0.5, pr: 0.6, pd: 144, mid: 0.12, fix: 2, fd: 22, stiff: 0.35, core: 38, span: 14, rot: 0.65, rl: 16, rs: 26 };
+  function by(p, x, y) { return [p[0] + x / (KMD * Math.cos(p[1] * D2R)), p[1] + y / KMD]; }   // a spot x km east and y km north of p
+  function kmTo(a, b) { return [(b[0] - a[0]) * KMD * Math.cos((a[1] + b[1]) / 2 * D2R), (b[1] - a[1]) * KMD]; }
+  function lim(x, a, b) { return x < a ? a : x > b ? b : x; }
+  function echo(f, c, half, st) {   // the echo round a spot on a square grid, rows from the north, evened over three by three
+    var n = R(2 * half / st) + 1, a = new Float32Array(n * n), o = new Float32Array(n * n), i, j, x, y;
+    for (j = 0; j < n; j++) for (i = 0; i < n; i++) { var v = gateAt(f, 'REF', by(c, i * st - half, half - j * st)); a[j * n + i] = v == null || !isFinite(v) ? 15 : lim(v, 15, 60); }
+    for (j = 0; j < n; j++) for (i = 0; i < n; i++) { var s = 0, k = 0; for (y = Math.max(0, j - 1); y <= Math.min(n - 1, j + 1); y++) for (x = Math.max(0, i - 1); x <= Math.min(n - 1, i + 1); x++) { s += a[y * n + x]; k++; } o[j * n + i] = s / k; }
+    return { n: n, o: o };
+  }
+  /* the wind's turning across the beam, in m/s over about two kilometres: the strongest in each cell of the grid. Only the northern hemisphere's
+     way round counts, and a jump of nearly the whole scale is the scale folding over, not wind. */
+  function turning(f, c, half) {
+    var M = f.mom.VEL; if (!M) return null; STORMV._t.flat(M); var n = 2 * half + 1, o = new Float32Array(n * n), kx = KMD * Math.cos(f.lat * D2R), cx = (c[0] - f.lon) * kx, cy = (c[1] - f.lat) * KMD, rc = Math.hypot(cx, cy), nr = M.azs.length, i, j; if (rc > 200) return null;
+    if (!M.top) { M.top = 1; for (i = 0; i < M.grid.length; i += 7) if (M.grid[i] > 1) M.top = Math.max(M.top, Math.abs((M.grid[i] - M.of) / M.sc)); }
+    var g = function (r, q) { var v = M.grid[((r + nr) % nr) * M.ng + q]; return v > 1 ? (v - M.of) / M.sc : null; }, wd = 2 * Math.PI / nr, g0 = Math.max(4, Math.floor((Math.max(3, rc - half * 1.5) * 1000 - M.r0) / M.dr)), g1 = Math.min(M.ng - 4, Math.ceil(((rc + half * 1.5) * 1000 - M.r0) / M.dr));
+    for (j = 0; j < nr; j++) { var az = M.azs[j] * D2R, s = Math.sin(az), q = Math.cos(az); if (rc > half * 1.5 && (s * cx + q * cy < 0 || Math.abs(s * cy - q * cx) > half * 1.5)) continue;
+      for (i = g0; i < g1; i += 2) { var r = (M.r0 + i * M.dr) / 1000, x = r * s - cx, y = r * q - cy; if (Math.abs(x) > half || Math.abs(y) > half) continue; var w = lim(R(0.9 / (r * wd)), 1, 4), a = 0, na = 0, b = 0, nb = 0, k, e, v;
+        for (k = 1; k <= w; k++) for (e = -1; e <= 1; e++) { v = g(j + k, i + e); if (v != null) { a += v; na++; } v = g(j - k, i + e); if (v != null) { b += v; nb++; } }
+        if (na < w * 2 || nb < w * 2) continue; var d = a / na - b / nb; if (d <= 0 || d > 1.4 * M.top) continue; var at1 = R(half - y) * n + R(x + half); if (d > o[at1]) o[at1] = d; } }
+    return { n: n, o: o };
+  }
+  /* how the echo round p moved from one sweep to the next, in km an hour: the first picture slid over the second, near where v would put it */
+  function slide(f0, f1, p, v) {
+    var dt = (f1.t - f0.t) / HOUR, st = 0.75, H = 12, reachs = Math.ceil((1.5 + Math.hypot(v[0], v[1]) * dt * 0.35 + 20 * dt) / st), A = echo(f0, p, H, st), Q = echo(f1, by(p, v[0] * dt, v[1] * dt), H + reachs * st, st), n = A.n, m = Q.n, N = n * n, W = 2 * reachs + 1, S1 = new Float32Array(W * W), i, j, k, ma = 0, sa = 0, best = -9, at1 = 0;
+    for (i = 0; i < N; i++) ma += A.o[i]; ma /= N; for (i = 0; i < N; i++) sa += (A.o[i] - ma) * (A.o[i] - ma); if (sa < 4 * N) return null;
+    for (var y = 0; y < W; y++) for (var x = 0; x < W; x++) { var sb = 0, sbb = 0, sab = 0; for (j = 0; j < n; j++) for (i = 0, k = (j + y) * m + x; i < n; i++, k++) { var b = Q.o[k]; sb += b; sbb += b * b; sab += A.o[j * n + i] * b; }
+      var vb = sbb - sb * sb / N, ex = (x - reachs) * st, ey = (reachs - y) * st, c = (vb > 1 ? (sab - ma * sb) / Math.sqrt(sa * vb) : 0) - 0.03 * (ex * ex + ey * ey) / (dt * dt * 3600 + 1); S1[y * W + x] = c; if (c > best) { best = c; at1 = y * W + x; } }
+    if (best < 0.3) return null; var bx = at1 % W, bw = (at1 / W) | 0, fine = function (a, b2) { var d = a - 2 * best + b2; return d < 0 ? lim((a - b2) / (2 * d), -0.5, 0.5) : 0; };
+    return [v[0] + (bx + (bx > 0 && bx < W - 1 ? fine(S1[at1 - 1], S1[at1 + 1]) : 0) - reachs) * st / dt, v[1] + (reachs - bw - (bw > 0 && bw < W - 1 ? fine(S1[at1 - W], S1[at1 + W]) : 0)) * st / dt];
+  }
+  /* a smooth path through what the warnings state, for the grid to lie round: a straight piece fitted to the 40 minutes about each time, a spot far
+     off the others counting for little */
+  function rough(s, ts) {
+    var t0 = ts[0], raw = ts.map(function (t) { return kmTo(s.nodes[0].p, posAt(s, t).p); }), fit = function (t, w0) { var a = 0, b = 0, c = 0, px = 0, py = 0, qx = 0, qy = 0; ts.forEach(function (u, i) { var d = Math.abs(u - t) / (40 * MIN); if (d >= 1) return; var w = Math.pow(1 - d * d * d, 3) * w0[i], h = (u - t) / HOUR; a += w; b += w * h; c += w * h * h; px += w * raw[i][0]; py += w * raw[i][1]; qx += w * h * raw[i][0]; qy += w * h * raw[i][1]; }); var D1 = a * c - b * b; return D1 > 1e-6 * a * a ? [(c * px - b * qx) / D1, (c * py - b * qy) / D1] : [px / a, py / a]; };
+    var w = raw.map(function () { return 1; }), o = null; for (var k = 0; k < 3; k++) { o = ts.map(function (t) { return fit(t, w); }); w = raw.map(function (p, i) { return 1 / (1 + Math.pow(Math.hypot(p[0] - o[i][0], p[1] - o[i][1]) / 6, 2)); }); }
+    return o.map(function (p) { return by(s.nodes[0].p, p[0], p[1]); });
+  }
+  /* The path itself: [{ t, p, v }] for the sweeps this storm was warned in, and a quarter hour before. mem keeps what has been worked out, so one more sweep
+     costs only itself. */
+  function measure(s, F, mem) {
+    var N = s.nodes; if (!N.length) return []; var fs = F.filter(function (f) { return f.t >= N[0].at - 15 * MIN && f.t <= s.end + 5 * MIN && f.mom && f.mom.REF && miles([f.lon, f.lat], N[0].p) < 400; }), K = fs.length, H = G1, n = 2 * H + 1, NN = n * n; if (!K) return [];
+    var C = rough(s, fs.map(function (f) { return f.t; })), U = [], V = [], v = null, i, j, k;
+    var mark = function (f, c) {
+      var nd = posAt(s, f.t).n, to = (nd.to || 0) * D2R, u = new Float32Array(NN), P = 6, E = echo(f, c, H + P, 1), rot = nd.tor ? turning(f, c, H) : null, ax = R(5 * Math.sin(to)), ay = R(5 * Math.cos(to)), run = nd.mph * KPM * (f.t - nd.at) / HOUR, L = nd.line.map(function (p) { return kmTo(c, by(p, run * Math.sin(to), run * Math.cos(to))); }), fix = null;
+      N.forEach(function (q) { if (Math.abs(q.at - f.t) < 75000) fix = q.line.map(function (p) { return kmTo(c, p); }); });
+      var far = function (l, x, y) { if (l.length === 1) return Math.hypot(x - l[0][0], y - l[0][1]); var b = 1e9; for (var i2 = 1; i2 < l.length; i2++) { var a = l[i2 - 1], dx = l[i2][0] - a[0], dy = l[i2][1] - a[1], q = dx * dx + dy * dy, t = q ? lim(((x - a[0]) * dx + (y - a[1]) * dy) / q, 0, 1) : 0; b = Math.min(b, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)); } return b; };
+      for (var j2 = 0; j2 < n; j2++) for (var i3 = 0; i3 < n; i3++) { var x = i3 - H, y = H - j2, here = E.o[(j2 + P) * E.n + i3 + P], front = E.o[lim(j2 + P - ay, 0, E.n - 1) * E.n + lim(i3 + P + ax, 0, E.n - 1)], g = lim((here - WT.core) / WT.span, 0, 1) * (0.65 + 0.35 * lim((here - front) / 15, 0, 1));
+        if (rot) { var m = 0; for (var y1 = Math.max(0, j2 - 1); y1 <= Math.min(n - 1, j2 + 1); y1++) for (var x1 = Math.max(0, i3 - 1); x1 <= Math.min(n - 1, i3 + 1); x1++) m = Math.max(m, rot.o[y1 * n + x1]); g = (1 - WT.rot) * g + WT.rot * lim((m - WT.rl) / WT.rs, 0, 1); }
+        var d = far(L, x, y), z = WT.f * (1 - g) + WT.pr * Math.min(1, d * d / WT.pd) + WT.mid * Math.min(1, (x * x + y * y) / (H * H)); if (fix) { d = far(fix, x, y); z += WT.fix * Math.min(1, d * d / WT.fd); } u[j2 * n + i3] = z; }
+      return u; };
+    var hold = function (u, q) { var o = u.slice(); for (var j4 = 0; j4 < n; j4++) for (var i4 = 0; i4 < n; i4++) { var x = i4 - H - q[0], y = H - j4 - q[1]; o[j4 * n + i4] += 0.7 * Math.min(1, (x * x + y * y) / 9); } return o; };   // what has been on the screen stays where it was
+    for (k = 0; k < K; k++) {
+      var f = fs[k], c = C[k], nd1 = posAt(s, f.t).n, key1 = f.t + (f.mom.VEL ? 'v' : '') + '|' + nd1.at + nd1.key + N.length + '|' + c[0].toFixed(2) + c[1].toFixed(2), e = mem.u[f.t]; if (!e || e.k !== key1) e = mem.u[f.t] = { k: key1, u: mark(f, c) }; var held = mem.p && mem.p[f.t]; U.push(held ? hold(e.u, kmTo(c, held)) : e.u); if (!k) continue;
+      var dt = (f.t - fs[k - 1].t) / HOUR, a = nd1.to * D2R, nv = nd1.mph ? [nd1.mph * KPM * Math.sin(a), nd1.mph * KPM * Math.cos(a)] : [0, 0], g2 = v ? [(v[0] + nv[0]) / 2, (v[1] + nv[1]) / 2] : nv, key2 = fs[k - 1].t + '|' + f.t + '|' + C[k - 1][0].toFixed(1) + C[k - 1][1].toFixed(1); e = mem.v[f.t]; if (!e || e.k !== key2) e = mem.v[f.t] = { k: key2, v: dt < 0.2 ? slide(fs[k - 1], f, C[k - 1], g2) : null }; v = e.v || g2; V.push([v, dt]);
+    }
+    var cost = U[0].slice(), back = [], W = 3; for (k = 1; k < K; k++) { var nx = new Float32Array(NN), bk = new Int16Array(NN), sh = kmTo(C[k - 1], C[k]), bx = V[k - 1][0][0] * V[k - 1][1] - sh[0], by1 = V[k - 1][0][1] * V[k - 1][1] - sh[1], stiff = WT.stiff / (1 + 20 * V[k - 1][1]);
+      for (j = 0; j < n; j++) for (i = 0; i < n; i++) { var fx = i - bx, fy = j + by1, ci = R(fx), cj = R(fy), b2 = 1e9, bi = -1; for (var q2 = Math.max(0, cj - W); q2 <= Math.min(n - 1, cj + W); q2++) for (var q1 = Math.max(0, ci - W); q1 <= Math.min(n - 1, ci + W); q1++) { var z2 = cost[q2 * n + q1] + stiff * ((fx - q1) * (fx - q1) + (fy - q2) * (fy - q2)); if (z2 < b2) { b2 = z2; bi = q2 * n + q1; } }
+        nx[j * n + i] = b2 + U[k][j * n + i]; bk[j * n + i] = bi; } back.push(bk); cost = nx; }
+    var end = 0; for (i = 1; i < NN; i++) if (cost[i] < cost[end]) end = i; var idx = [end]; for (k = K - 2; k >= 0; k--) { end = back[k][end]; if (end < 0) end = H * n + H; idx.unshift(end); }
+    var raw = idx.map(function (z3, k3) { return by(C[k3], z3 % n - H, H - ((z3 / n) | 0)); }), o = raw.map(function (p) { return kmTo(raw[0], p); }); if (mem.whole) { mem.p = mem.p || {}; raw.forEach(function (p, k5) { if (k5 < K - 2) mem.p[fs[k5].t] = p; }); }
+    return fs.map(function (f3, k4) {   // finer than the grid: a straight piece through the sweeps about this one
+      var a1 = 0, b3 = 0, c3 = 0, px = 0, py = 0, qx = 0, qy = 0; fs.forEach(function (u, i4) { var h = (u.t - f3.t) / MIN; if (Math.abs(h) > 14) return; var w = Math.exp(-h * h / 32); a1 += w; b3 += w * h; c3 += w * h * h; px += w * o[i4][0]; py += w * o[i4][1]; qx += w * h * o[i4][0]; qy += w * h * o[i4][1]; });
+      var D2 = a1 * c3 - b3 * b3, ok = D2 > 0.5 * a1, p = ok ? [(c3 * px - b3 * qx) / D2, (c3 * py - b3 * qy) / D2] : o[k4], sp = ok ? [(a1 * qx - b3 * px) / D2 * 60, (a1 * qy - b3 * py) / D2 * 60] : null; return { t: f3.t, p: by(raw[0], p[0], p[1]), v: sp }; });
+  }
+
+  /* TK[storm]: { P: its measured path, mem }. Worked out storm by storm, the open one first, whenever a sweep or a message comes in. */
+  var syt = 0, syq = [], syb = 0;
+  function soonSync() { clearTimeout(syt); syt = setTimeout(sync, 150); }
+  function sync() {
+    if (!S.on || !RAD.site) return; var site = RAD.site, sp = [site.lon, site.lat], c = S.sel || !MAP.a ? null : MAP.a.getCenter().toArray(), n = Math.min(T(), now()), l = B.storms.filter(function (s) { return s.nodes.length && s.t0 < now() + MIN && s.end > n - 50 * MIN && miles(posAt(s, Math.min(n, s.end)).p, sp) < 140; });
+    if (S.sel) { var one = stormOf(S.sel); if (one && one.nodes.length) c = posAt(one, Math.min(n, one.end)).p; } if (c) l.sort(function (a, b) { return (b === one) - (a === one) || miles(posAt(a, Math.min(n, a.end)).p, c) - miles(posAt(b, Math.min(n, b.end)).p, c); });
+    syq = l.slice(0, 9); if (!syb) { syb = 1; next1(); }
+  }
+  function next1() {
+    var s = syq.shift(), site = RAD.site; if (!s || !S.on || !site) { syb = 0; return; }
+    try { var e = TK[s.id], m = e && e.site === site.id ? e.mem : { u: {}, v: {}, p: null }; m.whole = !!(RAD.fill && RAD.fill.done && RAD.fill.site === site); var P = measure(s, frames(), m); if (P.length) { TK[s.id] = { site: site.id, P: P, mem: m }; TKR++; memo = {}; if (!S.play) { draw(); soon(); } } else if (e && e.site !== site.id) { delete TK[s.id]; TKR++; memo = {}; } } catch (er) { console.warn('[severe track] ' + ((er && er.message) || er)); }
+    setTimeout(next1, 12);
+  }
+  /* A storm's spot at a time: on its measured path; after the last sweep, carried on from there at the stated motion; without a path, as the
+     warnings state it. seen: measured. */
+  function spotAt(s, t, key) {
+    var q = posAt(s, t, key), e = TK[s.id], P = e && e.P; if (!P || !q || t < P[0].t - MIN) return q; var z = P[P.length - 1], n = posAt(s, t).n; if (t >= z.t) return t - z.t < 30 * MIN ? { p: n.mph ? step(z.p, n.to, n.mph * (t - z.t) / HOUR) : z.p, n: n, seen: true } : q;
+    for (var i = 1; i < P.length; i++) if (P[i].t >= t) { var a = P[i - 1], b = P[i], f = lim((t - a.t) / (b.t - a.t), 0, 1); return { p: [a.p[0] + (b.p[0] - a.p[0]) * f, a.p[1] + (b.p[1] - a.p[1]) * f], n: n, seen: true }; } return q;
+  }
+  function settle(it, t) {   // one item of the list, put on its measured spot; a line of storms is shifted across, not along
+    if (!it.s) return it; var q = spotAt(it.s, t, it.w.key); if (!q || !q.seen) return it; var L = null; if (q.n.line.length > 1) { var o = posAt(it.s, t), l = carry(q.n.line, q.n.p, q.n.mph ? step(q.n.p, q.n.to, q.n.mph * (t - q.n.at) / HOUR) : q.n.p), b = null, bd = 1e9; if (!o) return it;
+      for (var i = 1; i < l.length; i++) { var u = kmTo(l[i - 1], l[i]), v = kmTo(l[i - 1], q.p), d2 = u[0] * u[0] + u[1] * u[1], f = d2 ? lim((u[0] * v[0] + u[1] * v[1]) / d2, 0, 1) : 0, p = [l[i - 1][0] + (l[i][0] - l[i - 1][0]) * f, l[i - 1][1] + (l[i][1] - l[i - 1][1]) * f], d = miles(p, q.p); if (d < bd) { bd = d; b = p; } } L = carry(l, b, q.p); }
+    it.p = q.p; it.n = q.n; it.to = q.n.to; it.mph = q.n.mph; it.L = L; it.seen = true; return it;
+  }
+  /* the time of the picture on the map: the sweep's own close in, the mosaic's further out; ahead of now, the time asked for */
+  function RT() { var t = T(), n = now(); if (t > n) return t; if (RAD.frame && RAD.site && MAP.a && MAP.a._ok && MAP.a.getZoom() >= 6.6) return RAD.frame.t; return MOS.shown && Math.abs(t - MOS.shown) < 15 * MIN ? Math.min(MOS.shown, n) : t; }
+  /* where a storm has been, up to a time: its measured path; where no sweep has measured it (far out, on the mosaic), a smooth line through what its
+     warnings stated, never one joined to the other */
+  function pathOf(s, t, p) {
+    if (!s.nodes.length) return [p];   // a warning that states no motion
+    var e = TK[s.id], P = e && e.P && t >= e.P[0].t ? e.P.filter(function (q) { return q.t < t - 20000; }) : [], j = t, a = Math.max(s.nodes[0].at, j - 4 * HOUR), ts = [], k; if (e && e.P && nearIn()) return P.map(function (q) { return q.p; }).concat([p]);
+    for (k = j; k > a + 2 * MIN; k -= 5 * MIN) ts.unshift(k); if (ts.length > 1) { if (ts[0] - a > MIN) ts.unshift(a); var g = rough(s, ts), d = kmTo(g[g.length - 1], p); ts.pop(); g.pop(); g = g.map(function (q, i) { var w = Math.exp(-(j - ts[i]) / (15 * MIN)); return by(q, d[0] * w, d[1] * w); }); } else g = [];
+    return g.concat([p]);
+  }
+
   /* ════ THE MAP ════ */
   var MAP = { lib: null, p: null, a: null, b: null, img: {}, sig: {}, ground: null, sync: false, pop: null, mos: [], err: '' };
   var F = ['Public Sans'], FB = ['Public Sans Bold'], HALO = '#0A111C';
@@ -464,7 +610,7 @@ var SEVERE = (function () {
       return { land: fc(land), states: fc(fill), lakes: fc(lakes), county: fc([ft({ type: 'MultiLineString', coordinates: cl })]), stln: fc([ft({ type: 'MultiLineString', coordinates: sl })]), roads: fc(roads), towns: fc(towns) };
     }).catch(function (e) { MAP.ground = null; throw e; }));
   }
-  var DYN = ['otlk', 'watch', 'md', 'mdn', 'past', 'warn', 'track', 'dots', 'line', 'ahead', 'ticks', 'eta', 'cells', 'lsr', 'ltg', 'obs', 'fronts', 'places', 'storm', 'pin'];
+  var DYN = ['otlk', 'watch', 'md', 'mdn', 'warn', 'track', 'ahead', 'ticks', 'eta', 'cells', 'lsr', 'ltg', 'obs', 'fronts', 'places', 'storm', 'pin'];
   function sIn(a, b, c, d, e, f, g, h) { var o = ['interpolate', ['linear'], ['zoom']]; for (var i = 0; i < arguments.length; i++) o.push(arguments[i]); return o; }
   function style(G) {
     var src = { ofm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } }; Object.keys(G).forEach(function (k) { src[k] = { type: 'geojson', data: G[k], tolerance: k === 'towns' ? 0.375 : 0.3, buffer: k === 'towns' ? 32 : 64, maxzoom: k === 'towns' ? 12 : 11 }; }); DYN.forEach(function (k) { src[k] = { type: 'geojson', data: fc([]), tolerance: 0.2 }; });
@@ -484,20 +630,16 @@ var SEVERE = (function () {
     add('watchf', 'fill', 'watch', { paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.055 } }); add('watchl', 'line', 'watch', { paint: { 'line-color': ['get', 'c'], 'line-opacity': sIn(6, 0.5, 8.5, 0.22), 'line-width': sIn(4, 0.6, 8, 1.2) } });
     add('mdf', 'fill', 'md', { paint: { 'fill-color': COL.md, 'fill-opacity': 0.04 } }); add('mdl', 'line', 'md', { paint: { 'line-color': COL.md, 'line-width': 1.8, 'line-dasharray': [4, 2.5] } });
     add('fr', 'line', 'fronts', { layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 2.6 } }); add('frp', 'symbol', 'fronts', { filter: ['has', 'ic'], layout: { 'symbol-placement': 'line', 'symbol-spacing': 46, 'icon-image': ['get', 'ic'], 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map', 'icon-ignore-placement': true } });
-    add('past', 'line', 'past', { paint: { 'line-color': ['get', 'c'], 'line-opacity': 0.34, 'line-width': 1.2, 'line-dasharray': [3, 2] } });
     add('warnf', 'fill', 'warn', { layout: { 'fill-sort-key': ['get', 'r'] }, paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.34, 6.5, ['case', ['get', 'dim'], 0.05, 0.12], 9, ['case', ['get', 'dim'], 0.02, 0.05]] } });
-    add('warn0', 'line', 'warn', { layout: { 'line-join': 'round', 'line-sort-key': ['get', 'r'] }, paint: { 'line-color': ['case', ['get', 'sel'], '#FFFFFF', '#060B14'], 'line-opacity': ['case', ['get', 'dim'], 0.4, 0.9], 'line-width': sIn(4, ['case', ['get', 'sel'], 4, 2.4], 9, ['case', ['get', 'sel'], 6.6, 4.6]) } });
-    add('warnl', 'line', 'warn', { layout: { 'line-join': 'round', 'line-sort-key': ['get', 'r'] }, paint: { 'line-color': ['get', 'c'], 'line-opacity': ['case', ['get', 'dim'], 0.6, 1], 'line-width': sIn(4, 1.2, 9, ['case', ['get', 'sel'], 3.2, 2.2]) } });
-    add('track0', 'line', 'track', { minzoom: 4.4, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#060B14', 'line-opacity': ['case', ['get', 'sel'], 0.85, 0.45], 'line-width': ['case', ['get', 'sel'], 6, 3] } }); add('track', 'line', 'track', { minzoom: 4.4, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-opacity': ['case', ['get', 'sel'], 1, 0.6], 'line-width': ['case', ['get', 'sel'], 3, 1.4] } });
-    add('line0', 'line', 'line', { minzoom: 5, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#060B14', 'line-width': 5.4 } }); add('line', 'line', 'line', { minzoom: 5, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 2.8 } });
+    add('warn0', 'line', 'warn', { layout: { 'line-join': 'round', 'line-sort-key': ['get', 'r'] }, paint: { 'line-color': ['case', ['get', 'sel'], '#FFFFFF', '#060B14'], 'line-opacity': ['case', ['get', 'dim'], 0.16, 0.9], 'line-width': sIn(4, ['case', ['get', 'sel'], 4, 2.4], 9, ['case', ['get', 'sel'], 6.6, 4.6]) } });
+    add('warnl', 'line', 'warn', { layout: { 'line-join': 'round', 'line-sort-key': ['get', 'r'] }, paint: { 'line-color': ['get', 'c'], 'line-opacity': ['case', ['get', 'dim'], 0.42, 1], 'line-width': sIn(4, 1.2, 9, ['case', ['get', 'sel'], 3.2, ['get', 'dim'], 1.4, 2.2]) } });
+    add('track0', 'line', 'track', { minzoom: 4.4, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#060B14', 'line-opacity': ['case', ['get', 'sel'], 0.8, 0.4], 'line-width': ['case', ['get', 'sel'], 5.4, 3] } }); add('track', 'line', 'track', { minzoom: 4.4, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-opacity': ['case', ['get', 'sel'], 1, 0.6], 'line-width': ['case', ['get', 'sel'], 2.6, 1.3] } });
     add('ahead0', 'line', 'ahead', { minzoom: 4.8, paint: { 'line-color': '#060B14', 'line-opacity': 0.8, 'line-width': ['case', ['get', 'sel'], 5, 3.4] } }); add('ahead', 'line', 'ahead', { minzoom: 4.8, paint: { 'line-color': '#FFFFFF', 'line-opacity': ['case', ['get', 'sel'], 1, 0.75], 'line-width': ['case', ['get', 'sel'], 2.4, 1.3], 'line-dasharray': [3, 1.8] } });
     add('head', 'symbol', 'ticks', { minzoom: 4.8, filter: ['==', ['get', 'k'], 'tip'], layout: { 'icon-image': 'tip', 'icon-size': ['case', ['get', 'sel'], 1, 0.7], 'icon-rotate': ['get', 'to'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
-    add('dots', 'circle', 'dots', { minzoom: 5, paint: { 'circle-radius': 3.4, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#060B14', 'circle-stroke-width': 1.2 } });
     add('tick', 'circle', 'ticks', { filter: ['==', ['get', 'k'], 'tick'], paint: { 'circle-radius': 3.6, 'circle-color': '#fff', 'circle-stroke-color': '#060B14', 'circle-stroke-width': 1.4 } });
-    add('towndot', 'circle', 'towns', { minzoom: 6.4, filter: ['>=', ['get', 'p'], ['step', ['zoom'], 40, 7.4, 8, 8.4, 2, 9.2, 0.5, 10, 0]], paint: { 'circle-radius': 2, 'circle-color': '#E6EDF6', 'circle-stroke-color': '#060B14', 'circle-stroke-width': 1 } });
-    add('lt', 'circle', 'ltg', { paint: { 'circle-radius': sIn(5, 1, 9, 2.3), 'circle-opacity': ['interpolate', ['linear'], ['get', 'a'], 0, 1, 15, 0.45], 'circle-color': ['interpolate', ['linear'], ['get', 'a'], 0, '#FFFFFF', 5, '#FDE68A', 15, '#B98A2F'], 'circle-stroke-color': '#060B14', 'circle-stroke-width': 0.6 } });
+    add('lt', 'symbol', 'ltg', { minzoom: 6.8, layout: { 'icon-image': 'flash', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': sIn(6.8, 0.6, 9, 0.85) }, paint: { 'icon-opacity': ['interpolate', ['linear'], ['get', 'a'], 1, 1, 7, 0.5] } });
     add('cell', 'circle', 'cells', { minzoom: 4, paint: { 'circle-radius': ['get', 's'], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 1.8 } }); add('cellt', 'symbol', 'cells', Object.assign({ minzoom: 7.4 }, text({ 'text-field': ['get', 't'], 'text-size': 11, 'text-offset': [0, 1.5], 'text-font': FB }, { 'text-color': ['get', 'c'] })));
-    add('town', 'symbol', 'towns', Object.assign({ minzoom: 4.2, filter: ['>=', ['get', 'p'], ['step', ['zoom'], 700, 5, 250, 5.8, 90, 6.6, 40, 7.4, 8, 8.4, 2, 9.2, 0.5, 10, 0]] }, text({ 'text-field': ['get', 'n'], 'symbol-sort-key': ['get', 'r'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 9, ['case', ['>=', ['get', 'p'], 50], 15, ['>=', ['get', 'p'], 5], 13, 12], 12, 15], 'text-anchor': 'left', 'text-offset': ['step', ['zoom'], ['literal', [0, 0]], 6.4, ['literal', [0.5, 0]]], 'text-padding': 3 })));
+    add('town', 'symbol', 'towns', Object.assign({ minzoom: 4.2, filter: ['>=', ['get', 'p'], ['step', ['zoom'], 700, 5, 250, 5.8, 90, 6.6, 40, 7.4, 8, 8.4, 2, 9.2, 0.5, 10, 0]] }, text({ 'icon-image': ['step', ['zoom'], '', 6.4, 'dot'], 'icon-padding': 1, 'text-field': ['get', 'n'], 'symbol-sort-key': ['get', 'r'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 9, ['case', ['>=', ['get', 'p'], 50], 15, ['>=', ['get', 'p'], 5], 13, 12], 12, 15], 'text-anchor': 'left', 'text-offset': ['step', ['zoom'], ['literal', [0, 0]], 6.4, ['literal', [0.5, 0]]], 'text-padding': 3 })));
     add('ref', 'symbol', 'ofm', Object.assign({ 'source-layer': 'transportation_name', minzoom: 8, filter: ['all', ['has', 'ref'], ['match', ['get', 'class'], ['motorway', 'trunk', 'primary'], true, false], ['<=', ['length', ['get', 'ref']], 6]] }, { layout: { 'symbol-placement': 'line', 'symbol-spacing': 340, 'text-field': ['concat', ['match', ['get', 'network'], 'us-interstate', 'I-', ''], ['get', 'ref']], 'text-font': FB, 'text-size': 10, 'text-rotation-alignment': 'viewport', 'text-pitch-alignment': 'viewport' }, paint: { 'text-color': '#B9C7DB', 'text-halo-color': '#243248', 'text-halo-width': 2.4 } }));
     add('street', 'symbol', 'ofm', Object.assign({ 'source-layer': 'transportation_name', minzoom: 12.5 }, { layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': F, 'text-size': 11 }, paint: { 'text-color': '#AFBDD1', 'text-halo-color': HALO, 'text-halo-width': 1.2 } }));
     add('ob', 'symbol', 'obs', { layout: { 'icon-image': ['get', 'ic'], 'icon-rotate': ['get', 'd'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'text-field': ['format', ['get', 't'], { 'text-color': '#FF8A7A' }, '\n', {}, ['get', 'dp'], { 'text-color': '#6EE7A0' }], 'text-font': FB, 'text-size': 11.5, 'text-offset': [-1.5, 0], 'text-optional': false, 'symbol-sort-key': ['get', 'r'], 'text-padding': 5 }, paint: { 'text-halo-color': HALO, 'text-halo-width': 1.4 } });
@@ -508,7 +650,7 @@ var SEVERE = (function () {
     add('lsrt', 'symbol', 'lsr', { minzoom: 5.4, layout: { 'text-field': ['get', 't'], 'text-font': FB, 'text-size': sIn(5.4, 8, 8, 10.5), 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': ['get', 'c'] } });
     add('mdt', 'symbol', 'mdn', text({ 'text-field': ['get', 't'], 'text-size': 13, 'text-font': FB, 'text-anchor': 'bottom', 'text-offset': [0, -0.2], 'text-allow-overlap': true }, { 'text-color': '#8ADCFF', 'text-halo-width': 2 }));
     add('home', 'symbol', 'places', text({ 'icon-image': 'star', 'icon-allow-overlap': true, 'text-field': ['step', ['zoom'], '', 5.6, ['get', 'n']], 'text-size': 13, 'text-font': FB, 'text-anchor': 'top', 'text-offset': [0, 0.7], 'text-optional': true }, { 'text-color': '#BFE3FF' }));
-    add('spot', 'circle', 'storm', { minzoom: 4.6, paint: { 'circle-radius': ['case', ['get', 'sel'], 6, 4], 'circle-color': ['get', 'c'], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['case', ['get', 'sel'], 2.4, 1.4], 'circle-opacity': ['case', ['get', 'est'], 0.55, 1] } });
+    add('spot', 'circle', 'storm', { minzoom: 4.6, filter: ['!', ['get', 'bare']], paint: { 'circle-radius': ['case', ['get', 'sel'], 6, 4], 'circle-color': ['get', 'c'], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['case', ['get', 'sel'], 2.4, 1.4], 'circle-opacity': ['case', ['get', 'est'], 0.55, 1] } });
     add('storm', 'symbol', 'storm', { layout: { 'icon-image': ['get', 'ic'], 'icon-anchor': ['coalesce', ['get', 'an'], 'bottom'], 'icon-offset': ['coalesce', ['get', 'of'], ['literal', [0, -7]]], 'icon-allow-overlap': true, 'icon-ignore-placement': false, 'symbol-sort-key': ['get', 'r'], 'icon-size': sIn(3.4, 0.74, 5.5, 0.94, 8, 1.08) }, paint: { 'icon-opacity': ['case', ['get', 'est'], 0.75, ['get', 'dim'], 0.75, 1] } });
     add('pin', 'symbol', 'pin', text({ 'icon-image': 'pin', 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'text-field': ['get', 'n'], 'text-size': 14, 'text-font': FB, 'text-anchor': 'top', 'text-offset': [0, 0.3] }, { 'text-color': '#fff', 'text-halo-width': 2 }));
     return { version: 8, sources: src, layers: L };
@@ -535,6 +677,8 @@ var SEVERE = (function () {
   function stdImages() {
     if (MAP.img.tip) return; var I = MAP.img;
     I.tip = ico(18, 18, function (x) { x.beginPath(); x.moveTo(9, 1); x.lineTo(16, 15); x.lineTo(9, 11.6); x.lineTo(2, 15); x.closePath(); x.fillStyle = '#fff'; x.strokeStyle = '#060B14'; x.lineWidth = 1.4; x.lineJoin = 'round'; x.stroke(); x.fill(); });
+    I.dot = ico(7, 7, function (x) { x.beginPath(); x.arc(3.5, 3.5, 2.2, 0, 7); x.fillStyle = '#E6EDF6'; x.strokeStyle = '#060B14'; x.lineWidth = 1; x.fill(); x.stroke(); });   // a town's: part of its name, so neither shows without the other
+    I.flash = ico(12, 16, function (x) { [[7.4, 1], [2, 9], [5.4, 9], [4.2, 15], [10, 6.4], [6.4, 6.4]].forEach(function (p, i) { x[i ? 'lineTo' : 'moveTo'](p[0], p[1]); }); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 2; x.strokeStyle = '#060B14'; x.stroke(); x.fillStyle = '#FFF6B0'; x.fill(); });
     I.star = ico(20, 20, function (x) { x.beginPath(); for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 3.6 : 8.2; x[i ? 'lineTo' : 'moveTo'](10 + Math.cos(a) * r, 10.6 + Math.sin(a) * r); } x.closePath(); x.lineWidth = 3; x.lineJoin = 'round'; x.strokeStyle = '#060B14'; x.stroke(); x.fillStyle = '#7CC0EE'; x.fill(); });
     I.pin = ico(24, 32, function (x) { x.beginPath(); x.arc(12, 12, 9, Math.PI * 0.86, Math.PI * 0.14); x.lineTo(12, 30); x.closePath(); x.fillStyle = '#7CC0EE'; x.strokeStyle = '#060B14'; x.lineWidth = 1.6; x.fill(); x.stroke(); x.beginPath(); x.arc(12, 12, 3.4, 0, 7); x.fillStyle = '#060B14'; x.fill(); });
     var pips = function (id, a, b) { I[id] = ico(34, 20, function (x) { [[9, a, -1], [25, b, 1]].forEach(function (p) { if (!p[1]) return; x.fillStyle = p[1][1]; x.beginPath(); var up = p[1][2] === 1 ? 1 : -1; if (p[1][0] === 'tri') { x.moveTo(p[0] - 6, 10); x.lineTo(p[0] + 6, 10); x.lineTo(p[0], 10 + up * 8); } else x.arc(p[0], 10, 6, 0, Math.PI, up < 0); x.closePath(); x.fill(); }); }); };
@@ -568,17 +712,17 @@ var SEVERE = (function () {
     var f = mosAt(Math.min(T(), now())), z = MAP.a ? MAP.a.getZoom() : 4, pol = !!(RAD.frame && RAD.site); MOS.want = f.key; MOS.f = f;
     both(function (m) {
       ensure(m, f); m._mos[f.key].used = Date.now(); var show = function () {
-        if (!m._ok || !m.getLayer('m-' + f.key)) return; if (MOS.want !== f.key) return; Object.keys(m._mos).forEach(function (k) { m.setPaintProperty('m-' + k, 'raster-opacity', k === f.key ? over() : 0); }); m._cur = f.key; key(); };
+        if (!m._ok || !m.getLayer('m-' + f.key)) return; if (MOS.want !== f.key) return; Object.keys(m._mos).forEach(function (k) { m.setPaintProperty('m-' + k, 'raster-opacity', k === f.key ? over() : 0); }); var sw = m._cur !== f.key; m._cur = f.key; key(); if (m === MAP.a && MOS.shown !== f.t) { MOS.shown = f.t; if (sw) draw(); } };
       if (m._cur === f.key) { show(); return; } if (!m._cur || ready(m, f.key)) { show(); return; }
       clearTimeout(m._wt); var n = 0, wait = function () { if (MOS.want !== f.key || !m._ok) return; if (ready(m, f.key) || ++n > 24) show(); else m._wt = setTimeout(wait, 120); }; wait();
       var ks = Object.keys(m._mos); if (ks.length > 40) { ks.sort(function (a, b) { return m._mos[a].used - m._mos[b].used; }); ks.slice(0, ks.length - 40).forEach(function (k) { if (k === m._cur || k === f.key) return; m.removeLayer('m-' + k); m.removeSource('m-' + k); delete m._mos[k]; }); }
     });
   }
-  function over() { var a = T() > now() ? 0.35 : 0.9; return RAD.frame && RAD.site ? ['interpolate', ['linear'], ['zoom'], 6.5, a, 7.2, 0] : a; }   // fainter ahead of now: the radar cannot see there
+  function over() { var a = T() > now() ? 0.35 : 0.9; return RAD.frame && RAD.site ? ['interpolate', ['linear'], ['zoom'], 6.4, a, 6.7, 0] : a; }   // fainter ahead of now: the radar cannot see there
   function ready(m, k) { try { return m.isSourceLoaded('m-' + k); } catch (e) { return false; } }
   function ensure(m, f) {
     if (m._mos[f.key]) return; var id = 'm-' + f.key; m.addSource(id, { type: 'raster', tiles: [f.url], tileSize: f.size, minzoom: 2, maxzoom: 8, bounds: [-130, 20, -60, 55] });
-    m.addLayer({ id: id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, 'polar'); m._mos[f.key] = { used: Date.now() };
+    m.addLayer({ id: id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, 'polar'); m._mos[f.key] = { used: Date.now() };
   }
   function polar(f) { both(function (m, d) { d.f = f; d.alpha = T() > now() ? 0.38 : 0.92; m.triggerRepaint(); Object.keys(m._mos).forEach(function (k) { if (k === m._cur) m.setPaintProperty('m-' + k, 'raster-opacity', over()); }); }); var s = f && T(); return s; }
   function motion() { var it = S.sel ? find(S.sel) : null, m = it && it.w.mot && it.w.mot.kt && S.lay.srv ? [it.w.mot.kt * Math.sin(it.w.mot.to * D2R), it.w.mot.kt * Math.cos(it.w.mot.to * D2R)] : null; both(function (x, d) { d.mot = m; d.soft = S.lay.smooth; x.triggerRepaint(); }); return !!m; }
@@ -588,28 +732,27 @@ var SEVERE = (function () {
   function view() {   // the items at the time shown; ahead of now, today's storms carried on
     var t = T(), n = now(); if (t <= n) return at(t); return at(n).map(function (it) { var o = Object.assign({}, it), h = (t - n) / HOUR; o.p = it.to != null && it.mph ? step(it.p, it.to, it.mph * h) : it.p; o.est = true; o.act = it.act.filter(function (w) { return w.end > t; }); o._ahead = null; return o; });
   }
+  function calm(fn) { if (!S.play) return fn(); var k = S.t; S.t = null; try { return fn(); } finally { S.t = k; } }   // while the loop runs, the list and the storm's page stay on now
   function pick() { return S.sel ? view().filter(function (it) { return it.id === S.sel; })[0] || gone(S.sel) : null; }
   function carry(l, from, to) { return l.map(function (p) { return [p[0] + to[0] - from[0], p[1] + to[1] - from[1]]; }); }
   function draw() {
-    if (!S.on || !MAP.a || !MAP.a._ok) return; var t = T(), n = now(), l = view(), fut = t > n, sel = pick(), warn = [], storm = [], track = [], dots = [], line = [], ahd = [], ticks = [], past = [], eta = [];
-    if (sel && sel.over) l = l.concat([sel]);
+    if (!S.on || !MAP.a || !MAP.a._ok) return; var t = T(), n = now(), l = view(), fut = t > n, rt = RT(), sel = pick(), warn = [], storm = [], track = [], ahd = [], ticks = [], eta = [];   // rt: everything about a storm is drawn at the time of the picture under it (v3.175.0)
+    if (sel && sel.over && !(sel.s && rt < sel.s.t0 - 15 * MIN)) l = l.concat([sel]);
     l.forEach(function (it) {
-      var on = sel && it.id === sel.id, dim = !!sel && !on; if (!on && !shown(it)) return; var th = threat(it.w), c = th.col, z = it.w.z;
+      var on = sel && it.id === sel.id, dim = !!sel && !on; if (!on && !shown(it)) return; var th = threat(it.w), c = th.col, z = it.w.z, q1 = it.s && !fut ? spotAt(it.s, rt, it.w.key) : null, p = q1 ? q1.p : it.p;
       if (!it.over) it.act.forEach(function (w) { warn.push(ft({ type: 'MultiPolygon', coordinates: w.rings.map(function (r) { return [close(r)]; }) }, { id: it.id, key: w.key, c: threat(w).col, r: SEVL._rankOf(w) + (on ? 200 : 0), sel: !!on && w === it.w, dim: dim })); });
-      storm.push(pt(it.p, { id: it.id, ic: badge(it, on), nw: it.num ? String(it.num).length : 0, c: it.over ? '#8FA1B8' : c, r: it.rank + (on ? 300 : 0), sel: !!on, dim: dim, est: !!it.est }));
-      if (it.n && it.n.line.length > 1) line.push(ln(carry(it.n.line, it.n.p, it.p), { c: c, id: it.id }));
-      if (it.s) { var P = it.s.nodes.filter(function (q) { return q.at < Math.min(t, n) - 2 * MIN; }).map(function (q) { return q.p; }); var now1 = fut ? at(n).filter(function (x) { return x.id === it.id; })[0] : null; if (now1) P.push(now1.p); P.push(it.p); if (P.length > 1) track.push(ln(P, { c: c, sel: !!on })); }
+      storm.push(pt(p, { id: it.id, bare: !it.s, ic: badge(it, on), nw: it.num ? String(it.num).length : 0, c: it.over ? '#8FA1B8' : c, r: it.rank + (on ? 300 : 0), sel: !!on, dim: dim, est: !!it.est }));
+      if (it.s) { var now1 = fut ? at(n).filter(function (x) { return x.id === it.id; })[0] : null, P = pathOf(it.s, fut ? n : rt, now1 ? now1.p : p); if (P.length > 1) track.push(ln(P, { sel: !!on })); }
       if (it.to != null && it.mph > 4 && !it.over) {
-        var left = Math.max(15, Math.min(on ? 60 : 40, (it.end - t) / MIN)), e = step(it.p, it.to, it.mph * left / 60); ahd.push(ln([it.p, e], { sel: !!on })); ticks.push(pt(e, { k: 'tip', to: it.to, sel: !!on }));
-        if (on) for (var q = Math.ceil((t + 4 * MIN) / (15 * MIN)) * 15 * MIN; q < t + (left - 2) * MIN; q += 15 * MIN) ticks.push(pt(step(it.p, it.to, it.mph * (q - t) / HOUR), { k: 'tick', t: hm(q, z, 2), to: it.to }));
+        var left = Math.max(15, Math.min(on ? 60 : 40, (it.end - t) / MIN)), t0 = fut ? t : rt, e = step(p, it.to, it.mph * left / 60); ahd.push(ln([p, e], { sel: !!on })); ticks.push(pt(e, { k: 'tip', to: it.to, sel: !!on }));
+        if (on) for (var q = Math.ceil((t0 + 4 * MIN) / (15 * MIN)) * 15 * MIN; q < t0 + (left - 2) * MIN; q += 15 * MIN) ticks.push(pt(step(p, it.to, it.mph * (q - t0) / HOUR), { k: 'tick', t: hm(q, z, 2), to: it.to }));
       }
       if (on) {
-        if (it.s) it.s.keys.forEach(function (k) { var e = B.by[k], m0 = e.ms[0]; if (m0.sent > t) return; var q0 = posAt(it.s, m0.sent, k); if (q0) dots.push(pt(q0.p, { c: threat(m0).col })); if (!msgAt(e, t)) { var w = e.ms[e.ms.length - 1]; past.push(ft({ type: 'MultiPolygon', coordinates: w.rings.map(function (r) { return [close(r)]; }) }, { c: threat(w).col })); } });
         if (!it.over && !S.play) ahead(it, t).forEach(function (x, i) { if (fut && x.eta < 0) return; eta.push(pt([x.lo, x.la], { n: x.name, t: x.eta < 1 ? 'now' : hm(t + x.eta * MIN, z, 1), r: i })); });
       }
     });
-    if (!S.play) { set('past', fc(past)); set('dots', fc(dots)); set('eta', fc(eta)); set('ticks', fc(ticks)); set('ahead', fc(ahd)); } else { set('ticks', fc([])); set('eta', fc([])); set('ahead', fc([])); }
-    apart(storm); set('warn', fc(warn)); set('storm', fc(storm)); set('track', fc(track)); set('line', fc(line)); reports(sel, t); if (!S.play) still(t);
+    if (!S.play) { set('eta', fc(eta)); set('ticks', fc(ticks)); set('ahead', fc(ahd)); } else { set('ticks', fc([])); set('eta', fc([])); set('ahead', fc([])); }
+    apart(storm); set('warn', fc(warn)); set('storm', fc(storm)); set('track', fc(track)); reports(sel, t); if (!S.play) still(t);
   }
   /* badges that would lie on each other: the more dangerous keeps its place above the storm's spot, the next goes to its right, its left or below */
   function apart(l) {
@@ -633,7 +776,7 @@ var SEVERE = (function () {
     set('cells', fc(S.lay.cells && lv && D.cells ? D.cells.filter(function (c) { return c.tvs || +c.meso >= 5 || c.size >= 1; }).map(function (c, i) { return pt([c.lon, c.lat], { c: c.tvs ? '#FF4FFF' : +c.meso >= 5 ? '#FFE27A' : '#5AB4FF', s: c.tvs ? 10 : 7, t: c.tvs ? 'TVS' : +c.meso >= 5 ? 'Rotation' : c.size + ' in', i: D.cells.indexOf(c) }); }) : []));
     set('places', fc(S.lay.places ? D.mine.map(function (p) { return pt([p.lo, p.la], { n: p.name.split(',')[0] }); }) : []));
     set('pin', fc(S.pin ? [pt([S.pin.lo, S.pin.la], { n: S.pin.name })] : []));
-    set('ltg', fc(S.lay.ltg && lv && D.ltg ? D.ltg.map(function (f) { return pt([f.lon != null ? f.lon : f.lo, f.lat != null ? f.lat : f.la], { a: Math.max(0, (Date.now() - f.t) / MIN) }); }) : []));
+    var r5 = RT(); set('ltg', fc(S.lay.ltg && live() && D.ltg ? D.ltg.filter(function (f) { return f.t > r5 - 5 * MIN && f.t < r5 + MIN; }).map(function (f) { return pt([f.lon != null ? f.lon : f.lo, f.lat != null ? f.lat : f.la], { a: Math.max(0, (Date.now() - f.t) / MIN) }); }) : []));
     set('obs', fc(S.lay.obs && lv && D.obs ? D.obs.map(function (o, i) { return pt([o.lo, o.la], { t: o.tf == null ? '' : String(R(o.tf)), dp: o.df == null ? '' : String(R(o.df)), ic: 'w' + Math.min(80, R((o.kt || 0) / 5) * 5), d: typeof o.dir === 'number' ? o.dir : 0, r: i, i: i }); }) : []));
     set('fronts', fc(S.lay.fronts && lv && D.fronts ? D.fronts.fronts.map(function (f) { var c = { COLD: '#4F8DFD', WARM: '#FF5A5A', STNRY: '#A9B6C9', OCFNT: '#B567E8', TROF: '#D59A4A' }[f.k] || '#A9B6C9', q = { c: c }; if (f.k !== 'TROF') q.ic = 'f-' + f.k; return ln(f.pts.map(function (p) { return [p[1], p[0]]; }), q); }) : []));
   }
@@ -687,7 +830,7 @@ var SEVERE = (function () {
   function pad() { var w = MAP.a.getContainer().clientWidth, h = MAP.a.getContainer().clientHeight; return { top: Math.min(96, h * 0.16), bottom: Math.min(60, h * 0.1), left: Math.min(70, w * 0.1), right: Math.min(70, w * 0.1) }; }
   function frame(it, fast) {   // the storm, where it was a quarter hour ago, and the half hour ahead of it
     if (!MAP.a) return; var b = [180, 90, -180, -90], add = function (p) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }; add(it.p);
-    if (it.to != null && it.mph) { add(step(it.p, it.to, it.mph * 0.5)); add(step(it.p, it.to, -it.mph * 0.2)); } if (!it.over || !it.s) { var w = it.w.b; if (w[2] - w[0] < 1.6) { add([w[0], w[1]]); add([w[2], w[3]]); } } if (it.n && it.n.line.length > 1) carry(it.n.line, it.n.p, it.p).forEach(add);
+    if (it.to != null && it.mph) { add(step(it.p, it.to, it.mph * 0.5)); add(step(it.p, it.to, -it.mph * 0.2)); } if (!it.over || !it.s) { var w = it.w.b; if (w[2] - w[0] < 1.6) { add([w[0], w[1]]); add([w[2], w[3]]); } } if (it.L) it.L.forEach(add); else if (it.n && it.n.line.length > 1) carry(it.n.line, it.n.p, it.p).forEach(add);
     var o = { padding: pad(), maxZoom: 9.6 }; MAP.at = it.p.slice(); fly(function (m) { m.fitBounds([[b[0], b[1]], [b[2], b[3]]], Object.assign(o, fast ? { duration: 0 } : { duration: 1100, essential: true })); });
   }
   function fly(fn) { S.free = false; MAP.sync = false; fn(MAP.a); recentre(); }
@@ -702,7 +845,8 @@ var SEVERE = (function () {
 
   /* ════ the timeline ════ */
   function span() { var n = now(); return [n - S.back * MIN, S.asof ? n : n + 45 * MIN]; }
-  function seek(t) { var n = now(), a = span(); t = Math.max(a[0], Math.min(a[1], t)); S.t = Math.abs(t - n) < 90000 ? null : R(t / MIN) * MIN; tick(); }
+  function seek(t) { var n = now(), a = span(); t = Math.max(a[0], Math.min(a[1], t)); S.t = Math.abs(t - n) < 90000 ? null : R(t / MIN) * MIN; if (S.t != null && S.t < n && nearIn()) { var b = null; frames().forEach(function (f) { if (Math.abs(f.t - S.t) < 4 * MIN && (!b || Math.abs(f.t - S.t) < Math.abs(b.t - S.t))) b = f; }); if (b) S.t = Math.min(b.t, n); } tick(); }
+  function nearIn() { return !!(RAD.site && MAP.a && MAP.a._ok && MAP.a.getZoom() >= 6.6); }   // close enough in for the radar's own sweeps
   var raf = 0; function tick() { if (raf) return; raf = requestAnimationFrame(function () { raf = 0; if (!S.on) return; mosaic(); radarIn(); draw(); line(); if (!S.play) { soon(); } }); }
   var st = 0; function soon() { clearTimeout(st); st = setTimeout(function () { panel(); top(); chips(); }, 90); }
   function line() {
@@ -724,12 +868,23 @@ var SEVERE = (function () {
   var memoLine = {};
   function reportsAll(it) { var keep = S.t; S.t = null; var l = reportsFor(it); S.t = keep; return l; }
   function play() {
-    if (S.play) { halt(); return; } var n = now(), a = span()[0], from = S.sel && S.back <= 60 ? n - 45 * MIN : a, stp = Math.max(2, R((n - from) / MIN / 32)) * MIN, hold = 0; prefetch(from, n); S.t = S.t == null || S.t >= n - stp ? from : S.t; unpop();
-    S.play = setInterval(function () { if (document.hidden) return; var N = now(), t = S.t == null ? N : S.t; if (t >= N - 1000) { if (++hold < 7) { if (hold === 1) { S.t = null; tick(); } return; } hold = 0; S.t = N - (n - from); tick(); return; } S.t = Math.min(N, t + stp); if (S.t >= N) S.t = null; tick(); }, 170); line();
+    if (S.play) { halt(); return; } var n = now(), a = span()[0], from = S.sel && S.back <= 60 ? n - 45 * MIN : a, stp = Math.max(2, R((n - from) / MIN / 32)) * MIN, hold = 8; prefetch(from, n); if (S.t != null && S.t >= n - stp) S.t = null; unpop();
+    /* it goes from picture to picture, not by the clock: each step is a sweep (or a mosaic) that is here, and the storms on it at that sweep's own time */
+    S.play = setInterval(function () { if (document.hidden) return; var N = now(), t = S.t == null ? N : S.t, l = stops(N - (n - from), N), nx = null; for (var i = 0; i < l.length; i++) if (l[i] > t + 1000) { nx = l[i]; break; }
+      if (S.t == null || nx == null) { if (++hold < 9) { if (hold === 1 && S.t != null) { S.t = null; tick(); } return; } if (l.length < 2) { hold = 1; return; } hold = 0; S.t = l[0]; tick(); return; } S.t = nx; tick(); }, 140); line(); soon();
+  }
+  function stops(a, b) {   // the times the loop stops at: every picture that is ready between two times, 40 at most
+    var l = []; if (nearIn()) l = frames().filter(function (f) { return f.t >= a - MIN && f.t <= b && f.mom && (S.prod === 'REF' || S.both || f.mom.VEL); }).map(function (f) { return f.t; });
+    if (!nearIn() || l.length < 2) l = mosStops(a, b).filter(function (f) { var ok = true; both(function (m) { if (!m._mos[f.key] || !ready(m, f.key)) ok = false; }); return ok; }).map(function (f) { return f.t; });
+    if (l.length > 40) { var k = l.length / 40, o = []; for (var i = 0; i < 40; i++) o.push(l[Math.floor(i * k)]); l = o; } return l.filter(function (t) { return t < b - 20000; });
+  }
+  function mosStops(a, b) {   // the mosaics of a loop, no more than about 24: NOAA's own times for the last two hours, every five minutes before that
+    var o = [], seen = {}, gap = Math.max(2, (b - a) / MIN / 24) * MIN - 40000, L = !S.asof && MOS.list && MOS.list.length ? MOS.list : null, t = a, last = 0, add = function (x) { var f = mosAtLoop(x); if (!seen[f.key]) { seen[f.key] = 1; o.push(f); last = x; } };
+    for (; t < (L ? Math.min(b, L[0] - MIN) : b); t += Math.max(5 * MIN, gap)) add(Math.floor(t / (5 * MIN)) * 5 * MIN); if (L) L.forEach(function (x) { if (x >= a && x <= b && x - last >= gap) add(x); }); return o;
   }
   function halt() { if (!S.play) return; clearInterval(S.play); S.play = null; tick(); }
   function prefetch(a, b) {   // the pictures and sweeps a loop will need
-    for (var t = a; t <= b; t += 5 * MIN) (function (f) { both(function (m) { ensure(m, f); m._mos[f.key].used = Date.now(); }); })(mosAtLoop(t)); var site = RAD.site; if (!site) return;
+    mosStops(a, b).forEach(function (f) { both(function (m) { ensure(m, f); m._mos[f.key].used = Date.now(); }); }); var site = RAD.site; if (!site) return; if (b - a <= 75 * MIN) { fill(a - 2 * MIN, b); return; }
     volsIn(site.id, a - 6 * MIN, b).then(function (l) { var have = frames(), todo = l.filter(function (v) { return !have.some(function (f) { return Math.abs(f.t - v.t) < 3.4 * MIN; }); }); if (todo.length > 16) { var k = todo.length / 16, o = []; for (var i = 0; i < 16; i++) o.push(todo[Math.floor(i * k)]); todo = o; } todo.reverse(); RAD.todo = todo.length; var run = Promise.resolve(); todo.forEach(function (v) { run = run.then(function () { if (site !== RAD.site || !S.on) return; return readVol(v).catch(function () {}).then(function () { RAD.todo--; key(); return new Promise(function (r) { setTimeout(r, 40); }); }); }); }); }, function () {});
   }
   function mosAtLoop(t) { var k = S.t; S.t = t; var f = mosAt(t); S.t = k; return f; }
@@ -806,7 +961,7 @@ var SEVERE = (function () {
   /* three small charts on one clock: rotation, hail size, storm top. The word beside each is the past ten minutes' strongest: the newest bar may hold only part of a scan */
   function strength(it) {
     var e = trend(it), v = e && e.v; if (!v) return '<section><h3>Strength, past hour</h3><p class="sp-note">' + (e && e.err ? 'The radars\u2019 storm tables did not load (' + esc(e.err) + ').' : 'Reading the radars\u2019 storm tables\u2026') + '</p></section>'; if (v.length < 2) return '<section><h3>Strength, past hour</h3><p class="sp-note">The radars\u2019 software is not tracking a cell here.</p></section>';
-    var t1 = Math.min(T(), now()), t0 = t1 - 60 * MIN, W = 330, X = function (t) { return 62 + (Math.max(t0, t) - t0) / (t1 - t0) * (W - 62 - 58); }, z = it.w.z, V = v.filter(function (o) { return o.t >= t0 - 5 * MIN; }), last = V.slice(-2).filter(function (o) { return t1 - o.t < 15 * MIN; }).reduce(function (m, o) { return { hail: Math.max(m.hail, o.hail), rot: Math.max(m.rot, o.rot), top: Math.max(m.top, o.top), tvs: m.tvs || o.tvs }; }, { hail: 0, rot: 0, top: 0, tvs: false }), bw = (W - 120) / 12 - 2;
+    var t1 = Math.min(T(), now()), t0 = t1 - 60 * MIN, W = 330, X = function (t) { return 62 + (Math.max(t0, t) - t0) / (t1 - t0) * (W - 62 - 58); }, z = it.w.z, V = v.filter(function (o) { return o.t >= t0 - 5 * MIN && o.t < t1 - MIN; }), last = V.slice(-2).filter(function (o) { return t1 - o.t < 15 * MIN; }).reduce(function (m, o) { return { hail: Math.max(m.hail, o.hail), rot: Math.max(m.rot, o.rot), top: Math.max(m.top, o.top), tvs: m.tvs || o.tvs }; }, { hail: 0, rot: 0, top: 0, tvs: false }), bw = (W - 120) / 12 - 2;
     var rows = [['Rotation', function (o) { return o.tvs ? 10 : Math.min(10, o.rot); }, 10, last.tvs ? 'Intense' : last.rot >= 7 ? 'Strong' : last.rot >= 4 ? 'Moderate' : last.rot ? 'Weak' : 'None', '#FF8A7A'], ['Hail', function (o) { return o.hail < 0.25 ? 0 : Math.min(3, o.hail); }, 3, last.hail >= 0.25 ? last.hail.toFixed(last.hail % 1 ? 2 : 0).replace(/0$/, '') + ' in' : 'None', '#5AB4FF'], ['Top', function (o) { return Math.max(0, Math.min(60, o.top)); }, 60, last.top ? R(last.top) + ',000 ft' : '\u2013', '#B9C5D5']], y = 0, o = '';
     rows.forEach(function (r) { var H = 34, b = y + H - 2; o += '<text x="0" y="' + (b - 9) + '" class="l">' + r[0] + '</text><line x1="62" x2="' + (W - 58) + '" y1="' + b + '" y2="' + b + '"/>'; V.forEach(function (d) { var hgt = r[1](d) / r[2] * (H - 7); if (hgt <= 0) return; o += '<rect x="' + X(d.t).toFixed(1) + '" y="' + (b - hgt).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hgt.toFixed(1) + '" rx="1.5" fill="' + (r[0] === 'Rotation' && d.tvs ? COL.em : r[4]) + '"/>'; }); o += '<text x="' + W + '" y="' + (b - 9) + '" class="v">' + esc(r[3]) + '</text>'; y += H + 6; });
     o += '<text x="62" y="' + (y + 9) + '" class="t">' + esc(hm(t0, z, 1)) + '</text><text x="' + (W - 58) + '" y="' + (y + 9) + '" class="t e">' + esc(hm(t1, z, 1)) + '</text>';
@@ -833,27 +988,30 @@ var SEVERE = (function () {
   }
   function statesIn(rings) { var s = {}; rings.forEach(function (r) { var a = around([(r[0][0] + r[R(r.length / 2) % r.length][0]) / 2, (r[0][1] + r[R(r.length / 2) % r.length][1]) / 2], 25)[0]; if (a) { var x = stateOf(a[1]); if (x) s[x] = 1; } }); return Object.keys(s).sort().join(', '); }
 
-  var ph = ''; function panel() {
+  var ph = ''; function panel() { if (S.play) return calm(function () { panel1(); }); return panel1(); }
+  function panel1() {
     if (!S.on || !root) return; var b = q('.sp-in'), k = S.sel ? 'storm' : S.tab, was = b.getAttribute('data-k'), id = k + (S.sel || ''), h = k === 'storm' ? page() : k === 'feed' ? feed() : k === 'outlook' ? outlook() : board(); root.setAttribute('data-view', k);
     if (h !== ph || was !== id) { var sc = b.scrollTop, tx = b.querySelector('.sp-text pre'), ts = tx ? tx.scrollTop : 0; b.innerHTML = h; ph = h; b.scrollTop = was === id ? sc : 0; var ty = b.querySelector('.sp-text pre'); if (ty) ty.scrollTop = ts; b.setAttribute('data-k', id); }
     Array.prototype.forEach.call(root.querySelectorAll('.sp-tabs [data-sp-tab]'), function (x) { var on = !S.sel && x.getAttribute('data-sp-tab') === S.tab; x.setAttribute('aria-selected', on ? 'true' : 'false'); });
     var nw = (B.news || []).filter(function (x) { return x.t > S.seen && x.t <= now(); }).length, nb = q('.sp-tabs .n'); if (nb) { nb.textContent = nw > 99 ? '99+' : String(nw); nb.hidden = !nw || S.tab === 'feed' || !!S.asof; } if (S.tab === 'feed' && !S.sel && live()) { clearTimeout(panel.s); panel.s = setTimeout(function () { S.seen = Date.now(); }, 6000); }
   }
   /* the top bar: the counts, and how fresh the warnings are */
-  function top() {
+  function top() { if (S.play) return calm(function () { top1(); }); return top1(); }
+  function top1() {
     if (!root) return; var l = view(), n = { to: 0, sv: 0, ff: 0, other: 0 }; l.forEach(function (it) { (it.act.length ? it.act : [it.w]).forEach(function (w) { n[/^(to|sv|ff)$/.test(w.ph) ? w.ph : 'other']++; }); });
     q('.sp-counts').innerHTML = [['to', 'Tornado', COL.to], ['sv', 'Severe', COL.sv], ['ff', 'Flash flood', COL.ff]].concat(n.other ? [['other', 'Other', COL.sq]] : []).map(function (x) { return '<button type="button" class="' + (n[x[0]] ? '' : 'zero') + '" data-sp-only="' + x[0] + '" aria-pressed="' + (S.only === x[0]) + '" style="--c:' + x[2] + '" title="Show only ' + x[1].toLowerCase() + ' warnings">' + svg(x[0] === 'other' ? 'sq' : x[0]) + '<b>' + n[x[0]] + '</b><span>' + x[1] + '</span></button>'; }).join('');
-    var age = Date.now() - (SEVL._S.at.warn || 0), e = q('.sp-fresh'), late = !S.asof && age > 90000, d = T() - now(); e.className = 'sp-fresh' + (S.asof || S.t != null ? ' past' : late ? ' late' : ''); e.innerHTML = '<i></i>' + (S.t != null ? (d > 0 ? 'Estimate for ' : 'As it was at ') + esc(hm(T())) : S.asof ? 'Replay' : late ? (SEVL._S.at.warn ? 'Warnings ' + mins(age / MIN) + ' old' : 'Connecting') : 'Live, ' + esc(hm(Date.now())));
+    var age = Date.now() - (SEVL._S.at.warn || 0), e = q('.sp-fresh'), late = !S.asof && age > 90000, d = T() - now(); e.className = 'sp-fresh' + (S.asof || S.t != null ? ' past' : late ? ' late' : ''); e.innerHTML = '<i></i>' + (S.play ? 'Playing the last ' + mins(S.sel && S.back <= 60 ? 45 : S.back) : S.t != null ? (d > 0 ? 'Estimate for ' : 'As it was at ') + esc(hm(T())) : S.asof ? 'Replay' : late ? (SEVL._S.at.warn ? 'Warnings ' + mins(age / MIN) + ' old' : 'Connecting') : 'Live, ' + esc(hm(Date.now())));
   }
-  function chips() {   // the other storms, one tap away, while one is open
+  function chips() { if (S.play) return calm(function () { chips1(); }); return chips1(); }
+  function chips1() {   // the other storms, one tap away, while one is open
     var c = q('.sp-chips'); if (!c) return; if (!S.sel) { c.hidden = true; return; } var l = view(), h = '<button type="button" class="all" data-sp="all">All storms</button>' + l.map(function (it) { return '<button type="button" data-sp-go="' + esc(it.id) + '"' + (it.id === S.sel ? ' aria-current="true"' : '') + ' title="' + esc(threat(it.w).head + ', ' + (nearName(it.p) || counties(it.w, 1))) + '">' + pill(it) + '<span>' + esc((nearName(it.p) || counties(it.w, 1)).split(',')[0]) + '</span></button>'; }).join(''); c.hidden = false; if (c._h !== h) { var sc = c.scrollLeft; c.innerHTML = h; c._h = h; c.scrollLeft = sc; var cur = c.querySelector('[aria-current]'); if (cur && c._id !== S.sel) { c._id = S.sel; c.scrollLeft = Math.max(0, cur.offsetLeft - 120); } }
   }
   function key() {   // the radar's name, its age and its colours
-    if (!root) return; var k = q('.sp-key'), z = MAP.a ? MAP.a.getZoom() : 4, f = RAD.frame, near = RAD.site && z >= 6.6, m = S.prod, on = near && f, t = Math.min(T(), now()), s = '';
-    if (near) s = '<b>' + RAD.site.id.toUpperCase() + '</b> ' + (f ? esc(hm(f.t, null, 1)) + ', ' + (live() ? secs(Date.now() - f.t) + ' old' : t - f.t < 90000 ? 'this scan' : mins((t - f.t) / MIN) + ' before') : RAD.err && !RAD.busy ? 'did not load, showing the national mosaic' : RAD.busy || engine()._S.radBusy ? 'loading\u2026' : 'no scan at this time, showing the national mosaic');
-    else s = '<b>National mosaic</b> ' + (MOS.f ? esc(hm(MOS.f.t, null, 1)) + (live() ? ', ' + mins((Date.now() - MOS.f.t) / MIN) + ' old' : '') : ''); if (S.play && RAD.todo > 0 && near) s += ' <em>Loading ' + RAD.todo + ' more scans</em>';
+    if (!root) return; var k = q('.sp-key'), z = MAP.a ? MAP.a.getZoom() : 4, f = RAD.frame, near = RAD.site && z >= 6.6, m = S.prod, on = near && f, t = Math.min(T(), now()), s = '', oz = S.sel ? calm(pick) : null, z1 = oz ? oz.w.z : null;
+    if (near) s = '<b>' + RAD.site.id.toUpperCase() + '</b> ' + (f ? esc(hm(f.t, z1, 1)) + (live() ? ', ' + secs(Date.now() - f.t) + ' old' : t - f.t < 90000 ? '' : ', the scan before') : RAD.err && !RAD.busy ? 'did not load, showing the national mosaic' : RAD.busy || engine()._S.radBusy ? 'loading\u2026' : 'no scan at this time, showing the national mosaic');
+    else s = '<b>National mosaic</b> ' + (MOS.f ? esc(hm(MOS.shown || MOS.f.t, z1, 1)) + (live() ? ', ' + mins((Date.now() - MOS.f.t) / MIN) + ' old' : '') : ''); if (near && RAD.late) s += '<em>' + RAD.late.id.toUpperCase() + ' is nearer, but its scans have stopped</em>'; var more = near && S.play ? (RAD.fill && RAD.fill.site === RAD.site && !RAD.fill.done ? RAD.fill.left : RAD.todo > 0 ? RAD.todo : 0) : 0; if (more) s += '<em>Reading ' + more + ' more</em>';
     k.querySelector('.w').innerHTML = s; var pr = near && !S.both ? m : 'REF', kk = pr + (S.two ? '2' : ''); if (k._k !== kk) { k._k = kk; k.querySelector('.c').innerHTML = scale(pr) + (S.two ? scale('VEL') : ''); }
-    var seg = q('.sp-prod'); seg.classList.toggle('far', !near); Array.prototype.forEach.call(seg.querySelectorAll('[data-sp-prod]'), function (b) { var v = b.getAttribute('data-sp-prod'); b.setAttribute('aria-pressed', String(S.both ? v === 'BOTH' : v === S.prod)); });
+    var mk1 = MAP.a && MAP.a.getZoom() >= 6.8 ? marks() : '', me = k.querySelector('.m'); if (me._h !== mk1) { me._h = mk1; me.innerHTML = mk1; } var seg = q('.sp-prod'); seg.classList.toggle('far', !near); Array.prototype.forEach.call(seg.querySelectorAll('[data-sp-prod]'), function (b) { var v = b.getAttribute('data-sp-prod'); b.setAttribute('aria-pressed', String(S.both ? v === 'BOTH' : v === S.prod)); });
     var it = S.sel ? find(S.sel) : null, sr = !!(it && it.w.mot && it.w.mot.kt && S.lay.srv), lab = root.querySelectorAll('.sp-lab'); if (lab[1]) lab[1].textContent = sr ? 'Storm-relative velocity' : 'Velocity'; root.classList.toggle('vel', near && (S.both || S.prod === 'VEL')); 
   }
   function secs(ms) { var s = Math.max(0, R(ms / 1000)); return s < 100 ? s + ' s' : mins(s / 60); }
@@ -869,7 +1027,7 @@ var SEVERE = (function () {
       '<div class="sp-main"><div class="sp-stage"><div class="sp-maps"><div class="sp-map" data-m="a"><div class="sp-cv"></div><span class="sp-lab">Reflectivity</span></div><div class="sp-map" data-m="b" hidden><div class="sp-cv"></div><span class="sp-lab"></span></div></div>' +
       '<nav class="sp-chips" aria-label="Storms" hidden></nav><div class="sp-seg sp-prod" role="group" aria-label="Radar product"><button type="button" data-sp-prod="REF">Reflectivity</button><button type="button" data-sp-prod="VEL">Velocity</button><button type="button" data-sp-prod="BOTH">Both</button></div>' +
       '<div class="sp-zoom" role="group" aria-label="Zoom"><button type="button" class="sp-home" data-sp="center" aria-label="Back to the storm">' + I('<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>') + '</button><button type="button" data-sp="in" aria-label="Zoom in">' + I('<path d="M12 5v14M5 12h14"/>') + '</button><button type="button" data-sp="out" aria-label="Zoom out">' + I('<path d="M5 12h14"/>') + '</button></div>' +
-      '<div class="sp-toasts" role="log" aria-live="assertive"></div><div class="sp-key"><div class="w"></div><div class="c"></div></div><div class="sp-credit"><span class="sp-scale" aria-hidden="true"><i></i><b></b></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Streets \u00a9 OpenStreetMap</a></div><div class="sp-wait" role="status"></div></div>' +
+      '<div class="sp-toasts" role="log" aria-live="assertive"></div><div class="sp-key"><div class="w"></div><div class="c"></div><div class="m"></div></div><div class="sp-credit"><span class="sp-scale" aria-hidden="true"><i></i><b></b></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Streets \u00a9 OpenStreetMap</a></div><div class="sp-wait" role="status"></div></div>' +
       '<div class="sp-tbar"><button type="button" class="sp-play" data-sp="play" aria-label="Play the loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5.200v13.600L19 12z"/><path class="p2" d="M7 5h3.600v14H7zM13.400 5H17v14h-3.600z"/></svg></button><div class="sp-when" aria-live="off"></div><div class="sp-tl" role="slider" tabindex="0" aria-label="Time shown" aria-valuemin="0" aria-valuemax="100"><canvas></canvas></div><button type="button" class="sp-golive" data-sp="live" hidden>Live</button><button type="button" class="sp-range" data-sp-menu="range">1 h</button></div>' +
       '<aside class="sp-side" aria-label="Storms"><button type="button" class="sp-grip" data-sp="sheet" aria-label="Show more or less of the list"><i></i></button><div class="sp-tabs" role="tablist"><button type="button" class="sp-back" data-sp="all">' + I('<path d="m15 5-7 7 7 7"/>') + 'All storms</button><button type="button" role="tab" data-sp-tab="storms">Storms</button><button type="button" role="tab" data-sp-tab="feed">Just in<span class="n" hidden></span></button><button type="button" role="tab" data-sp-tab="outlook">Outlook</button><span class="sp-step"><button type="button" data-sp="prev" aria-label="Previous storm">' + I('<path d="m15 5-7 7 7 7"/>') + '</button><button type="button" data-sp="next" aria-label="Next storm">' + I('<path d="m9 5 7 7-7 7"/>') + '</button></span></div><div class="sp-in"></div></aside></div><div class="sp-menu" hidden></div>';
     document.body.appendChild(root); root.addEventListener('click', click); document.addEventListener('keydown', keys, true); window.addEventListener('resize', sized); document.addEventListener('visibilitychange', wake); search(); slider(); sheet();
@@ -902,8 +1060,8 @@ var SEVERE = (function () {
     var m = q('.sp-menu'); if (!m) return; if (!k || (!m.hidden && m._k === k)) { m.hidden = true; m._k = ''; return; } m._k = k; var h = '';
     if (k === 'layers') {
       var tog = function (id, name, note) { return '<label class="sp-tog"><input type="checkbox" data-sp-lay="' + id + '"' + (S.lay[id] ? ' checked' : '') + '><span><b>' + name + '</b>' + (note ? '<small>' + note + '</small>' : '') + '</span></label>'; }, key1 = typeof lightningServerKey !== 'undefined' && lightningServerKey;
-      h = '<h3>On the map</h3>' + tog('lsr', 'Storm reports', 'Tornado, hail, wind and flood, last two hours') + tog('watch', 'Watches') + tog('md', 'SPC discussions') + tog('otlk', 'Today\u2019s severe outlook') + (key1 ? tog('ltg', 'Lightning', 'Last 15 minutes') : '') + tog('trk', 'Rotation and hail tracks', 'Past hour, close in') + tog('cells', 'Radar storm cells', 'Each cell the radars track with hail or rotation') + tog('obs', 'Station reports', 'Temperature, dewpoint and wind') + tog('fronts', 'Fronts') + tog('places', 'My saved places') +
-        '<h3>Radar</h3>' + tog('srv', 'Storm-relative velocity', 'Takes the storm\u2019s own motion out, so rotation stands out') + tog('smooth', 'Smooth the picture', 'Off shows the radar\u2019s own gates') + (RAD.near && RAD.site ? '<div class="sp-seg wrap" role="group" aria-label="Which radar"><button type="button" data-sp-site="" aria-pressed="' + !RAD.pick + '">Nearest</button>' + RAD.near.slice(0, 4).map(function (x) { return '<button type="button" data-sp-site="' + x.id + '" aria-pressed="' + (RAD.pick === x.id) + '">' + x.id.toUpperCase() + ', ' + R(x.mi) + ' mi</button>'; }).join('') + '</div>' : '') + '<button type="button" class="sp-link" data-sp="old">Open the earlier Severe live</button>';
+      h = '<h3>On the map</h3>' + tog('lsr', 'Storm reports', 'Tornado, hail, wind and flood, last two hours') + tog('watch', 'Watches') + tog('md', 'SPC discussions') + tog('otlk', 'Today\u2019s severe outlook') + (key1 ? tog('ltg', 'Lightning', 'Flashes in the five minutes to this scan') : '') + tog('trk', 'Rotation and hail tracks', 'Past hour, close in') + tog('cells', 'Radar storm cells', 'Each cell the radars track with hail or rotation') + tog('obs', 'Station reports', 'Temperature, dewpoint and wind') + tog('fronts', 'Fronts') + tog('places', 'My saved places') +
+        '<h3>Radar</h3>' + tog('srv', 'Storm-relative velocity', 'Takes the storm\u2019s own motion out, so rotation stands out') + tog('smooth', 'Smooth the picture', 'Off shows the radar\u2019s own gates') + (RAD.near && RAD.site ? '<div class="sp-seg wrap" role="group" aria-label="Which radar"><button type="button" data-sp-site="" aria-pressed="' + !RAD.pick + '">Nearest</button>' + RAD.near.slice(0, 4).map(function (x) { return '<button type="button" data-sp-site="' + x.id + '" aria-pressed="' + (RAD.pick === x.id) + '">' + x.id.toUpperCase() + ', ' + R(x.mi) + ' mi</button>'; }).join('') + '</div>' : '') + '<h3>What the marks mean</h3><ul class="sp-marks">' + marks(true) + '</ul>' + '<button type="button" class="sp-link" data-sp="old">Open the earlier Severe live</button>';
     } else if (k === 'range') {
       var d = new Date(Date.now() - DAY), p2 = function (n) { return ('0' + n).slice(-2); }, val = S.asof ? new Date(S.asof - new Date(S.asof).getTimezoneOffset() * MIN).toISOString().slice(0, 16) : d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T21:00';
       h = '<h3>How far back</h3><div class="sp-seg" role="group">' + [[60, '1 hour'], [180, '3 hours'], [360, '6 hours']].map(function (x) { return '<button type="button" data-sp-back="' + x[0] + '" aria-pressed="' + (S.back === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div><h3>Replay a day</h3><p class="sp-p">Any time in the past week. The timeline then ends at the moment you pick.</p><form class="sp-rep"><input type="datetime-local" aria-label="Date and time" value="' + val + '"><button type="submit" class="sp-btn">Replay</button></form>' + (S.asof ? '<button type="button" class="sp-btn" data-sp="now">Back to live</button>' : '');
@@ -911,8 +1069,15 @@ var SEVERE = (function () {
     m.innerHTML = h; m.hidden = false; var r = by ? by.getBoundingClientRect() : { right: innerWidth - 12, bottom: 60, top: 60 }, up = r.top > innerHeight * 0.6; m.style.right = Math.max(8, innerWidth - r.right) + 'px'; m.style.left = 'auto'; m.style.top = up ? 'auto' : (r.bottom + 8) + 'px'; m.style.bottom = up ? (innerHeight - r.top + 8) + 'px' : 'auto';
     var f = m.querySelector('form'); if (f) f.addEventListener('submit', function (e) { e.preventDefault(); var t = new Date(f.querySelector('input').value).getTime(); if (!isFinite(t)) return; menu(''); replay(Math.min(t, Date.now() - 5 * MIN)); });
   }
+  /* what the marks on the map mean: the four that matter under the radar's name when a storm is open, all of them in Layers */
+  function marks(all1) {
+    var s = function (d) { return '<svg viewBox="0 0 26 14" aria-hidden="true">' + d + '</svg>'; }, L = [[s('<circle cx="13" cy="7" r="4.6" fill="#FFB72B" stroke="#fff" stroke-width="2"/>'), 'The storm, on this scan'], [s('<path d="M2 11C9 10 15 5 24 3" fill="none" stroke="#fff" stroke-width="2.4"/>'), 'Where it has been'], [s('<path d="M2 11 22 4" fill="none" stroke="#fff" stroke-width="2.2" stroke-dasharray="5 3"/>'), 'Where it is heading']];
+    if (S.lay.ltg && typeof lightningServerKey !== 'undefined' && lightningServerKey) L.push([s('<path d="M14.500 1 9 8h3.400l-1.200 5L17 5.800h-3.600z" fill="#FFF6B0" stroke="#060B14"/>'), 'Lightning, last 5 min']);
+    if (all1) L.push([s('<path d="M4 2h17l2 8-9 3-11-3z" fill="none" stroke="#FF3B3B" stroke-width="2"/>'), 'Warning area: red tornado, amber severe, green flash flood'], [s('<circle cx="13" cy="7" r="4" fill="#FFE27A" stroke="#060B14" stroke-width="1.500"/>'), 'A town in its path, with the time it arrives'], [s('<circle cx="13" cy="7" r="2.400" fill="#E6EDF6"/>'), 'A town'], [s('<circle cx="13" cy="7" r="5.400" fill="#0A111C" stroke="#5AB4FF" stroke-width="1.800"/>'), 'A storm report: T tornado, a number for hail in inches or wind in mph']);
+    return L.map(function (x) { return all1 ? '<li>' + x[0] + '<span>' + x[1] + '</span></li>' : '<span>' + x[0] + x[1] + '</span>'; }).join('');
+  }
   function replay(t) {   // the screen as of t; null: live again
-    halt(); S.asof = t; S.t = null; if (t && S.back < 180) S.back = 180; if (!t) S.back = 60; unsel(); unpop(); B = book(); memo = {}; D.lsr = []; D.lsrKey = ''; setSite(null); S.pin = null; hash(); rangeName(); wait('Reading that day\u2019s warnings\u2026'); loadDay().then(function () { wait(''); country(); }); loadLsr(true); changed();
+    halt(); S.asof = t; S.t = null; TK = {}; RAD.late = null; MOS.shown = 0; if (t && S.back < 180) S.back = 180; if (!t) S.back = 60; unsel(); unpop(); B = book(); memo = {}; D.lsr = []; D.lsrKey = ''; setSite(null); S.pin = null; hash(); rangeName(); wait('Reading that day\u2019s warnings\u2026'); loadDay().then(function () { wait(''); country(); }); loadLsr(true); changed();
   }
   function rangeName() { var b = q('.sp-range'); if (b) b.textContent = R(S.back / 60) + ' h'; }
   function wait(t) { var w = q('.sp-wait'); if (w) { w.textContent = t || ''; w.hidden = !t; } }
@@ -928,7 +1093,7 @@ var SEVERE = (function () {
   function soundIcon() { var b = q('[data-sp="sound"]'); b.innerHTML = I('<path d="M11 5 6 9H2v6h4l5 4z"/>' + (S.snd ? '<path d="M15.500 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>' : '<path d="m16 9 6 6M22 9l-6 6"/>')); b.setAttribute('aria-pressed', String(S.snd)); b.title = S.snd ? 'Sound is on for new tornado warnings' : 'Sound is off'; }
 
   /* ════ picking a storm ════ */
-  function go(id) { var it = find(id) || gone(id); if (!it) return; S.sel = it.id; S.more = false; S.text = false; S.free = false; if (S.t != null && S.t > now()) S.t = null; unpop(); menu(''); if (phone() && S.sh !== 1) sheet.to(1); hash(); changed(); motion(); frame(it); setTimeout(function () { chooseSite(); loadTracks(); }, 60); }
+  function go(id) { var it = calm(function () { return find(id) || gone(id); }); if (!it) return; S.sel = it.id; S.more = false; S.text = false; S.free = false; if (S.t != null && S.t > now()) S.t = null; unpop(); menu(''); if (phone() && S.sh !== 1) sheet.to(1); hash(); changed(); motion(); frame(it); setTimeout(function () { chooseSite(); loadTracks(); }, 60); }
   function unsel() { if (!S.sel) return; S.sel = ''; S.free = false; hash(); motion(); }
   function all() { unsel(); S.tab = S.tab || 'storms'; changed(); country(); }
   function step1(d) { var l = view().filter(shown), i = -1; if (!l.length) return; l.forEach(function (x, n) { if (x.id === S.sel) i = n; }); go(l[i < 0 ? (d > 0 ? 0 : l.length - 1) : (i + d + l.length) % l.length].id); }
@@ -969,6 +1134,7 @@ var SEVERE = (function () {
   function twoUp() { return !!(S.both && RAD.site && MAP.a && MAP.a._ok && MAP.a.getZoom() >= 6.6); }
   function product() {
     var two = S.two = twoUp(), a = MAP.a, b = root.querySelector('.sp-map[data-m="b"]'); root.setAttribute('data-panes', two ? 'both' : 'one'); b.hidden = !two; if (a && a._ok) { a._disc.mom = S.both ? 'REF' : S.prod; a._disc.f = RAD.frame; a.triggerRepaint(); }
+    if ((S.both || S.prod === 'VEL') && RAD.site && RAD.low.some(function (f) { return !f.mom.VEL; })) fill(RAD.low.reduce(function (a, f) { return Math.min(a, f.t); }, now()) - MIN, Math.min(T(), now()) + 2 * MIN);   // velocity asked for: it is read for the sweeps that came without
     var was = product.two; product.two = two;
     setTimeout(function () {
       if (!S.on || !a || !a._ok) return; a.resize(); if (was !== undefined && was !== two && S.sel && !S.free) { var it = pick(); if (it) frame(it, true); } if (!S.two) return; var cam = { center: a.getCenter(), zoom: a.getZoom() };
@@ -977,7 +1143,7 @@ var SEVERE = (function () {
   }
 
   /* ════ running ════ */
-  function changed() { if (!S.on) return; tick(); follow(); chooseSite(); announce(); if (S.want) { var it = find(S.want) || gone(S.want); if (it) { S.want = ''; go(it.id); } else if (D.ready) { S.want = ''; } } }
+  function changed() { if (!S.on) return; tick(); if (S.play) soon(); follow(); chooseSite(); announce(); if (S.want) { var it = find(S.want) || gone(S.want); if (it) { S.want = ''; go(it.id); } else if (D.ready) { S.want = ''; } } }
   function wake() { if (!S.on || document.hidden) return; if (!S.asof && Date.now() - D.to > 10 * MIN) loadDay(); beat(true); lock(); }
   function lock() { try { if (navigator.wakeLock && S.on && !document.hidden) navigator.wakeLock.request('screen').then(function (l) { S.lk = l; }, function () { /* the screen sleeps as usual */ }); } catch (e) { /* older browsers */ } }
   function lightning() {
@@ -996,7 +1162,7 @@ var SEVERE = (function () {
     getFavorites().slice(0, 12).forEach(function (n) { var x = c[n.toLowerCase()]; if (x) add(n, x[0], x[1]); else if (D.places) { var p = n.split(','), a = p[0].trim().toLowerCase(), s = (p[1] || '').trim().toUpperCase(); for (var i = 0; i < D.places.length; i++) if (D.places[i][0].toLowerCase() === a && (!s || stateOf(D.places[i]) === s.slice(0, 2))) { add(n, D.places[i][1], D.places[i][2]); break; } } }); D.mine = out;
   }
   var bn = 0; function beat(all1) {   // every 5 seconds: the clock and the storms move; the radar every 20; the rest every minute
-    if (!S.on || document.hidden) return; bn++; if (!S.asof) { if (D.ready && Date.now() - (SEVL._S.at.warn || 0) < 60000) D.to = Date.now(); if (liveIn()) relink(); } if (live() && !S.play) tick(); if (all1 || bn % 4 === 0) { if (!S.asof && RAD.site) engine().look(); if (!S.asof) mosTimes().then(function () { if (live() && !S.play) mosaic(); }); } if (all1 || bn % 12 === 0) { extras(); loadTracks(); } follow(); top(); key();
+    if (!S.on || document.hidden) return; bn++; if (!S.asof) { if (D.ready && Date.now() - (SEVL._S.at.warn || 0) < 60000) D.to = Date.now(); if (liveIn()) relink(); } if (live() && !S.play) tick(); if (all1 || bn % 4 === 0) { if (!S.asof && RAD.site) { engine().look(); watchRadar(); } if (!S.asof) mosTimes().then(function () { if (live() && !S.play) mosaic(); }); } if (all1 || bn % 12 === 0) { extras(); loadTracks(); } follow(); top(); key();
   }
   function data() {   // SEVL has read something new
     if (!S.on) return; var ch = false; if (!S.asof) { D.watch = SEVL._S.d.watch || []; D.md = SEVL._S.d.md || []; ch = liveIn(); } if (ch) relink(); else { still(T()); soon(); }
@@ -1012,7 +1178,7 @@ var SEVERE = (function () {
   }
   function boxed() { var b = S.box; if (!b || !MAP.a) return; unsel(); fly(function (m) { m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad(), maxZoom: 7, duration: 0 }); }); S.free = true; }
   function off() {   // everything stops; the view is kept for coming back
-    if (!S.on) return; S.on = false; halt(); clearInterval(S.timer); S.timer = null; menu(''); unpop(); if (MAP.a && MAP.a._ok) S.cam = { center: MAP.a.getCenter(), zoom: MAP.a.getZoom() }; if (RAD.eng) RAD.eng.quiet(); RAD.site = null; RAD.frame = null; RAD.old = {}; RAD.near = null; [MAP.a, MAP.b].forEach(function (m) { if (m && m.remove) { m._ok = false; try { m.remove(); } catch (e) { /* already gone */ } } }); MAP.a = MAP.b = null;
+    if (!S.on) return; S.on = false; halt(); clearInterval(S.timer); S.timer = null; menu(''); unpop(); if (MAP.a && MAP.a._ok) S.cam = { center: MAP.a.getCenter(), zoom: MAP.a.getZoom() }; if (RAD.eng) RAD.eng.quiet(); RAD.site = null; RAD.frame = null; RAD.old = {}; RAD.low = []; RAD.vol = {}; RAD.fill = null; RAD.late = null; RAD.near = null; TK = {}; [MAP.a, MAP.b].forEach(function (m) { if (m && m.remove) { m._ok = false; try { m.remove(); } catch (e) { /* already gone */ } } }); MAP.a = MAP.b = null;
     try { if (S.lk) S.lk.release(); } catch (e) { /* already let go */ } S.lk = null; announce.on = false; root.hidden = true; document.documentElement.classList.remove('sp-open');
   }
   function exit() { var bk = typeof BACK !== 'undefined' && BACK._stack().length; if (S.asof) { S.asof = null; S.back = 60; B = book(); } S.sel = ''; S.cam = null; off(); if (bk) BACK.back(); else HOME.open('us'); }
@@ -1020,5 +1186,5 @@ var SEVERE = (function () {
   function snap() { var it = S.sel ? find(S.sel) || gone(S.sel) : null, k = it ? it.w.key : '', a = S.asof; return { key: 'severe' + (k ? ':' + it.id : ''), label: it ? (it.num ? 'Storm ' + it.num : it.w.ev) : 'Severe weather', restore: function () { HOME.open('severe', { key: k, at: a }); } }; }
 
   return { open: open, off: off, data: data, on: function () { return S.on; }, want: function (k) { S.want = k; if (S.on) changed(); }, bootHash: bootHash, snap: snap, replay: replay, _S: S, _D: D, _map: MAP, _rad: RAD,
-           _t: { book: book, take: take, put: put, link: link, items: items, posAt: posAt, reach: reach, threat: threat, msgAt: msgAt, endOf: endOf, at: at, find: find, go: go, all: all, seek: seek, play: play, frames: frames, gateAt: gateAt, recolour: recolour, where: where, ahead: ahead, coming: coming, news: function () { return B.news; }, storms: function () { return B.storms; }, view: view, step: step, miles: miles, country: country } };
+           _t: { slide: slide, offScale: offScale, sync: sync, marks: marks, stormOf: stormOf, RT: RT, spotAt: spotAt, pathOf: pathOf, stops: stops, fill: fill, watchRadar: watchRadar, newest: newest, tracks: function () { return TK; }, measure: measure, turning: turning, echo: echo, rough: rough, kmTo: kmTo, by: by, book: book, take: take, put: put, link: link, items: items, posAt: posAt, reach: reach, threat: threat, msgAt: msgAt, endOf: endOf, at: at, find: find, go: go, all: all, seek: seek, play: play, frames: frames, gateAt: gateAt, recolour: recolour, where: where, ahead: ahead, coming: coming, news: function () { return B.news; }, storms: function () { return B.storms; }, view: view, step: step, miles: miles, country: country } };
 })();

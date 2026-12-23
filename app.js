@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.174.1';
+var APP_VERSION = '3.175.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16841,6 +16841,9 @@ var L2 = (function () {
     for (var i = 0; i < n && i < 32; i++) { var r = Math.round(dv.getUint16(h + 22 + i * 46) * 180 / 32768 * 10) / 10; out.push(r > 0 - 1 && r < 30 ? r : null); }
     return out;
   }
+  /* v3.175.0: and how each cut was to be scanned: half-degree radials or whole ones (six pieces of the live feed or three), and its waveform (2: the
+     Doppler pass of a pair, which carries reflectivity and velocity both) */
+  function vcpPlan(b, pos) { var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), h = pos + 28, n = dv.getUint16(h + 6), out = []; for (var i = 0; i < n && i < 32; i++) { var e = h + 22 + i * 46; out.push({ a: Math.round(dv.getUint16(e) * 180 / 32768 * 10) / 10, wv: b[e + 3], half: !!(b[e + 4] & 1) }); } return out; }
   function read(url, want) {
     want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: typeof url === 'string' ? url : url.key, live: typeof url !== 'string', complete: false, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null, cuts: [] }, seen = [], cutOf = {};   // cuts: with want.all, every beam angle (v3.147.0)
     var off = 24, done = false;
@@ -16927,15 +16930,24 @@ var L2 = (function () {
      the volume, el, az, w: its width in degrees, st: its place in the beam (0 first, 2 last, 3 first of the volume, 4 last of
      the volume), t, m: { REF: { n, r0, dr, sc, of, ws, v }, ... } }; angles: the volume's beam angles when the piece
      carries the scan pattern (the first piece does), and cuts: the angle of each cut in the order scanned (vcpCuts). */
-  function rec(u8, wantM) {
+  /* v3.175.0: the unpacking is nearly all of the work (30 to 100 ms a piece) and used to hold the page still while a radar's scans came in. It is done
+     by two workers now (radar-worker.js, which holds a copy of BZ2; a check keeps the two the same), and here when a worker cannot be had. */
+  var far = null, fseq = 0, fwait = {};
+  function farOff(e) { var l = fwait; fwait = {}; if (far) far.forEach(function (w) { w.terminate(); }); far = []; Object.keys(l).forEach(function (k) { l[k](null); }); if (e && e.preventDefault) e.preventDefault(); }
+  function unpack(u8) {   // the pieces of a file unpacked, in order; null when it has to be done here
+    if (!far) { far = []; try { for (var i = 0; i < 2; i++) { var w = new Worker('/radar-worker.js?v=' + APP_VERSION); w.onmessage = function (ev) { var f = fwait[ev.data.id]; delete fwait[ev.data.id]; if (f) f(ev.data.out || null); }; w.onerror = farOff; far.push(w); } } catch (e) { far = []; } }
+    if (!far.length) return Promise.resolve(null); return new Promise(function (res) { var id = ++fseq, t = setTimeout(function () { if (fwait[id]) { delete fwait[id]; res(null); } }, 15000); fwait[id] = function (o) { clearTimeout(t); res(o); }; far[id % far.length].postMessage({ id: id, u8: u8 }); });
+  }
+  function recFar(u8, wantM) { return unpack(u8).then(function (l) { return rec(u8, wantM, l); }); }
+  function rec(u8, wantM, ready) {
     var out = { rads: [], angles: null, cuts: null, lat: null, lon: null, hm: 0, vcp: null }, o = u8.length >= 4 && str(u8, 0, 4) === 'AR2V' ? 24 : 0, top = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     while (o + 4 <= u8.length) {
       var n = Math.abs(top.getInt32(o)); if (!n || o + 4 + n > u8.length) break;
       var r = u8.subarray(o + 4, o + 4 + n); o += 4 + n;
-      var b = r[0] === 0x42 && r[1] === 0x5A && r[2] === 0x68 ? BZ2.decode(r) : r, dv = new DataView(b.buffer, b.byteOffset, b.byteLength), pos = 0;
+      var b = ready && ready.length ? ready.shift() : r[0] === 0x42 && r[1] === 0x5A && r[2] === 0x68 ? BZ2.decode(r) : r, dv = new DataView(b.buffer, b.byteOffset, b.byteLength), pos = 0;
       while (pos + 28 <= b.length) {
         var size = dv.getUint16(pos + 12) * 2, type = b[pos + 15];
-        if (type !== 31) { if (type === 5 && !out.angles) { try { out.angles = vcpAngles(b, pos); out.cuts = vcpCuts(b, pos); } catch (e) { /* the angles then come from the radials */ } } pos += 2432; continue; }
+        if (type !== 31) { if (type === 5 && !out.angles) { try { out.angles = vcpAngles(b, pos); out.cuts = vcpCuts(b, pos); out.plan = vcpPlan(b, pos); } catch (e) { /* the angles then come from the radials */ } } pos += 2432; continue; }
         var h = pos + 28, nb = dv.getUint16(h + 30), R = { e: b[h + 22], el: dv.getFloat32(h + 24), az: dv.getFloat32(h + 12), w: b[h + 20] === 1 ? 0.5 : 1, st: b[h + 21], t: (dv.getUint16(h + 8) - 1) * 864e5 + dv.getUint32(h + 4), m: {} };
         for (var k = 0; k < nb && k < 10; k++) {
           var p = dv.getUint32(h + 32 + k * 4); if (!p) continue; var d = h + p, typ = b[d], name = str(b, d + 1, 3);
@@ -16951,7 +16963,7 @@ var L2 = (function () {
     }
     return out;
   }
-  return { read: read, at: at, num: num, rec: rec, _mem: mem };
+  return { read: read, at: at, num: num, rec: rec, recFar: recFar, _mem: mem };
 })();
 
 
@@ -19264,7 +19276,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -26227,7 +26239,7 @@ var STORMV = (function make(H) {
     if (!want || (S.site && S.site.id === want.id)) { if (want && S.site) S.site.mi = want.mi; return false; }
     S.site = want; return true;
   }
-  function piece(url) { return netFetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (a) { return L2.rec(new Uint8Array(a), WANT); }); }
+  function piece(url) { return netFetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (a) { return L2.recFar(new Uint8Array(a), WANT); }); }
   function momOf(c, name) {
     var first = null, rads = []; c.rads.forEach(function (r) { var m = r.m[name]; if (!m) return; if (!first) first = m; rads.push({ az: r.az, w: r.w, v: m.v }); });
     if (!first || rads.length < 300) return null;
@@ -26285,6 +26297,36 @@ var STORMV = (function make(H) {
     };
     vm.busy = go().then(function () { vm.busy = null; vm.err = ''; }, function (e) { vm.busy = null; vm.err = (e && e.message) || 'network error'; });
     return vm.busy;
+  }
+  /* v3.175.0: every low sweep of one past volume, from the pieces the live feed keeps for two days or more. A radar on a storm repeats its lowest
+     beam two to four times in a volume and the archive's file has to be read whole to reach them. The volume's first piece lists its cuts, so the
+     pieces of each low sweep are known without opening another: got(frame) as each is whole, the newest first; alive() false stops it.
+     how: 'dop' the Doppler pass alone (0.7 MB; reflectivity and velocity, some gates folded over beyond 60 miles), 'sur' the surveillance pass alone
+     (1.5 MB; reflectivity), 'both'. A volume not laid out as it says is walked piece by piece (lowWalk). */
+  function low(x, got, alive, how) {
+    var u = x.src.chunks, gave = 0; return piece(u[0]).then(function (h) {
+      if (!h.plan || !h.plan.length || h.lat === undefined) throw new Error('no plan'); var at = 1, sets = [], la = null, lo = null, a0 = h.plan[0].a;
+      h.plan.forEach(function (c, i) { var o = { e: i + 1, i: at, n: c.half ? 6 : 3, half: c.half }, l = sets[sets.length - 1]; at += o.n; if (Math.abs(c.a - a0) > 0.05) return; if (c.wv !== 2) sets.push({ sur: o, dop: null }); else if (l && !l.dop && l.sur.e === o.e - 1) l.dop = o; });
+      var cut = function (o) { if (o.i + o.n > u.length) return Promise.resolve(null); return Promise.all(u.slice(o.i, o.i + o.n).map(piece)).then(function (rs) { var rads = []; rs.forEach(function (r) { if (r.lat != null) { la = r.lat; lo = r.lon; } r.rads.forEach(function (q) { if (q.e === o.e) rads.push(q); }); }); if (rads.length < (o.half ? 700 : 350)) throw new Error('not laid out as listed'); return { rads: rads, t0: rads[0].t }; }); };
+      var next = function () {
+        var z = sets.pop(); if (!z || !alive()) return Promise.resolve(); var wantS = how !== 'dop' || !z.dop, wantD = z.dop && how !== 'sur';
+        return Promise.all([wantS ? cut(z.sur) : null, wantD ? cut(z.dop) : null]).then(function (r) { var s = r[0], d = r[1]; if (!alive() || !(s || d)) return next(); if (la == null) throw new Error('no place'); var f = { id: x.src.key + ':' + z.sur.e, t: (s || d).t0, live: false, lat: la, lon: lo, mom: { REF: momOf(s || d, 'REF'), VEL: momOf(d || s, 'VEL') } }; if (f.mom.REF) { gave++; got(f); } return next(); });
+      }; return next();
+    }).catch(function (e) { if (gave || !alive() || !/plan|laid out|place/.test(e.message)) throw e; return lowWalk(x, got, alive); });
+  }
+  function lowWalk(x, got, alive) {
+    var vm = { key: x.src.key, t: x.t, urls: x.src.chunks, end: true, next: 0, read: 0, cuts: [], by: {}, angles: null, lat: null, lon: null, regular: true, hop: false }, out = [], ask = {};
+    var fetch1 = function (i) { return i >= vm.urls.length ? null : ask[i] || (ask[i] = piece(vm.urls[i])); };
+    var go = function () {
+      if (!alive() || vm.next >= vm.urls.length) return Promise.resolve(out); var i = vm.next, run = vm.cuts[vm.cuts.length - 1], ahead = run && run.low !== false && !run.done ? 4 : 1;   // inside a low beam its next pieces are wanted too
+      for (var k = 1; k < ahead; k++) { var q = fetch1(i + k); if (q) q.catch(function () { /* told when its turn comes */ }); }
+      return fetch1(i).then(function (rec) {
+        if (!alive()) return out; delete ask[i]; var r0 = rec.rads[0]; if (vm.hop && r0 && !(r0.st === 0 || r0.st === 3 || r0.st === 5)) vm.regular = false;
+        var last = feed(vm, rec, i), step = 1; if (last && vm.regular && last.low === false && !last.done && last.i0 === i && last.start && rec.rads.length === 120 && last.n === 120) step = last.w === 0.5 ? 6 : 3;
+        vm.hop = step > 1; vm.next = i + step; sweeps(vm).forEach(function (f) { f.live = false; out.push(f); got(f); }); return go();
+      });
+    };
+    return go();
   }
   function volOf(x) {   // x: one volume of the live feed as HRMAP lists it ({ t, src: { key, chunks, end } })
     var vm = S.vols[x.src.key] || (S.vols[x.src.key] = { key: x.src.key, t: x.t, urls: [], end: false, next: 0, read: 0, cuts: [], by: {}, angles: null, lat: null, lon: null, regular: true, hop: false, busy: null, err: '' });
@@ -26355,6 +26397,7 @@ var STORMV = (function make(H) {
     var ng = 0, nr = M.rads.length; M.rads.forEach(function (r) { if (r.v.length > ng) ng = r.v.length; });
     var grid = new Uint8Array(nr * ng), bin = new Uint16Array(1440), azs = new Float32Array(nr);
     M.rads.forEach(function (r, j) { grid.set(r.v.length > ng ? r.v.subarray(0, ng) : r.v, j * ng); azs[j] = r.az; var a0 = Math.round((r.az - r.w / 2) * 4), a1 = Math.round((r.az + r.w / 2) * 4); for (var b = a0; b < a1; b++) bin[((b % 1440) + 1440) % 1440] = j + 1; });
+    for (var q = 0; q < 1440; q++) if (!bin[q]) { var pv = bin[(q + 1439) % 1440], nx = bin[(q + 1) % 1440] || bin[(q + 2) % 1440]; if (pv && nx && pv <= nr && nx <= nr) bin[q] = pv; }   // v3.175.0: two radials a little further apart than usual left a dark spoke a quarter or half a degree wide between them
     M.grid = grid; M.ng = ng; M.bin = bin; M.azs = azs; M.rads = null;   // the block takes the radials' place
     return M;
   }
@@ -26620,7 +26663,7 @@ var STORMV = (function make(H) {
   function bootKey() { var m = /^#storm=([^&]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; }
   /* One pane or two, and a new frame: for a screen that changes its shot (H). The sweeps stay; only the drawing changes. */
   function shot(panes, loop) { stop(); S.opt.panes = panes; layout(); S.V = null; S.pol = null; S.ctr = null; draw(); if (S.frames.length) show(S.frames.length - 1); if (loop) play(); }
-  return { make: make, shot: shot, radar: radar, quiet: quiet, look: poll, pathTowns: pathTowns, miles: miles, open: open, close: close, on: function () { return S.on; }, data: data, want: want, bootKey: bootKey, _S: S, _t: { viewOf: viewOf, polar: polar, feed: feed, sweeps: sweeps, emit: emit, scan: scan, named: named, volOf: volOf, pathTowns: pathTowns, valueAt: valueAt, flat: flat } };
+  return { make: make, shot: shot, radar: radar, quiet: quiet, look: poll, low: low, pathTowns: pathTowns, miles: miles, open: open, close: close, on: function () { return S.on; }, data: data, want: want, bootKey: bootKey, _S: S, _t: { viewOf: viewOf, polar: polar, feed: feed, sweeps: sweeps, emit: emit, scan: scan, named: named, volOf: volOf, pathTowns: pathTowns, valueAt: valueAt, flat: flat } };
 })();
 /* ════ ZONEMAP (v3.162.0): the home page's map. The country by forecast zone; a state; one zone up close ════
    The home page is this map. The Weather Service forecasts and warns by zone (a county, or part of one split by height
