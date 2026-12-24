@@ -229,6 +229,23 @@ var TVM = (function () {
         var sure = (sh.falling && re.test(sh.falling)) || where.some(function (s) { var pc = /(\d+)%/.exec(s); return pc ? +pc[1] >= 55 : !HEDGE.test(s); });
         if (!sure) parts.forEach(function (s) { if (re.test(s) && !HEDGE.test(s) && !/\d+%/.test(s)) add('says ' + k + ' for certain where the forecast gives a chance: "' + s + '"'); });
       });
+      /* v3.186.3, from the model's first afternoon on air. (1) At Oconomowoc it wrote "Then mostly cloudy, with a high near 33° Christmas
+         Day": every word and figure is in the forecast, but the cloud is tonight's and Christmas Day is mostly sunny. A sentence that names
+         one period, and only one, may give it no sky and no temperature but its own or the desk's. (2) It left out the desk's snow total
+         at Oconomowoc, the normal high at Denver and the freeze advice at Dallas: the figures of the desk's line stay, like the headline's,
+         and a line of advice stays word for word. */
+      var names = (sh.periods || []).map(function (p) { return String(p.name || '').toLowerCase(); }), deskT = sh.desk_headline + ' ' + sh.desk_line;
+      parts.forEach(function (s) {
+        var ls = s.toLowerCase(), hit = [];
+        names.forEach(function (nm, i) { if (nm && new RegExp('\\b' + nm.replace(/[^a-z0-9 ]/g, '') + '\\b').test(ls)) hit.push(i); });
+        hit = hit.filter(function (i) { return !hit.some(function (j) { return j !== i && names[j].length > names[i].length && names[j].indexOf(names[i]) >= 0; }); });   // "friday night" is not also "friday"
+        if (hit.length !== 1) return;
+        var p = sh.periods[hit[0]], own = p.sky + ' ' + deskT, ownF = figures(p.temp + ' ' + p.sky + ' ' + deskT), body = s.replace(/\bwind(?:s|ing)? (?:down|up)\b/gi, ' ');
+        ['fair', 'cloud', 'rain', 'shower', 'snow', 'ice', 'storm', 'fog'].forEach(function (k) { var mm = KINDS[k].exec(body); if (mm && !KINDS[k].test(own)) add('gives ' + p.name + ' another period\u2019s sky: ' + mm[0].toLowerCase()); });
+        figures(s).forEach(function (x) { if (/\|deg$/.test(x) && ownF.indexOf(x) < 0) add('gives ' + p.name + ' another period\u2019s temperature: ' + show(x)); });
+      });
+      figures(sh.desk_line).forEach(function (x) { if (mine.indexOf(x) < 0) add('the ' + show(x) + ' of the desk\u2019s line left out'); });
+      if (/^(Cover|Protect|Bring|Allow|Plan|Take|Carry|Watch|Use|Keep|Check|Drink|Limit|Secure)\b/.test(sh.desk_line || '') && n.indexOf(String(sh.desk_line).replace(/\s*[.]\s*$/, '')) < 0) add('the desk\u2019s advice left out');
       var topic = Object.keys(KINDS).filter(function (k) { return KINDS[k].test(sh.desk_headline); }), hf = figures(h), df = figures(sh.desk_headline);
       if (topic.length && !topic.some(function (k) { return KINDS[k].test(h); }) && !(df.length && df.every(function (x) { return hf.indexOf(x) >= 0; }))) add('a headline about something else (the desk\u2019s is about ' + topic.join(', ') + ')');
       [h, n].forEach(function (t) { var first = true; t.split(/\s+/).forEach(function (wd) {
@@ -256,10 +273,10 @@ var TVM = (function () {
       var ps = x.pts.slice(0, 3).map(function (p) { return { name: String(p.k), temp: (p.hi ? 'High ' : 'Low ') + p.t + '\u00B0', sky: String(p.v || '') }; });
       /* v3.186.1: the desk ends a snow total with "for the whole storm" whatever its size, so on 24 December 2026 six tenths of an inch of
          snow showers kept the writer off at Oconomowoc all day. Those words alone are not a storm; an inch or more in the opening is. */
-      var mine = x.h + ' ' + (x.note || '');
-      if (OWN.test(mine.replace(/\bfor the whole storm\b/gi, ' ') + ' ' + ps.map(function (p) { return p.sky; }).join(' '))) return null;   // and for storms, ice and flooding
+      var mine = x.h + ' ' + (x.note || ''), sky = skyNow(), fall = /snow|flurr|rain|drizzl|shower|sleet|hail|thunder/.test(sky) ? sky : '';
+      /* v3.186.3: and what the station reports: at Atlanta the writer was asked with a thunderstorm at the station (its answers were held back) */
+      if (OWN.test(mine.replace(/\bfor the whole storm\b/gi, ' ') + ' ' + ps.map(function (p) { return p.sky; }).join(' ') + ' ' + fall)) return null;   // and for storms, ice and flooding
       if (figures(mine).some(function (f) { return /\|in$/.test(f) && parseFloat(f) >= 1; })) return null;                                  // an inch or more is one
-      var sky = skyNow(), fall = /snow|flurr|rain|drizzl|shower|sleet|hail|thunder/.test(sky) ? sky : '';
       return { place: city(), when: dayPart().toLowerCase(), desk_headline: x.h, desk_line: x.note || '', falling: fall, periods: ps };
     }
     function hash(s) { var a = 5381, i; for (i = 0; i < s.length; i++) a = ((a << 5) + a + s.charCodeAt(i)) >>> 0; return a.toString(36) + '.' + s.length.toString(36); }

@@ -44,14 +44,30 @@ const REAL = [
 
 async function words() {
   const W = writer();
-  await step('the real model\'s nine answers of 24 December 2026 are fit to air, a long one cut to whole sentences', () => {
-    const lens = REAL.map((g) => { const t = W.tidy({ headline: g[1], line: g[2] }); assert.deepEqual(W.accept(t, g[0]), [], g[1] + ' / ' + t.note); assert.ok(t.note.length <= 151, t.note.length + ': ' + t.note); return t.note.length; });
+  await step('the real model\'s answers of 24 December 2026: those fit to air pass, a long one cut to whole sentences, and those that are not are named', () => {
+    /* v3.186.3: [5 of the first nine left out a figure of the desk's line; they are held back now] */
+    const HELD = { 1: /0\.6 inches of the desk\u2019s line left out/, 2: /0\.6 inches of the desk\u2019s line left out/, 5: /39\u00B0 of the desk\u2019s line left out/, 6: /6\u00B0 of the desk\u2019s line left out/ };
+    const lens = REAL.map((g, i) => { const t = W.tidy({ headline: g[1], line: g[2] }), f = W.accept(t, g[0]); if (HELD[i]) assert.ok(f.some((x) => HELD[i].test(x)), i + ': ' + JSON.stringify(f)); else assert.deepEqual(f, [], g[1] + ' / ' + t.note); assert.ok(t.note.length <= 151, t.note.length + ': ' + t.note); return t.note.length; });
+    /* the afternoon's answers, under the second wording of the instructions */
+    const OCO2 = Object.assign({}, OCO, { desk_headline: 'Snow now, ending around 5 PM tonight', desk_line: 'Little more than a dusting: about 0.2 inches still to come.', periods: P3(['Today', 'High 23\u00B0', 'Scattered snow showers, 37% chance'], ['Tonight', 'Low 15\u00B0', 'Scattered snow showers, then mostly cloudy, 15% chance'], ['Christmas Day', 'High 33\u00B0', 'Mostly sunny']) });
+    const KC = { place: 'Kansas City', when: 'this afternoon', desk_headline: 'Windy this afternoon: gusts to 35 mph', desk_line: 'This afternoon\u2019s high of 31\u00B0 is 4\u00B0 below the normal 35\u00B0.', falling: '', periods: P3(['This Afternoon', 'High 31\u00B0', 'Sunny'], ['Tonight', 'Low 21\u00B0', 'Clear'], ['Christmas Day', 'High 45\u00B0', 'Sunny']) };
+    const SLC = { place: 'Salt Lake City', when: 'this morning', desk_headline: 'Mostly sunny today, high 37\u00B0', desk_line: 'Coming up: snow tomorrow afternoon into the night, about 0.5 inches.', falling: '', periods: P3(['Today', 'High 37\u00B0', 'Mostly sunny'], ['Tonight', 'Low 30\u00B0', 'Mostly cloudy'], ['Christmas Day', 'High 41\u00B0', 'Light snow likely (62%)']) };
+    const DAL2 = Object.assign({}, DAL, { when: 'this afternoon', periods: P3(['This Afternoon', 'High 46\u00B0', 'Mostly sunny'], ['Tonight', 'Low 30\u00B0', 'Clear'], ['Christmas Day', 'High 62\u00B0', 'Sunny']) });
+    const later = [
+      [OCO2, 'Snow now, ending around 5 PM tonight', 'Little more than a dusting, about 0.2 inches still to come. Then mostly cloudy, with a high near 33\u00B0 Christmas Day.', /gives Christmas Day another period\u2019s sky: cloudy/],
+      [Object.assign({}, OCO2, { desk_headline: 'Light snow now, ending around 5 PM tonight' }), 'Light snow falling now, ending around 5 PM tonight', 'Little more than a dusting: about 0.2 inches still to come before the snow winds down.', null],
+      [DEN, 'Sunny today, high 45\u00B0', 'Today\u2019s high of 45\u00B0 is 6\u00B0 above the normal 39\u00B0. Tonight turns partly cloudy with a low of 27\u00B0.', null],
+      [KC, 'Windy this afternoon, with gusts to 35 mph', 'This afternoon\u2019s high of 31\u00B0 is 4\u00B0 below the normal 35\u00B0. Clear skies follow tonight, with a low of 21\u00B0.', null],
+      [SLC, 'Mostly sunny today, high 37\u00B0', 'Snow is likely tomorrow afternoon into the night, with about 0.5 inches expected.', null],
+      [DAL2, 'A freeze tonight: low 30\u00B0', 'Mostly sunny this afternoon, high 46\u00B0. Clear skies follow tonight, and the low drops to 30\u00B0.', /the desk\u2019s advice left out/]];
+    later.forEach((g) => { const f = W.accept(W.tidy({ headline: g[1], line: g[2] }), g[0]); if (g[3]) assert.ok(f.some((x) => g[3].test(x)), g[2] + ' -> ' + JSON.stringify(f)); else assert.deepEqual(f, [], g[1] + ' / ' + g[2]); });
+    assert.ok(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Today\u2019s high of 45\u00B0 is 6\u00B0 above the normal 39\u00B0. Christmas Day turns partly sunny with a high of 27\u00B0.' }, DEN).some((x) => /gives Christmas Day another period\u2019s temperature: 27\u00B0/.test(x)), 'a low given to the wrong day');
     assert.equal(W.tidy({ headline: REAL[2][1], line: REAL[2][2] }).note, 'A chance of snow showers today, with a high near 23\u00B0. Tonight, scattered snow showers give way to mostly cloudy skies and a low of 15\u00B0.');
     assert.equal(W.tidy({ headline: 'x', line: 'About 0.6 inches of snow in all. More tonight.' }).note, 'About 0.6 inches of snow in all. More tonight.', 'a decimal point is not the end of a sentence');
     return 'lines of ' + lens.join(', ') + ' characters';
   });
   await step('a word of warming or cooling needs the figures behind it', () => {
-    const down = Object.assign({}, DEN, { periods: P3(['Today', 'High 45\u00B0', 'Sunny'], ['Tonight', 'Low 27\u00B0', 'Partly cloudy'], ['Christmas Day', 'High 38\u00B0', 'Partly sunny']) });
+    const down = Object.assign({}, DEN, { desk_line: '', periods: P3(['Today', 'High 45\u00B0', 'Sunny'], ['Tonight', 'Low 27\u00B0', 'Partly cloudy'], ['Christmas Day', 'High 38\u00B0', 'Partly sunny']) });
     assert.ok(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Christmas Day warms to 38\u00B0.' }, down).some((x) => /does not have: warms/.test(x)), 'warms, with the highs falling');
     assert.deepEqual(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Christmas Day is colder, with a high of 38\u00B0.' }, down), []);
     assert.ok(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Christmas Day is colder, with a high of 54\u00B0.' }, DEN).some((x) => /does not have: colder/.test(x)), 'colder, with the highs rising');
@@ -239,8 +255,9 @@ async function onAir(base) {
         out.thunder = W.sheet(Object.assign({}, x, { pts: x.pts.map((q, i) => (i ? q : Object.assign({}, q, { v: 'A chance of thunderstorms (40%)' }))) }));
         /* v3.186.1: the desk's "for the whole storm" after six tenths of an inch is not a storm; three inches is */
         out.dusting = !!W.sheet(Object.assign({}, x, { h: 'Snow showers now, until about 5 PM tonight', note: 'The National Weather Service forecast has about 0.6 inches of snow for the whole storm.' }));
-        out.inches = W.sheet(Object.assign({}, x, { h: 'Snow tonight: about 3 inches', note: 'The National Weather Service forecast has about 3 inches of snow for the whole storm.' })); return out; });
-      assert.deepEqual(r, { plain: true, alert: null, storm: null, ice: null, thunder: null, dusting: true, inches: null }); assert.equal(asks.length, 1);
+        out.inches = W.sheet(Object.assign({}, x, { h: 'Snow tonight: about 3 inches', note: 'The National Weather Service forecast has about 3 inches of snow for the whole storm.' }));
+        const was = window._nowObs.desc; window._nowObs.desc = 'Thunderstorm'; out.atStation = W.sheet(x); window._nowObs.desc = was; return out; });   // v3.186.3: a thunderstorm at the station
+      assert.deepEqual(r, { plain: true, alert: null, storm: null, ice: null, thunder: null, dusting: true, inches: null, atStation: null }); assert.equal(asks.length, 1);
     });
     await p.close(); p = await open({ width: 1180, height: 820 });
     await step('a bad answer is asked for once more, then the desk\'s words stay, with the reason in the console', async () => {
