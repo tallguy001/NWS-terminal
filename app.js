@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.183.1';
+var APP_VERSION = '3.184.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -16780,6 +16780,226 @@ var NX3 = (function () {
   return { parse: parse, GATE_KM: GATE_KM };
 })();
 
+/* ════ Clutter (v3.184.0): what is not weather, taken off the radar ════
+   A radar reports whatever sends its pulse back. Its own filter removes what stands still (towers, hills). It leaves what
+   moves and is not weather: the blades of a wind farm above all, and birds, insects, smoke and bent beams. From Oconomowoc
+   the Butler Ridge wind farm, 31 miles north of the Milwaukee radar, drew as a patch of 30 to 50 dBZ in clear air and
+   inside light snow alike, and Terminal TV took it for the strongest storm near the place.
+
+   Two things tell it from weather, and both are used:
+   - Where the turbines are. geo/turbines.json holds every square of a 0.01 degree grid with a utility-scale turbine in it
+     (U.S. Geological Survey, U.S. Wind Turbine Database, 77,547 turbines; tools/turbines.py builds it).
+   - What the radar itself measures. Correlation coefficient (CC) says how alike the targets in a gate are: rain and snow
+     read 0.95 and up, blades, birds and ground under 0.8. It comes with the reflectivity in the radar's own data (Level II).
+
+   sweep(): one beam of the radar's own data, changed in place.
+     1. Gates under 0.8 CC are grouped into patches. A patch in clear air (under 15% of the gates around it are weather) is
+        removed. A patch inside weather is brought down to the weather around it (the median of the gates around that read
+        0.9 CC or more, with 3 dBZ over it allowed). A patch that touches no turbine and has 45 dBZ weather beside it is left
+        alone: that is what large hail and a tornado's debris look like, and they are worth seeing.
+     2. Over the turbines, where blades can read as high as 0.95: in clear air everything goes, unless six gates in ten
+        there read 0.95 or more (a shower that happens to be over the wind farm). Inside weather under 30 dBZ, a gate that
+        is well over everything around the wind farm (6 dBZ over the median, 5 over the strongest) and under 0.97 is
+        brought down to 3 over the median.
+     What was done is remembered for the radar, gate by gate, for twelve minutes, and laid over what comes without CC: the
+     reflectivity of the radar's second (Doppler) pass over the same beam, and, over the wind farms only, velocity. Velocity
+     in clear air away from them is left: it is the wind, read off dust and insects, and worth having.
+   raster(): a radar picture (one radar's, or the national mosaic, both drawn by NOAA with no CC in them): rule 2 alone,
+     over the turbines, pixel by pixel.
+   Nothing is done when "Weak echoes" is on: that view is the radar as it is, fine lines, birds and wind farms included. */
+var CLUT = (function () {
+  var STEP = 0.01, D2R = Math.PI / 180, KM = 111.195, REACH = 230, CC_LOW = 0.8, CC_WX = 0.9, FRESH = 12 * 60000;
+  var T = null, P = null, masks = {}, mOrder = [], mem = {}, memOrder = [];
+  function build(j) {
+    var rows = new Map(), n = 0;
+    (j.rows || []).forEach(function (r) { var xs = new Int32Array(r[1].length), x = 0; for (var i = 0; i < xs.length; i++) { x = i ? x + r[1][i] : r[1][0]; xs[i] = x; } rows.set(r[0], xs); n += xs.length; });
+    return { rows: rows, n: n, step: j.step || STEP };
+  }
+  function load() {   // the turbine squares, once; null when the file cannot be had (the CC rules still work)
+    if (T) return Promise.resolve(T); if (P) return P;
+    P = fetch('/geo/turbines.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { T = build(j); return T; }).catch(function () { P = null; return null; });
+    return P;
+  }
+  function near(la, lo, km) {   // the centres of the turbine squares within km of a place: [[lat, lon], ...]
+    var out = []; if (!T) return out;
+    var st = T.step, dLa = km / KM, dLo = km / (KM * Math.max(0.2, Math.cos(la * D2R))), x0 = Math.floor((lo - dLo) / st), x1 = Math.floor((lo + dLo) / st);
+    for (var r = Math.floor((la - dLa) / st); r <= Math.floor((la + dLa) / st); r++) {
+      var xs = T.rows.get(r); if (!xs) continue; var a = 0, b = xs.length;
+      while (a < b) { var m = (a + b) >> 1; if (xs[m] < x0) a = m + 1; else b = m; }
+      for (; a < xs.length && xs[a] <= x1; a++) out.push([(r + 0.5) * st, (xs[a] + 0.5) * st]);
+    }
+    return out;
+  }
+  /* the gates of a radar's beam that lie over a turbine: half-degree steps of azimuth by gates, each square widened by the
+     beam's own width (0.95 degrees) and 900 m for the square and the blades */
+  function polar(lat, lon, r0, dr, ng) {
+    var key = lat.toFixed(3) + ',' + lon.toFixed(3) + ',' + r0 + ',' + dr + ',' + ng + ',' + (T ? T.n : 0), m = masks[key]; if (m) return m;
+    m = masks[key] = { tm: new Uint8Array(720 * ng), any: false }; mOrder.push(key); while (mOrder.length > 4) delete masks[mOrder.shift()];
+    var cl = Math.cos(lat * D2R);
+    near(lat, lon, REACH).forEach(function (q) {
+      var x = (q[1] - lon) * KM * cl, y = (q[0] - lat) * KM, rk = Math.sqrt(x * x + y * y); if (rk < 1 || rk > REACH) return;
+      var az = (Math.atan2(x, y) / D2R + 360) % 360, pad = Math.asin(Math.min(1, 0.9 / rk)) / D2R + 0.6;
+      var g0 = Math.max(0, Math.floor(((rk - 0.9) * 1000 - r0) / dr)), g1 = Math.min(ng - 1, Math.ceil(((rk + 0.9) * 1000 - r0) / dr));
+      for (var b = Math.floor((az - pad) * 2); b <= Math.floor((az + pad) * 2); b++) { var o = ((b % 720) + 720) % 720 * ng; for (var g = g0; g <= g1; g++) m.tm[o + g] = 1; }
+      m.any = true;
+    });
+    return m;
+  }
+  /* what was done to a radar's gates, kept by the radar's place: f 1 removed, 2 brought down to cap (dBZ * 2 + 64), and 4 with either when it is a wind farm's */
+  function memory(lat, lon, ref, ng) {   // ref and ng given: made when it is not there (or is of another shape)
+    var key = lat.toFixed(2) + ',' + lon.toFixed(2), m = mem[key];
+    if (m && ref && (m.ng < ng || m.r0 !== ref.r0 || m.dr !== ref.dr)) m = null;
+    if (!m && ref) { m = mem[key] = { ng: ng, r0: ref.r0, dr: ref.dr, f: new Uint8Array(720 * ng), cap: new Uint8Array(720 * ng), t: new Float64Array(720) }; if (memOrder.indexOf(key) < 0) memOrder.push(key); while (memOrder.length > 3) delete mem[memOrder.shift()]; }
+    return m || null;
+  }
+  function median(a, q) { if (!a.length) return null; a.sort(function (x, y) { return x - y; }); return a[Math.min(a.length - 1, Math.floor(a.length * (q == null ? 0.5 : q)))]; }
+  /* S: { lat, lon, t, full: the beam goes all the way round, ref: { r0, dr, sc, of }, rho: { sc, of } or null,
+          rads: [{ az, v: the reflectivity gates as the radar packs them (0 nothing, 1 range folded), c: the CC gates of the same radial, or null }] in order of azimuth }
+     -> { removed, capped, patches } and v changed in place; null when there was nothing to do */
+  function sweep(S) {
+    var R = S.rads, n = R.length, ref = S.ref; if (!n || !ref || !ref.dr) return null;
+    var ng = 0, i, g; for (i = 0; i < n; i++) if (R[i].v.length > ng) ng = R[i].v.length;
+    var NG = Math.min(ng, Math.max(0, Math.ceil((REACH * 1000 - ref.r0) / ref.dr))); if (NG < 8) return null;
+    var tmask = T && S.lat != null ? polar(S.lat, S.lon, ref.r0, ref.dr, NG) : null, hasC = !!S.rho && R.some(function (r) { return r.c; });
+    if (!hasC && !(tmask && tmask.any)) return null;
+    var Z = new Float32Array(n * NG), C = hasC ? new Float32Array(n * NG) : null, F = new Uint8Array(n * NG), bins = new Int32Array(n), lowK = [], turbK = [];   // F: 1 low CC, 2 over a turbine, 4 seen
+    Z.fill(NaN); if (C) C.fill(NaN);
+    /* the weather in each block of 4 radials by 16 gates (2 degrees by 4 km): how many of its gates are neither low nor over a turbine (tot), and of
+       those with weather in them (CC_WX or more; any echo when there is no CC) how many read each 2 dBZ step from -16 (hist) */
+    var BR = 4, BG = 16, NB = 46, nbR = Math.ceil(n / BR), nbG = Math.ceil(NG / BG), tot = new Uint32Array(nbR * nbG), hist = new Uint16Array(nbR * nbG * NB);
+    for (i = 0; i < nbR; i++) for (g = 0; g < nbG; g++) tot[i * nbG + g] = Math.min(BR, n - i * BR) * Math.min(BG, NG - g * BG);
+    var zero = Math.max(2, Math.ceil(ref.of)), rs = S.rho ? S.rho.sc : 1, ro = S.rho ? S.rho.of : 0, sc = ref.sc, of = ref.of;   // zero: the packed value of 0 dBZ
+    for (i = 0; i < n; i++) {
+      var r = R[i], o = i * NG, bin = bins[i] = (((Math.floor(r.az * 2) % 720) + 720) % 720), tb = tmask ? bin * NG : -1, v = r.v, c = hasC ? r.c : null, lim = Math.min(NG, v.length), cl = c ? c.length : 0, br = ((i / BR) | 0) * nbG;
+      for (g = 0; g < lim; g++) {
+        var raw = v[g]; if (raw < 2) continue;
+        var k = o + g, z = (raw - of) / sc, f = 0, cc = NaN; Z[k] = z;
+        if (g < cl && c[g] >= 2) { cc = (c[g] - ro) / rs; C[k] = cc; }
+        if (cc < CC_LOW && raw >= zero) { f = 1; lowK.push(k); }   // under 0 dBZ nothing is drawn of it
+        if (tb >= 0 && tmask.tm[tb + g]) { f |= 2; turbK.push(k); }
+        var bk = br + ((g / BG) | 0);
+        if (f) { F[k] = f; tot[bk]--; continue; }
+        if (C && !(cc >= CC_WX)) continue;
+        var hb = ((z + 16) / 2) | 0; hist[bk * NB + (hb < 0 ? 0 : hb >= NB ? NB - 1 : hb)]++;
+      }
+    }
+    var lows = lowK.length, turbs = turbK.length;
+    var sum = new Uint32Array(NB);
+    var low = S.el == null || S.el < 1;   // what is remembered is of the lowest beam, the one the maps show
+    var out = { removed: 0, capped: 0, patches: 0 }, M = S.lat != null && low ? memory(S.lat, S.lon, ref, NG) : null, full = !!S.full && n >= 300, stack = new Int32Array(Math.max(16, lows + turbs + 4));
+    if (M && hasC) for (i = 0; i < n; i++) { M.f.fill(0, bins[i] * M.ng, bins[i] * M.ng + M.ng); if (R[i].w === 1) { var b2 = (bins[i] + 719) % 720; M.f.fill(0, b2 * M.ng, b2 * M.ng + M.ng); } }   // a pass with CC is the last word on its radials
+    var ri = function (x) { return full ? ((x % n) + n) % n : x; };
+    /* the weather around a box of gates, from the blocks within 3 degrees and 4 km of it: the share of the gates there with weather in them,
+       its median and the strongest of it (the 97th of a hundred), in dBZ */
+    function around(i0, i1, g0, g1) {
+      var a0 = Math.floor((i0 - 6) / BR), a1 = Math.floor((i1 + 6) / BR), b0 = Math.max(0, Math.floor((g0 - 16) / BG)), b1 = Math.min(nbG - 1, Math.floor((g1 + 16) / BG)), all = 0, wx = 0, q;
+      if (!full) { a0 = Math.max(0, a0); a1 = Math.min(nbR - 1, a1); } else if (a1 - a0 >= nbR) { a0 = 0; a1 = nbR - 1; }
+      sum.fill(0);
+      for (var a = a0; a <= a1; a++) { var ar = (((a % nbR) + nbR) % nbR) * nbG; for (var b = b0; b <= b1; b++) { all += tot[ar + b]; var hk = (ar + b) * NB; for (q = 0; q < NB; q++) sum[q] += hist[hk + q]; } }
+      for (q = 0; q < NB; q++) wx += sum[q];
+      if (!wx) return { cover: 0, bg: null, hi: null };
+      var run = 0, bg = null, hi = null; for (q = 0; q < NB; q++) { run += sum[q]; if (bg == null && run >= wx * 0.5) bg = q * 2 - 15; if (hi == null && run >= wx * 0.97) hi = q * 2 - 15; }
+      return { cover: all ? wx / all : 0, bg: bg, hi: hi };
+    }
+    function put(k, z, turb) {   // a gate removed (z null) or brought down to z; turb: it is a wind farm's, so its velocity goes too
+      var ii = (k / NG) | 0, gg = k - ii * NG, rr = R[ii];
+      if (z == null) { rr.v[gg] = 0; Z[k] = NaN; out.removed++; } else { rr.v[gg] = Math.max(2, Math.min(rr.v.BYTES_PER_ELEMENT === 2 ? 65535 : 255, Math.round(z * ref.sc + ref.of))); Z[k] = z; out.capped++; }
+      if (M && gg < M.ng) { var fl = (z == null ? 1 : 2) | (turb ? 4 : 0), cp = z == null ? 0 : Math.max(1, Math.min(255, Math.round(z * 2 + 64))), mk = bins[ii] * M.ng + gg; M.f[mk] = fl; M.cap[mk] = cp;
+        if (rr.w === 1) { mk = ((bins[ii] + 719) % 720) * M.ng + gg; M.f[mk] = fl; M.cap[mk] = cp; } }   // a radial a whole degree wide lies over two of the half-degree steps
+    }
+    function patch(seed, bit, each) {   // the gates joined to seed that carry bit (and still hold an echo), each handed to each(); -> its box
+      var top = 0, i0 = (seed / NG) | 0, box = { i0: i0, i1: i0, g0: seed - i0 * NG, g1: seed - i0 * NG, n: 0, turb: false, k: [] }; stack[top++] = seed; F[seed] |= 4;
+      var base = i0;   // radials are counted from the seed's, so a patch across north keeps one box
+      while (top) {
+        var k = stack[--top], ii = (k / NG) | 0, gg = k - ii * NG, rel = ii - base; if (full) { if (rel > n / 2) rel -= n; else if (rel < -n / 2) rel += n; }
+        box.k.push(k); box.n++; if (F[k] & 2) box.turb = true;
+        if (base + rel < box.i0) box.i0 = base + rel; if (base + rel > box.i1) box.i1 = base + rel; if (gg < box.g0) box.g0 = gg; if (gg > box.g1) box.g1 = gg;
+        for (var di = -1; di <= 1; di++) { var jj = ii + di; if (full) jj = ri(jj); else if (jj < 0 || jj >= n) continue;
+          for (var dg = -2; dg <= 2; dg++) { if (!di && !dg) continue; if (di && (dg === 2 || dg === -2)) continue; var g2 = gg + dg; if (g2 < 0 || g2 >= NG) continue; var k2 = jj * NG + g2;
+            if ((F[k2] & bit) && !(F[k2] & 4) && Z[k2] === Z[k2]) { F[k2] |= 4; if (top >= stack.length) { var bigger = new Int32Array(stack.length * 2); bigger.set(stack); stack = bigger; } stack[top++] = k2; } } }
+      }
+      return box;
+    }
+    var k0, q0;
+    for (q0 = 0; q0 < lows; q0++) {
+      k0 = lowK[q0]; if (F[k0] & 4) continue;
+      var B = patch(k0, 1); if (B.n < 3 && !B.turb) continue;
+      if (!B.k.some(function (k) { return Z[k] >= 5; })) continue;   // too faint to draw
+      var A = around(B.i0, B.i1, B.g0, B.g1);
+      if (!B.turb && A.hi != null && A.hi >= 45) continue;   // hail or debris beside a strong storm: left as the radar has it
+      out.patches++;
+      if (A.cover < 0.15 || A.bg == null) {
+        B.k.forEach(function (k) { put(k, null, B.turb); });
+        /* what clings to a small patch in clear air goes with it: the few gates of a wind farm or a tower that read as weather would */
+        if (B.i1 - B.i0 <= 40 && B.g1 - B.g0 <= 80) for (var ci = B.i0 - 2; ci <= B.i1 + 2; ci++) { if (!full && (ci < 0 || ci >= n)) continue; var co = ri(ci) * NG;
+          for (var cg = Math.max(0, B.g0 - 4); cg <= Math.min(NG - 1, B.g1 + 4); cg++) if (Z[co + cg] === Z[co + cg]) put(co + cg, null, B.turb); }
+      }
+      else B.k.forEach(function (k) { if (Z[k] > A.bg + 3) put(k, A.bg + 3, B.turb); });
+    }
+    if (turbs) { for (q0 = 0; q0 < lows; q0++) F[lowK[q0]] &= 3;
+      for (q0 = 0; q0 < turbs; q0++) {
+        k0 = turbK[q0]; if ((F[k0] & 4) || Z[k0] !== Z[k0]) continue;
+        var Bt = patch(k0, 2), At = around(Bt.i0, Bt.i1, Bt.g0, Bt.g1);
+        if (At.cover < 0.15 || At.bg == null) {
+          /* alone in clear air over the turbines: the wind farm, unless nearly all of it reads as weather does (a shower that happens to be there) */
+          if (C && Bt.n >= 12) { var wxN = 0; for (var w0 = 0; w0 < Bt.k.length; w0++) if (C[Bt.k[w0]] >= 0.95) wxN++; if (wxN >= Bt.n * 0.6) continue; }
+          out.patches++; Bt.k.forEach(function (k) { put(k, null, true); });
+        } else if (At.bg < 30) {
+          /* inside weather: only a gate well over everything around the wind farm (6 over the middle of it, 5 over the strongest), and not one the radar is sure of (0.97) */
+          var lim2 = Math.max(At.bg + 6, (At.hi == null ? At.bg : At.hi) + 5), hot = Bt.k.filter(function (k) { return Z[k] > lim2 && !(C && C[k] >= 0.97); });
+          if (hot.length) { out.patches++; hot.forEach(function (k) { put(k, At.bg + 3, true); }); }
+        }
+      } }
+    if (M && S.t != null) for (i = 0; i < n; i++) { M.t[bins[i]] = S.t; if (R[i].w === 1) M.t[(bins[i] + 719) % 720] = S.t; }
+    return out.removed || out.capped ? out : null;
+  }
+  /* A radial that came without CC, set by what is remembered for its radar: what was removed is removed, and reflectivity
+     that was brought down is brought down again. kind: 'REF', or anything else for a measurement that loses only its gates over a wind farm. */
+  function recall(lat, lon, t, az, m, kind) {
+    if (lat == null || !m || !m.v) return 0; var M = memory(lat, lon); if (!M || m.r0 !== M.r0 || m.dr !== M.dr) return 0;   // gate for gate, so only a measurement laid out as the reflectivity was
+    var bin = (((Math.floor(az * 2) % 720) + 720) % 720); if (!(Math.abs((t || 0) - M.t[bin]) <= FRESH)) return 0;
+    var o = bin * M.ng, v = m.v, done = 0, lim = Math.min(v.length, M.ng);
+    for (var g = 0; g < lim; g++) {
+      if (v[g] < 2) continue; var f = M.f[o + g]; if (!f) continue;
+      if (kind !== 'REF') { if (f & 4) { v[g] = 0; done++; } } else if (f & 1) { v[g] = 0; done++; } else if (f & 2) { var cap = (M.cap[o + g] - 64) / 2, z = (v[g] - m.of) / m.sc; if (z > cap) { v[g] = Math.max(2, Math.min(v.BYTES_PER_ELEMENT === 2 ? 65535 : 255, Math.round(cap * m.sc + m.of))); done++; } }
+    }
+    return done;
+  }
+  /* A radar picture, over the turbines. px: Uint8ClampedArray of the picture (RGBA, w by h); O: { w, h, la, lo: its middle, km: how far its
+     corners are from there, kmpp: km a pixel, xy(lon, lat) -> [x, y] in the picture, rank(r, g, b) -> the colour's dBZ (null when it is not on the
+     key), paint(dBZ) -> [r, g, b] }. Returns how many pixels it changed. */
+  function raster(px, O) {
+    if (!T || !(O.kmpp > 0) || O.kmpp > 2.5) return 0;   // from far enough out a wind farm is under a pixel across
+    var sq = near(O.la, O.lo, O.km); if (!sq.length) return 0;
+    var w = O.w, h = O.h, zone = new Uint8Array(w * h), rad = Math.max(1.5, 1.4 / O.kmpp), r2 = rad * rad, any = false, i, x, y;
+    sq.forEach(function (q) { var p = O.xy(q[1], q[0]), cx = p[0], cy = p[1]; if (cx < -rad || cy < -rad || cx > w + rad || cy > h + rad) return;
+      for (y = Math.max(0, Math.floor(cy - rad)); y <= Math.min(h - 1, Math.ceil(cy + rad)); y++) for (x = Math.max(0, Math.floor(cx - rad)); x <= Math.min(w - 1, Math.ceil(cx + rad)); x++) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r2) { zone[y * w + x] = 1; any = true; } });
+    if (!any) return 0;
+    var known = new Map(), dbz = function (o) { if (px[o + 3] < 128) return null; var key = (px[o] << 16) | (px[o + 1] << 8) | px[o + 2], v = known.get(key); if (v === undefined) { v = O.rank(px[o], px[o + 1], px[o + 2]); known.set(key, v); } return v; };
+    var changed = 0, stack = [], margin = Math.max(6, Math.round(6 / O.kmpp));
+    for (var k0 = 0; k0 < w * h; k0++) {
+      if (zone[k0] !== 1) continue;
+      var list = [], x0 = w, x1 = 0, y0 = h, y1 = 0; stack.push(k0); zone[k0] = 2;
+      while (stack.length) { var k = stack.pop(), kx = k % w, ky = (k - kx) / w; list.push(k); if (kx < x0) x0 = kx; if (kx > x1) x1 = kx; if (ky < y0) y0 = ky; if (ky > y1) y1 = ky;
+        if (kx > 0 && zone[k - 1] === 1) { zone[k - 1] = 2; stack.push(k - 1); } if (kx < w - 1 && zone[k + 1] === 1) { zone[k + 1] = 2; stack.push(k + 1); }
+        if (ky > 0 && zone[k - w] === 1) { zone[k - w] = 2; stack.push(k - w); } if (ky < h - 1 && zone[k + w] === 1) { zone[k + w] = 2; stack.push(k + w); } }
+      var has = false; for (i = 0; i < list.length && !has; i++) if (px[list[i] * 4 + 3] >= 128) has = true;
+      if (!has) continue;
+      var vals = [], tot = 0, a0 = Math.max(0, x0 - margin), a1 = Math.min(w - 1, x1 + margin), b0 = Math.max(0, y0 - margin), b1 = Math.min(h - 1, y1 + margin), st = Math.max(1, Math.floor(Math.sqrt((a1 - a0 + 1) * (b1 - b0 + 1) / 5000)));
+      for (y = b0; y <= b1; y += st) for (x = a0; x <= a1; x += st) { if (zone[y * w + x]) continue; tot++; var z = dbz((y * w + x) * 4); if (z != null) vals.push(z); }
+      var cover = tot ? vals.length / tot : 0, bg = median(vals);
+      if (cover < 0.15 || bg == null) { list.forEach(function (k) { if (px[k * 4 + 3]) { px[k * 4 + 3] = 0; changed++; } }); continue; }
+      if (bg >= 30) continue;
+      var col = O.paint(bg); if (!col) continue;
+      list.forEach(function (k) { var z = dbz(k * 4); if (z != null && z > bg + 6) { px[k * 4] = col[0]; px[k * 4 + 1] = col[1]; px[k * 4 + 2] = col[2]; changed++; } });
+    }
+    return changed;
+  }
+  /* whether the radar's lowest beam was looked at with CC lately along this azimuth: then a pass without CC goes by what that found */
+  function remembered(lat, lon, t, el, az) { if (lat == null || !(el == null || el < 1)) return false; var M = memory(lat, lon); return !!M && Math.abs((t || 0) - M.t[(((Math.floor((az || 0) * 2) % 720) + 720) % 720)]) <= FRESH; }
+  return { load: load, near: near, sweep: sweep, recall: recall, remembered: remembered, raster: raster, ready: function () { return !!T; }, _set: function (j) { T = j ? build(j) : null; masks = {}; mOrder = []; }, _reset: function () { mem = {}; memOrder = []; masks = {}; mOrder = []; }, _polar: polar };
+})();
+
 /* ════ NEXRAD Level II, read in the browser (v3.144.0, Radar Pro) ════
    The radar's own data, as NOAA puts it on AWS (unidata-nexrad-level2: one file per volume scan, every beam angle and every
    measurement at full resolution). A file is a 24-byte header, then records, each a 4-byte length and a bzip2 block (BZ2 above)
@@ -16788,7 +17008,8 @@ var NX3 = (function () {
    beam reads only the front of the file: bytes are asked for in ranges (S3 allows it, CORS included) and reading stops once
    that beam is whole. Checked against MetPy on two radars (23,000 values, none differing by more than 0.0005).
    read(url, want): want.angle is the index of a beam angle in the volume's list (0 = lowest), want.moments the measurements to
-   keep ('REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI', 'CFP'; all when left out). Resolves to
+   keep ('REF', 'VEL', 'SW', 'ZDR', 'RHO', 'PHI', 'CFP'; all when left out). v3.184.0: reflectivity and velocity come with what
+   is not weather taken off them (CLUT, above), for which the beam's CC is read too; want.raw gives them as the radar sent them. Resolves to
    { url, lat, lon, hm, vcp, t, angles: [degrees], cut: { el, t, mom: { REF: { r0, dr, sc, of, n, rads: [{ az, w, v }] } } } }. */
 var L2 = (function () {
   var NAMES = { REF: 1, VEL: 1, 'SW ': 1, ZDR: 1, PHI: 1, RHO: 1, CFP: 1 };
@@ -16854,7 +17075,9 @@ var L2 = (function () {
      Doppler pass of a pair, which carries reflectivity and velocity both) */
   function vcpPlan(b, pos) { var dv = new DataView(b.buffer, b.byteOffset, b.byteLength), h = pos + 28, n = dv.getUint16(h + 6), out = []; for (var i = 0; i < n && i < 32; i++) { var e = h + 22 + i * 46; out.push({ a: Math.round(dv.getUint16(e) * 180 / 32768 * 10) / 10, wv: b[e + 3], half: !!(b[e + 4] & 1) }); } return out; }
   function read(url, want) {
-    want = want || {}; var wantM = want.moments || null, f = file(url), V = { url: typeof url === 'string' ? url : url.key, live: typeof url !== 'string', complete: false, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null, cuts: [] }, seen = [], cutOf = {};   // cuts: with want.all, every beam angle (v3.147.0)
+    want = want || {}; var askM = want.moments || null, tidy = !want.raw && typeof CLUT !== 'undefined', extra = [];
+    if (tidy && askM && (askM.indexOf('REF') >= 0 || askM.indexOf('VEL') >= 0 || askM.indexOf('SW') >= 0)) ['REF', 'RHO'].forEach(function (m) { if (askM.indexOf(m) < 0) extra.push(m); });   // what the clutter rules need beside what was asked for
+    var wantM = askM ? askM.concat(extra) : null, f = file(url), V = { url: typeof url === 'string' ? url : url.key, live: typeof url !== 'string', complete: false, angles: [], vcp: null, lat: null, lon: null, hm: 0, t: null, cut: null, cuts: [] }, seen = [], cutOf = {};   // cuts: with want.all, every beam angle (v3.147.0)
     var off = 24, done = false;
     function radial(b, dv, pos) {
       var h = pos + 28, ms = dv.getUint32(h + 4), jd = dv.getUint16(h + 8), az = dv.getFloat32(h + 12), res = b[h + 20], eNum = b[h + 22], el = dv.getFloat32(h + 24), nb = dv.getUint16(h + 30), t = (jd - 1) * 864e5 + ms;
@@ -16908,14 +17131,28 @@ var L2 = (function () {
     return more(f, f.chunks ? 4 : Math.min(STEP, isFinite(f.total) ? f.total : STEP)).then(function () {
       if (str(f.u8, 0, 4) !== 'AR2V') throw new Error('not a Level II file');
       return step();
-    }).then(function () {
+    }).then(function () { return tidy ? CLUT.load() : null; }).then(function () {
       V.complete = done || f.u8.length === f.total || (!f.chunks && off >= f.u8.length);   // a live volume still being scanned may not have reached the beam yet
       V.num = +str(f.u8, 9, 3) || null;
       if (!V.angles.length) V.angles = seen.slice();
       if (want.all) { V.cuts = V.cuts.filter(Boolean); V.cut = V.cuts[0] || null; }
-      (want.all ? V.cuts : V.cut ? [V.cut] : []).forEach(function (C) { Object.keys(C.mom).forEach(function (m) { C.mom[m].rads.sort(function (a, c) { return a.az - c.az; }); }); });
+      (want.all ? V.cuts : V.cut ? [V.cut] : []).forEach(function (C) { Object.keys(C.mom).forEach(function (m) { C.mom[m].rads.sort(function (a, c) { return a.az - c.az; }); });
+        if (tidy) { try { declutter(V, C); } catch (e) { /* the beam is then as the radar sent it */ } extra.forEach(function (m) { delete C.mom[m]; delete C.of[m]; }); } });
       return V;
     });
+  }
+  /* v3.184.0: one beam with what is not weather taken off (CLUT): its reflectivity by its own CC when both came from the same pass of the
+     dish, and its velocity and width by what that left remembered for the radar */
+  function declutter(V, C) {
+    var REF = C.mom.REF, RHO = C.mom.RHO, n = REF ? REF.rads.length : 0, i;
+    if (REF && n) {
+      if (RHO && (RHO.rads.length !== n || C.of.RHO !== C.of.REF)) RHO = null;
+      if (RHO) for (i = 0; i < n; i += 37) if (Math.abs(RHO.rads[i].az - REF.rads[i].az) > 0.05) { RHO = null; break; }
+      var S = { lat: V.lat, lon: V.lon, t: REF.t, el: C.el, full: n >= 300, ref: REF, rho: RHO, rads: REF.rads.map(function (r, j) { return { az: r.az, w: r.w, v: r.v, c: RHO ? RHO.rads[j].v : null }; }) };
+      if (!RHO && CLUT.remembered(V.lat, V.lon, REF.t, C.el, REF.rads[n >> 1].az)) REF.rads.forEach(function (r) { CLUT.recall(V.lat, V.lon, REF.t, r.az, { v: r.v, r0: REF.r0, dr: REF.dr, sc: REF.sc, of: REF.of }, 'REF'); });
+      else CLUT.sweep(S);
+    }
+    if (C.el < 1) ['VEL', 'SW'].forEach(function (m) { var M = C.mom[m]; if (M) M.rads.forEach(function (r) { CLUT.recall(V.lat, V.lon, M.t, r.az, { v: r.v, r0: M.r0, dr: M.dr, sc: M.sc, of: M.of }, m); }); });
   }
   /* the value of one measurement at a range (m) and azimuth (degrees): null below threshold, Infinity range folded */
   function at(M, rM, az) {
@@ -16947,8 +17184,11 @@ var L2 = (function () {
     if (!far) { far = []; try { for (var i = 0; i < 2; i++) { var w = new Worker('/radar-worker.js?v=' + APP_VERSION); w.onmessage = function (ev) { var f = fwait[ev.data.id]; delete fwait[ev.data.id]; if (f) f(ev.data.out || null); }; w.onerror = farOff; far.push(w); } } catch (e) { far = []; } }
     if (!far.length) return Promise.resolve(null); return new Promise(function (res) { var id = ++fseq, t = setTimeout(function () { if (fwait[id]) { delete fwait[id]; res(null); } }, 15000); fwait[id] = function (o) { clearTimeout(t); res(o); }; far[id % far.length].postMessage({ id: id, u8: u8 }); });
   }
-  function recFar(u8, wantM) { return unpack(u8).then(function (l) { return rec(u8, wantM, l); }); }
-  function rec(u8, wantM, ready) {
+  function recFar(u8, wantM, raw) { return Promise.all([unpack(u8), raw || typeof CLUT === 'undefined' ? null : CLUT.load()]).then(function (l) { return rec(u8, wantM, l[0], raw); }); }
+  function rec(u8, askM, ready, raw) {   // v3.184.0: with what is not weather taken off, as read() does it, unless raw
+    var tidy = !raw && typeof CLUT !== 'undefined', extra = [];
+    if (tidy && askM && (askM.indexOf('REF') >= 0 || askM.indexOf('VEL') >= 0 || askM.indexOf('SW') >= 0)) ['REF', 'RHO'].forEach(function (m) { if (askM.indexOf(m) < 0) extra.push(m); });
+    var wantM = askM ? askM.concat(extra) : null;
     var out = { rads: [], angles: null, cuts: null, lat: null, lon: null, hm: 0, vcp: null }, o = u8.length >= 4 && str(u8, 0, 4) === 'AR2V' ? 24 : 0, top = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     while (o + 4 <= u8.length) {
       var n = Math.abs(top.getInt32(o)); if (!n || o + 4 + n > u8.length) break;
@@ -16970,7 +17210,23 @@ var L2 = (function () {
         out.rads.push(R); pos += 12 + size;
       }
     }
+    if (tidy) { try { declutterPiece(out); } catch (e) { /* the piece is then as the radar sent it */ } out.rads.forEach(function (R) { extra.forEach(function (m) { if (R.m[m]) R.m[m] = null; }); }); }   // named, not kept: as a measurement that was not asked for is
     return out;
+  }
+  /* a piece of the live feed is some 120 radials of one beam, side by side: enough of the sky around a wind farm to judge it by */
+  function declutterPiece(out) {
+    var by = {}; out.rads.forEach(function (R) { (by[R.e] = by[R.e] || []).push(R); });
+    Object.keys(by).forEach(function (e) {
+      var L = by[e].slice().sort(function (a, b) { return a.az - b.az; }), first = L.filter(function (R) { return R.m.REF; })[0], low = L[0].el < 1;
+      if (first) {
+        var withRef = L.filter(function (R) { return R.m.REF; }), hasC = withRef.some(function (R) { return R.m.RHO; }), ref = first.m.REF, rho = hasC ? withRef.filter(function (R) { return R.m.RHO; })[0].m.RHO : null, t = first.t;
+        /* a beam's radials run on through north: laid out in the order scanned, so the patch-finding sees neighbours as neighbours */
+        var gap = 0, at = 0; for (var i = 1; i < withRef.length; i++) { var d = withRef[i].az - withRef[i - 1].az; if (d > gap) { gap = d; at = i; } } if (gap > 5) withRef = withRef.slice(at).concat(withRef.slice(0, at));
+        if (!hasC && CLUT.remembered(out.lat, out.lon, t, first.el, withRef[withRef.length >> 1].az)) withRef.forEach(function (R) { CLUT.recall(out.lat, out.lon, R.t, R.az, R.m.REF, 'REF'); });
+        else CLUT.sweep({ lat: out.lat, lon: out.lon, t: t, el: first.el, full: false, ref: ref, rho: rho, rads: withRef.map(function (R) { return { az: R.az, w: R.w, v: R.m.REF.v, c: R.m.RHO ? R.m.RHO.v : null }; }) });
+      }
+      if (low) L.forEach(function (R) { ['VEL', 'SW'].forEach(function (m) { if (R.m[m]) CLUT.recall(out.lat, out.lon, R.t, R.az, R.m[m], m); }); });
+    });
   }
   return { read: read, at: at, num: num, rec: rec, recFar: recFar, _mem: mem };
 })();
@@ -17598,7 +17854,7 @@ var HRMAP = (function () {
   }
   function l2Layer(s, V, f, size, crisp) {   // one volume's beam drawn into the frame; null when nothing shows
     var P = PRO[s.base]; if (!P) return Promise.resolve(null);
-    return L2.read(f.l2, { angle: s.tilt || 0, moments: crisp && !s.tvLoop ? null : [P[0]] }).then(function (vol) {
+    return L2.read(f.l2, { angle: s.tilt || 0, moments: crisp && !s.tvLoop ? null : [P[0]], raw: !!s.weak }).then(function (vol) {   // v3.184.0: without what is not weather, unless Weak echoes is on
       // Loop frames finish out of order. Only the frame on screen owns the angle controls and title.
       if (vol.angles.length) f.proAngles = vol.angles;
       var M = vol.cut && vol.cut.mom[P[0]];
@@ -17625,7 +17881,7 @@ var HRMAP = (function () {
     var ll = invAlbers(V.cx + (V.ca * dx + V.sa * dy) * V.mpp, V.cy + (V.sa * dx - V.ca * dy) * V.mpp), lon = ll[0], lat = ll[1];
     var tmp = document.createElement('div'); tmp.innerHTML = '<p>Reading the radar at this spot…</p>'; MAPPOP.open(stage, tmp, cx, cy);
     var my = s.seq;
-    L2.read(f.l2, { angle: s.tilt || 0 }).then(function (vol) {
+    L2.read(f.l2, { angle: s.tilt || 0, raw: true }).then(function (vol) {   // a tap reads the radar's own numbers
       if (my !== s.seq) return;
       var la0 = vol.lat, lo0 = vol.lon, KM = 111.195, x = (lon - lo0) * KM * Math.cos(la0 * D2R), y = (lat - la0) * KM, rk = Math.sqrt(x * x + y * y), az = (Math.atan2(x, y) / D2R + 360) % 360;
       var mom = (vol.cut && vol.cut.mom) || {}, get = function (m) { return mom[m] ? L2.at(mom[m], rk * 1000, az) : undefined; }, rows = [];
@@ -17705,7 +17961,7 @@ var HRMAP = (function () {
     s.xsKey = key; var my = s.xsTok = (s.xsTok || 0) + 1, msg = 'Reading every beam of the ' + clock(f.at) + ' volume…';
     box.classList.add('is-loading');
     var st = box.querySelector('.hr-xs-st'); if (st) st.textContent = msg; else box.innerHTML = '<p class="hr-xs-hint hr-xs-st">' + esc(msg) + '</p>';
-    L2.read(f.l2, { all: true, moments: [P[0]] }).then(function (vol) {
+    L2.read(f.l2, { all: true, moments: [P[0]], raw: !!s.weak }).then(function (vol) {
       if (my !== s.xsTok || !box.isConnected) return;
       box.classList.remove('is-loading'); xsRender(k, box, vol, f, P);
       finishSlice(s, box.hasAttribute('data-beams') ? box : null);
@@ -17952,15 +18208,19 @@ var HRMAP = (function () {
       }
       if (at > Date.now() || Date.now()-at > (12+(offset||0))*60000) return null;
       var w = Math.round(1000*V.fx), h = Math.round(640*V.fy);
-      var url = tvRadarUrl(V,res[0].src,at,[w,h]), im = new Image();
-      return new Promise(function (resolve) {
+      var url = tvRadarUrl(V,res[0].src,at,[w,h]), im = new Image(), og = res[0].src === 'og';
+      return turbines().then(function () { return new Promise(function (resolve) {
         im.onerror = function () { resolve(null); };
         im.onload = function () {
           if (!im.naturalWidth) return resolve(null);
-          resolve({ V:V, geo:res[1], cities:res[2] ? res[2].cities : [], at:at, image:im, w:w, h:h });
+          var done = function (pic) { resolve({ V:V, geo:res[1], cities:res[2] ? res[2].cities : [], at:at, image:pic, w:w, h:h }); };
+          var cv = og ? mosClean(im, V) : im; if (cv === im) return done(im);
+          /* v3.184.0: the wind farms taken off; TV draws the picture by its address, so the cleaned one is given one */
+          var pic = new Image(); pic.onload = function () { done(pic); }; pic.onerror = function () { done(im); };
+          try { pic.src = cv.toDataURL('image/png'); } catch (e) { done(im); }
         };
         im.src = url;
-      });
+      }); });
     });
   }
   /* v3.181.0: what is near the place, for Terminal TV's live layer: the nearest radar echo and the nearest lightning within 30 miles, read
@@ -17978,6 +18238,18 @@ var HRMAP = (function () {
     if (!best) return null;
     var sx = best.dx * Math.cos(rot) - best.dy * Math.sin(rot), sy = best.dx * Math.sin(rot) + best.dy * Math.cos(rot);   // the picture is drawn turned by rot, north up
     return { mi: best.d * cell, deg: (Math.atan2(sx, -sy) * 180 / Math.PI + 360) % 360, n: n };
+  }
+  /* v3.184.0: how much strong echo is near the place, for Terminal TV's cross-section: the number of squares about half a mile across, of the mosaic
+     120 miles wide round the place, that read dbz or more. null when the picture cannot be read. */
+  function tvStrong(dbz) {
+    return tvMosaic().then(function (d) {
+      if (!d || !d.image) return null;
+      try {
+        var k = 4, w = Math.max(8, Math.round(d.w / k)), h = Math.max(8, Math.round(d.h / k)), c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(d.image, 0, 0, w, h);
+        var a = x.getImageData(0, 0, w, h).data, n = 0; for (var i = 0; i < a.length; i += 4) { if (a[i + 3] < 128) continue; var z = NATRAD.rank(a[i], a[i + 1], a[i + 2]); if (z != null && z >= dbz) n++; }
+        return n;
+      } catch (e) { return null; }
+    });
   }
   function tvNear() {
     return tvMosaic().then(function (d) {
@@ -18002,7 +18274,7 @@ var HRMAP = (function () {
     if (proOn(s)) return l2Times(siteOf(s).id).then(function (arch) {   // v3.144.0; the live feed's volumes after the archive's (v3.146.0)
       return l2Live(siteOf(s).id, arch).then(function (lv) {
         var tail = lv.length && !lv[lv.length - 1].src.end ? lv[lv.length - 1] : null;
-        var ready = tail ? L2.read(tail.src, { angle: s.tilt || 0, moments: [PRO[s.base][0]] }).then(function (v) { return !!(v.complete && v.cut); }, function () { return false; }) : Promise.resolve(false);
+        var ready = tail ? L2.read(tail.src, { angle: s.tilt || 0, moments: [PRO[s.base][0]], raw: true }).then(function (v) { return !!(v.complete && v.cut); }, function () { return false; }) : Promise.resolve(false);
         return ready.then(function (ok) {
           var v = arch.map(function (x) { return { t: x.t, l2: x.url }; }).concat(lv.filter(function (x) { return x !== tail || ok; }).map(function (x) { return { t: x.t, l2: x.src, live: true }; }));
           return scansFor(s, v, function (x) { return x.t; }).map(function (x) { return { sat: null, rad: null, site: x.t, l2: x.l2, l2live: !!x.live, at: x.t }; });
@@ -18171,7 +18443,7 @@ var HRMAP = (function () {
       (isSite(s) ? BASES.filter(function (b) { return b[6]; }).map(function (b, i) { return chip(b[6], b[0] === s.base, 'data-b="' + b[0] + '"' + (i === 0 ? ' data-head="Product"' : '') + ' title="' + esc(b[7] || b[2]) + '"'); }).join('') : '') + (s.base === 'meso' ? mesoChips(s) : '') +
       (isSite(s) && k === 'radar' ? chip('Radar Pro', proOn(s), 'data-pro="1" data-head="Raw data" title="' + esc(PRO[s.base] ? 'The radar\u2019s own data, drawn on this device: every beam angle, and a tap reads every measurement at a spot' : 'Radar Pro has reflectivity, velocity, CC and ZDR; this product comes as NOAA\u2019s picture') + '"' + (PRO[s.base] ? '' : ' disabled')) +
         (proOn(s) ? (s.proAngles || [0.5]).map(function (a, i) { return chip(a.toFixed(1) + '\u00B0', i === (s.tilt || 0), 'data-tilt="' + i + '"' + (i === 0 ? ' data-head="Beam angle"' : '')); }).join('') +
-          chip('Cross-section', !!s.xs, 'data-xs="1" data-head="Slice" title="Tap two points on the map for a slice from the ground up through every beam along the line"') : '') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1"') : '') +
+          chip('Cross-section', !!s.xs, 'data-xs="1" data-head="Slice" title="Tap two points on the map for a slice from the ground up through every beam along the line"') : '') : '') + chip('Radar on top', s.overlay && !!baseOf(s.base)[3], 'data-o="1"' + (baseOf(s.base)[3] ? '' : ' disabled')) + chip('Lightning', s.ltg, 'data-l="1" title="Lightning from the ground networks, 15 minutes at a time"') + (s.base === 'site' ? chip('Weak echoes', s.weak, 'data-w="1" title="Everything the radar picks up: echoes under 10 dBZ, and the wind farms, birds and ground clutter that are otherwise taken off"') : '') +
       (k === 'radar' ? CLV.map(function (v, i) { return chip(v[1], s.cellLv === v[0], 'data-cl="' + v[0] + '"' + (i === 0 ? ' data-head="Storm cells"' : '') + ' title="' + esc(v[2]) + '"'); }).join('') : '') +   // v3.129.0
       chip('Warnings', s.warn, 'data-wn="1" data-head="Overlay" title="Tornado, severe thunderstorm, flash flood, snow squall and extreme wind warnings in force, with where each storm is heading"') +   // v3.137.0
       (isSite(s) ? sitesNear().map(function (x, i) { return chip(x.id.toUpperCase() + ', ' + Math.round(x.mi) + ' mi', i === Math.min(s.site, 2), 'data-s="' + i + '"' + (i === 0 ? ' data-head="Which radar"' : '') + ' title="' + esc(x.name) + '"'); }).join('') : '');
@@ -18705,16 +18977,35 @@ var HRMAP = (function () {
       im.onload = function () { try { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = 1; var x = c.getContext('2d'); x.drawImage(im, 0, -3); res({ px: x.getImageData(0, 0, c.width, 1).data, n: c.width, cut: Math.round(c.width * 188 / 500) }); } catch (e) { res(null); } };
       im.src = legendUrl(id, lay); }));
   }
-  function clean(im, L) {   // drop everything the key puts under 10 dBZ: clear-air return and ground clutter
+  function clean(im, L, V) {   // drop everything the key puts under 10 dBZ: clear-air return and ground clutter; v3.184.0: and, with the frame's view, the wind farms
     try {
       var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0);
       var d = x.getImageData(0, 0, c.width, c.height), a = d.data, keep = {}, lp = L.px;
+      var near = function (r, g, b) { var best = 1e9, bx = 0; for (var j = 0; j < L.n; j++) { var dr = lp[j * 4] - r, dg = lp[j * 4 + 1] - g, db = lp[j * 4 + 2] - b, q = dr * dr + dg * dg + db * db; if (q < best) { best = q; bx = j; } } return bx; };
       for (var i = 0; i < a.length; i += 4) {
         if (!a[i + 3]) continue;
         var key = (a[i] << 16) | (a[i + 1] << 8) | a[i + 2], kp = keep[key];
-        if (kp === undefined) { var best = 1e9, bx = 0; for (var j = 0; j < L.n; j++) { var dr = lp[j * 4] - a[i], dg = lp[j * 4 + 1] - a[i + 1], db = lp[j * 4 + 2] - a[i + 2], q = dr * dr + dg * dg + db * db; if (q < best) { best = q; bx = j; } } kp = keep[key] = bx >= L.cut; }
+        if (kp === undefined) kp = keep[key] = near(a[i], a[i + 1], a[i + 2]) >= L.cut;
         if (!kp) a[i + 3] = 0;
       }
+      /* the key runs from -25 dBZ at its left end to 75 at its right (futPal reads it the same way) */
+      if (V) farms(a, c.width, c.height, V, function (r, g, b) { return near(r, g, b) * 100 / L.n - 25; }, function (z) { var j = Math.max(0, Math.min(L.n - 1, Math.round((z + 25) * L.n / 100))); return [lp[j * 4], lp[j * 4 + 1], lp[j * 4 + 2]]; });
+      x.putImageData(d, 0, 0); c.className = im.className; return c;
+    } catch (e) { return im; }
+  }
+  /* v3.184.0: the wind farms taken off a radar picture (CLUT.raster). px: the picture's pixels, w by h, drawn for the frame V (its box in the map's
+     own projection); rank and paint turn a colour into dBZ and back. Returns how many pixels changed. */
+  function farms(px, w, h, V, rank, paint) {
+    if (typeof CLUT === 'undefined' || !CLUT.ready() || !V || !V.bbox) return 0;
+    var bw = V.bbox[2] - V.bbox[0], bh = V.bbox[3] - V.bbox[1], mid = invAlbers((V.bbox[0] + V.bbox[2]) / 2, (V.bbox[1] + V.bbox[3]) / 2);
+    return CLUT.raster(px, { w: w, h: h, la: mid[1], lo: mid[0], km: Math.sqrt(bw * bw + bh * bh) / 2000, kmpp: bw / w / 1000, rank: rank, paint: paint,
+      xy: function (lon, lat) { var m = albers(lon, lat); return [(m[0] - V.bbox[0]) / bw * w, (V.bbox[3] - m[1]) / bh * h]; } });
+  }
+  function mosClean(im, V) {   // the national mosaic's picture without the wind farms: the picture itself when there is nothing to take off
+    try {
+      if (typeof CLUT === 'undefined' || !CLUT.ready() || !im.naturalWidth) return im;
+      var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0);
+      var d = x.getImageData(0, 0, c.width, c.height); if (!farms(d.data, c.width, c.height, V, NATRAD.rank, NATRAD.paint)) return im;
       x.putImageData(d, 0, 0); c.className = im.className; return c;
     } catch (e) { return im; }
   }
@@ -18890,6 +19181,7 @@ var HRMAP = (function () {
     if (!L || L.t !== f.ltg) return 'Lightning, ' + ltgSpan(f.ltg);
     return 'Lightning, ' + ltgSpan(f.ltg) + (L.n < 0 ? ': did not load' : L.n ? '' : isSite(s) ? ': none in range' : ': none in view');
   }
+  function turbines() { return typeof CLUT === 'undefined' ? Promise.resolve(null) : CLUT.load(); }   // v3.184.0: where the wind farms are, in hand before a radar picture is cleaned
   function one(cls, url, filt) { return new Promise(function (res) { var im = new Image(); im.className = cls; im.alt = ''; im.decoding = 'async'; im.onload = function () { res(filt ? filt(im) : im); }; im.onerror = function () { res(null); }; im.src = url; }); }
   function load(k, f, size, crisp) {   // the layers of one frame: satellite under radar, lightning on top
     var s = state(k), b = baseOf(s.base), jobs = [], V = s.V;
@@ -18897,10 +19189,10 @@ var HRMAP = (function () {
     var place = function (el) { el.style.cssText = 'position:absolute;inset:auto;left:50%;top:50%;width:' + (V.fx * 100).toFixed(3) + '%;height:' + (V.fy * 100).toFixed(3) + '%;transform:translate(-50%,-50%) rotate(' + V.rot.toFixed(5) + 'rad)'; return el; };
     if (f.meso) jobs.push(mesoLayer(V, f, mesoProd(s), size));   // v3.141.0
     else if (f.sat != null) jobs.push(starOf(b) ? starLayer(V, starOf(b), f.sat, size, crisp) : one('hr-sat', satUrl(s.V, b[3], f.sat, size)));
-    if (f.rad != null) jobs.push(one('hr-rad' + (f.sat != null ? ' hr-over' : ''), tvRadarUrl(s.V, f.src, f.rad, size)));
+    if (f.rad != null) jobs.push(turbines().then(function () { return one('hr-rad' + (f.sat != null ? ' hr-over' : ''), tvRadarUrl(s.V, f.src, f.rad, size), f.src === 'og' ? function (im) { return mosClean(im, V); } : null); }));   // v3.184.0
     if (f.l2) jobs.push(l2Layer(s, V, f, size, crisp).then(function (cv) { return cv || document.createElement('span'); }, function () { return null; }));   // v3.144.0: Radar Pro
     else if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
-    else if (f.site != null) { var id = siteOf(s).id; jobs.push((s.base === 'site' && !s.weak ? lut(id, b[4]) : Promise.resolve(null)).then(function (L) { return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L); } : null); })); }
+    else if (f.site != null) { var id = siteOf(s).id; jobs.push(Promise.all([s.base === 'site' && !s.weak ? lut(id, b[4]) : null, s.base === 'site' && !s.weak ? turbines() : null]).then(function (q) { var L = q[0]; return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L, V); } : null); })); }
     var live = s.ltg && f.live && s.live, want = live || (s.ltg && f.ltg != null);
     var clip = ltgClip(s), lj = live ? Promise.resolve(liveLayer(V, s.live, f.live, size, crisp, clip)) : want ? ltgLayer(V, f.ltg, size, crisp, clip).catch(function () { return null; }) : Promise.resolve(null);
     return Promise.all([Promise.all(jobs), lj]).then(function (res) {
@@ -18933,7 +19225,7 @@ var HRMAP = (function () {
     var det = el.querySelector('.regmap-detail'), dark = false;
     try { dark = (s.base === 'vis' || (f.meso && mesoProd(s) === '02')) && currentLat && ASTRO.sunPosition(f.at, f.meso ? f.meso.sec.lat : +currentLat, f.meso ? f.meso.sec.lon : +currentLon).trueElev < -2; } catch (e) { dark = false; }
     det.textContent = dark && f.meso ? 'The sun is down over this sector, so the visible picture is dark. Infrared and water vapor work at night.' : dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
-      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden; Weak echoes shows them.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : f.meso ? (s.fast ? ', a minute apart.' : ', 2 minutes apart.') + mesoNote(s, f) : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
+      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden, and wind farms are taken off; Weak echoes shows the radar as it is.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : f.meso ? (s.fast ? ', a minute apart.' : ', 2 minutes apart.') + mesoNote(s, f) : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
       (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k) + (proOn(s) ? proNote(s) : '');
@@ -19318,7 +19610,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -21627,7 +21919,17 @@ var NATRAD = (function () {
     wanted.forEach(function (w) { var best = null; list.forEach(function (t) { if (best == null || Math.abs(t - w) < Math.abs(best - w)) best = t; }); if (best != null && !used[best]) { used[best] = 1; out.push(best); } });
     return out.sort(function (a, b) { return a - b; });
   }
-  return { times: times, url: url, nearest: nearest, list: function () { return c.v; }, _parse: parse, MAX_AGE: 12 * 60000 };
+  /* v3.184.0: the faster mosaic's own colours, every half dBZ from -25 (the same list the severe portal turns its tiles back into dBZ by;
+     tests/check_static.cjs holds the two to each other). rank(): a pixel's dBZ, null for a colour that is not one of them. paint(): the colour of a dBZ. */
+  var SCALE = '8d817f8e837b8f847690867291876d928969928b65938c60948e5c958f579691539994589c985d9f9b62a29e66a5a26ba8a570aba875aeac7ab1af7fb4b284b6b688b9b98dbcbd92bfc097c2c39cc5c7a1c8caa5cbcdaaced1afd1d4b4ced1b4cbceb4c8cbb4c5c8b4c2c6b4bec3b4bbc0b4b8bdb4b5bab4b2b7b4afb4b5acb1b5a9aeb5a6abb5a2a8b59fa6b59ca3b599a0b5969db5939ab58e96b48993b2858fb1808cb07b88ae7684ad7181ac6d7dab687aa96376a86074a75d71a6596fa5566ca4536aa45068a34d65a24963a14660a0435e9f4666a4486ea94b76ad4e7eb25086b7538dbc5695c1599dc55ba5ca5eadcf5db1ca5cb5c65ab9c259bdbd58c2b857c6b456cab054ceab53d2a652d6a24bd69444d6863ed67737d66930d65b29d64d22d63f1cd63015d6220ed6140ece140dc6130dbf120db7120caf120ca7110c9f100c98100b90100b880f0b840e0b800e0a7b0d0a770d0a730c0a6f0b0a6b0b09660a09620a095e09226b083a78075386066b930584a0049dad04b5ba03cec802e6d501ffe200ffdd00ffd800ffd300ffce00ffca00ffc500ffc000ffbb00ffb600ffb100ff9f00ff8e00ff7c00ff6a00ff5800ff4700ff3500ff2300ff1200ff0000f70000ef0000e80000e00000d80000d00000c80000c10000b90000b10000b91a1ac13333c84c4cd06666d88080e09999e8b2b2efccccf7e6e6ffffffffe6ffffccffffb2ffff99ffff80ffff66ffff4cffff33ffff1affff00fff800fdf000fbe900f9e200f7db00f5d400f3cc00f1c500efbe00edb600ebaf00e9a800e7a100e59a00e39200e18b00df8400dd7c00db7500d9', ref = null, known = new Map();
+  function scale() { if (!ref) { ref = []; for (var i = 0; i < SCALE.length / 6; i++) ref.push([parseInt(SCALE.substr(i * 6, 2), 16), parseInt(SCALE.substr(i * 6 + 2, 2), 16), parseInt(SCALE.substr(i * 6 + 4, 2), 16)]); } return ref; }
+  function rank(r, g, b) {
+    var key = (r << 16) | (g << 8) | b, v = known.get(key); if (v !== undefined) return v;
+    var R = scale(), best = 1e9, bi = 0; for (var k = 0; k < R.length; k++) { var q = R[k], d = (q[0] - r) * (q[0] - r) + (q[1] - g) * (q[1] - g) + (q[2] - b) * (q[2] - b); if (d < best) { best = d; bi = k; } }
+    v = best > 6000 ? null : bi / 2 - 25; known.set(key, v); return v;
+  }
+  function paint(z) { var R = scale(); return R[Math.max(0, Math.min(R.length - 1, Math.round((z + 25) * 2)))]; }
+  return { times: times, url: url, nearest: nearest, list: function () { return c.v; }, _parse: parse, MAX_AGE: 12 * 60000, rank: rank, paint: paint, SCALE: SCALE };
 })();
 var USNOW = (function () {
   var W = 1000, H = 640, R = Math.round, D2R = Math.PI / 180, HOUR = 36e5, MIN = 60000;

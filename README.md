@@ -14,6 +14,8 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `tools/zones.py <zone zip>` rebuilds `geo/zones/`, the forecast zones behind the state and zone maps, from the Weather Service's public forecast zone file (https://www.weather.gov/gis/PublicZones). The file in use is of 16 April 2026; the Weather Service replaces it a few times a year.
 
+`tools/turbines.py <uswtdbCSV.zip>` rebuilds `geo/turbines.json`, where the country's wind turbines stand, from the U.S. Geological Survey's U.S. Wind Turbine Database (https://energy.usgs.gov/uswtdb/, public domain). The radar screens take wind farms off by it (the note at `CLUT` in `app.js` says how, and what else is taken off as not weather). The file in use is version 9.1 of 28 September 2026; the Survey puts out a new one about four times a year, and a wind farm built since then shows on the radar until the file is rebuilt.
+
 `tools/star_offsets.py --check` re-measures how far NOAA's cloud-type and fire satellite pictures sit from where they belong, against the table the radar screen corrects them by (`ST_FIX` in `app.js`), and exits 1 if NOAA has changed them. Run it now and then, and whenever those pictures look out of place against the map's lines.
 
 ## The severe portal

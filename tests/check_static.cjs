@@ -109,6 +109,20 @@ check('the map data files are whole', () => {
   return ov.roads.length + ' roads, ' + ov.cities.length + ' cities';
 });
 
+/* v3.184.0: the radar takes the wind farms off by where the turbines stand: geo/turbines.json, built by tools/turbines.py from the U.S. Geological
+   Survey's turbine database. And the mosaic's colours, by which a picture's pixels are read as dBZ, are written twice (the severe portal's own copy in
+   severe.js is loaded only when the portal is): the two must be the same list. */
+check('the wind turbine map is whole, and the mosaic\'s colours are the same in both places', () => {
+  const raw = read('geo/turbines.json'), t = JSON.parse(raw); let n = 0, last = -1e9;
+  must(t.step === 0.01 && Array.isArray(t.rows) && /Wind Turbine Database/.test(t.source || ''), 'geo/turbines.json: step ' + t.step + ', source ' + t.source);
+  t.rows.forEach((r) => { must(Number.isInteger(r[0]) && r[0] > last && Array.isArray(r[1]) && r[1].length, 'row ' + r[0] + ' is out of order or empty'); last = r[0]; must(r[1].every((x, i) => Number.isInteger(x) && (!i || x > 0)), 'row ' + r[0] + ' has a step that is not a whole number over 0'); n += r[1].length; });
+  must(n === t.squares && n > 30000 && t.turbines > 70000, n + ' squares counted, ' + t.squares + ' claimed, ' + t.turbines + ' turbines');
+  must(raw.length < 200 * 1024, 'geo/turbines.json is ' + Math.round(raw.length / 1024) + ' KB');
+  const a = /var SCALE = '([0-9a-f]+)'/.exec(read('app.js')), s = /var SCALE = \{ og: '([0-9a-f]+)'/.exec(read('severe.js'));
+  must(a && s && a[1] === s[1] && a[1].length === 1200, 'the mosaic\'s colour list in app.js (NATRAD) and in severe.js differ, or are not 200 colours');
+  return n + ' squares, ' + Math.round(raw.length / 1024) + ' KB';
+});
+
 /* v3.161.0: the zone maps read one file a state under geo/zones/, built by tools/zones.py from the Weather Service's zone file.
    A state the start page offers must have its file, every zone code must be one the Weather Service uses (two letters, Z,
    three digits) and the index must agree with the files, or the state's map opens empty. */

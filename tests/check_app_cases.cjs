@@ -189,7 +189,7 @@ test('TV accepts a late slice only while its own segment remains on air', async 
   for (const moved of [false, true]) {
     let finish, deadline, facts = '';
     const stage = { classList: { add: noop }, insertAdjacentHTML: (where, text) => { facts += text; } };
-    const c = vm.createContext({ S: { seq: 1 }, CFG: { xsmin: 0 }, currentLat: 43, currentLon: -88,
+    const c = vm.createContext({ S: { seq: 1 }, CFG: { xsmin: 0, seg: 'xsec' }, currentLat: 43, currentLon: -88,   // opened by its link, which shows a shallow echo too
       layout: noop, head: noop, fitHead: noop, radarPro: () => Promise.resolve(), city: () => 'Oconomowoc', clock: () => 'now',
       stamp: x => x, fact: (key, value) => key + ' ' + value,
       wait: ms => new Promise(resolve => { assert.equal(ms, 30000); deadline = resolve; }),
@@ -202,6 +202,20 @@ test('TV accepts a late slice only while its own segment remains on air', async 
     finish({ getAttribute: () => '7000' }); await settle();
     if (moved) assert.equal(facts, '');
     else { assert.match(facts, /Strongest echo 37 dBZ/); assert.doesNotMatch(facts, /45 dBZ core/); }
+  }
+});
+
+test('TV passes over a shallow echo, shows a storm, and shows either when the cross-section is opened by its link (v3.184.0)', async () => {
+  const tv = read('tv.js'), start = tv.indexOf('  function segXsec('), segment = tv.slice(start, tv.indexOf('\n  }\n', start) + 5);
+  for (const [seg, top, top45, peak, shown] of [['', '7000', '0', 37, false], ['', '32000', '21000', 58, true], ['xsec', '7000', '0', 37, true]]) {
+    let facts = '', title = '';
+    const c = vm.createContext({ S: { seq: 1 }, CFG: { xsmin: 40, seg }, currentLat: 43, currentLon: -88, layout: noop, head: t => { title = t; }, fitHead: noop,
+      radarPro: () => Promise.resolve(), city: () => 'Oconomowoc', clock: () => 'now', stamp: x => x, fact: (key, value) => key + ' ' + value, wait: () => new Promise(() => {}),
+      HRMAP: { strongest: async () => ({ peak, mi: 12, from: 0, site: 'KMKX', at: 123 }), xsSet: async () => ({ getAttribute: a => a === 'data-top' ? top : top45 }) } });
+    vm.runInContext(segment, c);
+    const answer = await c.segXsec({ classList: { add: noop }, insertAdjacentHTML: (where, text) => { facts += text; } }, {});
+    assert.equal(answer !== false, shown, 'top ' + top + ' ft, ' + peak + ' dBZ, link ' + (seg || 'none')); assert.equal(/Strongest echo/.test(facts), shown);
+    if (shown) assert.equal(title, peak >= 45 ? 'Inside the storm' : 'Radar cross-section');
   }
 });
 

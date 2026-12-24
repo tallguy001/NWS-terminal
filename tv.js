@@ -37,7 +37,10 @@
    National goes to a tornado warning when one is in force, and has two more screens: Is it coming here? (nat-here) and Travel (nat-travel).
    v3.183.0: My Weather has editions by the time of day (&edition=morning|day|evening|overnight fixes one; see "editions"), an overnight
    screen on a quiet night (id night), and Since you last looked (id since). The narrator says the story's headline.
-   v3.183.1: what a first look on real weather showed (24 December 2026): see quietNight, travel and "Is it coming here?". */
+   v3.183.1: what a first look on real weather showed (24 December 2026): see quietNight, travel and "Is it coming here?".
+   v3.184.0: the radar cross-section (xsec) is off My Weather, with or without More detail: it went to the strongest echo within 75 miles, which in
+   light snow at Oconomowoc was a wind farm. It stays on the Storm channel, where it is put up only for a storm (xsWorth and segXsec), and a link
+   still opens it. Wind farms and the rest of what is not weather are off every radar the channel shows (CLUT in app.js). */
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -419,7 +422,9 @@ var TVM = (function () {
       // With no storm and nothing falling or near, velocity and the cross-section are over a minute of empty scan. They come
       // back with the first echo, and a link to either still opens it.
       var idle = kind==='local' && !wetNear();
-      return first.concat(['now', 'radar', 'future', 'tracks', 'six', 'regional'], idle ? [] : ['velocity', 'xsec', 'swaths'], ['satellite', 'hourly', 'outlook',
+      /* v3.184.0: the cross-section is the Storm channel's alone, and there only when there is a storm to slice (xsWorth, and the depth test in
+         segXsec). On My Weather it went to the strongest echo within 75 miles, which at Oconomowoc in light snow was a wind farm. */
+      return first.concat(['now', 'radar', 'future', 'tracks', 'six', 'regional'], idle ? [] : CFG.mode === 'storm' ? ['velocity', 'xsec', 'swaths'] : ['velocity', 'swaths'], ['satellite', 'hourly', 'outlook',
         'storms', 'winter', 'snow', 'forecast', 'event', 'rain', 'models', 'forecaster']);
     }
     if (eventLead) first.push('event', m === 'wevent' ? 'snow' : 'rain');
@@ -430,7 +435,7 @@ var TVM = (function () {
       // Keep Storm, warnings and explicit links unconditional. On a quiet Pro
       // loop, skip specialist scans unless precipitation is here or close.
       if (eventLead || wetSoon(8) || (window._nowObs && /rain|snow|thunder|shower|sleet/i.test(_nowObs.desc || '')))
-        local.push('velocity', 'xsec');
+        local.push('velocity');   // v3.184.0: without the cross-section (see the Storm order above)
       local.push('surface');
       outlook.push('turn', 'moisture', 'changes');
     }
@@ -990,8 +995,15 @@ var TVM = (function () {
     var my = S.seq;
     return p.then(function (card) { if (my === S.seq) return mapPlayback('radar', card, r); });
   }
+  /* v3.184.0: is there a storm to slice? Asked before the screen is put up, of the mosaic TV already has: a patch of 45 dBZ within about 60 miles
+     (wind farms are off that picture). A link to the screen (&seg=xsec) opens it whatever the answer. */
+  function xsWorth() {
+    if (CFG.seg === 'xsec') return true;
+    if (typeof HRMAP === 'undefined' || !HRMAP.tvStrong) return true;
+    return HRMAP.tvStrong(45).then(function (n) { return n == null || n >= 6; }, function () { return true; });   // no answer: the slice decides for itself
+  }
   function segXsec(st, r) {
-    var la = +currentLat, lo = +currentLon, my = S.seq;
+    var la = +currentLat, lo = +currentLon, my = S.seq, pinned = CFG.seg === 'xsec';
     var p = radarPro(st, r, {}, 'Radar cross-section', 'Radar Pro cross-section through the strongest echo near ' + city(), []);
     if (!p) return false;
     layout('full'); st.classList.add('tv-xs');   // the map and the slice side by side, the facts under them
@@ -1004,14 +1016,16 @@ var TVM = (function () {
       var facts = ready.then(function (x) {
         if (my !== S.seq || !x) return;
         var t45 = +x.getAttribute('data-top45'), top = +x.getAttribute('data-top'), r100 = function (v) { return (Math.round(v / 500) * 500).toLocaleString('en-US'); };
-        if (top >= 15000 && t45 >= 5000 && c.peak >= 45) head('Inside the storm', 'A vertical slice through the strongest nearby echo');
+        var storm = top >= 15000 && t45 >= 5000 && c.peak >= 45;
+        if (!storm && !pinned) return false;   // v3.184.0: a shallow echo is not worth a screen: on to the next
+        if (storm) head('Inside the storm', 'A vertical slice through the strongest nearby echo');
         fitHead();
         st.insertAdjacentHTML('beforeend', '<div class="tv-xs-facts">' + fact('Strongest echo', Math.round(c.peak) + ' dBZ', where) +
           (t45 && c.peak >= 45 ? fact('45 dBZ core reaches', r100(t45) + ' ft', 'Above the radar') : '') + (top ? fact('Echo top', r100(top) + ' ft', 'Above the radar') : '') + '</div>' +
           stamp('The line A to B runs 30 miles along the ' + c.site + ' radar\u2019s beam, through the core. Scan of ' + clock(c.at) + '.'));
       });
       // Keep the existing on-air deadline. A slower read can still add facts while this slice is showing.
-      return Promise.race([facts, wait(30000)]);
+      return Promise.race([facts, wait(30000)]).then(function (ok) { return ok === false ? false : undefined; });
     });
   }
 
@@ -2885,7 +2899,7 @@ var TVM = (function () {
     { id: 'hourly', title: 'Hour by hour', show: segHourly, len: 14 },
     { id: 'radar', title: 'Radar', show: segRadar, len: function () { return mood() === 'storm' || wetSoon(6) ? 26 : 12; } },   // v3.158.0: an empty radar does not hold the screen
     { id: 'velocity', title: 'Velocity', show: segVelocity, len: 22 },
-    { id: 'xsec', title: 'Radar cross-section', show: segXsec, len: 22 },
+    { id: 'xsec', title: 'Radar cross-section', show: segXsec, len: 22, prep: xsWorth },
     { id: 'swaths', title: 'Rotation and hail', show: function () { return segReg('swath', 'swaths'); }, len: 18, prep: prepSwaths, when: function () { return typeof MRTRK !== 'undefined' && lower48(+currentLat, +currentLon); } },
     { id: 'winter', title: 'Snow and cold', show: segWinter, len: 18, when: function () { return /winter|wevent/.test(mood()) || WINTER_RE.test(S.alerts.map(function (a) { return a.event; }).join()); } },
     { id: 'satellite', title: 'Satellite', show: segSat, len: function () { return mood() === 'quiet' && !wetSoon(12) ? 14 : 22; } },

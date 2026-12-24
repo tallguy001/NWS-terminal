@@ -44,7 +44,7 @@ async function studio(browser, base) {
   assert.equal(await page.locator('#tvEl').getAttribute('data-program'),'local');
   const pro = await tune('pro');
   assert.deepEqual(pro.slice(0,4),['open','event','snow','models']);
-  assert.ok(pro.includes('xsec') && pro.includes('velocity'));
+  assert.ok(!pro.includes('xsec') && pro.includes('velocity'),'More detail has the velocity and, since v3.184.0, no cross-section');
   const storm = await tune('storm');
   assert.deepEqual(storm.slice(0,4),['open','now','radar','future']);
   assert.ok(!storm.includes('almanac'));

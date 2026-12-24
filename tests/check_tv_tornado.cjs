@@ -69,7 +69,7 @@ async function tornado(browser, base) {
     const shot0 = (await S()).shot; await p.evaluate(() => TVM.go(1)); const shot1 = (await S()).shot; await p.evaluate(() => TVM.go(-1)); assert.ok(shot0 !== shot1 && (await S()).shot === shot0, 'Next and Previous change the shot');
 
     // 3. The radar is drawn, and everything fits: both shots, every size.
-    await wait(() => TVM._torn._C.view._S.frames.length); const ink = await p.evaluate(() => { const c = document.querySelector('.tor .stv-pane:not([hidden]) .stv-cv'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (d.length / 4); }); assert.ok(ink > 0.02, 'radar drawn: ' + ink);
+    await wait(() => TVM._torn._C.view._S.frames.length); const ink = await p.evaluate(() => { const c = document.querySelector('.tor .stv-pane:not([hidden]) .stv-cv'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (d.length / 4); }); assert.ok(ink > 0.003, 'radar drawn: ' + ink);   // v3.184.0: the scan under this made-up warning is of a dry afternoon (the Radar Pro fixture), and most of what it drew was a wind farm and ground clutter, which no longer draw (2% of the picture then, under 1% now)
     for (const [width, height] of SIZES) for (const id of [0, 1]) {
       await p.setViewportSize({ width, height }); await p.evaluate(async i => { const C = TVM._torn._C; if (C.shot !== i) TVM.go(1); await new Promise(r => setTimeout(r, 450)); C.sig = ''; await __look(); }, id);
       const bad = await p.evaluate(want => {
