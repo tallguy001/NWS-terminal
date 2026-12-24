@@ -1198,3 +1198,29 @@
 .tv.upright .nat-row > .nat-alert, .tv.upright .nat-head > :nth-child(3) { display: none; }
 .tv.upright .nat-reports .nat-row { grid-template-columns: minmax(0,1fr) minmax(0,1.4fr) minmax(0,.6fr); }
 .tv.upright .nat-reports .nat-what { display: none; }
+
+/* ════ v3.179.0: "Heading this way" ════ */
+.hd { width:100%; height:100%; display:grid; grid-template-columns:minmax(0,0.62fr) minmax(0,1fr); gap:28px; align-items:center; padding:18px 26px; box-sizing:border-box; }
+.hd-eta { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.hd-eta span { font:600 30px/1.1 var(--tv-ui); color:#cfe2f7; }
+.hd-eta b { font:700 132px/.95 var(--tv-cond); color:#ffcf5f; letter-spacing:-1px; white-space:nowrap; }
+.hd-eta i { font:500 28px/1.25 var(--tv-ui); font-style:normal; color:#fff; }
+.hd-map { min-width:0; height:100%; display:flex; align-items:center; justify-content:center; }
+.hd-svg { width:100%; height:100%; max-height:100%; background:#0b1a30; border:1px solid #29456b; border-radius:10px; }
+.hd-ring { fill:none; stroke:#2f4d75; stroke-width:1.5; stroke-dasharray:4 7; }
+.hd-rt { font:600 17px var(--tv-ui); fill:#7f9cc0; }
+.hd-warn { stroke-width:3; stroke-linejoin:round; }
+.hd-track { fill:none; stroke:#ffcf5f; stroke-width:4; stroke-dasharray:10 9; }
+.hd-near { fill:#ffcf5f; }
+.hd-storm { stroke:#fff; stroke-width:3; }
+.hd-home { fill:#fff; stroke:#ffcf5f; stroke-width:5; }
+.hd-lab { font:700 24px var(--tv-cond); fill:#fff; paint-order:stroke; stroke:#07101f; stroke-width:5px; stroke-linejoin:round; }
+.hd-here { fill:#ffcf5f; font-size:28px; }
+text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9fb7d6; stroke-width:3; fill:none; }
+.tv.upright .hd { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); }
+.tv.upright .hd-eta b { font-size:110px; }
+/* v3.179.0: the longer names ("Severe Thunderstorm Warning") beside the minutes left, on an upright screen */
+.tv.upright.tornado:not([data-cover="tor"]) .tv-h { font-size:56px; margin-top:14px; }
+.tv.upright.tornado:not([data-cover="tor"]) .tor-left { top:4px; }
+.tv.upright.tornado:not([data-cover="tor"]) .tor-left b { font-size:58px; }
+.tv.upright.tornado:not([data-cover="tor"]) .tor-left span { font-size:21px; }

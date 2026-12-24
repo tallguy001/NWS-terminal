@@ -23,7 +23,11 @@
    v3.177.0: two channels. My Weather (&mode=local; &mode=pro is the same with more detail, the switch in the controls) opens with what is
    happening and what changes next, and brings the screens that show it forward (see "My Weather follows the weather"). Storm is as it was.
    v3.178.0: a third channel, National (&mode=national): the country's storms, a story at a time, built from the storms in force (see
-   "the National channel"). Its screens have ids that begin nat-. */
+   "the National channel"). Its screens have ids that begin nat-.
+   v3.179.0: the warnings that cannot wait take the channel the way a tornado warning does, while the place is inside them: severe
+   thunderstorm, extreme wind, snow squall, and a flash flood warning for its first half hour or whenever it is a considerable or
+   catastrophic one (see TORN: KIND, covers). A warned storm on a course for a place not yet in the warning breaks in as
+   "Heading this way" (id heading) with the time it is nearest. */
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -2744,7 +2748,7 @@ var TVM = (function () {
   ];
   var UPDATE = { id: 'update', title: 'Local update', show: segOpen, len: 10 };
   var ALERT = { id: 'alert', title: 'Warning', show: segAlert, len: 20 };
-  function byId(id) { return /^nat-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
+  function byId(id) { return id === 'heading' ? HEADING : /^nat-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
   /* v3.158.0: the acts. A storm day under way or near opens with The storm; then Now (what is happening: conditions, radar,
      satellite, the region, the surface map), Next 24 hours, The week, More. The rail at the top says which act is on. After the
      first full pass the rundown tightens: the core every time, the extras by turns, so the cycle does not repeat itself whole. */
@@ -2775,8 +2779,8 @@ var TVM = (function () {
   }
   function acts(list, seg) {   // the act rail: the acts of this rundown in order, the one on now lit, its bar the way through it
     var el = q('#tvEl .tv-acts'); if (!el || !seg) return;
-    if (seg === ALERT || seg === BULLETIN || seg === UPDATE || seg === TORNADO) {
-      S.actPos = null; el.textContent = seg === TORNADO ? 'LIVE COVERAGE' : seg === ALERT ? 'WEATHER WARNING' : seg === UPDATE ? 'LOCAL UPDATE' : 'WEATHER UPDATE'; return;
+    if (seg === ALERT || seg === BULLETIN || seg === UPDATE || seg === TORNADO || seg === HEADING) {
+      S.actPos = null; el.textContent = seg === TORNADO ? 'LIVE COVERAGE' : seg === HEADING ? 'HEADING THIS WAY' : seg === ALERT ? 'WEATHER WARNING' : seg === UPDATE ? 'LOCAL UPDATE' : 'WEATHER UPDATE'; return;
     }
     var order = [], mine = list.filter(function (x) { return actOf(x.id) === actOf(seg.id); });
     list.forEach(function (x) { var a = actOf(x.id); if (order.indexOf(a) < 0) order.push(a); });
@@ -2810,6 +2814,7 @@ var TVM = (function () {
     var gap = warns.some(urgent) ? 2 : warns.some(started) ? 6 : 10;
     var bul = !CFG.seg && step > 0 && S.cur !== BULLETIN && S.cur !== ALERT && (S.sinceB == null || S.sinceB >= 2) ? nextBulletin() : null;
     if (warns.length && !CFG.seg && step > 0 && (interrupt || S.cur !== ALERT) && (S.warnShown === 0 || S.since >= gap)) { seg = ALERT; S.since = 0; S.warnShown = Date.now(); S.warnPick = nextWarn(warns); }
+    else if (!CFG.seg && step > 0 && S.cur !== ALERT && S.cur !== HEADING && TORN.headDue()) seg = HEADING;   // v3.179.0: a warned storm on a course for the place
     else if (bul) { seg = BULLETIN; S.bul = bul; liveMark(bul.key); S.sinceB = 0; }   // v3.154.0: the live desk breaks in
     else if (!CFG.seg && step > 0 && S.cur !== ALERT && (seg = PLACES.due())) { /* v3.167.0: a warning just issued for another of my places */ }
     else if (automatic && recapDue(list, Date.now())) seg = UPDATE;
@@ -3571,7 +3576,19 @@ var TVM = (function () {
     var C = { w: null, mi: 0, raw: [], all: [], lsr: [], lsrAt: 0, on: false, el: null, view: null, shot: 0, shotAt: 0, tick: null, ended: null, note: '', noteAt: 0, sig: '' };
     var SEV = { _S: { list: [], d: { warn: [], lsr: [] }, follow: null, note: '' } };
     function ready() { return typeof STORMV !== 'undefined' && STORMV.make && typeof SEVL !== 'undefined' && typeof WARNG !== 'undefined'; }
-    function tor(a) { return a.event === 'Tornado Warning' && a.status !== 'Test'; }
+    /* v3.179.0: the other warnings that cannot wait have the channel too, where the place is in them: a severe thunderstorm, an extreme
+       wind and a snow squall warning for as long as they hold; a flash flood warning for its first half hour, and all the while when its
+       damage threat is considerable or it is an emergency (one can run six hours; after the half hour the flood coverage carries on in
+       the rundown). Only a tornado warning is covered from outside it. Each says what it is in its own words; the engine is the tornado's. */
+    var KIND = { 'Tornado Warning': { k: 'tor', ph: 'TO', a: 'tornado warning', T: 'Tornado Warning' }, 'Severe Thunderstorm Warning': { k: 'svr', ph: 'SV', a: 'severe thunderstorm warning', T: 'Severe Thunderstorm Warning' },
+                 'Extreme Wind Warning': { k: 'ew', ph: 'EW', a: 'extreme wind warning', T: 'Extreme Wind Warning' }, 'Snow Squall Warning': { k: 'sq', ph: 'SQ', a: 'snow squall warning', T: 'Snow Squall Warning' },
+                 'Flash Flood Warning': { k: 'ff', ph: 'FF', a: 'flash flood warning', T: 'Flash Flood Warning' } };
+    var PH = {}; Object.keys(KIND).forEach(function (e) { PH[KIND[e].ph] = 1; });
+    function K(w) { return KIND[(w && w.ev) || ''] || KIND['Tornado Warning']; }
+    function kd(w) { return K(w).k; }
+    function cur() { return C.w || (C.ended && C.ended.w) || null; }
+    function tor(a) { var w = cur(); return !!w && a.event === w.ev && a.status !== 'Test'; }   // the alert that is the warning on screen
+    function any(a) { return !!KIND[a.event] && a.status !== 'Test'; }
     /* miles from the place to a warning: 0 inside it, else to its nearest edge */
     function edge(w) {
       var la = +currentLat, lo = +currentLon, kx = 69.05 * Math.cos(la * D2R), best = Infinity;
@@ -3604,14 +3621,21 @@ var TVM = (function () {
     function longDir(c) { return c.length === 1 ? WORD[c] : c.length === 2 ? WORD[c[0]] + WORD[c[1]] : WORD[c[0]] + '-' + WORD[c[1]] + WORD[c[2]]; }
     function rankAll() {
       var now = Date.now();
-      return C.all = C.raw.filter(function (w) { return w.ev === 'Tornado Warning' && w.end > now; }).map(function (w) { var a = approach(w, +currentLat, +currentLon); var mi = edge(w); return { w: w, mi: mi, 'in': mi === 0 || (mi <= NEAR && listed(w)), rank: w.act === 'EXP' ? 5 : SEVL._rankOf(w), a: a, coming: !a || !a.past, far: a ? a.mi + (a.past ? 40 : 0) : 99 }; })
-        .sort(function (a, b) { return b['in'] - a['in'] || (!a['in'] ? b.coming - a.coming || a.mi - b.mi : b.rank - a.rank || a.far - b.far); });
+      return C.all = C.raw.filter(function (w) { return KIND[w.ev] && w.end > now; }).map(function (w) { var a = approach(w, +currentLat, +currentLon); var mi = edge(w), inn = mi === 0 || (mi <= NEAR && listed(w)), k = kd(w);
+          return { w: w, k: k, mi: mi, 'in': inn, tier: k === 'tor' ? (inn ? 3 : 2) : inn ? 1 : 0, rank: w.act === 'EXP' ? 5 : SEVL._rankOf(w), a: a, coming: !a || !a.past, far: a ? a.mi + (a.past ? 40 : 0) : 99 }; })
+        .sort(function (a, b) { return b.tier - a.tier || b['in'] - a['in'] || (!a['in'] ? b.coming - a.coming || a.mi - b.mi : b.rank - a.rank || a.far - b.far); });   // a tornado warning first, in it or beside it
+    }
+    function covers(x) {   // which warnings take the channel
+      if (x.k === 'tor') return x['in'] || (x.w.act !== 'EXP' && ((x.mi <= NEAR && x.coming) || (CFG.mode === 'storm' && x.mi <= REACH)));
+      if (!x['in']) return false;
+      if (x.k === 'ff') return /CONSIDERABLE|CATASTROPHIC/.test(x.w.fdt || '') || Date.now() - x.w.issued < 30 * MIN;
+      return true;
     }
     /* The one to cover. The one on screen is kept unless the place comes under another, or a graver or much nearer one is out. */
     function pick() {   // a warning that is being let run out (EXP) is shown only where it still holds
-      var ok = rankAll().filter(function (x) { return x['in'] || (x.w.act !== 'EXP' && ((x.mi <= NEAR && x.coming) || (CFG.mode === 'storm' && x.mi <= REACH))); }), top = ok[0] || null, cur = C.w && ok.filter(function (x) { return x.w.key === C.w.key; })[0];
+      var ok = rankAll().filter(covers), top = ok[0] || null, cur = C.w && ok.filter(function (x) { return x.w.key === C.w.key; })[0];
       if (!cur || !top || top === cur) return top;
-      if (top['in'] !== cur['in'] || (top.rank > cur.rank && top.mi < cur.mi + 10) || (top.coming && !cur.coming) || (!cur['in'] && cur.mi - top.mi > 8)) return top;
+      if (top.tier > cur.tier || top['in'] !== cur['in'] || (top.rank > cur.rank && top.mi < cur.mi + 10) || (top.coming && !cur.coming) || (!cur['in'] && cur.mi - top.mi > 8)) return top;
       return cur;
     }
     function settle() {
@@ -3623,21 +3647,35 @@ var TVM = (function () {
         else if (was && C.on && x.w.sent > was.sent) { C.note = 'Warning updated at ' + clock(x.w.sent); C.noteAt = Date.now(); }
         if (!C.on) { if (S.cur !== TORNADO) go(1, false, true); } else { C.view.data(); draw(); }
       } else {
-        var hit = C.hit; C.w = null; C.hit = false; if (was && C.on && hit && !CFG.seg) end(was); else if (C.on && !C.ended) go(1);
+        var hit = C.hit, still = was && kd(was) !== 'tor' && C.all.some(function (y) { return y.w.key === was.key && y['in']; });   // a flood warning past its half hour holds; the rundown has it from here
+        C.w = null; C.hit = false; if (was && C.on && hit && !CFG.seg && !still) end(was); else if (C.on && !C.ended) go(1);
       }
       markMode(); if (C.on) { crawl(); MUSIC.duck(true); }
     }
     /* Asked at every look at the alerts (15 seconds): the list of warnings, when one could matter here. */
     function look() {
       if (!ready() || CFG.nofresh || !currentLat) return Promise.resolve();
-      var la = +currentLat, lo = +currentLon, wire = ALDESK._t && ALDESK._t.W.rows || {}, close = Object.keys(wire).some(function (k) { var g = wire[k].g; if (wire[k].ph !== 'TO' || !g) return false; var c = g.type === 'MultiPolygon' ? g.coordinates[0][0] : g.coordinates[0]; return c && Math.abs(c[0][1] - la) < 1.8 && Math.abs(c[0][0] - lo) < 2.4; });
-      if (!C.w && !close && !S.alerts.some(tor) && Date.now() - (C.at || 0) < 55000) return Promise.resolve();
+      var la = +currentLat, lo = +currentLon, wire = ALDESK._t && ALDESK._t.W.rows || {}, nearBy = function (ph) { return Object.keys(wire).some(function (k) { var g = wire[k].g; if (!ph[wire[k].ph] || !g) return false; var c = g.type === 'MultiPolygon' ? g.coordinates[0][0] : g.coordinates[0]; return c && Math.abs(c[0][1] - la) < 1.8 && Math.abs(c[0][0] - lo) < 2.4; }); }, close = nearBy({ TO: 1 });
+      if (!C.w && !close && !S.alerts.some(any) && Date.now() - (C.at || 0) < (nearBy(PH) ? 28000 : 55000)) return Promise.resolve();
       C.at = Date.now(); reports();
       return WARNG.load(true).then(function (l) { if (l) C.raw = l; settle(); });
     }
     function reports() {
       if (!C.w && !C.on) return; if (Date.now() - C.lsrAt < MIN) return; C.lsrAt = Date.now();
       SEVL._lsr().then(function (l) { C.lsr = l; SEV._S.d.lsr = l; if (C.on) draw(); }, function () { /* the storm is still covered without them */ });
+    }
+    /* v3.179.0, "Heading this way": a warned storm that does not cover the place yet and is on a course for it: within 8 miles of it at
+       its nearest, 2 to 90 minutes off, by the warning's own motion. It gets a screen of its own with an arrival clock, at once and
+       then every minute and a quarter, until a warning covers the place (which has the channel) or the storm turns or dies. */
+    function heading() {
+      if (C.w) return null; var best = null;
+      C.all.forEach(function (x) { var a = x.a; if (x['in'] || x.k === 'ff' || x.w.act === 'EXP' || !a || !a.v || a.past || a.off > 8 || a.min == null || a.min < 2 || a.min > 90) return; if (!best || a.min < best.a.min) best = x; });
+      return best;
+    }
+    function headDue() {
+      var x = heading(); if (!x) { C.hdKey = ''; return false; }
+      if (C.hdKey !== x.w.key || Date.now() - (C.hdAt || 0) >= (CFG.fast ? 8000 : 75000)) { C.hdKey = x.w.key; C.hdAt = Date.now(); return true; }
+      return false;
     }
     function tuned() {   // another channel: Storm looks farther than Local and Pro. True when a warning has this one
       if (!ready() || !C.raw.length || !pick()) { C.w = null; C.ended = null; return false; }
@@ -3650,7 +3688,7 @@ var TVM = (function () {
     /* ---------- the picture ---------- */
     function build() {
       if (C.el) return C.el;
-      var e = document.createElement('section'); e.className = 'tor'; e.hidden = true; e.setAttribute('aria-label', 'Tornado warning coverage');
+      var e = document.createElement('section'); e.className = 'tor'; e.hidden = true; e.setAttribute('aria-label', 'Warning coverage');
       e.innerHTML = '<div class="tor-left" role="timer"></div><div class="tor-map"><div class="tor-stv"></div><div class="tor-note" role="status"></div></div><aside class="tor-rail"></aside><div class="tor-do" role="alert"></div>';
       q('#tvEl .tv-c').insertBefore(e, q('#tvEl .tv-crawl')); C.el = e;
       // no lightning here: over a warned storm it is hundreds of marks, on the very part that matters
@@ -3661,6 +3699,7 @@ var TVM = (function () {
     function fitScale() { var c = q('#tvEl .tv-c'), r = c && c.getBoundingClientRect(); return r && c.offsetWidth ? r.width / c.offsetWidth : 1; }
     /* The two shots. track: the storm, the warning and the place, as close as they all fit. rotation: the storm, 22 miles across. */
     function frame(w, pos) {
+      pos = pos || [(w.b[0] + w.b[2]) / 2, (w.b[1] + w.b[3]) / 2];   // a flash flood warning names no storm: its own middle
       if (SHOTS[C.shot][0] === 'rotation') return { ctr: pos, half: 11 };
       var la = +currentLat, lo = +currentLon, m = q('.stv-pane:not([hidden]) .stv-map', C.el), asp = m && m.clientHeight ? m.clientWidth / m.clientHeight : 1.3, b = [Math.min(w.b[0], lo, pos[0]), Math.min(w.b[1], la, pos[1]), Math.max(w.b[2], lo, pos[0]), Math.max(w.b[3], la, pos[1])];
       var c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], kx = 69.05 * Math.cos(c[1] * D2R); return { ctr: c, half: Math.max(9, Math.min(75, Math.max((b[2] - b[0]) / 2 * kx, (b[3] - b[1]) / 2 * 69.05 * asp) * 1.2)) };
@@ -3688,8 +3727,9 @@ var TVM = (function () {
     function old(s) { return s < 90 ? s + ' seconds ago' : s < 5400 ? Math.round(s / 60) + ' minutes ago' : s < 172800 ? Math.round(s / 3600) + ' hours ago' : Math.round(s / 86400) + ' days ago'; }
     function capOf(el, name, f, V) {
       var last = V.frames[V.frames.length - 1], live = f && f === last, age = f ? Math.round((Date.now() - f.t) / 1000) : 0;
-      el.innerHTML = '<b>' + (name === 'REF' ? 'Radar' : 'Rotation') + '</b>' + (f ? '<i class="' + (live && age < 420 ? 'on' : '') + '">' + (!live ? 'Loop' : age < 420 ? 'Latest' : 'Delayed') + '</i><span>' + clock(f.t) + (live ? ', ' + old(age) : '') + '</span>' : '<span>Loading the newest sweep</span>') +
-        (name === 'REF' ? '' : f && !f.mom.VEL ? '<small>No wind data in this sweep</small>' : '<small>Green blows toward the radar, red away. Side by side, they are rotation.' + (V.cells && V.pos && V.cells.some(function (c) { return (c.meso || c.tvs) && STORMV.miles(V.pos, [c.lon, c.lat]) < 14; }) ? ' A pink ring is rotation the radar has flagged.' : '') + '</small>');
+      var tk = !C.w || kd(C.w) === 'tor';
+      el.innerHTML = '<b>' + (name === 'REF' ? 'Radar' : tk ? 'Rotation' : 'Wind') + '</b>' + (f ? '<i class="' + (live && age < 420 ? 'on' : '') + '">' + (!live ? 'Loop' : age < 420 ? 'Latest' : 'Delayed') + '</i><span>' + clock(f.t) + (live ? ', ' + old(age) : '') + '</span>' : '<span>Loading the newest sweep</span>') +
+        (name === 'REF' ? '' : f && !f.mom.VEL ? '<small>No wind data in this sweep</small>' : !tk ? '<small>Green blows toward the radar, red away. The brighter, the faster.</small>' : '<small>Green blows toward the radar, red away. Side by side, they are rotation.' + (V.cells && V.pos && V.cells.some(function (c) { return (c.meso || c.tvs) && STORMV.miles(V.pos, [c.lon, c.lat]) < 14; }) ? ' A pink ring is rotation the radar has flagged.' : '') + '</small>');
     }
     function caps() { if (!C.view) return; var V = C.view._S, f = V.frames[V.idx]; qa('.stv-pane:not([hidden])', C.el).forEach(function (p) { capOf(q('.stv-cap', p), p.getAttribute('data-m'), f, V); }); }
     function qa(sel, r) { return Array.prototype.slice.call(r.querySelectorAll(sel)); }
@@ -3706,6 +3746,7 @@ var TVM = (function () {
       return x[5].replace(/\s+/g, ' ').trim().toLowerCase() === city().toLowerCase() ? 'At ' + x[1] + ':' + x[2] + ' ' + x[3] + ' the Weather Service had it ' + x[4].toLowerCase() + ' ' + city() + '.' : '';
     }
     function where(w) {   // the storm from the place, in words
+      if (kd(w) === 'ff') { var R = rainSaid(w); return { lab: R.fell ? 'Rain so far' : 'Flash flooding', big: R.fell ? R.fell + ' <span>in</span>' : R.going ? 'Under way' : 'Expected', of: R.fell ? 'has fallen in the warned area' + (R.more ? ', and ' + R.more + ' more is possible' : '') : 'in the warned area, by the warning\u2019s own words', eta: '<p><b>' + (R.going ? 'Flooding is under way or about to begin.' : 'Flooding is expected to begin shortly.') + '</b> Creeks, underpasses and low roads go first.</p>' }; }
       var a = approach(w, +currentLat, +currentLon), t = esc(city()), now = Date.now(), S1 = C.view && C.view.seen(w), from = (S1 ? 'Measured on the ' + clock(S1.t) + ' radar scan and carried on from there.' : 'Worked out from where the warning put it at ' + clock((w.mot && w.mot.at) || w.sent) + '.') + ' It can be a few miles off.'; if (!a) return { big: 'On the radar', of: 'This warning does not say where in it the storm is, or which way it is moving.', eta: '' };
       var own = /moving ([a-z]+(?:-[a-z]+)?) at (\d+) mph/i.exec(String(w.desc || ''));   // the office's own words for its motion, where it wrote them: it rounds them
       var o = { big: a.mi < 1.5 ? 'Here now' : rnd(a.mi) + ' <span>' + longDir(a.dir) + '</span>', long: rnd(a.mi).length + longDir(a.dir).length > 14, of: (a.mi < 1.5 ? 'At or beside ' + t : 'of ' + t) + (a.v ? ', moving ' + (own ? own[1].toLowerCase() + ' at ' + own[2] : longDir(compass16(a.to)) + ' at ' + Math.round(a.v)) + ' mph' : ''), eta: '', now: a.mi < 1.5 || (a.min != null && !a.past && a.min <= 5 && a.off < 6) };   // red while it could be over the place
@@ -3717,13 +3758,30 @@ var TVM = (function () {
       else o.eta = '<div class="tor-eta"><span>Nearest ' + t + ' about</span><b>' + clock(now + Math.max(0, a.min) * MIN) + '</b><i>' + (a.min < 1.5 ? 'any moment' : 'in ' + Math.round(a.min) + ' minutes') + (a.off < 1.5 ? ', on a course straight for ' + t : ', passing about ' + rnd(a.off) + ' to the ' + a.side) + '</i></div><p>' + from + '</p>';
       return o;
     }
+    /* what a flash flood warning says of the rain: "Between 2 and 4 inches of rain have fallen", "Additional rainfall amounts of 1 to 2 inches are possible" */
+    function rainSaid(w) {
+      var d = String(w.desc || '').replace(/\s+/g, ' '), a = /(?:between|up to) ([\d.]+(?: (?:and|to) [\d.]+)?) inch(?:es)? of rain (?:have|has) fallen/i.exec(d), b = /additional rainfall (?:amounts? )?of (?:up to )?([\d.]+(?: to [\d.]+)?) inch/i.exec(d), r = /expected rainfall rate[^.]*?([\d.]+(?: to [\d.]+)?) inch(?:es)? in (\d+ (?:hour|minute)s?|an hour)/i.exec(d);
+      return { fell: a ? a[1].replace(' and ', ' to ') : '', more: b ? b[1] : '', rate: r ? r[1] + ' in in ' + r[2] : '', going: /flash flooding is (ongoing|already occurring)/i.test(d) };
+    }
     function known(w) {
-      var k = kind(w), src = said(w, 'SOURCE').replace(/\.$/, ''), hail = 0, gust = '', o = [];
+      var k = kind(w), kn = kd(w), src = said(w, 'SOURCE').replace(/\.$/, ''), hail = 0, gust = '', o = [];
       (w.tags || []).forEach(function (t) { var h = /^HAIL ([\d.]+) IN(?: · (.+))?/.exec(t[0]), g = /^WIND (.+)/.exec(t[0]); if (h) hail = [+h[1], (h[2] || '').toLowerCase()]; if (g) gust = g[1].replace(/\s*MPH/i, ' mph'); });
       var seen = (w.tags || []).some(function (t) { return /TORNADO OBSERVED/.test(t[0]); });
-      o.push(['Tornado', seen ? 'Confirmed' : 'Rotation on radar', src ? times(src) : seen ? 'Observed' : 'Radar indicated', seen]);
-      if (w.tdt) o.push(['Damage threat', cap(w.tdt.toLowerCase()), w.tdt === 'CATASTROPHIC' ? 'The highest there is' : 'From the tornado', true]);
-      if (hail) o.push(['Hail', hail[0] + ' inch' + (hail[0] === 1 ? '' : 'es'), hail[1] ? 'Size of a ' + hail[1] : '']); if (gust) o.push(['Wind', gust, 'Gusts']);
+      if (kn === 'tor') { o.push(['Tornado', seen ? 'Confirmed' : 'Rotation on radar', src ? times(src) : seen ? 'Observed' : 'Radar indicated', seen]);
+        if (w.tdt) o.push(['Damage threat', cap(w.tdt.toLowerCase()), w.tdt === 'CATASTROPHIC' ? 'The highest there is' : 'From the tornado', true]); }
+      else if (kn === 'svr' || kn === 'ew') {
+        if (kn === 'ew' && !gust) gust = 'Over 115 mph';
+        if (gust) o.push(['Wind', gust, kn === 'ew' ? 'As in a hurricane\u2019s eyewall' : src ? times(src) : 'Gusts', kn === 'ew' || parseInt(gust, 10) >= 80]);
+        if (w.sdt) o.push(['Damage threat', cap(w.sdt.toLowerCase()), w.sdt === 'DESTRUCTIVE' ? 'The highest for a thunderstorm' : 'From wind and hail', true]);
+        if (/POSSIBLE/.test(w.tor || '')) o.push(['Tornado', 'Possible', 'One can form with little warning', true]);
+        gust = ''; }
+      else if (kn === 'sq') { o.push(['Visibility', 'Near zero', said(w, 'HAZARD') ? clip(said(w, 'HAZARD'), 70) : 'Heavy snow and blowing snow']);
+        var imp = (w.tags || []).filter(function (t) { return /^IMPACT /.test(t[0]); })[0]; if (imp) o.push(['Impact', cap(imp[0].replace(/^IMPACT /, '').toLowerCase()), 'On travel', /SIGNIFICANT/.test(imp[0])]); }
+      else if (kn === 'ff') { var R = rainSaid(w), det = (w.tags || []).filter(function (t) { return /^FLASH FLOOD /.test(t[0]); })[0];
+        o.push(['Flash flooding', R.going ? 'Under way' : det && /OBSERVED/.test(det[0]) ? 'Observed' : 'Expected soon', src ? times(src) : det ? cap(det[0].replace(/^FLASH FLOOD /, '').toLowerCase()) : '', R.going]);
+        if (w.fdt) o.push(['Damage threat', cap(w.fdt.toLowerCase()), w.fdt === 'CATASTROPHIC' ? 'The highest there is' : 'From the flooding', true]);
+        if (R.fell) o.push(['Rain so far', R.fell + ' in', 'In the warned area']); if (R.more) o.push(['Still to come', R.more + ' in', 'Possible']); else if (R.rate) o.push(['Rain rate', R.rate.replace(' in in ', ' in / '), 'Expected']); }
+      if (kn !== 'ff' && kn !== 'sq' && hail) o.push(['Hail', hail[0] + ' inch' + (hail[0] === 1 ? '' : 'es'), hail[1] ? 'Size of a ' + hail[1] : '']); if (gust) o.push(['Wind', gust, 'Gusts']);
       return o.map(function (x) { return '<div class="' + (x[3] ? 'hot' : '') + '"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b>' + (x[2] ? '<i>' + esc(x[2]) + '</i>' : '') + '</div>'; }).join('');
     }
     /* Where the radar's own software has a tornado signature in this storm. Scans up to 12 minutes old. */
@@ -3739,26 +3797,32 @@ var TVM = (function () {
     /* "The tornado threat has diminished and the Tornado Warning will be allowed to expire": the office's last message (EXP), five or ten minutes before the
        end. The warning still holds, so nobody is told to come out; but the storm's distance, its arrival and "take cover now" are no longer what it says. */
     function ending() {
-      var e = C.el, w = C.w, t = esc(city()), at = clock(w.end), own = String(w.desc || '').split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim(), r = q('.tor-rail', e), d = q('.tor-do', e), more = C.all.filter(function (x) { return x.w.key !== w.key && x.w.act !== 'EXP' && x.mi <= REACH; });
-      $('tvEl').classList.add('tor-near'); $('tvEl').classList.remove('tor-emer'); head('Tornado Warning ending', 'From ' + String(w.office).replace(/^NWS /, 'the National Weather Service in ').replace(/ [A-Z]{2}$/, '')); lead('Still in force for ' + city() + ' until ' + at); fitHead();
+      var e = C.el, w = C.w, t = esc(city()), at = clock(w.end), own = String(w.desc || '').split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim(), r = q('.tor-rail', e), d = q('.tor-do', e), more = C.all.filter(function (x) { return x.w.key !== w.key && x.w.act !== 'EXP' && x.mi <= REACH && (x.k === 'tor' || x.k === kd(w)); });
+      $('tvEl').classList.add('tor-near'); $('tvEl').classList.remove('tor-emer'); head(K(w).T + ' ending', 'From ' + String(w.office).replace(/^NWS /, 'the National Weather Service in ').replace(/ [A-Z]{2}$/, '')); lead('Still in force for ' + city() + ' until ' + at); fitHead();
       var h = '<div class="tor-where"><span>The warning ends at</span><b>' + at + '</b><i>' + esc(clip(own || 'The Weather Service is letting this warning run out.', 330)) + '</i></div>' + (more.length ? '<div class="tor-rep tor-more"><h3>Still out nearby</h3><p>' + more.slice(0, 3).map(function (x) { return esc(x.w.area.split(';').slice(0, 2).join(' and ').replace(/, [A-Z]{2}/g, '')) + ', ' + rnd(x.mi) + ' away, until ' + clock(x.w.end); }).join('; ') + '</p></div>' : '');
-      var a = '<h2>Stay sheltered</h2><ul><li><b>Until ' + at + '</b>The warning still holds. Stay where you are until it ends.</li><li><b>After that</b>Hail, wind or flooding can go on. Look at the other alerts first.</li><li><b>If ' + t + ' is warned again</b>This screen will say so at once.</li></ul>';
+      var a = '<h2>Stay sheltered</h2><ul><li><b>Until ' + at + '</b>The warning still holds. Stay where you are until it ends.</li><li><b>After that</b>' + (kd(w) === 'ff' ? 'Water stays over roads after the rain. Do not drive into it.' : kd(w) === 'sq' ? 'Roads can be icy behind a squall. Slow down on bridges and ramps.' : 'Hail, wind or flooding can go on. Look at the other alerts first.') + '</li><li><b>If ' + t + ' is warned again</b>This screen will say so at once.</li></ul>';
       if (r._h !== h) { r.innerHTML = h; r._h = h; } if (d._h !== a) { d.innerHTML = a; d._h = a; } left(); note();
     }
     function draw() {
       var e = C.el, w = C.w; if (!e || !C.on || !w) return; if (w.act === 'EXP') { ending(); return; }
-      var k = kind(w), inIt = C.hit, t = esc(city()), W = where(w), pt = C.view.pathTowns(w).filter(function (x) { return x.name !== city(); }), rep = near2(w), more = C.all.filter(function (x) { return x.w.key !== w.key && x.mi <= REACH; });
-      $('tvEl').classList.toggle('tor-near', !inIt); $('tvEl').classList.toggle('tor-emer', k === 'emergency');
-      head(k === 'emergency' ? 'Tornado Emergency' : 'Tornado Warning', 'Until ' + clock(w.end) + ', from ' + String(w.office).replace(/^NWS /, 'the National Weather Service in ').replace(/ [A-Z]{2}$/, ''));
-      lead(inIt ? city() + (C.mi === 0 ? ' is in this warning' : ' is named in this warning') + (k === 'pds' ? '. This is a particularly dangerous situation' : '') : city() + ' is not in this warning. Its edge is ' + rnd(C.mi) + ' away');
+      var k = kind(w), kn = kd(w), inIt = C.hit, t = esc(city()), W = where(w), pt = kn === 'ff' ? [] : C.view.pathTowns(w).filter(function (x) { return x.name !== city(); }), rep = near2(w), more = C.all.filter(function (x) { return x.w.key !== w.key && x.mi <= REACH && (x.k === 'tor' || x.k === kn); });
+      var emer = kn === 'tor' ? k === 'emergency' : kn === 'ff' && w.fdt === 'CATASTROPHIC', inW = kn === 'ff' ? STORMV._t.named(w).map(function (n) { return n.name; }).filter(function (n) { return n.toLowerCase() !== city().toLowerCase(); }).slice(0, 6) : [];
+      $('tvEl').classList.toggle('tor-near', !inIt); $('tvEl').classList.toggle('tor-emer', emer); $('tvEl').setAttribute('data-cover', kn); TORNADO.title = K(w).T;
+      head(kn === 'tor' ? (emer ? 'Tornado Emergency' : 'Tornado Warning') : kn === 'ff' && emer ? 'Flash Flood Emergency' : K(w).T, 'Until ' + clock(w.end) + ', from ' + String(w.office).replace(/^NWS /, 'the National Weather Service in ').replace(/ [A-Z]{2}$/, ''));
+      lead(inIt ? city() + (C.mi === 0 ? ' is in this warning' : ' is named in this warning') + (kn === 'tor' ? (k === 'pds' ? '. This is a particularly dangerous situation' : '') : kn === 'svr' ? (w.sdt === 'DESTRUCTIVE' ? '. This is a destructive storm' : /POSSIBLE/.test(w.tor || '') ? '. A tornado is possible' : '') : kn === 'ff' && w.fdt === 'CONSIDERABLE' ? '. Damage could be considerable' : '') : city() + ' is not in this warning. Its edge is ' + rnd(C.mi) + ' away');
       fitHead();
-      var html = '<div class="tor-where' + (W.now ? ' now' : '') + '"><span>The storm is</span><b class="' + (W.long ? 'long' : '') + '">' + W.big + '</b><i>' + W.of + '</i>' + W.eta + '</div><div class="tor-known">' + known(w) + signature(w) + '</div>' +
+      var html = '<div class="tor-where' + (W.now ? ' now' : '') + '"><span>' + (W.lab || (kn === 'sq' ? 'The squall is' : 'The storm is')) + '</span><b class="' + (W.long ? 'long' : '') + '">' + W.big + '</b><i>' + W.of + '</i>' + W.eta + '</div><div class="tor-known">' + known(w) + (kn === 'tor' || kn === 'svr' ? signature(w) : '') + '</div>' +
+        (inW.length ? '<div class="tor-path"><h3>Also in the warning</h3><ol>' + inW.map(function (n) { return '<li><b>' + esc(n) + '</b></li>'; }).join('') + '</ol></div>' : '') +
         (pt.length ? '<div class="tor-path"><h3>In its path</h3><ol>' + pt.map(function (x) { return '<li><b>' + esc(x.name) + '</b><span>' + (x.eta <= 1 ? 'Now' : clock(Date.now() + x.eta * MIN)) + '</span></li>'; }).join('') + '</ol></div>' : '') +
         (rep.length ? '<div class="tor-rep"><h3>Reported from this storm</h3>' + rep.map(function (r) { return '<p><b style="color:' + r.k[2] + '">' + esc(cap(String(r.text).toLowerCase())) + (r.mag ? ', ' + esc(String(r.mag)) + ' ' + esc(String(r.unit).toLowerCase()) : '') + '</b> ' + esc(r.city) + ', ' + clock(r.t) + '</p>'; }).join('') + '</div>' : '') +
-        (more.length ? '<div class="tor-rep tor-more"><h3>' + (more.length === 1 ? 'Another tornado warning' : more.length + ' more tornado warnings') + '</h3><p>' + more.slice(0, 2).map(function (x) { return esc(x.w.area.split(';').slice(0, 2).join(' and ').replace(/, [A-Z]{2}/g, '')) + ', ' + (x['in'] ? 'here too' : rnd(x.mi) + ' away') + ', until ' + clock(x.w.end); }).join('; ') + '</p></div>' : '');
+        (more.length ? '<div class="tor-rep tor-more"><h3>' + (kn !== 'tor' ? 'Also warned nearby' : more.length === 1 ? 'Another tornado warning' : more.length + ' more tornado warnings') + '</h3><p>' + more.slice(0, 2).map(function (x) { return (kn !== 'tor' ? esc(K(x.w).T.replace(/ Warning$/, '')) + ': ' : '') + esc(x.w.area.split(';').slice(0, 2).join(' and ').replace(/, [A-Z]{2}/g, '')) + ', ' + (x['in'] ? 'here too' : rnd(x.mi) + ' away') + ', until ' + clock(x.w.end); }).join('; ') + '</p></div>' : '');
       var c = q('#tvEl .tv-c'), size = c.offsetHeight < 1250 && c.offsetWidth > 1500 ? 'low' : c.offsetHeight > 2100 ? 'tall' : ''; if (e.getAttribute('data-size') !== size) { e.setAttribute('data-size', size); q('.tor-rail', e)._h = ''; }
       var r = q('.tor-rail', e), was = html + r.clientWidth + 'x' + r.clientHeight; if (r._h !== was) { r.innerHTML = html; r._h = was; trim(r); }   // drawn again when its room changes too
-      var how = inIt ? '<h2>Take cover now</h2><ul><li><b>Indoors</b>Lowest floor, a small inside room, away from windows. Cover your head.</li><li><b>Mobile home</b>Leave it. Get to a sturdy building or shelter at once.</li><li><b>Driving or outside</b>Get to the nearest sturdy building. Do not shelter under a bridge.</li></ul>'
+      var HOW = { svr: '<h2>Get inside now</h2><ul><li><b>Indoors</b>An inside room on the lowest floor, away from windows.</li><li><b>' + (w.sdt === 'DESTRUCTIVE' ? 'Mobile home' : 'Outside') + '</b>' + (w.sdt === 'DESTRUCTIVE' ? 'Leave it for a sturdy building. Wind this strong can roll it.' : 'Get into a sturdy building. Trees and hail are the danger.') + '</li><li><b>' + (/POSSIBLE/.test(w.tor || '') ? 'A tornado is possible' : 'Driving') + '</b>' + (/POSSIBLE/.test(w.tor || '') ? 'Be ready to take cover in seconds if one is warned.' : 'Pull off away from trees and wires. Stay in the car in hail.') + '</li></ul>',
+        ew: '<h2>Take cover now</h2><ul><li><b>Indoors</b>Treat this as a tornado: lowest floor, a small inside room, no windows.</li><li><b>Mobile home</b>Leave it. Get to a sturdy building or shelter at once.</li><li><b>Driving or outside</b>Get to the nearest sturdy building now.</li></ul>',
+        sq: '<h2>Slow down now</h2><ul><li><b>Driving</b>Slow down, lights on, leave room. The road can vanish in seconds.</li><li><b>On the highway</b>Do not stop in a travel lane. Exit if you can.</li><li><b>Not on the road yet</b>Wait. A squall is usually past within half an hour.</li></ul>',
+        ff: '<h2>Stay out of the water</h2><ul><li><b>Driving</b>Turn around. Do not drive into water over a road.</li><li><b>Low ground</b>Move to higher ground if water is rising near you.</li><li><b>At night</b>Flooded roads are hard to see. Most flood deaths are in vehicles.</li></ul>' };
+      var how = inIt && HOW[kn] ? HOW[kn] : inIt ? '<h2>Take cover now</h2><ul><li><b>Indoors</b>Lowest floor, a small inside room, away from windows. Cover your head.</li><li><b>Mobile home</b>Leave it. Get to a sturdy building or shelter at once.</li><li><b>Driving or outside</b>Get to the nearest sturdy building. Do not shelter under a bridge.</li></ul>'
         : '<h2>Be ready</h2><ul><li><b>Now</b>Decide where you will shelter: lowest floor, a small inside room, no windows.</li><li><b>Mobile home</b>Go to a sturdy building now, before a warning.</li><li><b>If ' + t + ' is warned</b>Take cover at once. This screen will say so.</li></ul>';
       var d = q('.tor-do', e); if (d._h !== how) { d.innerHTML = how; d._h = how; }
       left(); note();
@@ -3775,18 +3839,19 @@ var TVM = (function () {
     }
     function note() { var n = q('.tor-note', C.el), on = C.note && Date.now() - C.noteAt < 25000; n.textContent = on ? C.note : ''; n.classList.toggle('on', !!on); }
     function strip() {   // the foot of the screen: the office's own words, then whatever else is in force
-      if (C.ended) return { k: 'Tornado warning over', html: ['The tornado warning for ' + city() + ' is over, as of ' + clock(C.ended.at)].concat(S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); })).map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };   // v3.173.1: said here too, so the strip is never empty
-      var w = C.w; if (!w) return null; if (w.act === 'EXP') return { k: 'Tornado warning ending', html: [String(w.desc || '').replace(/\s+/g, ' ').trim()].concat(S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); })).filter(Boolean).map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };
-      var p = [place1(), said(w, 'HAZARD') && 'Hazard: ' + said(w, 'HAZARD'), said(w, 'IMPACT') && 'Impact: ' + said(w, 'IMPACT')], loc = /locations impacted[^\n]*?include\.{0,3}\s*([\s\S]*?)\.\s*(?:\n\s*\n|$)/i.exec(String(w.desc || ''));
+      var A = K(cur()).a;
+      if (C.ended) return { k: cap(A) + ' over', html: ['The ' + A + ' for ' + city() + ' is over, as of ' + clock(C.ended.at)].concat(S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); })).map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };   // v3.173.1: said here too, so the strip is never empty
+      var w = C.w; if (!w) return null; if (w.act === 'EXP') return { k: cap(A) + ' ending', html: [String(w.desc || '').replace(/\s+/g, ' ').trim()].concat(S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); })).filter(Boolean).map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };
+      var p = [place1(), said(w, 'HAZARD') && 'Hazard: ' + said(w, 'HAZARD'), said(w, 'IMPACT') && 'Impact: ' + said(w, 'IMPACT')], loc = /locations (?:impacted|that will experience flash flooding)[^\n]*?include\.{0,3}\s*([\s\S]*?)\.\s*(?:\n\s*\n|$)/i.exec(String(w.desc || ''));
       if (loc) p.push('In the warning: ' + loc[1].replace(/\s+/g, ' ')); if (w.instr) p.push((C.hit ? '' : 'For anyone in the warning: ') + w.instr.replace(/\s+/g, ' ').trim());
       var also = S.alerts.filter(function (a) { return !tor(a); }).map(function (a) { return a.event + ' ' + until(a); }); if (also.length) p.push('Also in force for ' + city() + ': ' + also.join('; '));
-      p = p.filter(Boolean); if (!p.length) p = [w.area]; return { k: C.hit ? 'Tornado warning' : 'Tornado warning nearby', html: p.map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };
+      p = p.filter(Boolean); if (!p.length) p = [w.area]; return { k: C.hit ? cap(A) : cap(A) + ' nearby', html: p.map(function (x) { return '<span class="tv-ci">' + esc(x) + '</span>'; }).join('') };
     }
 
     /* ---------- running it ---------- */
     function show() {
       if (!C.w) return false; var tv = $('tvEl'); build(); C.on = true; C.ended = null; C.shot = 0; C.shotAt = Date.now(); C.el.hidden = false; C.el.classList.remove('ended'); tv.classList.add('tornado');
-      head('Tornado Warning', ''); C.view._S.opt.panes = 'ref'; C.view.open(C.w.key); draw(); crawl(); MUSIC.duck(true); reports(); shot(0);
+      head(K(C.w).T, ''); TORNADO.title = K(C.w).T; tv.setAttribute('data-cover', kd(C.w)); C.view._S.opt.panes = 'ref'; C.view.open(C.w.key); draw(); crawl(); MUSIC.duck(true); reports(); shot(0);
       clearInterval(C.tick); C.tick = setInterval(beat, 1000); return true;
     }
     function beat() {
@@ -3796,21 +3861,52 @@ var TVM = (function () {
       if (!S.paused && Date.now() - C.shotAt >= (CFG.fast ? 6 : SHOTS[C.shot][1]) * 1000) next(1);
       if (Math.floor(Date.now() / 1000) % 10 === 0) draw();
     }
-    function shot(i) { C.shot = (i % SHOTS.length + SHOTS.length) % SHOTS.length; C.shotAt = Date.now(); var id = SHOTS[C.shot][0]; C.el.setAttribute('data-shot', id); C.view.shot(id === 'rotation' ? 'both' : 'ref', id === 'track'); caps(); }
+    function shot(i) { var n = C.w && kd(C.w) === 'ff' ? 1 : SHOTS.length; C.shot = (i % n + n) % n;   /* a flood has no storm to close in on */ C.shotAt = Date.now(); var id = SHOTS[C.shot][0]; C.el.setAttribute('data-shot', id); C.view.shot(id === 'rotation' ? 'both' : 'ref', id === 'track'); caps(); }
     function next(d) { if (C.on && !C.ended) shot(C.shot + (d || 0)); }
     function end(was) {   // said, with what is still in force, before anything else comes on
       C.ended = { w: was, at: Date.now() }; C.note = ''; S.alerts = S.alerts.filter(function (a) { return !isFinite(a.ends) || a.ends > Date.now(); });   // one that ran out this minute is not still in force
       var also = S.alerts.filter(function (a) { return !tor(a) && a.status !== 'Test' && started(a) && (isWarn(a) || /^(Tornado|Severe Thunderstorm) Watch$/.test(a.event)) && !(a.ends < Date.now() + MIN); }), t = esc(city());
-      $('tvEl').classList.add('tor-near'); $('tvEl').classList.remove('tor-emer'); C.el.classList.add('ended'); var on = C.all.filter(function (x) { return x.w.key === was.key; })[0], run = Date.now() >= was.end - 45000; head(on ? 'Tornado warning moves on' : 'Tornado warning over', ''); lead('For ' + city() + ', as of ' + clock(Date.now())); q('.tor-left', C.el).innerHTML = ''; q('.tor-left', C.el)._h = '';
+      $('tvEl').classList.add('tor-near'); $('tvEl').classList.remove('tor-emer'); C.el.classList.add('ended'); var on = C.all.filter(function (x) { return x.w.key === was.key; })[0], run = Date.now() >= was.end - 45000; var A = K(was).a, kn = kd(was); head(cap(A) + (on ? ' moves on' : ' over'), ''); lead('For ' + city() + ', as of ' + clock(Date.now())); q('.tor-left', C.el).innerHTML = ''; q('.tor-left', C.el)._h = '';
       var r = q('.tor-rail', C.el), d = q('.tor-do', C.el); r._h = d._h = '';
-      r.innerHTML = '<div class="tor-where"><span>The tornado warning</span><b class="long">' + (on ? 'no longer covers ' + t : run ? 'has expired' : 'was lifted') + '</b><i>' + (on ? 'It goes on ' + rnd(on.mi) + ' away, until ' + clock(on.w.end) : run ? 'It ran until ' + clock(was.end) : 'It had been due to run until ' + clock(was.end)) + '.</i></div>' +
+      r.innerHTML = '<div class="tor-where"><span>The ' + A + '</span><b class="long">' + (on ? 'no longer covers ' + t : run ? 'has expired' : 'was lifted') + '</b><i>' + (on ? 'It goes on ' + rnd(on.mi) + ' away, until ' + clock(on.w.end) : run ? 'It ran until ' + clock(was.end) : 'It had been due to run until ' + clock(was.end)) + '.</i></div>' +
         (also.length ? '<div class="tor-rep"><h3>Still in force here</h3>' + also.slice(0, 4).map(function (a) { return '<p><b>' + esc(a.event) + '</b> ' + esc(until(a)) + '</p>'; }).join('') + '</div>' : '');
-      d.innerHTML = '<h2>Look out for damage</h2><ul><li><b>Outside</b>Stay clear of downed lines and broken trees.</li><li><b>More storms</b>Another warning can follow. Keep a way to hear it.</li><li><b>' + t + '</b>' + (also.some(isWarn) ? 'Other warnings are still in force here.' : also.length ? 'The watch is still in force here.' : 'No other warning is in force here now.') + '</li></ul>';
+      d.innerHTML = (kn === 'ff' ? '<h2>The water is still out</h2><ul><li><b>Roads</b>Do not drive into water over a road, warned or not.</li><li><b>Creeks and rivers</b>They can keep rising after the rain stops.</li>' : kn === 'sq' ? '<h2>Roads may be icy</h2><ul><li><b>Driving</b>A flash freeze can follow a squall. Slow down on bridges and ramps.</li><li><b>More squalls</b>Another can follow. Keep a way to hear it.</li>'
+        : '<h2>Look out for damage</h2><ul><li><b>Outside</b>Stay clear of downed lines and broken trees.</li><li><b>More storms</b>Another warning can follow. Keep a way to hear it.</li>') + '<li><b>' + t + '</b>' + (also.some(isWarn) ? 'Other warnings are still in force here.' : also.length ? 'The watch is still in force here.' : 'No other warning is in force here now.') + '</li></ul>';
       crawl(); clearTimeout(S.timer); S.timer = setTimeout(function () { if (C.ended && S.cur === TORNADO) go(1); }, CFG.fast ? 6000 : 20000);
     }
-    function hide() { if (!C.on) return; C.on = false; C.ended = null; clearInterval(C.tick); C.view.close(); C.el.hidden = true; $('tvEl').classList.remove('tornado', 'tor-near', 'tor-emer'); crawl(); }
-    return { look: look, tuned: tuned, take: take, lock: lock, show: show, hide: hide, next: next, on: function () { return C.on; }, settle: settle, strip: strip, _C: C, _t: { approach: approach, edge: edge, pick: pick, said: said, where: where } };
+    function hide() { if (!C.on) return; C.on = false; C.ended = null; clearInterval(C.tick); C.view.close(); C.el.hidden = true; $('tvEl').classList.remove('tornado', 'tor-near', 'tor-emer'); $('tvEl').removeAttribute('data-cover'); TORNADO.title = 'Tornado Warning'; crawl(); }
+    return { look: look, tuned: tuned, take: take, lock: lock, show: show, hide: hide, next: next, on: function () { return C.on; }, settle: settle, strip: strip, heading: heading, headDue: headDue, kindOf: K, rnd: rnd, longDir: longDir, _C: C, _t: { approach: approach, edge: edge, pick: pick, said: said, where: where } };
   })();
+
+  /* "Heading this way" (v3.179.0): the arrival clock, the storm and the place drawn to scale with the warning and rings 10 miles apart, and
+     what the warning says the storm carries. No radar: the radar screen follows in the rundown, and this one has to be right at a glance. */
+  var HEADING = { id: 'heading', title: 'Heading this way', show: segHeading, len: 18 };
+  function segHeading(st, r) {
+    var x = TORN.heading(); if (!x) return false;
+    var w = x.w, a = x.a, K = TORN.kindOf(w), t = city(), la = +currentLat, lo = +currentLon, D2R = Math.PI / 180, now = Date.now();
+    var what = K.k === 'tor' ? 'tornado-warned storm' : K.k === 'sq' ? 'snow squall' : K.k === 'ew' ? 'storm with extreme wind' : 'severe thunderstorm';
+    layout('map'); head('Heading this way', K.T + ' until ' + clock(w.end) + ', for ' + String(w.area || '').split(';').slice(0, 2).join(' and ').replace(/, [A-Z]{2}/g, ''));
+    lead(cap((/^[aeiou]/.test(what) ? 'an ' : 'a ') + what) + ' ' + TORN.rnd(a.mi) + ' ' + TORN.longDir(a.dir) + ' is on a course for ' + t);
+    /* the picture: miles east and north of the place, north up */
+    var kx = 69.05 * Math.cos(la * D2R), P = function (p) { return [(p[0] - lo) * kx, (p[1] - la) * 69.05]; }, s = P(a.pos), ux = Math.sin(a.to * D2R), uy = Math.cos(a.to * D2R), c = [s[0] + a.along * ux, s[1] + a.along * uy];
+    var ring = (w.rings || []).map(function (rg) { return rg.map(P); }), xs = [0, s[0], c[0]], ys = [0, s[1], c[1]];
+    var half = Math.max(12, Math.max.apply(null, xs.map(Math.abs).concat(ys.map(Math.abs))) * 1.25), W = 1000, H = 640, k = Math.min(W, H) / 2 / half, X = function (m) { return W / 2 + m[0] * k; }, Y = function (m) { return H / 2 - m[1] * k; };
+    var d = function (pts) { return pts.map(function (m, i) { return (i ? 'L' : 'M') + X(m).toFixed(1) + ',' + Y(m).toFixed(1); }).join('') + 'Z'; }, o = ['<svg class="hd-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc('The storm ' + TORN.rnd(a.mi) + ' ' + TORN.longDir(a.dir) + ' of ' + t) + '">'];
+    for (var m = 10; m <= half * 1.6; m += 10) o.push('<circle class="hd-ring" cx="' + W / 2 + '" cy="' + H / 2 + '" r="' + (m * k).toFixed(1) + '"></circle><text class="hd-rt" x="' + (W / 2 + m * k * 0.7071 + 6).toFixed(1) + '" y="' + (H / 2 + m * k * 0.7071 + 4).toFixed(1) + '">' + m + ' mi</text>');
+    ring.forEach(function (rg) { o.push('<path class="hd-warn" style="fill:' + esc(w.col || '#FFA500') + '33;stroke:' + esc(w.col || '#FFA500') + '" d="' + d(rg) + '"></path>'); });
+    var far = [s[0] + (a.along + half * 0.6) * ux, s[1] + (a.along + half * 0.6) * uy];
+    o.push('<path class="hd-track" d="M' + X(s).toFixed(1) + ',' + Y(s).toFixed(1) + 'L' + X(far).toFixed(1) + ',' + Y(far).toFixed(1) + '"></path>');
+    o.push('<circle class="hd-near" cx="' + X(c).toFixed(1) + '" cy="' + Y(c).toFixed(1) + '" r="7"></circle>');
+    o.push('<circle class="hd-storm" cx="' + X(s).toFixed(1) + '" cy="' + Y(s).toFixed(1) + '" r="16" style="fill:' + esc(w.col || '#FFA500') + '"></circle><text class="hd-lab" x="' + X(s).toFixed(1) + '" y="' + (Y(s) - 26).toFixed(1) + '" text-anchor="middle">' + esc('Now, ' + Math.round(a.mi) + ' mi ' + a.dir) + '</text>');
+    o.push('<circle class="hd-home" cx="' + W / 2 + '" cy="' + H / 2 + '" r="11"></circle><text class="hd-lab hd-here" x="' + W / 2 + '" y="' + (H / 2 + 38) + '" text-anchor="middle">' + esc(t) + '</text><text class="hd-n" x="' + (W - 34) + '" y="44" text-anchor="middle">N</text><path class="hd-n" d="M' + (W - 34) + ',52v26"></path>');
+    st.innerHTML = '<div class="hd"><div class="hd-eta"><span>Nearest ' + esc(t) + ' about</span><b>' + clock(now + a.min * MIN) + '</b><i>in ' + Math.round(a.min) + ' minutes' + (a.off < 1.5 ? ', on a course straight for ' + esc(t) : ', passing about ' + TORN.rnd(a.off) + ' to the ' + a.side) + '</i></div><div class="hd-map">' + o.join('') + '</svg></div></div>';
+    var hail = 0, gust = '', rows = [fact('Moving', TORN.longDir(compass16(a.to)) + ' at ' + Math.round(a.v) + ' mph', 'By the warning, as of ' + clock((w.mot && w.mot.at) || w.sent))];
+    (w.tags || []).forEach(function (g) { var h = /^HAIL ([\d.]+) IN(?: \u00B7 (.+))?/.exec(g[0]), q2 = /^WIND (.+)/.exec(g[0]); if (h) hail = [+h[1], (h[2] || '').toLowerCase()]; if (q2) gust = q2[1].replace(/\s*MPH/i, ' mph'); });
+    if (K.k === 'tor') rows.push(fact('Tornado', (w.tags || []).some(function (g) { return /TORNADO OBSERVED/.test(g[0]); }) ? 'Confirmed' : 'Rotation on radar', 'A warning here would take the whole channel'));
+    if (gust) rows.push(fact('Wind', esc(gust), 'Gusts')); if (hail) rows.push(fact('Hail', hail[0] + ' in', hail[1] ? 'Size of a ' + hail[1] : ''));
+    if (K.k === 'sq') rows.push(fact('Visibility', 'Near zero', 'In heavy snow and blowing snow'));
+    r.innerHTML = rows.slice(0, 4).join('') + stamp(t + ' is not in a warning now. Storms change speed and course; the time is from this warning\u2019s own motion.');
+  }
 
   /* ════ alerts ════ */
   function isWarn(a) { return /Warning$/.test(a.event || '') && a.status !== 'Test'; }
@@ -4553,7 +4649,7 @@ var TVM = (function () {
     confidence:'Forecast confidence.', guidance:'Model guidance.', moisture:'Moisture and wind.', changeover:'Snow and ice timing.', rainTiming:'Rain timing.',
     column:'Inside the storm.', snowOdds:'Snowfall confidence.', rainOdds:'Precipitation outlook.', phase:'What is falling now.', reports:'Snow reports.',
     band:'Snow band tracker.', runoff:'Flash flood guidance.', water:'River levels.', rainfall:'Rain so far.', impacts:'Winter storm impacts.', tracks:'Storm motion.',
-    six:'The next six hours.', alert:'Weather alert.', bulletin:'Just in.'
+    six:'The next six hours.', alert:'Weather alert.', bulletin:'Just in.', heading:'Weather alert.'   /* v3.179.0: a warned storm on its way is announced as an alert is */
   };
   function titleFile(id) { var t = TITLES[/^visit-/.test(id) ? 'visit' : id]; return t ? '/voice/' + t.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.mp3' : ''; }
   var VOICE = (function () {

@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.178.1';
+var APP_VERSION = '3.179.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -26474,7 +26474,7 @@ var STORMV = (function make(H) {
     if (pc) while ((m = re.exec(pc[1]))) {
       var z = w.z || { off: 0 }, d = new Date(Date.now() + z.off * 36e5), h = (+m[2] % 12) + (/p/i.test(m[4]) ? 12 : 0), at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, +m[3]) - z.off * 36e5;
       if (at - Date.now() > 12 * 36e5) at -= 864e5; else if (Date.now() - at > 12 * 36e5) at += 864e5; add(m[1], at); }
-    var li = /locations impacted (?:by [^\n]*? )?include\.{0,3}\s*([\s\S]*?)\.\s*(?:\n\s*\n|$)/i.exec(txt); if (li) add(li[1], null);   // to the end of its paragraph
+    var li = /locations (?:impacted (?:by [^\n]*? )?|that will experience (?:flash )?flooding )include\.{0,3}\s*([\s\S]*?)\.\s*(?:\n\s*\n|$)/i.exec(txt); if (li) add(li[1], null);   // v3.179.0: a flash flood warning's own wording too   // to the end of its paragraph
     return (w._named = out);
   }
   /* The places in the storm's path with minutes to arrival, soonest first, up to six: the places the warning names (found
