@@ -1116,9 +1116,14 @@ var TVM = (function () {
     var ten = in12.filter(function (h) { return h.temp <= t0 - 10; })[0] || lo;
     return { t0: t0, lo: lo, ten: ten, cross: t0 >= 35 ? in12.filter(function (h) { return h.temp <= 32; })[0] || null : null, d24: t24.temp - t0 };
   }
-  function crashStory() {   // the fall is the story unless something bigger is: a winter storm, an inch of rain, or rain under an alert
+  /* The fall is the story unless something bigger is: a winter storm (an inch of snow, any ice), an inch of rain, or an event under an alert.
+     v3.177.1: any snow at all had counted as the winter storm. At Oconomowoc at 7:37 PM on 23 December 2026 it was 43° and falling to 22°
+     on wet roads, and the forecast's half inch of snow showers after 1 AM took the opening from the fall ("Rain now, changing to wintry mix
+     about 9 PM", "0.14 in of water in all for the whole storm"): the 6:33 PM forecast had raised the snow from 0.3 in to 0.5, which
+     is where a rain event with snow in it becomes a "mix". */
+  function crashStory() {
     var cr = crash(); if (!cr) return null; var ev = event();
-    if (ev && evTier(ev) === 'lead' && ev.phase !== 'after' && (evWinter(ev) || ev.al || (ev.q || 0) >= 1)) return null;
+    if (ev && evTier(ev) === 'lead' && ev.phase !== 'after' && (ev.al || (ev.q || 0) >= 1 || (evWinter(ev) && ((ev.sn || 0) >= 1 || (ev.ic || 0) >= 0.01)))) return null;
     return cr;
   }
   function freezeUp(cr) {   // wet roads meeting the fall through freezing: rain or drizzle now, or in the hours before it gets to 32°
@@ -1176,7 +1181,7 @@ var TVM = (function () {
   }
   function ongoingHead(ev) {   // v3.177.0: an event under way says what falls now and until when, and what follows a dry stretch inside it
     var w = evWord(ev), n = evNow(ev), cur = n.cur, nx = n.nx;
-    var wd = function (s, k) { var x = spellWord(s, k); return (k || s.kind) === ev.kind && /^(rain|snow|storms|a wintry mix|freezing rain)$/.test(x) ? w.toLowerCase() : x; };
+    var wd = function (s, k) { var x = spellWord(s, k); return (k || s.kind) === ev.kind && /^(rain|snow|storms|freezing rain)$/.test(x) ? w.toLowerCase() : x; };   // "a wintry mix" keeps its article
     if (cur && cur.turn) return cap(wd(cur)) + ' now, changing to ' + wd(cur, cur.turn.to) + ' about ' + evClock(cur.turn.at) + ', until about ' + evWhen(n.end);
     if (cur && n.gap) return cap(wd(cur)) + ' until about ' + evWhen(cur.b) + ', then ' + (nx.kind === cur.kind ? 'more ' : '') + wd(nx) + ' after ' + evClock(nx.a);
     if (cur) return cap(wd(cur)) + ' now, until about ' + evWhen(n.end);

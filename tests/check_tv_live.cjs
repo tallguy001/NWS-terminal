@@ -5,7 +5,7 @@
    "This afternoon" 73 minutes after sunset, said "Rain from about 7:15 PM" under a report of drizzle, gave 0.7 in of snow on one screen and
    0.3 on the next, and showed the map with the front on it after the week ahead.
    What is checked: the opening and its line under it; the rundown (the front, the temperatures either side of it and the fall, straight
-   after the radar); a clear evening's cooling is not called a fall; what the station has done (a turn of the wind, when rain began or
+   after the radar); the same evening two hours on, when half an inch of snow in the forecast took the opening from the fall (v3.177.1); a clear evening's cooling is not called a fall; what the station has done (a turn of the wind, when rain began or
    stopped, with a flickering report); the next-six-hours line under a report of rain; the time of day by the sun; the forecast office's
    own total for a map's window; the two channels and the detail switch; and that the new lines fit at five screen sizes. */
 const assert=require('node:assert/strict');
@@ -64,6 +64,21 @@ async function live(browser,base) {
     // on More detail the story's screens lead too, and each still comes once
     r=await run(17.6,EVENING,`{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS},mode:'pro'}`);
     assert.deepEqual(r.ids.slice(0,6),['open','now','radar','surface','temps','turn']); assert.equal(new Set(r.ids).size,r.ids.length);
+
+    /* v3.177.1: two hours on, at 7:37 PM. The 6:33 PM forecast had half an inch of snow in it where the 3 PM one had 0.3 in, which makes the
+       event a "mix"; the opening went to "Rain now, changing to wintry mix about 9 PM, until about 10 PM tonight" over "0.14 in of water in
+       all for the whole storm", with 43° falling to 22° on wet roads unsaid. Half an inch of snow showers does not outrank the fall. */
+    const LATER=`(h,i)=>({T:[43,39,35,32,30,29,28,27,26,25,24,22,22,22,22,23,23,24,24,24,23,22,21,20,19][i]??18,pop:[85,75,60,23,15,15,30,35,45,41,35,30,30,10][i]??5,
+      sf:i<2?'Light Rain':i===2?'Rain And Snow':i<6?'Slight Chance Snow Showers':i<13?'Chance Snow Showers':'Cloudy',dir:i<2?'SW':'W',w:i<2?16:20})`;
+    r=await run(19.62,LATER,`{obs:{tempF:43,desc:'Light Rain'},blocks:{snow:[[-1,6,2.5],[5,6,10.2],[11,6,0],[17,6,0]],qpf:[[-1,6,3],[5,6,0.6],[11,6,0],[17,6,0]]}}`);
+    assert.equal(r.kind,'mix'); assert.equal(r.phase,'ongoing','the fixture is the later evening: rain with half an inch of snow behind it, which is a "mix"');
+    assert.equal(r.h,'Sharply colder tonight: 43° now, 22° by 6 AM');
+    assert.equal(r.note,'Rain changes to a wintry mix about 9 PM and ends around 10 PM. Wet roads can freeze once it falls below 32° around 10 PM. Snow showers possible after 1 AM.');
+    assert.deepEqual(r.ids.slice(0,9),['open','now','radar','event','snow','surface','temps','turn','satellite'],'the event keeps its screens, and the front and the fall follow them');
+    // an inch and a half of snow behind the same front is a winter storm, and leads; what is falling and when it changes come forward
+    r=await run(19.62,LATER,`{obs:{tempF:43,desc:'Light Rain'},blocks:{snow:[[-1,6,7.6],[5,6,30.5],[11,6,0],[17,6,0]],qpf:[[-1,6,3.5],[5,6,2.8],[11,6,0],[17,6,0]]}}`);
+    assert.equal(r.kind,'mix'); assert.match(r.h,/^Rain now, changing to (a wintry mix|snow) about (9|10) PM, until about /); assert.doesNotMatch(r.h,/to wintry mix/);
+    assert.deepEqual(r.ids.slice(3,7),['event','snow','phase','changeover']);
 
     // 2. a clear evening cools 21° and is back up tomorrow: not a fall
     r=await run(17.6,`(h)=>({T:h>=11&&h<19?75:h>=19&&h<23?64:54,sf:'Clear'})`,`{obs:{tempF:75,desc:'Clear'}}`);
