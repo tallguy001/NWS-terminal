@@ -89,7 +89,7 @@ async function live(browser,base) {
     r=await run(20.75,NINE,NINE_O);
     assert.equal(r.crash,false); assert.equal(r.kind,'mix');
     assert.equal(r.h,'Rain now, changing to a wintry mix about 9 PM, until about 10 PM tonight');
-    assert.equal(r.note,'Wet roads can freeze once it falls below 32° around 10 PM. The National Weather Service forecast has about 0.5 inches of snow, 0.14 in of water in all.');
+    assert.equal(r.note,'Wet roads can freeze once it falls below 32° around 10 PM. The National Weather Service forecast has about 0.5 inches of snow, 0.14 inches of water in all.');
     assert.match(r.line,/; about 0\.5 inches of snow, 0\.14 in of water in all$/,'v3.178.1: "in all" once (the snow map\u2019s line ended "in all in all")');
     // dry roads, or a freeze more than six hours off, and nothing is said of it
     r=await run(20.75,`(h,i)=>({...(${NINE})(h,i),T:[40,39,38,37,36,35,34,33,32,31,30,29][i]??28})`,`{obs:{tempF:40,desc:'Light Rain'},blocks:{snow:[[-2,6,2.5],[4,6,10.2],[10,6,0],[16,6,0]],qpf:[[-2,6,3],[4,6,0.6],[10,6,0],[16,6,0]]}}`);

@@ -209,7 +209,7 @@ async function coverage(browser,base) {
     for(let i=0;i<60 && TVM._S.cur?.id!=='hourly' || !/likely|possible/.test(document.querySelector('.tv-lead').textContent) && i<60;i++) await new Promise(r=>setTimeout(r,100));
     return document.querySelector('.tv-lead').textContent;
   });
-  assert.match(words,/snow (likely|possible) now/);
+  assert.match(words,/snow (likely|possible) this hour/);   // v3.185.0: "this hour" for what is only forecast; "now" is kept for what the station reports falling ("light snow now")
   console.log('PASS hourly grids total by six hours ('+labels+' labels)');
   assert.deepEqual(errors,[]);
   await p.close();
