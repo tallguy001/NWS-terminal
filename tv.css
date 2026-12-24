@@ -1495,3 +1495,42 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .mq:where(:not(.tornado)) .tv-afd.long p { margin-bottom:8px; padding:14px 30px 16px; }
 .mq:where(:not(.tornado)) .tv-afd p.tv-afd-u { border-left-color:var(--mq-blue); }
 .mq:where(:not(.tornado)) .tv-afd-u b { color:var(--mq-gold); font:700 22px/1.2 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; }
+
+/* ════ v3.189.0: one engine: the take and the page edition ════
+   A take (&take=1) is the programme with nothing else on the glass. The page edition (.tvp) is a page of its own over TV: each card holds a
+   still of a screen, which is a copy of TV's own frame scaled to the card (tv.js, PAGE), so everything above dresses it. */
+.tv.take { cursor:none; }
+.tv.take .tv-ctl, .tv.take .tv-modes, .tv.take .tv-tap, .tv.take .tv-says { display:none !important; }
+.tvp { --mq-navy:#06112B; --mq-deep:#0A1A3F; --mq-blue:#1D4ED8; --mq-gold:#FFC83D; --cond:'Barlow Condensed','Public Sans',system-ui,Arial,sans-serif; --ui:'Public Sans',system-ui,Arial,sans-serif;
+  position:fixed; inset:0; z-index:60; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; box-sizing:border-box; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); background:var(--mq-deep); color:#fff; font-family:var(--ui); font-variant-numeric:tabular-nums; outline:0; }
+.tvp-top { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:18px; padding:12px clamp(14px,3vw,34px); background:var(--mq-navy); border-bottom:5px solid var(--mq-gold); }
+.tvp-mark { flex:none; display:flex; align-items:center; gap:8px; font:italic 800 26px/1 var(--cond); letter-spacing:.02em; text-transform:uppercase; }
+.tvp-mark b { padding:3px 10px 4px; background:var(--mq-gold); transform:skewX(-14deg); font:inherit; }
+.tvp-mark b span { display:block; color:var(--mq-navy); transform:skewX(14deg); }
+.tvp-t { min-width:0; flex:1; }
+.tvp-t h1 { margin:0; font:italic 800 clamp(22px,3.4vw,32px)/1.05 var(--cond); letter-spacing:.01em; text-transform:uppercase; }
+.tvp-t p { margin:2px 0 0; font:400 14px/1.3 var(--ui); color:#C7D3EA; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tvp-do { flex:none; display:flex; gap:8px; }
+.tvp-do button { min-height:44px; padding:0 16px; border:0; border-radius:0; background:var(--mq-blue); color:#fff; font:700 16px/1 var(--cond); letter-spacing:.1em; text-transform:uppercase; cursor:pointer; }
+.tvp-do button[data-tvp="back"] { background:var(--mq-gold); color:var(--mq-navy); }
+.tvp-do button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+.tvp:not(.ready) [data-tvp="print"] { opacity:.5; cursor:default; }
+.tvp-msg { margin:0 auto; max-width:1180px; box-sizing:border-box; padding:12px clamp(14px,3vw,34px); font:500 15px/1.35 var(--ui); color:#C7D3EA; }
+.tvp-list { list-style:none; box-sizing:border-box; margin:0 auto; padding:0 clamp(0px,2vw,24px) 8px; max-width:1180px; display:grid; gap:22px; }
+.tvp-card { min-width:0; background:var(--mq-navy); }
+.tvp-card h2 { margin:0; display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; padding:9px 14px 10px; background:var(--mq-blue); font:700 19px/1.1 var(--cond); letter-spacing:.12em; text-transform:uppercase; }
+.tvp-card h2 b { color:var(--mq-gold); font:inherit; }
+.tvp-card h2 i { font:400 14px/1.3 var(--ui); font-style:normal; letter-spacing:0; text-transform:none; color:#DCE6F7; }
+.tvp-frame { overflow:hidden; pointer-events:none; }
+.tvp-frame *, .tvp-frame *::before, .tvp-frame *::after { animation:none !important; transition:none !important; }
+.tvp-words { margin:0; padding:12px 16px 14px; border-top:3px solid var(--mq-deep); font:400 17px/1.5 var(--ui); color:#fff; }
+.tvp-words b { display:block; margin-bottom:4px; font:700 14px/1 var(--cond); letter-spacing:.14em; text-transform:uppercase; color:var(--mq-gold); }
+.tvp-foot { margin:0 auto; max-width:1180px; box-sizing:border-box; padding:6px clamp(14px,3vw,34px) 28px; font:400 13px/1.45 var(--ui); color:#C7D3EA; }
+@media (max-width:560px) { .tvp-mark, .tvp-do [data-tvp="print"] { display:none; } .tvp-do button { padding:0 12px; font-size:15px; } }
+@media print {
+  html.tvpage body > :not(.tvp) { display:none !important; }
+  .tvp { position:static; overflow:visible; }
+  .tvp-top { position:static; } .tvp-do, .tvp-msg { display:none; }
+  .tvp-card { break-inside:avoid; }
+  .tvp, .tvp-frame, .tvp-frame *, .tvp-card h2, .tvp-top { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+}

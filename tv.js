@@ -351,7 +351,7 @@ var TVM = (function () {
     var dt = root.querySelector('[data-tv="detail"]');
     if (dt) { dt.textContent = CFG.mode === 'pro' ? 'Less detail' : 'More detail'; dt.setAttribute('aria-pressed', String(CFG.mode === 'pro')); dt.disabled = override || CFG.mode === 'storm' || away();
       dt.title = dt.disabled ? 'This channel sets its own screens' : CFG.mode === 'pro' ? 'Leave out the forecaster’s screens' : 'Add the forecaster’s screens: models, confidence, velocity'; }
-    WRITER.label();   // v3.186.0
+    WRITER.label(); var pb = q('#tvEl [data-tv="page"]'); if (pb) pb.classList.toggle('hidden', CFG.mode === 'cams');   /* v3.189.0: the cameras have nothing to lay out on a page */   // v3.186.0
   }
   function tune(mode) {
     if (MODES.indexOf(mode) < 0 || homeUrgent()) return;
@@ -369,7 +369,7 @@ var TVM = (function () {
     try { history.replaceState(null, '', location.pathname + location.search + '#' + args); } catch (e) { /* private browsing */ }
   }
   function build() {
-    var el = document.createElement('div'); el.id = 'tvEl'; el.className = CFG.look === 'classic' ? 'tv' : 'tv mq'; /* v3.187.0: the Marquee look (tv.css); &look=classic is the look before it */ el.setAttribute('role', 'application'); el.setAttribute('aria-label', 'Terminal TV');
+    var el = document.createElement('div'); el.id = 'tvEl'; el.className = (CFG.look === 'classic' ? 'tv' : 'tv mq') + (TAKE.on ? ' take' : ''); /* v3.187.0: the Marquee look (tv.css); &look=classic is the look before it */ el.setAttribute('role', 'application'); el.setAttribute('aria-label', 'Terminal TV');
     el.innerHTML = '<div class="tv-c">' +
       '<div class="tv-bg" aria-hidden="true"></div>' +
       '<header class="tv-top"><div class="tv-slab">' +
@@ -388,14 +388,15 @@ var TVM = (function () {
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-nextline" hidden><b>Next</b><p></p></div><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
-        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="detail">More detail</button><button type="button" class="hidden" data-tv="writer">AI wording off</button><button type="button" data-tv="leave">Leave TV</button></div><div class="tv-says" role="status"></div>' +
+        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="detail">More detail</button><button type="button" class="hidden" data-tv="writer">AI wording off</button><button type="button" data-tv="page">Read as a page</button><button type="button" data-tv="leave">Leave TV</button></div><div class="tv-says" role="status"></div>' +
       '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for sound</button>' +
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl(); if (!b && wake()) return;   // v3.183.0: a tap brings the full show back from the overnight screen
       if (!b) return; var a = b.getAttribute('data-tv');
-      if (a === 'channel') { var ch = b.dataset.programChoice; if (b.dataset.rove && b.getAttribute('aria-pressed') === 'true') ch = ROVE[(ROVE.indexOf(ch) + 1) % ROVE.length]; tune(ch === 'local' && detail ? 'pro' : ch); } else if (a === 'detail') tune(CFG.mode === 'pro' ? 'local' : 'pro'); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'writer') WRITER.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.unlock();
+      if (a === 'channel') { var ch = b.dataset.programChoice; if (b.dataset.rove && b.getAttribute('aria-pressed') === 'true') ch = ROVE[(ROVE.indexOf(ch) + 1) % ROVE.length]; tune(ch === 'local' && detail ? 'pro' : ch); } else if (a === 'detail') tune(CFG.mode === 'pro' ? 'local' : 'pro'); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'writer') WRITER.toggle();
+      else if (a === 'page') PAGE.open(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.unlock();
     });
     el.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') showCtl(); });
     el.addEventListener('focusin', function (e) { if (e.target.closest('.tv-ctl')) showCtl(); });
@@ -1337,7 +1338,8 @@ var TVM = (function () {
       e.hidden = false; void e.offsetWidth; e.classList.add('go');
       t1 = setTimeout(function () { then(); e.classList.add('out'); t2 = setTimeout(cut, still ? 80 : 560); }, still ? 2600 : 3450);
     }
-    return { fits: fits, play: play, cut: cut, on: function () { return live; }, shown: function () { return shown; }, name: name };
+    function hold() { var e = box(), tv = q('#tvEl'); if (!e || !tv || !tv.classList.contains('mq') || tv.classList.contains('tornado')) return false; cut(); live = true; e.querySelector('.tv-ident-tab span').textContent = name(); e.hidden = false; void e.offsetWidth; e.classList.add('go'); return true; }   // v3.189.0: the last picture of a take
+    return { fits: fits, play: play, cut: cut, hold: hold, on: function () { return live; }, shown: function () { return shown; }, name: name };
   })();
   function buildIn(st, r) {   // the segment's facts arrive one after another (borrowed map cards are left as they draw themselves)
     [st, r].forEach(function (root) {
@@ -3268,7 +3270,10 @@ var TVM = (function () {
     if (start > 1 && (i < start || (event() && event().phase === 'ongoing' && /^(now|radar)$/.test(id)))) return 'storm';
     return i < end ? 'now' : i < week ? 'next' : i === week ? 'week' : 'more';
   }
-  function rundown() {
+  function rundown() {   // v3.189.0: a take can ask for some of the round's screens (&take=open,now,forecast); they keep the round's order
+    var all = rundownAll(); if (!TAKE.ids || CFG.seg) return all; var some = all.filter(function (s) { return TAKE.ids.indexOf(s.id) >= 0; }); return some.length ? some : all;
+  }
+  function rundownAll() {
     var selected = CFG.seg && byId(CFG.seg);
     if (selected && !(CFG.broadcast && selected.rights)) return [selected];
     if (NAT.on()) return NAT.list().filter(function (s) { if (!s || (CFG.broadcast && s.rights)) return false; try { return !s.when || s.when(); } catch (er) { return false; } });   // v3.178.0
@@ -3492,11 +3497,13 @@ var TVM = (function () {
   }
   function go(step, automatic, interrupt) {
     if (S.on && TORN.take()) {   // v3.173.0: a tornado warning has the channel: Next and Previous change its shot, and nothing breaks in
+      if (PAGE.up()) PAGE.close(true);   // v3.189.0: and the page edition comes off
       if (S.cur === TORNADO && TORN.on()) { if (!automatic && !interrupt && step) TORN.next(step); return; }
       clearTimeout(S.timer); IDENT.cut(); VOICE.stop(); S.dur = 0; if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; } S.radarStandby = null; S.loopPending = false; S.loopProgress = 0;
       airSeg(TORNADO, rundown(), ++S.seq); return;
     }
     clearTimeout(S.timer); IDENT.cut(); if (!S.on) return;
+    if (interrupt && PAGE.up()) PAGE.close(true);   // v3.189.0: a break-in has TV back from the page edition
     VOICE.stop(); S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
     if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; }
     S.radarStandby = null;
@@ -3522,13 +3529,14 @@ var TVM = (function () {
          first four between one screen and the next. The rundown carries on from where it stood; it starts over only on coming to the channel. */
       if (at < 0 && cur && NAT.on()) at = /^(nat|ch)-/.test(cur.id) && S.i != null ? Math.min(S.i, list.length - 1) : -1;
       else if (at < 0 && cur) at = ord.indexOf(cur.id) < 0 ? -1 : list.filter(function (s) { return ord.indexOf(s.id) < ord.indexOf(cur.id); }).length - 1;
-      var ni = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; if ((step == null || step > 0) && at >= 0 && ni <= at && list.length > 1) { S.cycle = (S.cycle || 0) + 1; turned = !!automatic; }   // v3.158.0: a pass round the rundown
+      var ni = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; if ((step == null || step > 0) && at >= 0 && ni <= at && (list.length > 1 || TAKE.live())) { S.cycle = (S.cycle || 0) + 1; turned = !!automatic; if (TAKE.live()) { TAKE.end(); return; } }   // v3.158.0: a pass round the rundown; v3.189.0: which is where a take ends
       S.i = ni; seg = list[S.i]; S.prev = seg; S.since++; S.sinceB = (S.sinceB == null ? 2 : S.sinceB + 1);
     }
     /* v3.158.0: no blank air. A segment that fetches (the surface map, Future radar, the models) is made ready first, while the one
        on air stays on; one that cannot be made ready is passed over without its title ever showing. */
     /* v3.188.0: a round that turned over by itself opens from behind the ident */
-    var air = function () { if (turned && IDENT.fits(seg)) IDENT.play(function () { if (my === S.seq && S.on) airSeg(seg, list, my); }); else airSeg(seg, list, my); };
+    var first = TAKE.live() && TAKE.roll();   // v3.189.0: a take opens from behind the ident too
+    var air = function () { if ((turned || first) && IDENT.fits(seg)) IDENT.play(function () { if (my === S.seq && S.on) airSeg(seg, list, my); }); else airSeg(seg, list, my); };
     if (seg !== ALERT && seg !== BULLETIN && seg.prep) {
       var pe = prepOf(seg);
       if (!pe.done) { pe.p.then(function () { if (my !== S.seq) return; if (pe.ok === false && list.length > 1) { go(1); return; } air(); }); return; }
@@ -3574,7 +3582,7 @@ var TVM = (function () {
         if (ok === false) {   // nothing to show: on to the next (a single segment asked for says so and tries again in a minute)
           if (list.length === 1) { park(null); layout('full'); st.innerHTML = '<div class="tv-msg">Nothing to show here for ' + esc(city()) + ' right now. Trying again in a minute.</div>'; }
           S.timer = setTimeout(function () { go(list.length > 1 ? 1 : 0); }, list.length > 1 ? 400 : 60000); return; }
-        S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len); S.dur = Math.max(S.dur, VOICE.cue(seg));
+        S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len); S.dur = Math.max(S.dur, VOICE.cue(seg)); TAKE.mark(seg);
         if (seg === UPDATE || seg.id === 'open') S.lastLocal = S.at;
         fitHead(); fitStory(); buildIn(st, r);
         if (!S.paused) { scheduleAdvance(); upNext(list, seg); }
@@ -5073,7 +5081,8 @@ var TVM = (function () {
     if (!_lastLoc) return; S.loadedAt = Date.now();
     try { $('locationInput').value = _lastLoc; doFetch({ soft: true, section: 'forecast' }); } catch (e) { /* the next try is in 10 minutes */ }
   }
-  function maybeReload() {   // between segments, at the top of the rundown, never under a borrowed map
+  function maybeReload() {
+    if (TAKE.on || PAGE.up()) return;   // v3.189.0: never in the middle of a film or under the page edition   // between segments, at the top of the rundown, never under a borrowed map
     if (CFG.nofresh) return;
     if (Date.now() - S.loadedAt > 10 * MIN) refreshPlace();
     var h = new Date().getHours();
@@ -5820,12 +5829,138 @@ var TVM = (function () {
   })();
 
   /* ════ start ════ */
+  /* ════ v3.189.0: one engine ════
+     TV's rundown is the one account of the weather at a place: what leads, which screens, in what order, in what words. Three things
+     now read it, in place of each working the day out again for itself:
+       - SHOW.data(): the show as data (the opening, and each screen's name, reason, length and words), for anything that wants it;
+       - the page edition (PAGE): every screen of the round on one page to scroll, read or print. Each is a still of the screen itself as
+         TV drew it, with its words under it where it has them. "Read as a page" in the controls, or &page=1 in the link;
+       - the take (TAKE; &take=1, or &take=open,now,forecast for those screens): one round with nothing on the glass but the programme,
+         the ident at each end, and a log of what was on when with the words for each, so a film of it can be cut and voiced.
+         tools/take.cjs films one.
+     None of them changes what TV airs, and none runs under a tornado warning. */
+  var SHOW = (function () {
+    function said(id) { return TITLES[/^visit-/.test(id) ? 'visit' : id] || ''; }
+    function words(id) { try { return script(id) || ''; } catch (e) { return ''; } }
+    function secs(s) { var n = typeof s.len === 'function' ? s.len() : s.len; return Math.round(+n || 0); }
+    function screen(s) { var why = ''; try { why = whyOf(s) || ''; } catch (e) { why = ''; } return { id: s.id, title: s.title, announced: said(s.id), why: why, seconds: secs(s), words: words(s.id) }; }
+    function data() {
+      var st = null, m = CFG.mode === 'pro' ? 'local' : CFG.mode, ch = CHANNELS.filter(function (x) { return x[0] === m; })[0]; try { st = story(); } catch (e) { st = null; }
+      return { v: 1, made: new Date().toISOString(), place: city(), channel: ch ? ch[1] : '', mode: CFG.mode,
+        opening: st ? { headline: st.h || '', line: st.note || '', periods: (st.pts || []).map(function (x) { return { name: x.k, temp: x.t, high: !!x.hi, sky: x.v }; }) } : null,
+        screens: rundown().map(screen) };
+    }
+    return { data: data, screen: screen, words: words };
+  })();
+  var TAKE = (function () {
+    var raw = P.get('take') || '', on = !!raw && raw !== '0', ids = on && raw !== '1' ? raw.split(',').filter(Boolean) : null, t0 = 0, log = [], state = on ? 'waiting' : '';
+    function r1(ms) { return Math.round(ms / 100) / 10; }
+    function flag() { if (on) document.documentElement.setAttribute('data-tv-take', state); }
+    function shut(now) { var l = log[log.length - 1]; if (l && l.seconds == null) l.seconds = r1(now - t0 - l.at * 1000); }
+    function roll() { if (!on || t0) return false; t0 = Date.now(); state = 'rolling'; flag(); return true; }   // true the once, as the film starts
+    function mark(seg) { if (!on || !t0 || state !== 'rolling') return; var now = Date.now(); shut(now); var x = SHOW.screen(seg); x.at = r1(now - t0); x.seconds = null; x.onScreen = (q('#tvEl .tv-h') || {}).textContent || seg.title; log.push(x); }
+    function end() {
+      if (!on || state === 'done' || state === 'ending') return; var now = Date.now(); shut(now); state = 'ending'; flag();
+      S.paused = true; clearTimeout(S.timer); VOICE.stop(); hideNext();
+      var card = !CFG.fast && IDENT.hold();   // the station's mark stays up as the last picture
+      setTimeout(function () { state = 'done'; flag(); }, card ? 3000 : 150);
+    }
+    flag();
+    function again() { if (!on) return; t0 = 0; log = []; state = 'waiting'; flag(); IDENT.cut(); S.paused = false; S.prev = null; S.i = -1; }   // the next screen put on air starts a new take
+    return { on: on, ids: ids, roll: roll, mark: mark, end: end, again: again, live: function () { return on && state !== 'done' && state !== 'ending'; }, state: function () { return state; },
+      log: function () { return { v: 1, place: city(), mode: CFG.mode, began: t0 ? new Date(t0).toISOString() : '', seconds: log.reduce(function (a, x) { return a + (x.seconds || 0); }, 0) ? r1(log.reduce(function (a, x) { return Math.max(a, (x.at + (x.seconds || 0)) * 1000); }, 0)) : 0, screens: log.slice() }; } };
+  })();
+  var PAGE = (function () {
+    var G = { el: null, busy: false, seq: 0, n: 0, was: false, back: null, watch: 0, made: 0 };
+    var OFF = ['.tv-tick', '.tv-wipe', '.tv-ident', '.tv-ctl', '.tv-says', '.tv-tap', '.tv-next', '.tv-moment', '.tv-crawl', '.tv-modes', '.tv-demo', '.tv-places', 'iframe', 'video', 'audio'];
+    function still() {   // the frame as it stands, as a picture made of the same parts: nothing in it runs, loads or can be pressed
+      var tv = $('tvEl'), c = q('#tvEl .tv-c'), w = parseFloat(c.style.width) || W, h = parseFloat(c.style.height) || H, tick = q('#tvEl .tv-tick'), foot = tick ? tick.offsetHeight : 0;
+      var copy = c.cloneNode(true), a = c.querySelectorAll('canvas'), b = copy.querySelectorAll('canvas'), n = ++G.n, i;
+      for (i = 0; i < a.length && i < b.length; i++) { try { b[i].width = a[i].width; b[i].height = a[i].height; b[i].getContext('2d').drawImage(a[i], 0, 0); } catch (e) { /* a picture that cannot be copied is left blank */ } }
+      OFF.forEach(function (sel) { [].forEach.call(copy.querySelectorAll(sel), function (e) { e.remove(); }); });
+      /* A still keeps its own gradients and clips: inside its drawings their names are made its own, so one still's sky is not drawn with
+         another's. The names of the map cards themselves are left alone: tv.css sizes those cards by name. */
+      var ids = {}; [].forEach.call(copy.querySelectorAll('svg [id]'), function (e) { var nid = e.id + '-p' + n; ids[e.id] = nid; e.id = nid; });
+      if (Object.keys(ids).length) [].forEach.call(copy.querySelectorAll('*'), function (e) { for (var k = 0; k < e.attributes.length; k++) { var at = e.attributes[k], v = at.value; if (v.indexOf('#') < 0 || at.name === 'id') continue;
+        var nv = v.replace(/#([A-Za-z][\w:.-]*)/g, function (m, id) { return ids[id] ? '#' + ids[id] : m; }); if (nv !== v) e.setAttribute(at.name, nv); } });
+      [].forEach.call(copy.querySelectorAll('button, a, [tabindex]'), function (e) { e.setAttribute('tabindex', '-1'); });
+      var box = document.createElement('div'); box.className = tv.className.replace(/\btake\b/g, '').trim() + ' tvp-frame';
+      ['data-mood', 'data-seg'].forEach(function (k) { if (tv.hasAttribute(k)) box.setAttribute(k, tv.getAttribute(k)); });
+      box.style.cssText = 'position:relative;inset:auto;z-index:auto;padding:0;width:100%;aspect-ratio:' + w + ' / ' + (h - foot) + ';';
+      copy.style.cssText = 'position:absolute;left:0;top:0;width:' + w + 'px;height:' + h + 'px;transform-origin:0 0;'; box._w = w; box.appendChild(copy); return box;
+    }
+    function size() { if (!G.el) return; [].forEach.call(G.el.querySelectorAll('.tvp-frame'), function (b) { var c = b.firstElementChild; if (c && b._w) c.style.transform = 'scale(' + (b.clientWidth / b._w).toFixed(5) + ')'; }); }
+    function airOne(seg, list) {   // one screen put up and left to settle; false when it has nothing to show
+      return new Promise(function (res) {
+        var my = ++S.seq, t0 = Date.now(); clearTimeout(S.timer); IDENT.cut(); VOICE.stop(); S.dur = 0;
+        var run = function () { if (my !== S.seq) { res(false); return; } airSeg(seg, list, my); (function poll() {
+          if (my !== S.seq) { res(false); return; } var st = stage(), wait = Date.now() - t0;
+          if (S.cur === seg && S.dur > 0 && st && !st.classList.contains('out')) { settle(st, my, res); return; }
+          if (wait > 18000) { res(false); return; } setTimeout(poll, 120); })(); };
+        if (seg.prep) { var pe = prepOf(seg); if (!pe.done) { pe.p.then(function () { if (pe.ok === false) res(false); else run(); }); return; } if (pe.ok === false) { res(false); return; } }
+        run();
+      });
+    }
+    /* A screen is ready for its still when its maps have drawn: nothing on it is marked as loading and every large canvas has a picture.
+       A map is given nine seconds; one that has not drawn by then is taken as it stands. A screen of words needs only its words up. */
+    function painted(st) {
+      if (st.querySelector('.is-loading')) return false;
+      return [].every.call(st.querySelectorAll('canvas'), function (c) {
+        if (c.width * c.height < 120000 || !c.offsetParent) return true;
+        try { var x = c.getContext('2d'); if (!x) return true; var hit = 0; for (var i = 1; i < 6; i++) for (var j = 1; j < 6; j++) if (x.getImageData(Math.floor(c.width * i / 6), Math.floor(c.height * j / 6), 1, 1).data[3] > 0) hit++; return hit >= 3; } catch (e) { return true; }
+      });
+    }
+    function settle(st, my, res) {
+      var map = !!st.querySelector('canvas, .regmap-stage, .hr-stage, .hm-world'), t0 = Date.now(), least = CFG.fast ? 250 : map ? 1500 : S.cur && S.cur.id === 'open' ? 1800 : 1100;   /* the opening can hold its words a second and a half for the writer */
+      (function wait() { if (my !== S.seq) { res(false); return; } var w = Date.now() - t0; if (w >= least && (!map || CFG.fast || w > 9000 || painted(st))) { setTimeout(function () { res(my === S.seq); }, map && !CFG.fast ? 500 : 0); return; } setTimeout(wait, 200); })();
+    }
+    function card(seg, k) {
+      var li = document.createElement('li'); li.className = 'tvp-card'; li.setAttribute('data-id', seg.id);
+      var why = ''; try { why = whyOf(seg) || ''; } catch (e) { why = ''; } var w = SHOW.words(seg.id), onScreen = (q('#tvEl .tv-h') || {}).textContent || seg.title;
+      li.innerHTML = '<h2><b>' + k + '</b><span>' + esc(onScreen) + '</span>' + (why ? '<i>' + esc(why) + '</i>' : '') + '</h2>'; li.appendChild(still());
+      if (w) { var pw = document.createElement('p'); pw.className = 'tvp-words'; pw.innerHTML = '<b>In words</b>' + esc(w); li.appendChild(pw); }
+      return li;
+    }
+    function msg(t) { var m = G.el && G.el.querySelector('.tvp-msg'); if (m) m.textContent = t; }
+    function open() {
+      if (G.el || !S.on || !S.cur || TORN.take() || TAKE.on) return Promise.resolve(0);
+      var my = ++G.seq, list = rundown().filter(function (s) { return s && !s.rights && s !== TORNADO && s !== ALERT && s !== BULLETIN; }); if (!list.length) return Promise.resolve(0);
+      G.was = S.paused; G.back = S.prev; G.busy = true; G.n = 0; pause(true); hideCtl();
+      var el = G.el = document.createElement('div'); el.className = 'tvp'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Terminal TV, the page edition'); el.tabIndex = -1;
+      el.innerHTML = '<header class="tvp-top"><div class="tvp-mark">Terminal <b><span>TV</span></b></div><div class="tvp-t"><h1>The page edition</h1><p>' + esc(IDENT.name()) + ' \u00B7 as of ' + esc(clock(Date.now())) + '</p></div>' +
+        '<div class="tvp-do"><button type="button" data-tvp="print">Print or save</button><button type="button" data-tvp="back">Back to TV</button></div></header>' +
+        '<p class="tvp-msg" role="status"></p><ol class="tvp-list"></ol><p class="tvp-foot">Each picture is the screen as Terminal TV drew it at the time above. Maps are stills; cameras are left out. TV carries on from where it was when you go back.</p>';
+      el.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-tvp]'); if (!b) return; if (b.dataset.tvp === 'back') close(false); else if (b.dataset.tvp === 'print' && !G.busy) window.print(); });
+      el.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(false); });
+      document.body.appendChild(el); document.documentElement.classList.add('tvpage'); try { el.focus({ preventScroll: true }); } catch (e) { /* no focus to give */ }
+      window.addEventListener('resize', size);
+      var seenUrgent = S.alerts.filter(urgent).length;
+      G.watch = setInterval(function () { if (TORN.take() || S.alerts.filter(urgent).length > seenUrgent) close(false); }, 3000);   // a new warning has TV back on at once
+      var ol = el.querySelector('.tvp-list'), k = 0, done = 0;
+      var step = function () {
+        if (my !== G.seq || !G.el) return Promise.resolve(done);
+        if (TORN.take()) { close(false); return Promise.resolve(done); }
+        if (k >= list.length) { G.busy = false; G.made = Date.now(); msg(done + (done === 1 ? ' screen' : ' screens') + ', top to bottom in the order TV airs them.'); el.classList.add('ready'); return Promise.resolve(done); }
+        var seg = list[k++]; msg('Putting the page together: ' + k + ' of ' + list.length);
+        return airOne(seg, list).then(function (ok) { if (my !== G.seq || !G.el) return done; if (ok) { ol.appendChild(card(seg, ++done)); size(); } return step(); });
+      };
+      return step();
+    }
+    function close(taken) {   // taken: something else is about to put a screen on (a break-in), so TV is only let go of
+      if (!G.el) return; var el = G.el; G.el = null; G.seq++; G.busy = false; clearInterval(G.watch); window.removeEventListener('resize', size); el.remove(); document.documentElement.classList.remove('tvpage');
+      if (G.back) S.prev = G.back;
+      if (!G.was && S.on) { pause(false); if (!taken) go(1); }
+    }
+    return { open: open, close: function (taken) { close(taken === true); }, up: function () { return !!G.el; }, busy: function () { return G.busy; } };
+  })();
+  function hideCtl() { var c = q('#tvEl .tv-ctl'); if (c) c.classList.remove('on'); }
   function start() {
     if (S.on) return; S.on = true;
     document.documentElement.classList.add('tvmode'); document.documentElement.classList.remove('landing');
     if (!document.querySelector('link[data-tvfont]')) { var f = document.createElement('link'); f.rel = 'stylesheet'; f.setAttribute('data-tvfont', '1');
       f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700;1,800&display=swap'; /* v3.187.0: the heavy and slanted cuts Marquee uses */ document.head.appendChild(f); }
     build(); if (document.fonts) document.fonts.ready.then(function () { fitHead(); fitStory(); }); tickClock();
+    if (P.get('page') === '1') { var pg = setInterval(function () { if (!S.on || PAGE.up()) { clearInterval(pg); return; } if (S.loadedAt && S.cur && S.dur) { clearInterval(pg); PAGE.open(); } }, 500); }   // v3.189.0: a link straight to the page edition
     if (typeof _serverCfgP !== 'undefined' && _serverCfgP && _serverCfgP.then) _serverCfgP.then(function () { WRITER.label(); }, function () { /* no server settings: the desk's words */ });   // v3.186.0
     /* v3.177.0: the forecast office's own total at the place for a map's window, when its grid covers the window (REGMAP.tvHome) */
     if (typeof REGMAP !== 'undefined' && REGMAP.tvHome) REGMAP.tvHome(function (key, a, b) {
@@ -5881,6 +6016,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _ident: IDENT, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
