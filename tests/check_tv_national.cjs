@@ -52,6 +52,10 @@ async function national(browser,base) {
     assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-map-C','nat-ol-ero1','nat-ol-win11','nat-ol-610t','nat-home']);
     assert.deepEqual(await p.evaluate(()=>{ TVM._S.cycle=1; const l=TVM._rundown().map(s=>s.id); TVM._S.cycle=0; return l.slice(6,8); }),['nat-map-B','nat-reports-B']);
     assert.deepEqual(await p.evaluate(()=>[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]),['nation','stories','ahead','home']);
+    // v3.180.0: every National screen says why it is on, and a story's screens say where the storm ranks
+    { const why=await p.evaluate(()=>TVM._rundown().map(s=>[s.id,TVM._why(s)])); assert.deepEqual(why.filter(x=>!x[1]).map(x=>x[0]),[],'National screens with no reason');
+      const w=Object.fromEntries(why), maps=why.filter(x=>/^nat-map-/.test(x[0])); assert.equal(maps[0][1],'The most dangerous storm in force now'); assert.match(maps[1][1],/^Second of \d storms, by danger$/);
+      assert.equal(w['nat-index'],'Every storm in force, the most dangerous first'); assert.equal(w.nationalRadar,'The country’s radar, every time round'); assert.match(w['nat-home'],/^Back home: the headline for /); }
     assert.deepEqual(await p.evaluate(`nat([['S','Severe storms, Texas and Oklahoma','severe',40]])`),['nat-index','nationalRadar','nat-map-S','nat-cities-S','nat-reports-S','nat-cam-S','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home']);
     assert.deepEqual(await p.evaluate(`nat([])`),['nat-index','nationalRadar','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home'],'a quiet country: the nation and the outlooks');
     assert.ok(await p.evaluate(()=>{ history.replaceState(null,'',location.hash+'&broadcast=1'); TVM._CFG.broadcast=true; nat([['A','x','flood',5]]); const l=TVM._rundown().map(s=>s.id); TVM._CFG.broadcast=false; return !l.includes('nat-cam-A')&&l.includes('nat-map-A'); }),'a stream leaves the cameras out');

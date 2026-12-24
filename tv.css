@@ -1224,3 +1224,12 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .tv.upright.tornado:not([data-cover="tor"]) .tor-left { top:4px; }
 .tv.upright.tornado:not([data-cover="tor"]) .tor-left b { font-size:58px; }
 .tv.upright.tornado:not([data-cover="tor"]) .tor-left span { font-size:21px; }
+
+/* v3.180.0: why this screen is on, one line under the acts */
+.tv-why { grid-area:1/2; align-self:end; justify-self:start; box-sizing:border-box; padding:0 0 1px 31px; margin:0; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font:500 18px/1.15 var(--tv-ui); color:#b4cfe8; }
+.tv-why::before { content:'Why now'; margin-right:10px; font:700 16px/1 var(--tv-cond); letter-spacing:.09em; text-transform:uppercase; color:var(--acc); }
+.tv-why:empty, .tv.demo .tv-why, .tv.tornado .tv-why { display:none; }
+.tv-acts { align-self:start; margin-top:8px; }
+.tv.alerting .tv-why { color:#ffe3e3; } .tv.alerting .tv-why::before { color:#fff; }
+.tv.upright .tv-why { padding-left:15px; font-size:17px; }
+.tv.upright .tv-why::before { font-size:15px; margin-right:8px; }

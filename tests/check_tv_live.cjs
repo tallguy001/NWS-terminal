@@ -17,6 +17,7 @@ function fixture() {
      sunset: hour of the day, alerts, mode }): the weather as it stands `at` hours after midnight, Central, on Wednesday 23 December 2026 */
   window.live=(at,f,o={})=>{
     const base=Date.UTC(2026,11,23,6,0)+at*H, off=base-real(); Date.now=()=>real()+off;
+    if (!o.keep) TVM._STORY.drop();   // v3.180.0: each call is an evening of its own unless it says it carries on from the last (keep)
     const now=Date.now(), zero=Math.floor(now/H)*H, iso=t=>new Date(t).toISOString(), h0=Math.floor(at);
     window._hourlyPeriods=Array.from({length:60},(_,i)=>{ const t=zero+i*H, x=f((h0+i)%24,i); return {startTime:iso(t),endTime:iso(t+H),temperature:x.T,temperatureUnit:'F',windSpeed:(x.w||8)+' mph',windDirection:x.dir||'SW',probabilityOfPrecipitation:{value:x.pop||0},relativeHumidity:{value:60},shortForecast:x.sf||'Cloudy',isDaytime:(h0+i)%24>=7&&(h0+i)%24<17}; });
     const ser=a=>({uom:'wmoUnit:mm',values:(a||[]).map(b=>({validTime:iso(zero+b[0]*H)+'/PT'+b[1]+'H',value:b[2]}))}), B=o.blocks||{};
@@ -178,4 +179,5 @@ async function live(browser,base) {
     console.log('PASS My Weather: the opening and its rundown on the evening of 23 December, a clear evening, a front seen passing, when rain began, the next-six-hours line, the time of day, one snow figure, two channels with More detail, at five screen sizes');
   } finally { await p.close(); }
 }
+module.exports={fixture,EVENING,BLOCKS};
 if (require.main===module) (async()=>{ const b=await launch(false); try { await live(b,process.argv[2]); } finally { await b.close(); } })().catch(e=>{console.error(e);process.exitCode=1;});

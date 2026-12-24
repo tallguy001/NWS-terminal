@@ -89,7 +89,7 @@ async function takeover(browser, base) {
     await p.setViewportSize({ width: 1376, height: 1032 });
     // destructive, with a tornado possible
     await feed([{ ...SVR, age: 1, first: 6, gust: '90 MPH', hail: '2.75', threat: 'DESTRUCTIVE', tor: true }]); s = await S();
-    assert.equal(s.lead, 'Oconomowoc is in this warning. This is a destructive storm'); assert.match(s.known, /Wind 90 mph.*Damage threat Destructive.*Tornado Possible.*Hail 2\.75 inches/); assert.match(s.act, /Mobile home.*Leave it.*A tornado is possible/);
+    assert.equal(s.lead, 'Oconomowoc is in this warning. This is a destructive storm'); assert.equal(await p.evaluate(() => TVM._why(TVM._S.cur)), 'Oconomowoc is inside this severe thunderstorm warning', 'v3.180.0: the coverage has its reason'); assert.match(s.known, /Wind 90 mph.*Damage threat Destructive.*Tornado Possible.*Hail 2\.75 inches/); assert.match(s.act, /Mobile home.*Leave it.*A tornado is possible/);
     console.log('PASS a severe thunderstorm warning over the place has the channel, in its own words (' + SIZES.length + ' layouts)');
 
     // 2. A tornado warning beside the place outranks the thunderstorm warning the place is in
