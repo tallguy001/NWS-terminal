@@ -1239,6 +1239,26 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
     const rd = await page.evaluate(() => TVM._rundown().map(s => s.id));
     if (rd.indexOf('cams') < 0 && rd.indexOf('radar') >= 0) ok('Terminal TV broadcast mode leaves out the cameras', rd.join(', ')); else fail('Terminal TV broadcast mode leaves out the cameras', rd.join(', '));
+    /* v3.178.0: the National channel on the day's real storms: the rundown they make, the biggest story's map, and an outlook map */
+    await tvOpen('&mode=national');
+    await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
+    const natS = await page.evaluate(() => TVM._nat.load(true).then(L => ({ n: L.length, err: TVM._nat._N.err || (TVM._S.alerts.some(TVM._storm.urgent) || TVM._torn.lock() ? 'a warning at the place has the channel' : ''), key: L[0] ? L[0].key : '', ids: TVM._rundown().map(s => s.id) })));
+    const natOK = natS.ids[0] === 'nat-index' && natS.ids[1] === 'nationalRadar' && natS.ids[natS.ids.length - 1] === 'nat-home' && natS.ids.filter(x => /^nat-ol-/.test(x)).length === 3 && (!natS.n || natS.ids[2] === 'nat-map-' + natS.key);
+    if (natS.err) skip('Terminal TV National: the rundown the day\u2019s storms make', natS.err);
+    else if (natOK) ok('Terminal TV National: the rundown the day\u2019s storms make', natS.n + ' storms: ' + natS.ids.join(', '));
+    else fail('Terminal TV National: the rundown the day\u2019s storms make', JSON.stringify(natS));
+    const natAir = (id, sel, ms) => page.evaluate(id => { TVM._CFG.seg = id; TVM._S.paused = true; TVM.go(0); }, id)
+      .then(() => page.waitForFunction(s => TVM._S.dur > 0 && document.querySelector('#tvEl .tv-stage:not(.out) ' + s), sel, { timeout: ms || 60000 }))
+      .then(() => page.evaluate(() => ({ h: document.querySelector('#tvEl .tv-h').textContent, lead: document.querySelector('#tvEl .tv-lead').textContent, facts: document.querySelectorAll('#tvEl .tv-rail .tv-fact').length })), () => null);
+    if (!natS.err && natS.n) {
+      const m = await natAir('nat-map-' + natS.key, '.nat-stage svg');
+      if (m && m.facts >= 2 && m.lead) ok('Terminal TV National: the biggest story\u2019s map', m.h + ': ' + m.lead + ' (' + m.facts + ' facts beside it)'); else fail('Terminal TV National: the biggest story\u2019s map', JSON.stringify(m));
+    } else skip('Terminal TV National: the biggest story\u2019s map', natS.err || 'no storm in the country');
+    const ol = await natAir('nat-ol-610t', '#olMap-cpc .ol-stage svg', 45000);
+    const olMsg = ol ? '' : await page.evaluate(() => { const m = document.querySelector('#olMap-cpc .ol-stage .state-load'); return m ? m.textContent.trim() : ''; });
+    if (ol && ol.facts >= 1) ok('Terminal TV National: an outlook map', ol.h + ' (' + ol.facts + ' lines beside it)');
+    else if (!ol && olMsg && !/^Loading/.test(olMsg)) skip('Terminal TV National: an outlook map', olMsg);
+    else fail('Terminal TV National: an outlook map', JSON.stringify(ol) + ' ' + olMsg);
     /* v3.148.0: Leave TV goes back to the app (in 3.142.0 to 3.147.0 it changed the address and nothing else) */
     await page.evaluate(() => document.querySelector('#tvEl [data-tv="leave"]').click());
     const back = await page.waitForFunction(() => document.readyState !== 'loading' && !document.documentElement.classList.contains('tvmode') && !document.getElementById('tvEl') && document.querySelector('.app') && getComputedStyle(document.querySelector('.app')).display !== 'none' && /^#loc=/.test(location.hash) && location.hash, null, { timeout: 60000 }).then(h => h.jsonValue(), () => null);

@@ -35,7 +35,7 @@ async function studio(browser, base) {
     assert.equal(new URLSearchParams(page.url().split('#')[1]).get('mode'),mode);
     assert.equal(await page.locator('.tv-modes [aria-pressed=true]').getAttribute('data-program-choice'),mode==='pro'?'local':mode);
     assert.equal(await page.locator('#tvEl [data-tv="detail"]').getAttribute('aria-pressed'),String(mode==='pro'));
-    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','Storm']);
+    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm']);
     assert.equal(await page.evaluate(()=>TVM._CFG.seg),'');
     return page.evaluate(()=>TVM._rundown().map(s=>s.id));
   };

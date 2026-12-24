@@ -80,6 +80,18 @@ async function live(browser,base) {
     assert.equal(r.kind,'mix'); assert.match(r.h,/^Rain now, changing to (a wintry mix|snow) about (9|10) PM, until about /); assert.doesNotMatch(r.h,/to wintry mix/);
     assert.deepEqual(r.ids.slice(3,7),['event','snow','phase','changeover']);
 
+    /* v3.178.0: an hour later still, 8:45 PM: 36° with 22° to come is no longer a sharp fall, so the rain and its changeover lead again. The
+       freeze on wet roads is an hour off and has to stay in the opening; it had gone with the fall's headline. */
+    const NINE=`(h,i)=>({T:[36,34,32,30,29,28,27,26,25,24,23,22,22,22,23,23,24,24,24,23,22,21,20,19][i]??18,pop:[75,60,23,15,15,30,35,45,41,35,30,30,10][i]??5,
+      sf:i<1?'Light Rain':i===1?'Rain And Snow':i<5?'Slight Chance Snow Showers':i<12?'Chance Snow Showers':'Cloudy',dir:'W',w:18})`, NINE_O=`{obs:{tempF:36,desc:'Light Rain'},blocks:{snow:[[-2,6,2.5],[4,6,10.2],[10,6,0],[16,6,0]],qpf:[[-2,6,3],[4,6,0.6],[10,6,0],[16,6,0]]}}`;
+    r=await run(20.75,NINE,NINE_O);
+    assert.equal(r.crash,false); assert.equal(r.kind,'mix');
+    assert.equal(r.h,'Rain now, changing to a wintry mix about 9 PM, until about 10 PM tonight');
+    assert.equal(r.note,'Wet roads can freeze once it falls below 32° around 10 PM. The National Weather Service forecast has about 0.5 inches of snow, 0.14 in of water in all.');
+    // dry roads, or a freeze more than six hours off, and nothing is said of it
+    r=await run(20.75,`(h,i)=>({...(${NINE})(h,i),T:[40,39,38,37,36,35,34,33,32,31,30,29][i]??28})`,`{obs:{tempF:40,desc:'Light Rain'},blocks:{snow:[[-2,6,2.5],[4,6,10.2],[10,6,0],[16,6,0]],qpf:[[-2,6,3],[4,6,0.6],[10,6,0],[16,6,0]]}}`);
+    assert.doesNotMatch(r.note,/Wet roads/,'32° is eight hours off');
+
     // 2. a clear evening cools 21° and is back up tomorrow: not a fall
     r=await run(17.6,`(h)=>({T:h>=11&&h<19?75:h>=19&&h<23?64:54,sf:'Clear'})`,`{obs:{tempF:75,desc:'Clear'}}`);
     assert.equal(r.crash,false); assert.doesNotMatch(r.h,/Sharply colder/); assert.ok(!r.ids.includes('turn'));
@@ -122,7 +134,7 @@ async function live(browser,base) {
     // 7. a winter storm under way brings what is falling and when it changes forward, without anyone choosing Storm
     r=await run(17.6,`(h,i)=>({T:28,pop:i<10?90:5,sf:i<10?'Snow':'Cloudy'})`,`{obs:{tempF:28,desc:'Light Snow'},blocks:{snow:[[-5,6,30],[1,6,60],[7,6,25]],qpf:[[-5,6,2],[1,6,5],[7,6,2]]}}`);
     assert.equal(r.kind,'snow'); assert.ok(r.ids.includes('phase')&&r.ids.indexOf('phase')<r.ids.indexOf('hourly')&&r.ids.indexOf('changeover')<r.ids.indexOf('hourly'));
-    assert.match(r.h,/^Snow now, until about 3 AM tonight$/);
+    assert.match(r.h,/^Snow now, until about 3 AM tonight$/); assert.doesNotMatch(r.note,/Wet roads/,'already below freezing');
 
     // 8. the time of day goes by the sun
     const title=async(at,sunset)=>{ await p.evaluate(`live(${at},()=>({T:40}),{obs:{tempF:40},sunset:${sunset}}); TVM._CFG.seg='open'; TVM._S.paused=true; document.querySelector('.tv-stage').innerHTML=''; TVM.go(0)`); await p.waitForFunction(()=>document.querySelector('.tv-stage:not(.out) .tv-open'),null,{timeout:9000}); return p.locator('#tvEl .tv-h').textContent(); };
@@ -135,9 +147,9 @@ async function live(browser,base) {
     assert.equal(await own(`{blocks:${BLOCKS},gridAge:50}`,1,25),null,'a grid read 50 minutes ago');
     assert.equal(await p.evaluate(()=>typeof REGMAP.tvPcp),'function');
 
-    // 10. the channels: My Weather and Storm, with More detail in the controls
+    // 10. the channels: My Weather with More detail in the controls, and Storm (National has its own check)
     await p.evaluate(`live(17.6,${EVENING},{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}}); TVM._S.paused=false; TVM.go(0)`);
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','Storm']);
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm']);
     const pressed=()=>p.evaluate(()=>[TVM._CFG.mode,document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,document.querySelector('[data-tv="detail"]').textContent,document.querySelector('[data-tv="detail"]').getAttribute('aria-pressed')]);
     const tap=async sel=>{ await p.evaluate(()=>document.getElementById('tvEl').click()); await p.locator('#tvEl '+sel).click(); await p.waitForTimeout(250); };
     assert.deepEqual(await pressed(),['local','local','More detail','false']);
@@ -149,6 +161,8 @@ async function live(browser,base) {
     // 11. the new lines fit: the opening with its three sentences, and Right now with the trend and when the rain began
     const SIZES=[[1180,820],[1920,1080],[1024,768],[820,1180],[390,844]];
     for (const [id,sel,scene] of [['open','.tv-open',`live(17.6,${EVENING},{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}})`],
+      ['open','.tv-open',`live(19.62,${LATER},{obs:{tempF:43,desc:'Light Rain'},blocks:{snow:[[-1,6,2.5],[5,6,10.2],[11,6,0],[17,6,0]],qpf:[[-1,6,3],[5,6,0.6],[11,6,0],[17,6,0]]}})`],   // the longest line under the fall's headline (153 characters)
+      ['open','.tv-open',`live(20.75,${NINE},${NINE_O})`],   // a three-line headline over two sentences
       ['now','.tv-now',`live(19.7,(h,i)=>({T:[42,38,34,31,29,28,27,26,25,24,24,23,22][i]??20,pop:5}),{obs:{tempF:42,desc:'Light Rain and Fog/Mist'},rows:[[200,51,190,12,'Cloudy'],[140,51,190,12,'Cloudy'],[100,51,200,13,'Cloudy'],[80,50,200,12,'Cloudy'],[60,49,270,16,'Light Rain'],[40,46,280,15,'Light Rain'],[20,42,280,14,'Light Rain']]})`]]) {
       await p.evaluate(scene+`; TVM._CFG.seg='${id}'; TVM._S.paused=true; document.querySelector('.tv-stage').innerHTML=''; TVM.go(0)`); await p.waitForFunction(s=>document.querySelector('.tv-stage:not(.out) '+s),sel,{timeout:9000});
       if (id==='now') { assert.equal(await p.locator('.tv-now-tr').textContent(),'Down 8° in the past hour'); assert.match(await p.locator('.tv-now-next').textContent(),/At the stationLight rain since about 6:40 PM/); }
