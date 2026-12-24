@@ -1059,6 +1059,20 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     /* v3.151.0: the cycle opens with the story, a headline written from the data */
     const story = await seg('open', () => { const h = document.querySelector('#tvEl .tv-open-h'); return h && h.textContent.length > 8 && document.querySelectorAll('#tvEl .tv-open-pt').length >= 2 && h.textContent; });
     if (story) ok('Terminal TV: the story opens the show', story); else fail('Terminal TV: the story opens the show', 'no headline in 30 s');
+    /* v3.186.0: the writer, where the site has it (the live site with its key; never a preview or the test server). This is the one place a
+       real model is asked: its answer for this opening came back, and either aired or was held back by the check. Being held back is the check
+       doing its work and passes, with the reason; no answer at all fails. */
+    const wr = await page.evaluate(async () => {
+      if (typeof TVM === 'undefined' || !TVM._writer || typeof tvWriterServer === 'undefined' || !tvWriterServer || !TVM._writer.on()) return null;
+      const W = TVM._writer, x = TVM._story(); if (!W.sheet(x)) return { desk: true };
+      W.lines(x); const t0 = Date.now(); while (Date.now() - t0 < 25000 && W._state().pending) await new Promise((r) => setTimeout(r, 300));
+      const st = W._state(), w = W.lines(x); return { said: Object.keys(st.said).map((k) => st.said[k]), aired: w ? w.h + ' / ' + w.note : '', desk: false, h: x.h };
+    }).catch(() => null);
+    if (!wr) skip('Terminal TV: the writer answers', 'the site has no writer here');
+    else if (wr.desk) ok('Terminal TV: the writer answers', 'not asked: an alert, a storm or ice, so the desk\'s words stand');
+    else if (wr.aired) ok('Terminal TV: the writer answers', 'aired "' + wr.aired + '" for "' + wr.h + '"');
+    else if (wr.said.some((t) => /^held back/.test(t))) ok('Terminal TV: the writer answers', (wr.said.filter((t) => /^held back/.test(t))[0] || '').slice(0, 220));
+    else fail('Terminal TV: the writer answers', 'no answer for "' + wr.h + '": ' + JSON.stringify(wr.said));
     /* v3.151.0: a new block comes in behind the wipe; the next segment of the same block (the Weather maps) does not */
     const flow = await page.evaluate(() => new Promise(res => {
       const w = document.querySelector('#tvEl .tv-wipe'), seen = [];

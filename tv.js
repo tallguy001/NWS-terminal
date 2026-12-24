@@ -48,7 +48,7 @@
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
-  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
+  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
   var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'cams'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['cams', 'Cameras']];
   function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'cams'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
   var requested = P.get('mode') || lsGet('tv_program', 'local');
@@ -157,6 +157,138 @@ var TVM = (function () {
     }
     return { wx: wx, pct: pct, chanceOf: chanceOf, polish: polish, check: check, air: air, _rules: RULES, _bad: BAD };
   })();
+  /* ════ v3.186.0: the writer ════
+     The desk above makes every line correct. It cannot make the opening sound written: "Bitter cold: wind chills near 0° by 7 AM tomorrow"
+     is right and reads like a form. Here a language model words the opening again, its headline and the line under it, and nothing it
+     writes is trusted. TV sends it only the words the desk has already built (sheetOf), and accept() holds the answer against that sheet:
+       every figure with what it measures (23°, 7 AM, 40%, 0.5 inches) must be in the sheet, and every figure of the desk's headline kept;
+       no day, time of day, place, kind of weather, hazard, travel or other claim the sheet does not have; nothing said to be falling now
+       unless the station reports it; no certainty where the forecast gives a chance; no advice, opinion, "we" or "I"; the desk's own check.
+     One fault throws the whole answer away and the desk's words stay on air, so the model can change the wording and nothing else.
+     It is never asked under an alert of any kind, or when the opening or the next three periods speak of storms, ice or flooding: there the
+     desk's words stand as they are. The opening waits at most a second and a half for an answer; a late one is used the next time round.
+     The words are sent to Anthropic by the site's Worker (/api/tvscript, the assistant's key); the source line then says "wording by AI".
+     Off with &writer=0, with "AI wording off" in the controls, or for everyone with the TV_WRITER variable in Cloudflare. */
+  var WRITER = (function () {
+    var KEEP = 'tv_writer_1', TAG = ' \u00B7 wording by AI', got = {}, pend = {}, tried = {}, said = {}, asked = [], kept = null;
+    var KINDS = { cold: /\b(cold|colder|coldest|chill\w*|bitter\w*|frigid|arctic)\b/i, warm: /\b(warm|warmer|warmest|warming|warms|warmth|mild|milder|mildest)\b/i, hot: /\b(hot|hotter|hottest|heat|swelter\w*|scorch\w*)\b/i,
+      fair: /\b(sun|sunny|sunshine|clear|clears|clearing|clearer|bright|brighter|brightens?)\b/i, cloud: /\b(cloud\w*|overcast|gr[ae]y)\b/i, wind: /\b(wind|winds|windy|windier|breez\w*|gust\w*|blust\w*)\b/i,
+      rain: /\b(rain\w*|drizzl\w*|downpour\w*)\b/i, shower: /\bshowers?\b/i, wet: /\b(wet|damp|soggy)\b/i, snow: /\b(snow\w*|flurr\w*)\b/i,
+      ice: /\b(ice|icy|sleet|glaze|slick|slippery|freezing rain|freezing drizzle|wintry mix)\b/i, freeze: /\b(freez\w*|frost\w*|froze\w*)\b/i,
+      storm: /\b(thunder\w*|storm\w*|lightning)\b/i, fog: /\b(fog|foggy|mist|misty|haze|hazy|smoke|smoky)\b/i, dry: /\b(dry|drier|dries)\b/i, humid: /\b(humid\w*|muggy|sticky)\b/i };
+    var DAYS = /\b(today|tonight|tomorrow|yesterday|overnight|morning|afternoon|evening|night|midday|noon|midnight|dawn|daybreak|sunrise|sunup|sunset|sundown|dusk|weekend|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday|christmas|thanksgiving|easter|halloween|holiday\w*)\b/gi;
+    var CLAIMS = /\b(tornado\w*|hail|damaging|severe|flood\w*|blizzard\w*|hurricane\w*|tropical|warning\w*|watch(?:es)?|advisor\w+|alert\w*|emergenc\w+|danger\w*|hazard\w*|life-threatening|record\w*|historic\w*|unprecedented|travel\w*|commut\w+|roads?|driv\w+|power|outage\w*|school\w*|flight\w*|airport\w*|accumulat\w+|whiteout\w*|drift\w*|visibilit\w+)\b/gi;
+    var TONE = /[!?]|\b(should|must|need to|needs to|make sure|be sure|don[\u2019']?t forget|remember to|stay (?:home|inside|indoors|safe|tuned|off)|avoid\w*|beware|brace\w*|bundle\w*|grab\w*|umbrellas?|jackets?|coats?|gloves|layers?|sunscreen|enjoy\w*|perfect\w*|beautiful\w*|gorgeous|lovely|nasty|miserable|ugly|dreary|finally|unfortunately|luckily|thankfully|good news|bad news|treat|gift|santa|white christmas)\b/i;
+    var HEDGE = /\b(chance|chances|possible|possibly|may|might|could|likely|slight|scattered|isolated|a few|risk|perhaps|potential|spotty|stray)\b/i;
+    var OWN = /\b(tornado\w*|warning|watch|advisory|statement|storms?|thunder\w*|lightning|flood\w*|blizzard|hurricane|tropical|ice|icy|freezing rain|freezing drizzle|sleet|wintry mix|severe|hail|squall\w*|dangerous|heat index|excessive)\b/i;
+    function unit(u) {
+      u = String(u || '').toLowerCase().replace(/\./g, '');
+      return u === '\u00B0' || /^degree/.test(u) ? 'deg' : u === '%' || u === 'percent' ? 'pct' : u === 'am' || u === 'pm' ? u : /^inch|^in$/.test(u) ? 'in' : /^mile/.test(u) ? 'mi' :
+        /^(feet|ft)$/.test(u) ? 'ft' : /^(hour|hr)/.test(u) ? 'h' : /^minute/.test(u) ? 'min' : /^day/.test(u) ? 'd' : u;
+    }
+    function figures(t) {   // every figure with what it measures: "23°" is 23|deg, "7 AM" 7|am, "9:15 PM" 9:15|pm, "40%" 40|pct, "0.5 inches" 0.5|in
+      var out = [], re = /(-?\d+(?:[.:]\d+)?)(?:\s?(\u00B0|%|a\.?m\.?|p\.?m\.?|inch(?:es)?|in|mph|miles?|feet|ft|degrees?|percent|hours?|hrs?|minutes?|days?)(?![a-z]))?/gi, m,
+        s = String(t || '').replace(/\u2212/g, '-').replace(/(\d)\s?[-\u2013]\s?(\d)/g, '$1 to $2');
+      while ((m = re.exec(s))) out.push(m[1].replace(/^(\d+):00$/, '$1') + '|' + unit(m[2]));
+      return out;
+    }
+    function show(x) { var p = x.split('|'); return p[0] + ({ deg: '\u00B0', pct: '%', am: ' AM', pm: ' PM', 'in': ' inches', mi: ' miles', ft: ' feet', h: ' hours', min: ' minutes', d: ' days' }[p[1]] || (p[1] ? ' ' + p[1] : '')); }
+    function textOf(sh) { return [sh.place, sh.when, sh.desk_headline, sh.desk_line, sh.falling].concat((sh.periods || []).map(function (p) { return p.name + ' ' + p.temp + ' ' + p.sky; })).join(' \n '); }
+    /* What is wrong with the writer's two lines, held against the sheet they were written from. An empty list lets them on air. */
+    function accept(w, sh) {
+      var f = [], h = String(w && w.h || ''), n = String(w && w.note || ''), all = h + ' . ' + n, src = textOf(sh), low = src.toLowerCase(),
+        has = function (word) { return low.indexOf(String(word).toLowerCase()) >= 0; }, add = function (x) { if (f.indexOf(x) < 0) f.push(x); };
+      if (h.length < 8 || h.length > 64) add('a headline of ' + h.length + ' characters');
+      if (n.length > 170) add('a line of ' + n.length + ' characters');
+      if (/[\u0000-\u001f<>{}\[\]\\|*_#`~^=]|[\u2190-\u2BFF\u2E80-\uFFFF]/.test(all)) add('marks or pictures that are not words');
+      var srcF = figures(src), have = {}, mine = figures(all), wx = all.replace(/\bwind(?:s|ing)? (?:down|up)\b/gi, ' '); srcF.forEach(function (x) { have[x] = 1; });
+      if (/\bzero\b/i.test(all) && !/\b(below|sub-?)\s?zero\b/i.test(all)) mine.push('0|deg');   // "near zero" is the desk's 0\u00B0
+      mine.forEach(function (x) { if (!have[x]) add('a figure the forecast does not have: ' + show(x)); });
+      figures(sh.desk_headline).forEach(function (x) { if (mine.indexOf(x) < 0) add('the headline\u2019s ' + show(x) + ' left out'); });
+      (all.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|couple|half|quarter|double|twice|teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|single digits?|hundred)\b/gi) || [])
+        .forEach(function (x) { if (!has(x)) add('a number as a word: ' + x.toLowerCase()); });
+      if (/\b(below zero|sub-?zero)\b/i.test(all) && !has('below zero') && !srcF.some(function (x) { return /^-\d/.test(x) && /\|deg$/.test(x); })) add('"below zero" with nothing below zero in the forecast');
+      (all.match(DAYS) || []).forEach(function (x) { if (!has(x)) add('a day or time the forecast does not name: ' + x.toLowerCase()); });
+      Object.keys(KINDS).forEach(function (k) { var mm = KINDS[k].exec(wx); if (mm && !KINDS[k].test(src)) add('weather the forecast does not have: ' + mm[0].toLowerCase()); });
+      (all.match(CLAIMS) || []).forEach(function (x) { var st = x.toLowerCase().replace(/(ing|ed|es|s)$/, ''); if (!has(st.length >= 4 ? st : x)) add('a claim the forecast does not make: ' + x.toLowerCase()); });
+      var tn = TONE.exec(all); if (tn && (/[!?]/.test(tn[0]) || !has(tn[0]))) add('advice or opinion: ' + tn[0].toLowerCase());
+      if (/\b(we|we[\u2019']ll|we[\u2019']re|our|ours|us|i|i[\u2019']m|i[\u2019']ll|my|you|your|you[\u2019']ll)\b/i.test(all)) add('a person speaking (we, I, you)');
+      if (!sh.falling) { var nowish = /\b(snowing|raining|drizzling|sleeting|pouring|storming)\b|\b(?:snow|rain|drizzle|sleet|flurries|showers|it)\s+(?:is|are|keeps?|continues?)\s+(?:falling|coming down)\b/i.exec(all);
+        if (nowish) add('says it is falling now, and the station reports nothing falling: ' + nowish[0].toLowerCase()); }
+      (all.match(/\b(now|currently|right now|at the moment|outside|at this hour|as of)\b/gi) || []).forEach(function (x) { if (!has(x)) add('a word about this minute that the desk did not use: ' + x.toLowerCase()); });
+      var strings = [sh.desk_headline, sh.desk_line].concat((sh.periods || []).map(function (p) { return p.sky; })).filter(Boolean), parts = [h].concat(n.split(/[.;]\s+/)).filter(Boolean);
+      ['rain', 'shower', 'snow', 'ice', 'storm'].forEach(function (k) {
+        var re = KINDS[k], where = strings.filter(function (s) { return re.test(s); }); if (!where.length) return;   // not in the forecast at all: said above
+        var sure = (sh.falling && re.test(sh.falling)) || where.some(function (s) { var pc = /(\d+)%/.exec(s); return pc ? +pc[1] >= 55 : !HEDGE.test(s); });
+        if (!sure) parts.forEach(function (s) { if (re.test(s) && !HEDGE.test(s) && !/\d+%/.test(s)) add('says ' + k + ' for certain where the forecast gives a chance: "' + s + '"'); });
+      });
+      var topic = Object.keys(KINDS).filter(function (k) { return KINDS[k].test(sh.desk_headline); }), hf = figures(h), df = figures(sh.desk_headline);
+      if (topic.length && !topic.some(function (k) { return KINDS[k].test(h); }) && !(df.length && df.every(function (x) { return hf.indexOf(x) >= 0; }))) add('a headline about something else (the desk\u2019s is about ' + topic.join(', ') + ')');
+      [h, n].forEach(function (t) { var first = true; t.split(/\s+/).forEach(function (wd) {
+        var c = wd.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '').replace(/[\u2019']s$/, '');
+        if (!first && /^[A-Z][a-z]{2,}/.test(c) && src.indexOf(c) < 0) add('a name the forecast does not have: ' + c);
+        first = /[.;:]$/.test(wd); }); });
+      DESK.check(h, { with: n }).concat(n ? DESK.check(n) : []).forEach(function (x) { add('the desk\u2019s own check: ' + x); });
+      return f;
+    }
+    function tidy(j) {   // the answer as it would air: through the desk's polish, no full stop after the headline, one after the line
+      var h = DESK.polish(String(j && j.headline || '')).replace(/\s*[.]\s*$/, ''), n = DESK.polish(String(j && j.line || ''));
+      if (n && !/[.]$/.test(n)) n += '.';
+      return { h: h, note: n };
+    }
+    function log(t) { try { console.warn('[TV] writer: ' + t); } catch (e) { /* no console */ } }
+    function can() { return typeof tvWriterServer !== 'undefined' && !!tvWriterServer; }
+    function on() { return CFG.writer !== false && can() && !CFG.demo; }
+    function sheetOf(x) {   // the words the desk has built, and nothing else
+      if (!x || !x.h || !x.pts || !x.pts.length || S.alerts.length) return null;                      // under any alert the desk's own words stand
+      var ps = x.pts.slice(0, 3).map(function (p) { return { name: String(p.k), temp: (p.hi ? 'High ' : 'Low ') + p.t + '\u00B0', sky: String(p.v || '') }; });
+      if (OWN.test(x.h + ' ' + (x.note || '') + ' ' + ps.map(function (p) { return p.sky; }).join(' '))) return null;   // and for storms, ice and flooding
+      var sky = skyNow(), fall = /snow|flurr|rain|drizzl|shower|sleet|hail|thunder/.test(sky) ? sky : '';
+      return { place: city(), when: dayPart().toLowerCase(), desk_headline: x.h, desk_line: x.note || '', falling: fall, periods: ps };
+    }
+    function hash(s) { var a = 5381, i; for (i = 0; i < s.length; i++) a = ((a << 5) + a + s.charCodeAt(i)) >>> 0; return a.toString(36) + '.' + s.length.toString(36); }
+    function keyOf(sh) { return hash(JSON.stringify(sh)); }
+    function load() { if (kept) return; kept = []; try { kept = (JSON.parse(lsGet(KEEP, '[]')) || []).filter(function (e) { return e && e.k && e.h && Date.now() - e.at < 3 * 36e5; }); } catch (e) { kept = []; }
+      kept.forEach(function (e) { got[e.k] = { h: e.h, note: e.note || '' }; }); }
+    function keep(k, w) { load(); kept = kept.filter(function (e) { return e.k !== k; }); kept.push({ k: k, h: w.h, note: w.note, at: Date.now() }); kept = kept.slice(-8); lsSet(KEEP, JSON.stringify(kept)); }
+    function room() { var now = Date.now(); asked = asked.filter(function (t) { return now - t < 36e5; }); return asked.length < 8; }   // eight asks an hour from one screen
+    function ask(sh, again) {
+      var k = keyOf(sh); if (pend[k] && !again) return pend[k];
+      tried[k] = (tried[k] || 0) + 1; asked.push(Date.now());
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null, t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 14000);
+      var p = fetch('/api/tvscript', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(again ? { sheet: sh, again: 1 } : { sheet: sh }), signal: ctrl ? ctrl.signal : undefined })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          clearTimeout(t);
+          if (!j || !j.headline) { said[k] = 'no answer'; return null; }
+          var w = tidy(j), faults = accept(w, sh);
+          if (faults.length) { said[k] = 'held back: ' + faults.join('; '); log('held back "' + w.h + '" / "' + w.note + '": ' + faults.join('; '));
+            return tried[k] < 2 ? ask(sh, true) : null; }   // one more try, then the desk's words for as long as they stand
+          got[k] = w; said[k] = 'aired'; keep(k, w); log('"' + w.h + '" / "' + w.note + '" for the desk\u2019s "' + sh.desk_headline + '"'); return w;
+        }).catch(function () { clearTimeout(t); said[k] = 'no answer'; return null; });
+      pend[k] = p; p.then(function () { if (pend[k] === p) delete pend[k]; });
+      return p;
+    }
+    /* The writer's wording for exactly these words of the desk's, once it has passed; null means the desk's own. Asks when it has not. */
+    function lines(x) {
+      if (!on()) return null; var sh = sheetOf(x); if (!sh) return null; load();
+      var k = keyOf(sh); if (got[k]) return got[k];
+      if (!tried[k] && !pend[k] && room()) ask(sh);
+      return null;
+    }
+    function wait(x, ms) {   // the answer on its way for these words, or null after ms; no promise when nothing is on its way
+      var sh = on() ? sheetOf(x) : null, k = sh && keyOf(sh); if (!k || !pend[k]) return null;
+      return Promise.race([pend[k], new Promise(function (r) { setTimeout(function () { r(null); }, ms); })]);
+    }
+    function label() {
+      var b = q('#tvEl [data-tv="writer"]'); if (!b) return;
+      b.classList.toggle('hidden', !can() || !!CFG.demo); b.textContent = CFG.writer !== false ? 'AI wording off' : 'AI wording on'; b.setAttribute('aria-pressed', String(CFG.writer !== false));
+      b.title = CFG.writer !== false ? 'The opening is worded by AI from the forecast, every figure checked. Tap for the plain wording' : 'Have AI word the opening from the forecast';
+    }
+    function toggle() { CFG.writer = CFG.writer === false; lsSet('tv_writer', CFG.writer ? '1' : '0'); label(); }
+    return { TAG: TAG, accept: accept, figures: figures, tidy: tidy, sheet: sheetOf, lines: lines, wait: wait, on: on, label: label, toggle: toggle,
+      _state: function () { return { got: got, said: said, tried: tried, asked: asked.length, pending: Object.keys(pend).length }; } };
+  })();
 
   /* ════ the frame ════ */
   var LOGO = '<svg viewBox="0 0 72 50" aria-hidden="true"><circle cx="40" cy="22" r="18" fill="#ffcf5f"/>' +
@@ -182,6 +314,7 @@ var TVM = (function () {
     var dt = root.querySelector('[data-tv="detail"]');
     if (dt) { dt.textContent = CFG.mode === 'pro' ? 'Less detail' : 'More detail'; dt.setAttribute('aria-pressed', String(CFG.mode === 'pro')); dt.disabled = override || CFG.mode === 'storm' || away();
       dt.title = dt.disabled ? 'This channel sets its own screens' : CFG.mode === 'pro' ? 'Leave out the forecaster’s screens' : 'Add the forecaster’s screens: models, confidence, velocity'; }
+    WRITER.label();   // v3.186.0
   }
   function tune(mode) {
     if (MODES.indexOf(mode) < 0 || homeUrgent()) return;
@@ -217,14 +350,14 @@ var TVM = (function () {
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-nextline" hidden><b>Next</b><p></p></div><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
-        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="detail">More detail</button><button type="button" data-tv="leave">Leave TV</button></div><div class="tv-says" role="status"></div>' +
+        '<button type="button" data-tv="next">Next</button><button type="button" data-tv="music">Music off</button><button type="button" class="hidden" data-tv="voice">Narrator off</button><button type="button" data-tv="places">My places</button><button type="button" data-tv="detail">More detail</button><button type="button" class="hidden" data-tv="writer">AI wording off</button><button type="button" data-tv="leave">Leave TV</button></div><div class="tv-says" role="status"></div>' +
       '<button type="button" class="tv-tap hidden" data-tv="music-start">Tap for sound</button>' +
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
     el.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl(); if (!b && wake()) return;   // v3.183.0: a tap brings the full show back from the overnight screen
       if (!b) return; var a = b.getAttribute('data-tv');
-      if (a === 'channel') { var ch = b.dataset.programChoice; if (b.dataset.rove && b.getAttribute('aria-pressed') === 'true') ch = ROVE[(ROVE.indexOf(ch) + 1) % ROVE.length]; tune(ch === 'local' && detail ? 'pro' : ch); } else if (a === 'detail') tune(CFG.mode === 'pro' ? 'local' : 'pro'); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.unlock();
+      if (a === 'channel') { var ch = b.dataset.programChoice; if (b.dataset.rove && b.getAttribute('aria-pressed') === 'true') ch = ROVE[(ROVE.indexOf(ch) + 1) % ROVE.length]; tune(ch === 'local' && detail ? 'pro' : ch); } else if (a === 'detail') tune(CFG.mode === 'pro' ? 'local' : 'pro'); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'writer') WRITER.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.unlock();
     });
     el.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse') showCtl(); });
     el.addEventListener('focusin', function (e) { if (e.target.closest('.tv-ctl')) showCtl(); });
@@ -1651,9 +1784,18 @@ var TVM = (function () {
   function segOpen(st) {
     var fp = periods(); if (!fp.length) return false;
     var x = story(); if (!x.h) return false;
+    /* v3.186.0: the writer's wording of these same words, when one has passed its check. When an answer is on its way the words wait for
+       it, a second and a half at most, and come up together; a later answer is for the next time round. */
+    var w = WRITER.lines(x), hold = w ? null : WRITER.wait(x, 1500), title = (S.cur === UPDATE ? 'Local update' : dayPart()) + ' in ' + city(),
+      src = typeof _secStamp !== 'undefined' && _secStamp.hourly ? 'National Weather Service forecast, issued ' + clock(_secStamp.hourly.ts) : 'National Weather Service forecast',
+      words = function (o) { return '<p class="tv-open-h' + (o.h.length > 60 ? ' long' : '') + '">' + esc(o.h) + '</p>' + (o.note ? '<p class="tv-open-note">' + esc(o.note) + '</p>' : ''); };
     layout('full');
-    head((S.cur === UPDATE ? 'Local update' : dayPart()) + ' in ' + city(), typeof _secStamp !== 'undefined' && _secStamp.hourly ? 'National Weather Service forecast, issued ' + clock(_secStamp.hourly.ts) : 'National Weather Service forecast');
-    st.innerHTML = '<div class="tv-open">' + horizon(skyFor()) + '<div class="tv-story"><p class="tv-open-h' + (x.h.length > 60 ? ' long' : '') + '">' + esc(x.h) + '</p>' + (x.note ? '<p class="tv-open-note">' + esc(x.note) + '</p>' : '') +
+    head(title, src + (w ? WRITER.TAG : ''));
+    if (hold) { var me = S.cur; hold.then(function (w2) {
+      var box = q('.tv-story', st); if (!box || !box.classList.contains('tv-hold')) return;
+      if (w2 && S.cur === me) { box.innerHTML = words(w2); head(title, src + WRITER.TAG); fitHead(); fitStory(); }
+      box.classList.remove('tv-hold'); box.classList.add('tv-in'); }); }
+    st.innerHTML = '<div class="tv-open">' + horizon(skyFor()) + '<div class="tv-story' + (hold ? ' tv-hold' : '') + '">' + words(w || x) +
       '</div><div class="tv-open-pts">' + x.pts.map(function (p) {
         return '<div class="tv-open-pt"><span class="tv-open-ic" aria-hidden="true">' + p.ic + '</span><b>' + esc(p.k) + '</b><span class="tv-open-t" style="color:' + tcol(p.t) + '">' + (p.hi ? 'High ' : 'Low ') + p.t + '°</span><span class="tv-open-v">' + esc(p.v) + '</span></div>';
       }).join('') + '</div></div>';
@@ -5612,6 +5754,7 @@ var TVM = (function () {
     if (!document.querySelector('link[data-tvfont]')) { var f = document.createElement('link'); f.rel = 'stylesheet'; f.setAttribute('data-tvfont', '1');
       f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap'; document.head.appendChild(f); }
     build(); if (document.fonts) document.fonts.ready.then(function () { fitHead(); fitStory(); }); tickClock();
+    if (typeof _serverCfgP !== 'undefined' && _serverCfgP && _serverCfgP.then) _serverCfgP.then(function () { WRITER.label(); }, function () { /* no server settings: the desk's words */ });   // v3.186.0
     /* v3.177.0: the forecast office's own total at the place for a map's window, when its grid covers the window (REGMAP.tvHome) */
     if (typeof REGMAP !== 'undefined' && REGMAP.tvHome) REGMAP.tvHome(function (key, a, b) {
       var g = EX.grid, ser = g && (key === 'sn' ? g.snow : g.qpf); if (!ser || !ser.values || !g.at || Date.now() - g.at > 45 * MIN) return null;
@@ -5666,6 +5809,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _script:DESK, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

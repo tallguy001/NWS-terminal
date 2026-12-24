@@ -582,6 +582,10 @@
 .tv-open-h { font-size:clamp(83px,12.6cqh,128px); line-height:1.02; text-shadow:0 3px 13px #07152c44; }
 .tv-open-h.long { font-size:clamp(64px,10cqh,98px); }
 .tv-open-note { font:400 clamp(28px,4.1cqh,40px)/1.28 var(--tv-ui); max-width:96%; margin:20px 0 0; color:#edf7ff; text-wrap:pretty; }
+/* v3.186.0: the opening's words wait, a second and a half at most, for the writer's answer, then come up together */
+.tv-story.tv-hold > * { visibility:hidden; }
+.tv-story.tv-in > * { animation:tv-fade .45s both; }
+@media (prefers-reduced-motion: reduce) { .tv-story.tv-in > * { animation:none; } }
 .tv-open-pts { margin:0; background:#06182ff2; border-top:2px solid #88d6ff66; padding:clamp(20px,3.6cqh,50px) 54px; }
 .tv-open-pt { grid-template-columns:auto minmax(0,1fr); padding:4px 28px; align-items:center; }
 .tv-open-pt:last-child { padding-right:0; }

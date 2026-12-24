@@ -3903,7 +3903,7 @@ function loadServerConfig() {
       lightningServerKey = !!(c && c.lightningServerKey);
       radarServerKey = !!(c && c.radarServerKey); if (radarServerKey && typeof RADAROV !== 'undefined') RADAROV.refresh(false);   // a place may have loaded before this answer came
       camsServerKey = !!(c && c.camsServerKey); wi511ServerKey = !!(c && c.wi511ServerKey);
-      claudeServerKey = !!(c && c.claudeServerKey); wethrServerKey = !!(c && c.wethrServerKey); appLocked = !!(c && c.locked);
+      claudeServerKey = !!(c && c.claudeServerKey); tvWriterServer = !!(c && c.tvWriter); wethrServerKey = !!(c && c.wethrServerKey); appLocked = !!(c && c.locked);
       if (typeof renderServerKeys === 'function') renderServerKeys(c || {});
       if (chatAvailable()) { var _fab = document.getElementById('chatFab'); if (_fab) _fab.style.display = 'flex'; }
       if (typeof updateConnDots === 'function') updateConnDots();
@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.185.0';
+var APP_VERSION = '3.186.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20025,7 +20025,7 @@ function regCityNames(stn, ov, gaz) {
    site's own Worker. A key that an older version saved in this browser is
    still used if the matching secret is missing, until "Clear" is pressed.
    ══════════════════════════════════════════════════════════════════ */
-var claudeServerKey = claudeServerKey || false, wethrServerKey = wethrServerKey || false, appLocked = appLocked || false, _serverCfgP = _serverCfgP || null;
+var claudeServerKey = claudeServerKey || false, tvWriterServer = tvWriterServer || false, wethrServerKey = wethrServerKey || false, appLocked = appLocked || false, _serverCfgP = _serverCfgP || null;
 function wethrAvailable() { return !!getWethrKey() || wethrServerKey; }
 function chatAvailable() { return !!getClaudeKey() || claudeServerKey; }
 function renderServerKeys(c) {

@@ -15,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.185.0';
+const VERSION = '3.186.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -247,6 +247,81 @@ async function chat(request, env) {
     headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify(out) });
   const sse = out.stream && res.ok && /event-stream/i.test(res.headers.get('Content-Type') || '');
   return new Response(res.body, { status: res.status, headers: { 'Content-Type': sse ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' } });
+}
+/* v3.186.0: Terminal TV's writer. TV's script desk has already built the opening from the forecast (its headline, the line under it and
+   the next three periods). TV sends those words here, a language model words them again as a broadcaster would, and TV checks every figure,
+   day, place and kind of weather in the answer against what it sent before a word of it airs; an answer that fails is thrown away and the
+   desk's own words stay. So the model chooses wording and nothing else. Never asked under an alert (TV does not send one).
+   The key is ANTHROPIC_API_KEY, the one the assistant uses. Two plain variables (not secrets) on the Pages project steer it without a release:
+   TV_WRITER=off switches it off for everyone, TV_WRITER_MODEL names another model. An answer is kept 20 minutes for the same words, so many
+   screens on one forecast cost one call; a browser gets 30 calls an hour and all of them 240 (a soft count, kept at each Cloudflare location). */
+const TVW_VERSION = 1, TVW_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
+const TVW_SYSTEM = [
+  'You write the opening lines of a local weather channel. The user message is a fact sheet in JSON: the place, the part of the day, the desk\'s headline and the line under it (both built by rule from the National Weather Service forecast), what the weather station reports falling right now (empty when nothing is), and the next three forecast periods.',
+  'Word the headline and the line again so they read as a calm, experienced broadcast meteorologist would say them: plain words, active verbs, no hype.',
+  'Rules:',
+  '1. Use only what the sheet says. Never add a number, a clock time, a day or time of day (a weekday, "evening", "overnight", "dawn"), a place, a hazard or a kind of weather that the sheet does not have in so many words.',
+  '2. Keep every number and clock time that is in the desk\'s headline, written exactly as the sheet writes it (23\u00B0, 7 AM, 0.5 inches, 40%). Write no number as a word, except "zero" for 0\u00B0.',
+  '3. Tell the same story as the desk\'s headline. Do not lead with something else.',
+  '4. Say that something is falling now only if "falling" names it. Everything else is a forecast: where the sheet says a chance, slight, possible or likely, or gives a percentage under 55, keep that doubt in your words.',
+  '5. No advice, no warnings of your own, no opinions about the weather, nothing about roads, travel or records, no exclamation marks, no questions, no emoji, no "we", "I", "you" or "our".',
+  '6. "headline": one line of at most 60 characters with no full stop at the end. "line": one or two sentences, at most 150 characters in all, that say what comes next, drawn from the desk\'s line and the periods.',
+  'Answer with one JSON object and nothing else: {"headline":"...","line":"..."}'
+].join('\n');
+function tvwSheet(s) {   // only short single lines of plain words are passed on, so the stored key cannot be driven as a general-purpose gateway
+  if (!s || typeof s !== 'object') return null;
+  const str = (v, n) => (typeof v === 'string' && v.length <= n && !/[\u0000-\u001f<>{}\\`]/.test(v) ? v.replace(/\s+/g, ' ').trim() : null);
+  const place = str(s.place, 60), when = str(s.when, 30), h = str(s.desk_headline, 160), l = str(s.desk_line == null ? '' : s.desk_line, 260), fall = str(s.falling == null ? '' : s.falling, 60);
+  if (!place || !h || when == null || l == null || fall == null || !Array.isArray(s.periods) || s.periods.length > 3) return null;
+  const periods = [];
+  for (const p of s.periods) { const n = str(p && p.name, 30), t = str(p && p.temp, 16), w = str(p && p.sky == null ? '' : p && p.sky, 160); if (!n || !t || w == null) return null; periods.push({ name: n, temp: t, sky: w }); }
+  return { place, when, desk_headline: h, desk_line: l, falling: fall, periods };
+}
+async function tvwAllow(name, seconds, max) {   // a soft count at this edge location: true while this window has room
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null; if (!cache) return true;
+  const key = new Request('https://cache.nws-terminal/tvw/' + name + '/' + Math.floor(Date.now() / (seconds * 1000)));
+  const hit = await cache.match(key), n = hit ? (+(await hit.text()) || 0) : 0;
+  if (n >= max) return false;
+  await cache.put(key, new Response(String(n + 1), { headers: { 'Cache-Control': 'public, max-age=' + seconds } }));
+  return true;
+}
+function tvWriterOn(env) { return !!env.ANTHROPIC_API_KEY && String(env.TV_WRITER || '').trim().toLowerCase() !== 'off'; }
+async function tvscript(request, env, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'No Anthropic key on the server. Add the ANTHROPIC_API_KEY secret in Cloudflare.' }, 401, NS);
+  if (!tvWriterOn(env)) return json({ error: 'The writer is switched off (TV_WRITER).' }, 403, NS);
+  const g = await keyGuard(request, env); if (g) return g;
+  const text = await request.text();
+  if (text.length > 6000) return json({ error: 'Request too large.' }, 413, NS);
+  let b; try { b = JSON.parse(text); } catch (e) { b = null; }
+  const sheet = tvwSheet(b && b.sheet); if (!sheet) return json({ error: 'Bad request.' }, 400, NS);
+  const again = b.again === 1;   // TV threw the first answer away and asks once more
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  const key = new Request('https://nws-terminal.internal/tvscript/' + (await sha256hex(TVW_VERSION + '|' + JSON.stringify(sheet))) + (again ? '/2' : ''));
+  const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (cache) { const hit = await cache.match(key); if (hit) return new Response(await hit.text(), { status: 200, headers: { ...head, 'X-TV-Writer': 'kept' } }); }
+  const who = (await sha256hex('tvw:' + (request.headers.get('CF-Connecting-IP') || ''))).slice(0, 16);
+  if (!(await tvwAllow('ip/' + who, 3600, 30)) || !(await tvwAllow('all', 3600, 240))) return json({ error: 'The writer has had its share of calls for this hour.' }, 429, NS);
+  const named = String(env.TV_WRITER_MODEL || '').trim(), models = /^claude-[a-z0-9.-]{3,60}$/.test(named) ? [named].concat(TVW_MODELS.filter((m) => m !== named)) : TVW_MODELS;
+  let res = null, model = '';
+  for (const m of models) {
+    model = m;
+    res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(12000),
+      headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: m, max_tokens: 220, system: TVW_SYSTEM, messages: [{ role: 'user', content: JSON.stringify(sheet) }] }) });
+    if (res.status !== 404) break;   // a model this account does not have: the next one
+  }
+  if (!res || !res.ok) return json({ error: 'The writer did not answer (HTTP ' + (res ? res.status : 0) + ').' }, 502, NS);
+  let j = null; try { j = await res.json(); } catch (e) { j = null; }
+  const said = j && Array.isArray(j.content) ? j.content.filter((x) => x && x.type === 'text').map((x) => String(x.text || '')).join('') : '';
+  const m = /\{[\s\S]*\}/.exec(said); let o = null; try { o = m ? JSON.parse(m[0]) : null; } catch (e) { o = null; }
+  const clean = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const out = { headline: clean(o && o.headline, 120), line: clean(o && o.line, 260), model, v: TVW_VERSION };
+  if (!out.headline) return json({ error: 'The writer sent nothing usable.' }, 502, NS);
+  const body = JSON.stringify(out);
+  if (cache) { const put = cache.put(key, new Response(body, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=1200' } })); if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put; }
+  return new Response(body, { status: 200, headers: head });
 }
 async function wethr(rest, request, env, stream) {
   if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 });
@@ -2024,6 +2099,10 @@ export default {
       try { return await chat(request, env); }
       catch (err) { return json({ error: { message: 'Assistant request failed: ' + err.message } }, err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
     }
+    if (path === '/api/tvscript') {   // v3.186.0
+      try { return await tvscript(request, env, ctx); }
+      catch (err) { return json({ error: 'The writer request failed.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
+    }
     if (path === '/api/wethr-stream' || path.startsWith('/api/wethr/')) {
       try { return await wethr(path.slice('/api/wethr/'.length), request, env, path === '/api/wethr-stream'); }
       catch (err) { return json({ error: 'wethr.net request failed: ' + err.message }, err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
@@ -2046,7 +2125,7 @@ export default {
     }
     if (path === '/api/unlock') return unlock(request, env);
     if (path === '/api/config') {
-      return json({ gsServerToken: !!env.GS_TOKEN, lightningServerKey: !!env.LIGHTNING_KEY, radarServerKey: !!env.RADAR_TILES_KEY, camsServerKey: !!env.WINDY_WEBCAMS_KEY, wi511ServerKey: !!env.WI511_KEY, youtubeServerKey: !!env.YOUTUBE_API_KEY, claudeServerKey: !!env.ANTHROPIC_API_KEY, wethrServerKey: !!env.WETHR_API_KEY, pushStore: !!env.PUSH,
+      return json({ gsServerToken: !!env.GS_TOKEN, lightningServerKey: !!env.LIGHTNING_KEY, radarServerKey: !!env.RADAR_TILES_KEY, camsServerKey: !!env.WINDY_WEBCAMS_KEY, wi511ServerKey: !!env.WI511_KEY, youtubeServerKey: !!env.YOUTUBE_API_KEY, claudeServerKey: !!env.ANTHROPIC_API_KEY, tvWriter: tvWriterOn(env), wethrServerKey: !!env.WETHR_API_KEY, pushStore: !!env.PUSH,
                     passcode: !!env.APP_PASSCODE, locked: !(await unlocked(request, env)), version: VERSION }, 200, { 'Cache-Control': 'no-store' });
     }
     if (path.startsWith('/api/voice/')) return voice(path.slice(11), ctx);   // v3.166.0
