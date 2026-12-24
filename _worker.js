@@ -15,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.186.1';
+const VERSION = '3.186.2';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -255,7 +255,7 @@ async function chat(request, env) {
    The key is ANTHROPIC_API_KEY, the one the assistant uses. Two plain variables (not secrets) on the Pages project steer it without a release:
    TV_WRITER=off switches it off for everyone, TV_WRITER_MODEL names another model. An answer is kept 20 minutes for the same words, so many
    screens on one forecast cost one call; a browser gets 30 calls an hour and all of them 240 (a soft count, kept at each Cloudflare location). */
-const TVW_VERSION = 1, TVW_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
+const TVW_VERSION = 2, TVW_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
 const TVW_SYSTEM = [
   'You write the opening lines of a local weather channel. The user message is a fact sheet in JSON: the place, the part of the day, the desk\'s headline and the line under it (both built by rule from the National Weather Service forecast), what the weather station reports falling right now (empty when nothing is), and the next three forecast periods.',
   'Word the headline and the line again so they read as a calm, experienced broadcast meteorologist would say them: plain words, active verbs, no hype.',
@@ -265,7 +265,7 @@ const TVW_SYSTEM = [
   '3. Tell the same story as the desk\'s headline. Do not lead with something else.',
   '4. Say that something is falling now only if "falling" names it. Everything else is a forecast: where the sheet says a chance, slight, possible or likely, or gives a percentage under 55, keep that doubt in your words.',
   '5. No advice or warnings of your own (advice the desk\'s line already gives may stay, in its words), no opinions about the weather, nothing about roads, travel or records, no exclamation marks, no questions, no emoji, no "we", "I", "you" or "our".',
-  '6. "headline": one line of at most 60 characters with no full stop at the end. "line": one or two sentences, at most 150 characters in all, that say what comes next, drawn from the desk\'s line and the periods.',
+  '6. "headline": one line of at most ten words with no full stop at the end. "line": one or two short sentences, twenty-five words at most in all, that say what comes next, drawn from the desk\'s line and the periods. The three periods are shown on screen under your line, so do not list all three.',
   'Answer with one JSON object and nothing else: {"headline":"...","line":"..."}'
 ].join('\n');
 function tvwSheet(s) {   // only short single lines of plain words are passed on, so the stored key cannot be driven as a general-purpose gateway

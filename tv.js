@@ -209,6 +209,13 @@ var TVM = (function () {
         .forEach(function (x) { if (!has(x)) add('a number as a word: ' + x.toLowerCase()); });
       if (/\b(below zero|sub-?zero)\b/i.test(all) && !has('below zero') && !srcF.some(function (x) { return /^-\d/.test(x) && /\|deg$/.test(x); })) add('"below zero" with nothing below zero in the forecast');
       (all.match(DAYS) || []).forEach(function (x) { if (!has(x)) add('a day or time the forecast does not name: ' + x.toLowerCase()); });
+      /* v3.186.2: "Christmas Day warms to 54°" after a high of 45° is the forecast's own figures said aloud, not new weather. On the first
+         afternoon with a real model, four of its five answers that were held back were held for "warms" or "warmer". A word of warming is
+         let through when a later high or low in the sheet is above an earlier one, and a word of cooling when one is below. */
+      var run = { High: [], Low: [] }; (sh.periods || []).forEach(function (p) { var t = /^(High|Low) (-?\d+)/.exec(p.temp || ''); if (t) run[t[1]].push(+t[2]); });
+      var moves = function (up) { return ['High', 'Low'].some(function (k) { return run[k].some(function (v, i) { return run[k].slice(i + 1).some(function (u) { return up ? u > v : u < v; }); }); }); };
+      if (moves(true)) wx = wx.replace(/\b(warmer|warms|warming|warm up|warms up|milder)\b/gi, ' ');
+      if (moves(false)) wx = wx.replace(/\b(colder|chillier)\b/gi, ' ');
       Object.keys(KINDS).forEach(function (k) { var mm = KINDS[k].exec(wx); if (mm && !KINDS[k].test(src)) add('weather the forecast does not have: ' + mm[0].toLowerCase()); });
       (all.match(CLAIMS) || []).forEach(function (x) { var st = x.toLowerCase().replace(/(ing|ed|es|s)$/, ''); if (!has(st.length >= 4 ? st : x)) add('a claim the forecast does not make: ' + x.toLowerCase()); });
       var tn = TONE.exec(all); if (tn && (/[!?]/.test(tn[0]) || !has(tn[0]))) add('advice or opinion: ' + tn[0].toLowerCase());
@@ -233,6 +240,11 @@ var TVM = (function () {
     }
     function tidy(j) {   // the answer as it would air: through the desk's polish, no full stop after the headline, one after the line
       var h = DESK.polish(String(j && j.headline || '')).replace(/\s*[.]\s*$/, ''), n = DESK.polish(String(j && j.line || ''));
+      /* v3.186.2: asked for 150 characters, a real model wrote 183 and 188: a sentence for each of the three periods, which the cards under
+         the line already show. Whole sentences are dropped from the end until the line is within 150; what is left is checked as usual. */
+      var parts = n.replace(/\s*[.]\s*$/, '').split(/\.\s+(?=[A-Z])/);
+      while (parts.length > 1 && parts.join('. ').length + 1 > 150) parts.pop();
+      n = parts.join('. ');
       if (n && !/[.]$/.test(n)) n += '.';
       return { h: h, note: n };
     }

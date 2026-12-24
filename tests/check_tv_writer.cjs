@@ -23,8 +23,40 @@ const COLD = { place: 'Oconomowoc', when: 'this morning', desk_headline: 'Bitter
   periods: [{ name: 'Today', temp: 'High 23\u00B0', sky: 'A slight chance of light snow, then a chance of snow showers (22%)' }, { name: 'Tonight', temp: 'Low 15\u00B0', sky: 'A chance of snow showers, then mostly cloudy' }, { name: 'Christmas Day', temp: 'High 33\u00B0', sky: 'Mostly sunny' }] };
 const SNOW = Object.assign({}, COLD, { desk_headline: 'Light snow now, ending around 9 AM today', desk_line: 'Little more than a dusting: about 0.1 inches still to come.', falling: 'light snow' });
 
+/* v3.186.2: what the real model (claude-haiku-5-5) wrote on the live site on 24 December 2026, with the sheets it was sent. Five of these
+   nine were held back by v3.186.1's check, four for "warms" or "warmer" and two for a line of over 170 characters; all nine are fit to air. */
+const P3 = (a, b, c) => [{ name: a[0], temp: a[1], sky: a[2] }, { name: b[0], temp: b[1], sky: b[2] }, { name: c[0], temp: c[1], sky: c[2] }];
+const OCO = { place: 'Oconomowoc', when: 'this morning', desk_headline: 'Snow showers now, until about 5 PM tonight', desk_line: 'The National Weather Service forecast has about 0.6 inches of snow for the whole storm.', falling: 'light snow',
+  periods: P3(['Today', 'High 23\u00B0', 'A chance of snow showers (60%)'], ['Tonight', 'Low 15\u00B0', 'Scattered snow showers, then mostly cloudy, 15% chance'], ['Christmas Day', 'High 33\u00B0', 'Mostly sunny']) };
+const DAL = { place: 'Dallas', when: 'this morning', desk_headline: 'A freeze tonight: low 30\u00B0', desk_line: 'Cover tender plants and bring pets in.', falling: '', periods: P3(['Today', 'High 46\u00B0', 'Mostly sunny'], ['Tonight', 'Low 30\u00B0', 'Clear'], ['Christmas Day', 'High 62\u00B0', 'Sunny']) };
+const DEN = { place: 'Denver', when: 'this morning', desk_headline: 'Sunny today, high 45\u00B0', desk_line: 'Today\u2019s high of 45\u00B0 is 6\u00B0 above the normal 39\u00B0.', falling: '', periods: P3(['Today', 'High 45\u00B0', 'Sunny'], ['Tonight', 'Low 27\u00B0', 'Partly cloudy'], ['Christmas Day', 'High 54\u00B0', 'Partly sunny']) };
+const ATL = { place: 'Atlanta', when: 'this afternoon', desk_headline: 'A freeze tonight: low 27\u00B0', desk_line: 'Cover tender plants and bring pets in.', falling: '', periods: P3(['This Afternoon', 'High 48\u00B0', 'A chance of showers'], ['Tonight', 'Low 27\u00B0', 'Partly cloudy'], ['Christmas Day', 'High 45\u00B0', 'Sunny']) };
+const REAL = [
+  [COLD, 'Bitter cold: wind chills near 0\u00B0 by 7 AM tomorrow', 'A slight chance of light snow today, then a chance of snow showers tonight. The high reaches 33\u00B0 on Christmas Day, with mostly sunny skies.'],
+  [OCO, 'Light snow falling now, showers until 5 PM', 'A chance of snow showers, 60%, holds through the day, then scattered showers before mostly cloudy skies. Highs reach 23\u00B0 today, and Christmas Day warms to 33\u00B0 with mostly sunny skies.'],
+  [OCO, 'Light snow falling now, showers until about 5 PM', 'A chance of snow showers today, with a high near 23\u00B0. Tonight, scattered snow showers give way to mostly cloudy skies and a low of 15\u00B0. Christmas Day turns mostly sunny with a high of 33\u00B0.'],
+  [DAL, 'A freeze tonight: low 30\u00B0', 'Cover tender plants and bring pets in. Sunny and warmer, with a high of 62\u00B0 on Christmas Day.'],
+  [DAL, 'A freeze tonight: low 30\u00B0', 'Cover tender plants and bring pets in. Today turns mostly sunny with a high of 46\u00B0, then Christmas Day warms to a high of 62\u00B0 under sunshine.'],
+  [DEN, 'Sunny today, high 45\u00B0', 'Clouds build tonight, and the low drops to 27\u00B0. Christmas Day warms to 54\u00B0, with partly sunny skies.'],
+  [DEN, 'Sunny today, high 45\u00B0', 'Clouds build tonight, with a low of 27\u00B0. Christmas Day turns partly sunny with a high of 54\u00B0.'],
+  [Object.assign({}, ATL, { desk_headline: 'A chance of showers this afternoon, high 48\u00B0', desk_line: '' }), 'A chance of showers this afternoon, high 48\u00B0', 'Tonight will be partly cloudy with a low of 27\u00B0. Sunny skies return for Christmas Day, with a high of 45\u00B0.'],
+  [ATL, 'A freeze tonight: low 27\u00B0', 'Cover tender plants and bring pets in. Partly cloudy skies are expected tonight, with a low of 27\u00B0, then sunshine on Christmas Day with a high of 45\u00B0.']];
+
 async function words() {
   const W = writer();
+  await step('the real model\'s nine answers of 24 December 2026 are fit to air, a long one cut to whole sentences', () => {
+    const lens = REAL.map((g) => { const t = W.tidy({ headline: g[1], line: g[2] }); assert.deepEqual(W.accept(t, g[0]), [], g[1] + ' / ' + t.note); assert.ok(t.note.length <= 151, t.note.length + ': ' + t.note); return t.note.length; });
+    assert.equal(W.tidy({ headline: REAL[2][1], line: REAL[2][2] }).note, 'A chance of snow showers today, with a high near 23\u00B0. Tonight, scattered snow showers give way to mostly cloudy skies and a low of 15\u00B0.');
+    assert.equal(W.tidy({ headline: 'x', line: 'About 0.6 inches of snow in all. More tonight.' }).note, 'About 0.6 inches of snow in all. More tonight.', 'a decimal point is not the end of a sentence');
+    return 'lines of ' + lens.join(', ') + ' characters';
+  });
+  await step('a word of warming or cooling needs the figures behind it', () => {
+    const down = Object.assign({}, DEN, { periods: P3(['Today', 'High 45\u00B0', 'Sunny'], ['Tonight', 'Low 27\u00B0', 'Partly cloudy'], ['Christmas Day', 'High 38\u00B0', 'Partly sunny']) });
+    assert.ok(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Christmas Day warms to 38\u00B0.' }, down).some((x) => /does not have: warms/.test(x)), 'warms, with the highs falling');
+    assert.deepEqual(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Christmas Day is colder, with a high of 38\u00B0.' }, down), []);
+    assert.ok(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'Christmas Day is colder, with a high of 54\u00B0.' }, DEN).some((x) => /does not have: colder/.test(x)), 'colder, with the highs rising');
+    assert.ok(W.accept({ h: 'Sunny today, high 45\u00B0', note: 'A warm Christmas Day, 54\u00B0.' }, DEN).some((x) => /does not have: warm/.test(x)), '"warm" itself is still the forecast\'s to say');
+  });
   await step('figures are read with what they measure', () => {
     assert.deepEqual(W.figures('23\u00B0 at 7 AM, 9:15 PM, 40%, 0.5 inches, 20 mph, 3 to 5 inches, 6:00 AM'), ['23|deg', '7|am', '9:15|pm', '40|pct', '0.5|in', '20|mph', '3|', '5|in', '6|am']);
     assert.deepEqual(W.figures('wind chill -5\u00B0, 3-5 inches, 7 a.m.'), ['-5|deg', '3|', '5|in', '7|am']); return '9 kinds';
@@ -149,7 +181,10 @@ async function route() {
 async function onAir(base) {
   const { launch } = require('./lib.cjs'), { setupTV } = require('./check_tv.cjs'), { fixture } = require('./check_tv_live.cjs');
   const browser = await launch(false), errors = [], said = [], asks = []; let mode = 'good';
-  const reply = (sheet) => { const amt = (/about [\d.]+ inch(?:es)?/.exec(sheet.desk_line) || ['about 0.1 inches'])[0];
+  const reply = (sheet) => { const amt = (/about [\d.]+ inch(?:es)?/.exec(sheet.desk_line) || ['about 0.1 inches'])[0], sky = (q) => q.sky.replace(/\s*\(\d+%\)/, '').replace(/, \d+% chance$/, '').toLowerCase();
+    if (mode === 'long') { const p1 = sheet.periods[1], p2 = sheet.periods[2], add = ', then ' + p2.name + ' is ' + sky(p2) + ' with a ' + p2.temp.toLowerCase();   // one sentence, as long as a line may be
+      let line = 'Only ' + amt + ' more, little more than a dusting, and ' + p1.name.toLowerCase() + ' brings ' + sky(p1) + ' with a ' + p1.temp.toLowerCase(); if ((line + add).length <= 166) line += add;
+      return { headline: 'Light snow winds down around 9 AM today', line: line + '.' }; }
     return mode === 'bad' ? { headline: 'Light snow ends around 10 AM today', line: 'Roads turn slick this evening.' } : { headline: 'Light snow winds down around 9 AM today', line: 'Only ' + amt + ' more, little more than a dusting.' }; };
   const open = async (size) => {
     const p = await browser.newPage({ viewport: size, serviceWorkers: 'block' });
@@ -231,7 +266,7 @@ async function onAir(base) {
     for (const size of [{ width: 1180, height: 820 }, { width: 390, height: 844 }]) {
       p = await open(size);
       await step('the controls hold the new button at ' + size.width + ' by ' + size.height, async () => {
-        mode = 'good'; await morning(p); const r = await air(p); assert.ok(r.fits, 'the written opening fits');
+        mode = 'long'; await morning(p); const r = await air(p); assert.match(r.sub, /wording by AI$/, JSON.stringify(said.slice(-1))); assert.ok(r.note.length >= 120, 'a long line aired: ' + r.note.length); assert.ok(r.fits, 'a line of ' + r.note.length + ' characters fits');
         await p.mouse.move(60, 60); await p.mouse.move(120, 140); await p.keyboard.press('Tab');
         const box = await p.evaluate(() => { const bs = [...document.querySelectorAll('#tvEl .tv-ctl button')].filter((b) => !b.classList.contains('hidden') && b.offsetParent), W = innerWidth, H = innerHeight, r = bs.map((b) => b.getBoundingClientRect());
           const out = r.filter((x) => x.left < -1 || x.right > W + 1 || x.top < -1 || x.bottom > H + 1).length, over = r.filter((a, i) => r.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)).length;
