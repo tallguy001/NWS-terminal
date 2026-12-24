@@ -34,11 +34,13 @@
    My Weather while echoes are near, and two screens, Upstream (id upstream) and What just happened (id after).
    v3.182.0: two more channels. Chase (&mode=chase) stays on the most dangerous warned storm in the country (see CHASE; its screens have
    ids that begin ch-). Cameras (&mode=cams) goes to a camera inside each of the day's stories, and home when it is falling at home.
-   National goes to a tornado warning when one is in force, and has two more screens: Is it coming here? (nat-here) and Travel (nat-travel). */
+   National goes to a tornado warning when one is in force, and has two more screens: Is it coming here? (nat-here) and Travel (nat-travel).
+   v3.183.0: My Weather has editions by the time of day (&edition=morning|day|evening|overnight fixes one; see "editions"), an overnight
+   screen on a quiet night (id night), and Since you last looked (id since). The narrator says the story's headline. */
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
-  var CFG = { loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
+  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
   var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'cams'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['cams', 'Cameras']];
   function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'cams'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
   var requested = P.get('mode') || lsGet('tv_program', 'local');
@@ -130,7 +132,7 @@ var TVM = (function () {
       '<div class="tv-park" aria-hidden="true"></div></div>';
     document.body.appendChild(el); markMode();
     el.addEventListener('click', function (e) {
-      var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl();
+      var b = e.target.closest ? e.target.closest('[data-tv]') : null; showCtl(); if (!b && wake()) return;   // v3.183.0: a tap brings the full show back from the overnight screen
       if (!b) return; var a = b.getAttribute('data-tv');
       if (a === 'channel') { var ch = b.dataset.programChoice; if (b.dataset.rove && b.getAttribute('aria-pressed') === 'true') ch = ROVE[(ROVE.indexOf(ch) + 1) % ROVE.length]; tune(ch === 'local' && detail ? 'pro' : ch); } else if (a === 'detail') tune(CFG.mode === 'pro' ? 'local' : 'pro'); else if (a === 'next') go(1); else if (a === 'prev') go(-1); else if (a === 'pause') pause(!S.paused); else if (a === 'leave') leave(); else if (a === 'music') MUSIC.toggle(); else if (a === 'voice') VOICE.toggle(); else if (a === 'places') PLACES.open(); else if (a === 'visit') { P.set('loc', b.dataset.place); P.delete('seg'); address(); location.reload(); } else if (a === 'music-start') MUSIC.unlock();
     });
@@ -138,6 +140,7 @@ var TVM = (function () {
     el.addEventListener('focusin', function (e) { if (e.target.closest('.tv-ctl')) showCtl(); });
     document.addEventListener('keydown', function (e) {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.key === ' ' && e.target.tagName === 'BUTTON')) return;
+      if (wake()) return;
       if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === ' ') { e.preventDefault(); pause(!S.paused); } else if (e.key === 'Escape') leave(); else if (e.key === 'm' || e.key === 'M') MUSIC.toggle(); else if (e.key === 'ArrowUp') MUSIC.vol(0.1); else if (e.key === 'ArrowDown') MUSIC.vol(-0.1);
     });
     window.addEventListener('resize', fit); fit(); watchStrips();
@@ -190,6 +193,7 @@ var TVM = (function () {
   function tickClock() {
     var c = q('#tvEl .tv-clock'), p = q('#tvEl .tv-place'); if (!c) return;
     c.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() });
+    var nc = q('#tvEl .tv-night-clock'); if (nc && nc.textContent !== c.textContent) nc.textContent = c.textContent;
     p.textContent = place() ? String(place()).replace(/,\s*US$/, '') : '';
     q('#tvEl .tv-brand').textContent = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz() });
     bug();
@@ -322,10 +326,85 @@ var TVM = (function () {
   function wetNear() {
     return wetSoon(8) || !!(window._nowObs && /rain|snow|thunder|shower|sleet|drizzle/i.test(_nowObs.desc || '')) || !!(watch && nearestTrack(watch,true));
   }
+  /* ════ v3.183.0: editions, and Since you last looked ════
+     My Weather by the time of day at the place (&edition=morning|day|evening|overnight fixes one; the checks fix "day"):
+       morning (5 to 10 AM)     Plan your day, with the commute, comes before the hours, and the satellite after the week;
+       evening (5 to 10 PM)     Tonight and tomorrow comes before the hours;
+       overnight (10 PM to 5 AM) when nothing is happening (no alert, no story, nothing falling, no echo inside 30 miles) the channel is
+                                one dimmed screen (a storm that leads the show, within a day, counts as happening): the clock, the temperature, what is next and tomorrow, with the radar every four
+                                minutes. Anything happening, or a tap or a key, brings the full show back (a tap for 15 minutes).
+     Since you last looked: TV keeps a note of what it was showing every five minutes. Opened again 90 minutes to 36 hours later at the
+     same place, it first says what changed: the temperature, alerts issued or ended, rain or snow begun or stopped, the headline then,
+     and the forecast's snow or rain total. Once, and only when something did change. */
+  function edition() {
+    if (CFG.edition) return CFG.edition; if (CFG.demo) return 'day';
+    var h = +new Date(Date.now()).toLocaleString('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz() });
+    return h >= 5 && h < 10 ? 'morning' : h >= 17 && h < 22 ? 'evening' : h >= 22 || h < 5 ? 'overnight' : 'day';
+  }
+  function editionOrder(o) {
+    var ed = edition(), mv = function (id, bf) { var i = o.indexOf(id), j; if (i < 0 || o.indexOf(bf) < 0) return; o.splice(i, 1); j = o.indexOf(bf); o.splice(j, 0, id); };
+    if (CFG.mode !== 'local' && CFG.mode !== 'pro') return o;
+    if (ed === 'morning') { mv('day', 'hourly'); if (storyBlock().indexOf('satellite') < 0) mv('satellite', 'future'); } else if (ed === 'evening') mv('outlook', 'hourly');
+    return o;
+  }
+  function quietNight() {
+    if (edition() !== 'overnight' || (CFG.mode !== 'local' && CFG.mode !== 'pro') || CFG.seg || (S.wakeUntil || 0) > Date.now()) return false;
+    try { var e = event(); return !stormOverride() && !S.alerts.length && !crashStory() && !(e && evTier(e) === 'lead' && e.phase !== 'after') && !NOWL.echo() && !NOWL.ltg() && !wetWx(skyNow()) && !NOWL.after() && periods().length > 0; } catch (er) { return false; }
+  }
+  var NIGHT = { title: 'Overnight', id: 'night', show: segNight, len: 240, why: function () { return 'A quiet night: dimmed until something changes'; } };   // it has no spoken name on purpose: tests/check_static.cjs
+  function segNight(st) {
+    var fp = periods(), o = typeof _nowObs !== 'undefined' ? _nowObs : null, day = fp.filter(function (p) { return p.isDaytime; })[0], sd = window._solarToday, L = []; try { L = NOWL.next().filter(function (x) { return !/^(High|Low) /.test(x); }); } catch (er) { L = []; }
+    layout('full'); head('Overnight in ' + city(), 'A quiet night. Dimmed until 5 AM or until the weather changes; tap for the full show');
+    lead(fp[0] ? cap(String(fp[0].shortForecast || '').toLowerCase()) + (fp[0].isDaytime ? ', high ' : ', low ') + tF(fp[0]) + '\u00B0' : '');
+    st.innerHTML = '<div class="tv-night"><div class="tv-night-clock">' + esc(new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() })) + '</div>' +
+      '<div class="tv-night-now">' + (o && o.tempF != null ? '<b style="color:' + tcol(Math.round(o.tempF)) + '">' + Math.round(o.tempF) + '\u00B0</b>' : '') + '<span>' + esc(cap(skyNow() || '')) + '</span></div>' +
+      '<div class="tv-night-rows">' + L.map(function (x) { return '<p><i>Next</i>' + esc(x) + '</p>'; }).join('') + (day ? '<p><i>' + esc(day.name) + '</i>' + esc(day.shortForecast + ', high ' + tF(day) + '\u00B0') + '</p>' : '') +
+      (sd && +sd.sunrise > Date.now() ? '<p><i>Sunrise</i>' + esc(clock(+sd.sunrise)) + '</p>' : '') + '</div></div>';
+  }
+  function wake() { if (S.cur !== NIGHT) return false; S.wakeUntil = Date.now() + 15 * MIN; S.prev = null; go(); return true; }
+  var SINCE = (function () {
+    var K = 'tv_last_1', B = { prev: null, got: false, rows: null, shown: false, at: 0 };
+    function snap() {
+      var o = typeof _nowObs !== 'undefined' ? _nowObs : null, e = event(), x = story();
+      return { key: placeKey(), t: Date.now(), temp: o && o.tempF != null ? Math.round(o.tempF) : null, h: x.h, wet: wetWx(skyNow()), al: S.alerts.filter(function (a) { return a.status !== 'Test'; }).map(function (a) { return a.event; }),
+               sn: e && e.sn != null && e.phase !== 'after' ? Math.round(e.sn * 10) / 10 : null, q: e && e.q != null && e.phase !== 'after' ? Math.round(e.q * 100) / 100 : null };
+    }
+    function load() { if (B.got) return; B.got = true; try { B.prev = JSON.parse(lsGet(K, 'null')); } catch (er) { B.prev = null; } }
+    function keep() { if (!S.on || CFG.demo || CFG.seg || document.hidden || !periods().length) return; load(); try { lsSet(K, JSON.stringify(snap())); } catch (er) { /* no storage */ } }
+    function diff(p, n) {
+      var out = [], inch = function (v) { return v + (v === 1 ? ' inch' : ' inches'); };
+      if (p.temp != null && n.temp != null && Math.abs(n.temp - p.temp) >= 5) out.push([(n.temp < p.temp ? 'Down ' : 'Up ') + Math.abs(n.temp - p.temp) + '\u00B0', p.temp + '\u00B0 then, ' + n.temp + '\u00B0 now']);
+      n.al.filter(function (a) { return p.al.indexOf(a) < 0; }).slice(0, 2).forEach(function (a) { out.push([a, 'Issued since']); });
+      p.al.filter(function (a) { return n.al.indexOf(a) < 0; }).slice(0, 2).forEach(function (a) { out.push([a, 'No longer in force']); });
+      if (!p.wet && n.wet) { var tr = obsTrend(); out.push([cap(skyNow()), tr && tr.since ? 'Began about ' + clock5(tr.since) : 'Falling now']); }
+      else if (p.wet && !n.wet) { var t2 = obsTrend(); out.push(['It has stopped', t2 && t2.since ? 'About ' + clock5(t2.since) : 'It was falling then']); }
+      if (p.sn != null && n.sn != null && Math.abs(n.sn - p.sn) >= Math.max(0.5, 0.3 * p.sn)) out.push(['Snow in the forecast: ' + inch(n.sn), 'It was ' + inch(p.sn)]);
+      else if (p.q != null && n.q != null && Math.abs(n.q - p.q) >= Math.max(0.25, 0.3 * p.q)) out.push(['Rain in the forecast: ' + n.q.toFixed(2) + ' in', 'It was ' + p.q.toFixed(2) + ' in']);
+      if (out.length && p.h && p.h !== n.h && String(p.h).length <= 70) out.push(['The headline then', p.h]);
+      return out.slice(0, 5);
+    }
+    function check() {   // once the place has loaded: what changed since the note left before this visit
+      load(); if (B.rows || B.shown || CFG.seg || CFG.demo || CFG.fast || !periods().length) return; var p = B.prev, n;
+      if (!p || p.key !== placeKey() || !isFinite(p.t)) { keep(); return; }
+      var gap = Date.now() - p.t; if (gap < 90 * MIN || gap > 36 * HOUR) { keep(); return; }
+      try { n = snap(); var r = diff(p, n); if (r.length) { B.rows = r; B.at = p.t; } } catch (er) { B.rows = null; }
+      keep();
+    }
+    function due() { return !!B.rows && !B.shown && !CFG.seg && (CFG.mode === 'local' || CFG.mode === 'pro') && !stormOverride(); }
+    function show(st) {
+      if (!B.rows) return false; var gap = Date.now() - B.at;
+      layout('full'); head('Since you last looked', 'Terminal TV was last up here at ' + evClock(B.at) + (gap > 20 * HOUR ? ' yesterday' : '') + ', ' + (gap < 2 * HOUR ? Math.round(gap / MIN) + ' minutes' : Math.round(gap / HOUR) + ' hours') + ' ago');
+      lead(B.rows[0][0] + ': ' + String(B.rows[0][1]).replace(/^./, function (c) { return c.toLowerCase(); }));
+      st.innerHTML = '<div class="tv-since">' + B.rows.map(function (r) { return '<div class="tv-since-row"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></div>'; }).join('') + '</div>';
+      B.shown = true;
+    }
+    return { keep: keep, check: check, due: due, show: show, diff: diff, snap: snap, _B: B };
+  })();
+  var SINCESEG = { id: 'since', title: 'Since you last looked', show: function (st) { return SINCE.show(st); }, len: 14, why: function () { return 'What changed while this screen was off'; } };
   function program(m) {   // the mood's order, with my places after the week ahead (v3.167.0)
     var o = order(m), n = o.indexOf('forecast'); if (n >= 0) o = o.slice(0, n + 1).concat('day', o.slice(n + 1));   // v3.168.0: plan your day, after the week ahead, which stays inside the first 90 seconds
     var v = PLACES.segs().map(function (s) { return s.id; }), i = Math.max(o.indexOf('forecast'), o.indexOf('day'));
-    return v.length ? o.slice(0, i + 1).concat(v, o.slice(i + 1)) : o;
+    return editionOrder(v.length ? o.slice(0, i + 1).concat(v, o.slice(i + 1)) : o);
   }
   function order(m) {
     var first = ['open'], local = ['now', 'radar', 'satellite'], outlook = ['hourly', 'outlook', 'forecast'];
@@ -2852,6 +2931,8 @@ var TVM = (function () {
     var selected = CFG.seg && byId(CFG.seg);
     if (selected && !(CFG.broadcast && selected.rights)) return [selected];
     if (NAT.on()) return NAT.list().filter(function (s) { if (!s || (CFG.broadcast && s.rights)) return false; try { return !s.when || s.when(); } catch (er) { return false; } });   // v3.178.0
+    if (quietNight()) return [NIGHT, byId('radar')].filter(Boolean);   // v3.183.0
+    if (SINCE.due()) return [SINCESEG];
     var m = mood(), ord = program(m), e = event();
     if (ord[1] === 'event' && e && e.phase === 'ongoing') ord = ['open', 'now', 'radar'].concat(ord.filter(function (x) { return x !== 'open' && x !== 'now' && x !== 'radar'; }));   // a storm under way: what it is doing, first
     var cyc = S.cycle || 0;
@@ -2862,8 +2943,8 @@ var TVM = (function () {
   }
   function acts(list, seg) {   // the act rail: the acts of this rundown in order, the one on now lit, its bar the way through it
     var el = q('#tvEl .tv-acts'); if (!el || !seg) return;
-    if (seg === ALERT || seg === BULLETIN || seg === UPDATE || seg === TORNADO || seg === HEADING) {
-      S.actPos = null; el.textContent = seg === TORNADO ? 'LIVE COVERAGE' : seg === HEADING ? 'HEADING THIS WAY' : seg === ALERT ? 'WEATHER WARNING' : seg === UPDATE ? 'LOCAL UPDATE' : 'WEATHER UPDATE'; return;
+    if (seg === ALERT || seg === BULLETIN || seg === UPDATE || seg === TORNADO || seg === HEADING || seg === NIGHT || seg === SINCESEG) {
+      S.actPos = null; el.textContent = seg === NIGHT ? 'OVERNIGHT' : seg === SINCESEG ? 'WELCOME BACK' : seg === TORNADO ? 'LIVE COVERAGE' : seg === HEADING ? 'HEADING THIS WAY' : seg === ALERT ? 'WEATHER WARNING' : seg === UPDATE ? 'LOCAL UPDATE' : 'WEATHER UPDATE'; return;
     }
     var order = [], mine = list.filter(function (x) { return actOf(x.id) === actOf(seg.id); });
     list.forEach(function (x) { var a = actOf(x.id); if (order.indexOf(a) < 0) order.push(a); });
@@ -2933,6 +3014,7 @@ var TVM = (function () {
       try {
         found().forEach(function (m) { if (liveSeen('m:' + m[0])) return; liveMark('m:' + m[0]); if (Date.now() - m[1] > 60 * MIN) return; N.q.push(m); liveNews('m:' + m[0], m[1], m[2]); });
         N.q = N.q.slice(-4); show(); nextCell();
+        if (S.cur === NIGHT && !S.paused && !quietNight()) { S.prev = null; go(); }   // v3.183.0: something is happening: the full show
       } catch (er) { console.warn('[TV] live layer: ' + ((er && er.message) || er)); }
       readNear();
     }
@@ -3049,6 +3131,8 @@ var TVM = (function () {
       if (id === 'changes') return 'The forecast changed at its last update';
       if (id === 'turn') { var s = turn(); return s && s.wind ? 'A turn of the wind is in the forecast' : s ? 'A ' + Math.abs(s.diff) + '\u00B0 swing is in the forecast' : 'A swing in the forecast'; }
       if (id === 'confidence' || id === 'guidance' || id === 'moisture') return 'More detail is switched on';
+      if (id === 'day' && edition() === 'morning') return 'The morning edition: the commute and the day';
+      if (id === 'outlook' && edition() === 'evening') return 'The evening edition: tonight and tomorrow';
       if (WHY_ROUND[id]) { var wet = wetWx(skyNow()); return id === 'radar' && wet ? cap(/snow|flurr/i.test(skyNow()) ? 'snow' : 'rain') + ' is falling at the station' : id === 'future' && (wet || wetSoon(8)) ? 'Rain or snow is on or near: where it goes' : 'Every time round: ' + WHY_ROUND[id]; }
       if (CFG.mode === 'cams' && id === 'cams') return wetWx(skyNow()) ? 'It is falling at home: a look outside' : 'Home, between the storms';
       if (WHY_TURNS[id]) return WHY_TURNS[id] + ', by turns';
@@ -3061,7 +3145,7 @@ var TVM = (function () {
   function recapDue(list, at) {
     var nx = list[(S.i + 1) % list.length];
     return !CFG.seg && !CFG.fast && !NAT.on() && S.lastLocal && at - S.lastLocal >= 110000 && nx && nx.id !== 'open' &&
-      S.cur !== UPDATE && S.cur !== ALERT && !S.alerts.some(urgent) && periods().length;
+      S.cur !== UPDATE && S.cur !== ALERT && !S.alerts.some(urgent) && periods().length && list[0] !== NIGHT && list[0] !== SINCESEG;
   }
   function go(step, automatic, interrupt) {
     if (S.on && TORN.take()) {   // v3.173.0: a tornado warning has the channel: Next and Previous change its shot, and nothing breaks in
@@ -3118,6 +3202,7 @@ var TVM = (function () {
   }
   function airSeg(seg, list, my) {
     var tv = q('#tvEl'); tv.classList.toggle('alerting', seg === ALERT || seg === TORNADO); if (seg !== TORNADO) TORN.hide();
+    tv.classList.toggle('night', seg === NIGHT || (seg.id === 'radar' && quietNight()));   // v3.183.0: the overnight screen and its radar are dimmed
     markMode(); MUSIC.duck(seg === ALERT || seg === TORNADO || S.alerts.some(urgent));
     if (seg === list[0] && seg.id !== 'alert') maybeReload();
     /* v3.151.0: segments that share a picture (the radar's, or the Weather maps') are one block: inside a block the picture stays
@@ -4888,7 +4973,10 @@ var TVM = (function () {
     var fp = periods(), t = ''; if (!fp.length) return '';
     if (id === 'open') {
       var al = S.alerts.slice(0, 2).map(function (a) { var u = until(a); return (/^[AEIOU]/.test(a.event) ? 'An ' : 'A ') + a.event + ' is in effect' + (u ? ' ' + u : '') + '.'; });
-      t = 'Here is your local forecast. ' + al.concat(fp.slice(0, 2).map(periodSay)).join(' ');
+      /* v3.183.0: when there is a story, the narrator says its headline before the forecast: "Sharply colder this evening, 24 degrees by 5 AM."
+         Without the temperature now, so the words last as long as the forecast does and a recording can fit them. */
+      var hs = ''; try { var e0 = event(), isStory = !!crashStory() || (!!e0 && evTier(e0) === 'lead' && e0.phase !== 'after'); if (isStory && !S.alerts.length) hs = String(story().h || '').replace(/-?\d+\u00B0 now, /, '').replace(/(-?\d+)\u00B0/g, '$1 degrees').replace(/:\s+/, ', ').replace(/\s+/g, ' ').trim(); } catch (er) { hs = ''; }
+      t = 'Here is your local forecast. ' + al.concat(hs ? [hs + '.'] : [], fp.slice(0, 2).map(periodSay)).join(' ');
     } else if (id === 'forecast') {
       var wk = weekLine(fp).split(';')[0], day = fp.slice(0, 14).filter(function (p) { return p.isDaytime; }), ngt = fp.slice(0, 14).filter(function (p) { return !p.isDaytime; });
       if (day.length < 3 || ngt.length < 3) return '';
@@ -4918,7 +5006,7 @@ var TVM = (function () {
     confidence:'Forecast confidence.', guidance:'Model guidance.', moisture:'Moisture and wind.', changeover:'Snow and ice timing.', rainTiming:'Rain timing.',
     column:'Inside the storm.', snowOdds:'Snowfall confidence.', rainOdds:'Precipitation outlook.', phase:'What is falling now.', reports:'Snow reports.',
     band:'Snow band tracker.', runoff:'Flash flood guidance.', water:'River levels.', rainfall:'Rain so far.', impacts:'Winter storm impacts.', tracks:'Storm motion.',
-    six:'The next six hours.', upstream:'Local update.', after:'Local update.', alert:'Weather alert.', bulletin:'Just in.', heading:'Weather alert.'   /* v3.179.0: a warned storm on its way is announced as an alert is */
+    six:'The next six hours.', upstream:'Local update.', after:'Local update.', since:'Local update.', alert:'Weather alert.', bulletin:'Just in.', heading:'Weather alert.'   /* v3.179.0: a warned storm on its way is announced as an alert is */
   };
   function titleFile(id) { var t = TITLES[/^visit-/.test(id) ? 'visit' : id]; return t ? '/voice/' + t.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') + '.mp3' : ''; }
   var VOICE = (function () {
@@ -5429,6 +5517,7 @@ var TVM = (function () {
         setTimeout(PLACES.watch, 20000); setInterval(PLACES.watch, 15000);   // v3.167.0
         setInterval(function () { readAlerts(true); }, 15000); setTimeout(readLive, 8000); setInterval(readLive, 2 * MIN); setInterval(readFast, 15000);   // v3.154.0: the live desk
         setTimeout(NOWL.look, 6000); setInterval(NOWL.look, 15000);   // v3.181.0: the live layer
+        setTimeout(function () { SINCE.check(); if (SINCE.due() && S.cur && !S.paused) { S.prev = null; go(); } }, 9000); setInterval(SINCE.keep, 5 * MIN);   // v3.183.0
         setTimeout(eventSpread, 15000); setInterval(eventSpread, 10 * MIN);
         setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
         if (away()) { NAT.load(); CHASE.load(); } setInterval(function () { if (away()) NAT.load(); }, 2 * MIN);   // v3.178.0
@@ -5443,6 +5532,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

@@ -105,7 +105,7 @@ async function main() {
         if (/^\/(p|api)\//.test(s)) return route.abort();
         return route.continue();
       });
-      await page.goto(base+'/#tv&loc=Oconomowoc%2C%20WI&mode=local&music=0',{waitUntil:'domcontentloaded'});
+      await page.goto(base+'/#tv&loc=Oconomowoc%2C%20WI&mode=local&edition=day&music=0',{waitUntil:'domcontentloaded'});
       if (down) {
         const retry=page.getByRole('button',{name:'Try again'});
         await retry.waitFor({state:'visible',timeout:7000});

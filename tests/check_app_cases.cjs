@@ -87,7 +87,7 @@ for (const place of ['Boston, MA', 'Oconomowoc, WI']) {
 }
 
 function tvPage(zone) {
-  const c = vm.createContext({ URLSearchParams, location: { hash: '#tv&fast=1' }, console, lsGet: (k, v) => v,
+  const c = vm.createContext({ URLSearchParams, location: { hash: '#tv&fast=1&edition=day' }, console, lsGet: (k, v) => v,
     _dtfCache: {}, locTimezone: zone, document: { getElementById: () => null },
     climateNormals: { avgHigh: 80 }, currentLat: 43, currentLon: -88, forecastPeriods: [{ name: 'Monday', shortForecast: 'Sunny' }] });
   c.window = c;

@@ -26,7 +26,7 @@ async function setupTV() {
     return id;
   };
   await get('/tv.js');
-  TVM._CFG.nowarm=true;
+  TVM._CFG.nowarm=true; TVM._CFG.edition='day';   // v3.183.0: the checks run at any hour; the editions have a check of their own
   await get('/tests/tv-storm-fixture.js');
   await document.fonts.ready;
   for(let i=0;i<100 && !TVM._S.tick.length;i++) await new Promise(r=>setTimeout(r,60));

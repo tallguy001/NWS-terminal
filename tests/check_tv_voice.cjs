@@ -20,7 +20,7 @@ async function voice(browser,base) {
     assert.equal(L.sky,'a slight chance of snow showers, then mostly cloudy|a chance of thunderstorms|rain likely and patchy fog|sunny');
     assert.equal(L.rain,'less than a tenth of an inch|a tenth or two of an inch|about a quarter of an inch|about a third of an inch|about half an inch|about an inch|about one and a quarter inches|about one and a half inches|about two and a half inches');
     assert.equal(L.snow,'a dusting at most|less than an inch|about an inch|3 to 5 inches|5 to 7 inches');
-    assert.match(L.list[0].t,/^Here is your local forecast\. Today, /); assert.match(L.list[1].t,/^The week ahead\. .+ The warmest day is .+ The coldest night is /); assert.equal(L.list[3].t+L.list[4].t,'','an observation and a radar are never recorded');
+    assert.match(L.list[0].t,/^Here is your local forecast\. Snow this morning, around 6 inches\. Today, /,'v3.183.0: the story\'s headline is said before the forecast'); assert.match(L.list[1].t,/^The week ahead\. .+ The warmest day is .+ The coldest night is /); assert.equal(L.list[3].t+L.list[4].t,'','an observation and a radar are never recorded');
     for (const l of L.list) assert.ok(!/undefined|null|NaN|°|″|\bin of\b/.test(l.t),l.t);
     clips={[L.list[1].k]:{id:'forecast',d:26,t:L.list[1].t}};
     // no touch yet: the browser would refuse sound, so nothing is asked of it and the screen keeps its own length

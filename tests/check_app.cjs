@@ -1031,7 +1031,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   /* v3.142.0. Terminal TV (#tv): it loads the place, steps through its segments on its own (fast mode: 5 seconds each) with the
      app's own radar and Weather maps on its stage, and a warning takes the screen. Broadcast mode leaves the camera tour out. */
   try {
-    const tvOpen = async (q) => { await page.goto('about:blank'); await page.goto(base + '/#tv&loc=' + encodeURIComponent(place) + q, { waitUntil: 'domcontentloaded' }); };   // a fresh load: from inside the app, a #tv link reloads the page itself
+    const tvOpen = async (q) => { await page.goto('about:blank'); await page.goto(base + '/#tv&loc=' + encodeURIComponent(place) + '&edition=day' + q, { waitUntil: 'domcontentloaded' }); };   // a fresh load: from inside the app, a #tv link reloads the page itself
     await tvOpen('&fast=1');
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
     const seen = new Set(); const t0 = Date.now();

@@ -93,6 +93,7 @@ case "$MODE" in
     step "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
     step "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
     step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+    step "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
     ;;
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
@@ -130,6 +131,7 @@ case "$MODE" in
     step "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
     step "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
     step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+    step "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
     ;;
   compare)
     REF="${2:-origin/main}"

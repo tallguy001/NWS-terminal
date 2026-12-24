@@ -23,7 +23,7 @@ async function lines() {
   try {
     const p=await (await b.newContext({viewport:{width:1180,height:820},ignoreHTTPSErrors:true,serviceWorkers:'block'})).newPage(); let alerts=false;
     p.on('response',r=>{ if (/alerts\/active\?point=/.test(decodeURIComponent(r.url())) && r.ok()) alerts=true; });
-    await p.goto(site+'/#tv&loc='+encodeURIComponent('Oconomowoc, WI')+'&mode=local&music=0&voice=0');
+    await p.goto(site+'/#tv&loc='+encodeURIComponent('Oconomowoc, WI')+'&mode=local&edition=day&music=0&voice=0');
     // The forecast, the grid and the alerts must all be in: words without an alert that is in force would be wrong, and are not recorded.
     await p.waitForFunction(()=>window.TVM && TVM._voice && TVM._S.loadedAt && TVM._EX.grid && window.forecastPeriods && forecastPeriods.length>10 && document.querySelector('.tv-h')?.textContent,null,{timeout:90000});
     for (let i=0;i<30 && !alerts;i++) await p.waitForTimeout(1000); if (!alerts) throw new Error('the alerts did not load, so nothing is recorded');
