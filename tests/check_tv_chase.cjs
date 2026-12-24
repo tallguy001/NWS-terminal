@@ -60,6 +60,7 @@ async function chase(browser,base) {
     assert.deepEqual(await p.evaluate(()=>[document.querySelectorAll('.ch-live .ch-poly').length,document.querySelectorAll('.ch-live .ch-track').length,document.querySelectorAll('.ch-live .ch-tt').length]),[1,1,2],'the outline, the track and its two times');
     assert.ok(await p.evaluate(()=>{ const m=document.querySelector('.ch-live svg').getBoundingClientRect(), s=document.querySelector('.tv-stage').getBoundingClientRect(), k=[...document.querySelectorAll('.ch-row .ch-k')]; return m.width>s.width*0.9&&m.height>s.height*0.9; }),'the map fills its stage');
     await sizes('live','.ch-live,.ch-cap,.tv-rail .tv-fact');
+    assert.doesNotMatch(await p.locator('#tvEl .tv-sub').textContent(),/Service NWS /,'v3.183.1: the office is named once');
 
     // 4. nothing under a warning: the board says so, and the day's stories follow
     await p.evaluate(()=>{ TVM._CFG.seg=''; chase([]); }); assert.deepEqual(await ids(),['ch-board','nationalRadar','nat-map-A','nat-map-B','nat-map-C','nat-ol-d1cat']);
@@ -73,12 +74,12 @@ async function chase(browser,base) {
     // 6. Is it coming here? Home is 97 miles from the nearest story; Boston, a saved place, is inside one
     await p.evaluate(()=>{ chase([]); TVM._places._V.list=[{n:'Boston, MA',la:42.36,lo:-71.06}]; const h=STORMZ.tv.home; STORMZ.tv.home=(s,la,lo)=>Math.abs(la-42.36)<0.1?(s.key==='A'?{in:true,ev:'Winter Storm Warning'}:{in:false,mi:400,dir:'W'}):(s.key==='B'?{in:false,mi:97,dir:'NW'}:{in:false,mi:600,dir:'E'}); });
     assert.deepEqual(await p.evaluate(()=>TVM._nat.here().map(x=>[x.n,x.inn,x.inn?x.ev:x.mi,x.storm])),[['Oconomowoc',false,97,'Winter storm, Iowa and Michigan'],['Boston',true,'Winter Storm Warning','Significant Pre-Christmas Winter Storm']]);
-    await air('nat-here'); assert.equal(await p.locator('#tvEl .tv-h').textContent(),'Is it coming here?'); assert.match(await p.locator('#tvEl .tv-lead').textContent(),/Oconomowoc.*\. Of your places, Boston is in a storm$/);
+    await air('nat-here'); assert.equal(await p.locator('#tvEl .tv-h').textContent(),'Is it coming here?'); assert.match(await p.locator('#tvEl .tv-lead').textContent(),/Oconomowoc.*\. Of your places, Boston is in a storm$/); assert.match(await p.locator('.nat-here-row').first().textContent(),/97 miles awayThe nearest is Winter storm, Iowa and Michigan, to the northwest$/);
     await sizes('here','.nat-here-row,.nat-here-row b,.nat-here-row span');
     // 7. Travel
-    await p.evaluate(()=>{ STORMZ.tv.travel=async()=>({at:Date.now()-9*60000,err:'',air:[{code:'SFO',type:'Ground Delay Programs',text:'Ground delay program, average 45 minutes, up to 2 hours',reason:'low ceilings',storm:null},{code:'MSP',type:'Ground Stop',text:'Ground stop until 9:30 pm CST',reason:'snow and ice',storm:'B'}],roads:[{key:'B',routes:['35','90','94']},{key:'C',routes:[]}]}); TVM._nat._N.trav=null; });
+    await p.evaluate(()=>{ STORMZ.tv.travel=async()=>({at:Date.now()-9*60000,err:'',air:[{code:'SFO',type:'Ground Delay Programs',text:'Ground delay program, average 45 minutes, up to 2 hours',reason:'low ceilings',storm:null},{code:'MSP',type:'Ground Stop',text:'Ground stop until 9:30 pm CST',reason:'snow and ice',storm:'B'},{code:'SNA',type:'Airport Closures',text:'Closed, reopening Dec 24 at 14:15 UTC.',reason:'SNA AD AP CLSD DLY 0700-1415 2612220700-2612241415',storm:null}],roads:[{key:'B',routes:['35','90','94']},{key:'C',routes:[]}]}); TVM._nat._N.trav=null; });
     await air('nat-travel'); assert.match(await p.locator('#tvEl .tv-h').textContent(),/[Tt]ravel$/); assert.equal(await p.locator('#tvEl .tv-lead').textContent(),'1 airport inside a storm has a ground stop or delays, 1 more elsewhere');
-    assert.deepEqual(await p.locator('.nat-trav-air .nat-trav-row b').allTextContents(),['MSP','SFO'],'the airport inside a storm first'); assert.match(await p.locator('.nat-trav-road').textContent(),/Winter storm, Iowa and MichiganI-35, I-90, I-94/);
+    assert.deepEqual(await p.locator('.nat-trav-air .nat-trav-row b').allTextContents(),['MSP','SFO'],'the airport inside a storm first; a nightly curfew is not travel weather (v3.183.1)'); assert.match(await p.locator('.nat-trav-road').textContent(),/Winter storm, Iowa and MichiganI-35, I-90, I-94/);
     await sizes('travel','.nat-trav-row,.nat-trav-row b,.nat-trav h3');
 
     // 8. Cameras goes where the weather is: the stories' cameras, and home first when it is falling at home

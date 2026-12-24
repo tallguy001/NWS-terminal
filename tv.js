@@ -36,7 +36,8 @@
    ids that begin ch-). Cameras (&mode=cams) goes to a camera inside each of the day's stories, and home when it is falling at home.
    National goes to a tornado warning when one is in force, and has two more screens: Is it coming here? (nat-here) and Travel (nat-travel).
    v3.183.0: My Weather has editions by the time of day (&edition=morning|day|evening|overnight fixes one; see "editions"), an overnight
-   screen on a quiet night (id night), and Since you last looked (id since). The narrator says the story's headline. */
+   screen on a quiet night (id night), and Since you last looked (id since). The narrator says the story's headline.
+   v3.183.1: what a first look on real weather showed (24 December 2026): see quietNight, travel and "Is it coming here?". */
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
@@ -349,7 +350,7 @@ var TVM = (function () {
   }
   function quietNight() {
     if (edition() !== 'overnight' || (CFG.mode !== 'local' && CFG.mode !== 'pro') || CFG.seg || (S.wakeUntil || 0) > Date.now()) return false;
-    try { var e = event(); return !stormOverride() && !S.alerts.length && !crashStory() && !(e && evTier(e) === 'lead' && e.phase !== 'after') && !NOWL.echo() && !NOWL.ltg() && !wetWx(skyNow()) && !NOWL.after() && periods().length > 0; } catch (er) { return false; }
+    try { var e = event(); return !stormOverride() && !S.alerts.length && !crashStory() && !(e && evTier(e) === 'lead' && e.phase !== 'after') && !NOWL.echo() && !NOWL.ltg() && !wetWx(skyNow()) && !wetSoon(3) && !NOWL.after() && periods().length > 0;   /* v3.183.1: wetSoon, seen 24 December: light snow all round, a 31% chance this hour, and the screen dimmed */ } catch (er) { return false; }
   }
   var NIGHT = { title: 'Overnight', id: 'night', show: segNight, len: 240, why: function () { return 'A quiet night: dimmed until something changes'; } };   // it has no spoken name on purpose: tests/check_static.cjs
   function segNight(st) {
@@ -2910,7 +2911,7 @@ var TVM = (function () {
   ];
   var UPDATE = { id: 'update', title: 'Local update', show: segOpen, len: 10 };
   var ALERT = { id: 'alert', title: 'Warning', show: segAlert, len: 20 };
-  function byId(id) { return id === 'heading' ? HEADING : /^(nat|ch)-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
+  function byId(id) { return id === 'night' ? NIGHT : id === 'since' ? SINCESEG : id === 'heading' ? HEADING : /^(nat|ch)-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
   /* v3.158.0: the acts. A storm day under way or near opens with The storm; then Now (what is happening: conditions, radar,
      satellite, the region, the surface map), Next 24 hours, The week, More. The rail at the top says which act is on. After the
      first full pass the rundown tightens: the core every time, the extras by turns, so the cycle does not repeat itself whole. */
@@ -3077,7 +3078,7 @@ var TVM = (function () {
   })();
   function segUpstream(st, r) {
     var u = NOWL.upstream(); if (!u) return false; var o = _nowObs, c = city(), cold = u.cold.length > 0, rows = cold ? u.cold : u.wet, f = rows[0];
-    layout('full'); head('Upstream', 'Airport reports, ' + (rows.length > 1 ? 'the latest ' + ago(Math.min.apply(null, rows.map(function (s) { return s.t; }))) : ago(f.t)));
+    layout('full'); head(cold ? 'Upstream' : 'Falling nearby', 'Airport reports, ' + (rows.length > 1 ? 'the latest ' + ago(Math.min.apply(null, rows.map(function (s) { return s.t; }))) : ago(f.t)));
     lead(cold ? 'It is ' + f.tf + '\u00B0 in ' + f.city + ', ' + Math.round(f.mi) + ' miles ' + degName(f.deg) + ': ' + (Math.round(o.tempF) - f.tf) + '\u00B0 colder than here'
               : cap(String(f.sky || 'precipitation').split(',')[0]) + ' in ' + f.city + ', ' + Math.round(f.mi) + ' miles ' + degName(f.deg) + '. Dry in ' + c + ' for now');
     st.innerHTML = '<div class="tv-up"><div class="tv-up-here"><span>' + esc(c) + ' now</span><b style="color:' + tcol(Math.round(o.tempF)) + '">' + Math.round(o.tempF) + '\u00B0</b><i>' + esc(cap(skyNow() || '')) + '</i></div>' +
@@ -3119,7 +3120,7 @@ var TVM = (function () {
       var sn = storyName(), blk = storyBlock(), e = event(), m = mood(), d1 = EX.spc && EX.spc[0], al = S.alerts.filter(isWarn)[0] || S.alerts[0];
       if (id === 'open') return al ? al.event + ' in force for ' + c : sn ? 'The top story: ' + sn : 'The headline for ' + c;
       if (id === 'after') return 'It ended within the past three hours';
-      if (id === 'upstream') { var up = NOWL.upstream(); return up && up.cold.length ? 'The colder air has reached towns to the ' + up.from : 'It is falling upstream and dry here'; }
+      if (id === 'upstream') { var up = NOWL.upstream(); return up && up.cold.length ? 'The colder air has reached towns to the ' + up.from : 'Rain or snow is reported nearby, and none here'; }
       if (blk.indexOf(id) >= 0 && sn) return 'Part of the story: ' + sn;
       if (WHY_DESK[id]) { var k = CFG.mode === 'storm' || stormOverride() ? coverage(m) : ''; return (k === 'winter' ? 'Winter storm coverage: ' : k === 'flood' ? 'Flood coverage: ' : k === 'severe' ? 'Storm coverage: ' : CFG.mode === 'storm' ? 'The Storm channel: ' : 'More detail: ') + WHY_DESK[id]; }
       if (id === 'event' || id === 'event2') return e ? cap(evWord(e).toLowerCase()) + (e.phase === 'ongoing' ? ' is under way' : e.phase === 'after' ? ' has just ended' : ' ' + dayPhrase(e.a)) + ': its hours' : 'The next storm, hour by hour';
@@ -5193,7 +5194,7 @@ var TVM = (function () {
       head(l.length ? 'The most dangerous storms now' : 'No storm under a warning', 'National Weather Service warnings, read ' + (C.at ? ago(C.at) : 'now') + (C.err ? '. The last reading failed: ' + C.err : ''));
       lead(l.length ? cap(SAY.list(c)) + ' in force' : 'No tornado, severe thunderstorm, flash flood or snow squall warning is in force anywhere in the country');
       st.innerHTML = '<div class="ch-board">' + (six.length ? six.map(function (w, i) { var P = place(w), K = TORN.kindOf(w);
-        return '<div class="ch-row' + (i === 0 ? ' top' : '') + '"><span class="ch-n">' + (i + 1) + '</span><span class="ch-k" data-k="' + K.k + '">' + esc(K.T.replace(/ Warning$/, '')) + '</span><span class="ch-w"><b>' + esc(P.town || P.area || w.office || '') + '</b><small>' + esc(P.town && P.area ? P.area : 'National Weather Service ' + (w.office || '')) + '</small></span>' +
+        return '<div class="ch-row' + (i === 0 ? ' top' : '') + '"><span class="ch-n">' + (i + 1) + '</span><span class="ch-k" data-k="' + K.k + '">' + esc(K.T.replace(/ Warning$/, '')) + '</span><span class="ch-w"><b>' + esc(P.town || P.area || w.office || '') + '</b><small>' + esc(P.town && P.area ? P.area : 'National Weather Service ' + String(w.office || '').replace(/^NWS\s+/, '')) + '</small></span>' +
           '<span class="ch-h"><b>' + esc(what(w)) + '</b><small>' + esc([moving(w), 'until ' + clock(w.end)].filter(Boolean).join(', ')) + '</small></span><span class="ch-f">' + esc(cap(from(w))) + '</span></div>'; }).join('')
         : '<div class="tv-msg">When a warning is issued, this channel goes to it within a minute.</div>') + (l.length > 6 ? stamp('And ' + (l.length - 6) + ' more. The order is by danger; of two alike, the one issued first.') : '') + '</div>';
     }
@@ -5201,15 +5202,15 @@ var TVM = (function () {
       var w = find(k), p = w && spot(w); if (!p || typeof HRMAP === 'undefined' || !HRMAP.tvMosaic) return false;
       var my = S.seq, K = TORN.kindOf(w), P = place(w), mv = moving(w);
       var st2 = (/,\s*([A-Z]{2})\s*$/.exec(String(w.area || '').split(';')[0]) || [])[1] || '';   // a warning far from home says where in its title: "Tornado Warning" alone reads as home's
-      layout('map'); head(K.T + (P.town ? ' near ' + P.town + (st2 ? ', ' + st2 : '') : P.area ? ' for ' + String(w.area).split(';')[0].trim() : ''), 'Until ' + clock(w.end) + ', National Weather Service ' + (w.office || '') + '. Times are ' + city() + '\u2019s');
+      layout('map'); head(K.T + (P.town ? ' near ' + P.town + (st2 ? ', ' + st2 : '') : P.area ? ' for ' + String(w.area).split(';')[0].trim() : ''), 'Until ' + clock(w.end) + ', National Weather Service ' + String(w.office || '').replace(/^NWS\s+/, '') + '. Times are ' + city() + '\u2019s');
       lead(cap((P.town ? 'Near ' + P.town : P.area) + (mv ? ', ' + mv : '') + ': ' + what(w).toLowerCase()));
-      railNotes(r, [['Where', P.area], ['The danger', what(w)], mv ? ['Moving', cap(mv.replace(/^moving /, ''))] : null, P.towns.length > 1 ? ['In its path', P.towns.slice(0, 4).join(', ')] : null, ['From home', cap(from(w))]].filter(Boolean));
+      railNotes(r, [['Where', P.area], ['The danger', what(w)], mv ? ['Moving', cap(mv.replace(/^moving /, ''))] : null, P.towns.length > 1 ? [K.k === 'ff' ? 'In the warning' : 'In its path', P.towns.slice(0, 4).join(', ')] : null, ['From home', cap(from(w))]].filter(Boolean));
       return HRMAP.tvMosaic(0, p).then(function (d) {
         if (my !== S.seq) return; if (!d) return false;
         var pr = d.V.proj, path = (w.rings || []).map(function (ring) { return ring.map(function (c, i) { var q2 = pr(c[0], c[1]); return (i ? 'L' : 'M') + q2[0].toFixed(1) + ',' + q2[1].toFixed(1); }).join('') + 'Z'; }).join(''), tr = '';
         if (w.mot && w.mot.kt) { var mph = w.mot.kt * 1.15078, a30 = dest(p[0], p[1], w.mot.to, mph / 2), a60 = dest(p[0], p[1], w.mot.to, mph), q0 = pr(p[1], p[0]), q3 = pr(a30[1], a30[0]), q6 = pr(a60[1], a60[0]);
           tr = '<path d="M' + q0[0].toFixed(1) + ',' + q0[1].toFixed(1) + 'L' + q6[0].toFixed(1) + ',' + q6[1].toFixed(1) + '" class="ch-track"/>' + [[q3, 30], [q6, 60]].map(function (x) { return '<circle cx="' + x[0][0].toFixed(1) + '" cy="' + x[0][1].toFixed(1) + '" r="7" class="ch-tick"/><text x="' + (x[0][0] + 12).toFixed(1) + '" y="' + (x[0][1] - 10).toFixed(1) + '" class="ch-tt">' + esc(clock(Date.now() + x[1] * MIN)) + '</text>'; }).join(''); }
-        st.innerHTML = '<div class="ch-live">' + watchMap(d, false, '<path d="' + path + '" class="ch-poly" style="stroke:' + esc(w.col || '#ff5a5a') + '"/>' + tr + radarNames(d, [[482, 302, 518, 338]]), 'chase') + '<p class="ch-cap">Radar ' + esc(clock(d.at)) + ' \u00B7 the ring is 25 miles from where the warning puts the storm</p></div>';
+        st.innerHTML = '<div class="ch-live">' + watchMap(d, false, '<path d="' + path + '" class="ch-poly" style="stroke:' + esc(w.col || '#ff5a5a') + '"/>' + tr + radarNames(d, [[482, 302, 518, 338]]), 'chase') + '<p class="ch-cap">Radar ' + esc(clock(d.at)) + ' \u00B7 the ring is 25 miles from ' + (w.mot && w.mot.kt ? 'where the warning puts the storm' : 'the middle of the warning') + '</p></div>';
       }, function () { if (my === S.seq) return false; });
     }
     function list() {
@@ -5405,11 +5406,11 @@ var TVM = (function () {
     }
     function showHere(st) {
       var R = hereRows(); if (!R || !R.length) return false; var h = R[0], e = event(), c = city(), mine = R.slice(1).filter(function (x) { return x.inn; });
-      var verdict = h.inn ? c + ' is in it: ' + low(h.ev) : e && e.phase !== 'after' && e.a - Date.now() < 72 * HOUR ? 'For ' + c + ': ' + evLine(e).replace(/^./, function (x) { return x.toLowerCase(); }) : 'Not for ' + c + ': nothing like it in the forecast for the next three days';
+      var verdict = h.inn ? c + ' is in it: ' + low(h.ev) : e && e.phase !== 'after' && e.a - Date.now() < 72 * HOUR ? 'For ' + c + ': ' + evLine(e).replace(/^./, function (x) { return x.toLowerCase(); }) : c + ' is ' + h.mi + ' miles from the nearest, with no storm in its own forecast for the next three days';
       layout('full'); head(h.inn ? 'It is here' : 'Is it coming here?', 'Against the storms in force now, and the National Weather Service forecast for ' + c);
       lead(verdict + (mine.length ? '. Of your places, ' + SAY.list(mine.map(function (x) { return x.n; })) + (mine.length === 1 ? ' is' : ' are') + ' in a storm' : ''));
       st.innerHTML = '<div class="nat-here">' + R.map(function (x) { return '<div class="nat-here-row' + (x.inn ? ' in' : '') + '"><b>' + esc(x.n) + (x.home ? '<small>Home</small>' : '') + '</b><span>' + esc(x.inn ? 'In it' : x.mi + ' miles away') + '</span><i>' +
-        esc(x.inn ? cap(low(x.ev)) + ', ' + x.storm : 'The nearest is ' + x.storm + ', to the ' + String(x.dir || '').toLowerCase()) + '</i></div>'; }).join('') + stamp('Distances are to the nearest county under one of the storm\u2019s alerts.') + '</div>';
+        esc(x.inn ? cap(low(x.ev)) + ', ' + x.storm : 'The nearest is ' + x.storm + (x.dir ? ', to the ' + TORN.longDir(String(x.dir).toUpperCase()) : '')) + '</i></div>'; }).join('') + stamp('Distances are to the nearest county under one of the storm\u2019s alerts.') + '</div>';
     }
     /* Travel: the FAA's ground stops, delay programs, closures and delays (those at airports inside a storm first), and the interstates
        that run through each storm's counties under a warning. Around a holiday it says so. */
@@ -5420,16 +5421,19 @@ var TVM = (function () {
     }
     function travel() {
       var t = N.trav; if (!t) return null; var rank = function (x) { return (x.storm ? 0 : 10) + (/Closure/i.test(x.type) ? 0 : /Ground Stop/i.test(x.type) ? 1 : /Ground Delay/i.test(x.type) ? 2 : 3); };
-      var air = t.air.slice().sort(function (a, b) { return rank(a) - rank(b); }), roads = t.roads.filter(function (r) { return r.routes.length && find(r.key); });
+      /* v3.183.1: the FAA lists every closure, and most are not weather: on 24 December 2026 the only entry was John Wayne Airport's nightly
+         curfew ("SNA AD AP CLSD DLY 0700-1415"), shown as the day's travel news. A closure is kept when it is inside a storm or its reason names weather. */
+      var wx = /SNOW|ICE|ICING|WX|WEATHER|FLOOD|WIND|TSTM|THUNDER|STORM|HURRICANE|VOLCAN|FOG|VISIB/i;
+      var air = t.air.filter(function (x) { return !/Closure/i.test(x.type) || x.storm || wx.test(x.reason || ''); }).sort(function (a, b) { return rank(a) - rank(b); }), roads = t.roads.filter(function (r) { return r.routes.length && find(r.key); });
       return air.length || roads.length ? { air: air, roads: roads, at: t.at, err: t.err } : null;
     }
     function showTravel(st) {
       var t = travel(); if (!t) return false; var inS = t.air.filter(function (x) { return x.storm; }), r0 = t.roads[0];
       layout('full'); head(holiday(), 'Federal Aviation Administration airport status' + (t.at ? ', ' + clock(t.at) : '') + ', and the interstates under a warning. Cancellations are not in it');
       lead(inS.length ? plural(inS.length, 'airport') + ' inside a storm ' + (inS.length === 1 ? 'has' : 'have') + ' a ground stop or delays' + (t.air.length > inS.length ? ', ' + (t.air.length - inS.length) + ' more elsewhere' : '')
-        : t.air.length ? plural(t.air.length, 'airport') + ' with a ground stop or delays, none inside a storm' : r0 ? 'No airport delays reported. I-' + r0.routes.slice(0, 3).join(', I-') + ' run' + (r0.routes.length === 1 ? 's' : '') + ' through ' + nm(find(r0.key)) : '');
+        : t.air.length ? plural(t.air.length, 'airport') + ' with a ground stop or delays, none inside a storm' : r0 && find(r0.key) ? 'No airport delays reported. I-' + r0.routes.slice(0, 3).join(', I-') + ' run' + (r0.routes.length === 1 ? 's' : '') + ' through ' + nm(find(r0.key)) : '');
       st.innerHTML = '<div class="nat-trav"><div class="nat-trav-air"><h3>Airports</h3>' + (t.air.length ? t.air.slice(0, 6).map(function (x) { var s = x.storm && find(x.storm);
-          return '<div class="nat-trav-row' + (s ? ' in' : '') + '"><b>' + esc(x.code) + '</b><span>' + esc(x.text) + '<small>' + esc(s ? 'In ' + nm(s) : clip(x.reason || '', 60)) + '</small></span></div>'; }).join('') : '<p class="nat-trav-none">' + esc(t.err ? 'The FAA\u2019s status did not load.' : 'No ground stops or delays reported.') + '</p>') + '</div>' +
+          return '<div class="nat-trav-row' + (s ? ' in' : '') + '"><b>' + esc(x.code) + '</b><span>' + esc(x.text) + '<small>' + esc(s ? 'In ' + nm(s) : /^[A-Z0-9 \/.-]+$/.test(x.reason || '') ? '' : clip(cap(String(x.reason || '').replace(/^[a-z]+:/i, '')), 60)) + '</small></span></div>'; }).join('') : '<p class="nat-trav-none">' + esc(t.err ? 'The FAA\u2019s status did not load.' : 'No ground stops or delays reported.') + '</p>') + '</div>' +
         '<div class="nat-trav-road"><h3>Interstates under a warning</h3>' + (t.roads.length ? t.roads.slice(0, 4).map(function (r) { return '<div class="nat-trav-row"><span>' + esc(nm(find(r.key))) + '<small>' + esc('I-' + r.routes.slice(0, 6).join(', I-') + (r.routes.length > 6 ? ' and ' + (r.routes.length - 6) + ' more' : '')) + '</small></span></div>'; }).join('') : '<p class="nat-trav-none">None run through a county under a warning.</p>') + '</div></div>';
     }
     function quiet() { return top().map(function (s) { return 'nat-map-' + s.key; }).concat(['nat-ol-d1cat']); }
