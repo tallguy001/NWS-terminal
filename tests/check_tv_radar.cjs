@@ -143,7 +143,7 @@ async function prewarm(browser, base) {
     release();
     await page.waitForTimeout(800);
     assert.equal(await page.evaluate(() => !!HRMAP._state('radar').timer),false,'skip stops radar');
-    assert.equal(await page.locator('.tv-h').innerText(),'Satellite','late load cannot overwrite the next title');
+    assert.equal(await page.locator('.tv-h').textContent(),'Satellite','late load cannot overwrite the next title');   // v3.187.0: as written; Marquee shows titles in capitals
     assert.deepEqual(errors,[]);
     console.log('TV radar: preload, resume during loading, manual skip and delayed response passed');
   } finally { release(); await page.close(); }

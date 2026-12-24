@@ -1373,7 +1373,7 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .mq:where(:not(.tornado)) .tv-modes button { background:var(--mq-blue); color:#fff; border-bottom:0; font-weight:700; transform:skewX(-14deg); }
 .mq:where(:not(.tornado)) .tv-modes button[aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
 .mq:where(:not(.tornado)) .tv-tick { background:var(--mq-navy); border-top-color:var(--mq-blue); }
-.mq:where(:not(.tornado)) .tv-tick-k { font-weight:800; letter-spacing:.05em; margin-left:-18px; padding-left:44px; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-tick-k { font-style:italic; font-weight:800; letter-spacing:.05em; clip-path:polygon(0 0,100% 0,calc(100% - 26px) 100%,0 100%); }   /* the slant is cut from its right edge, so the key keeps its box and the line beside it its place */
 .mq:where(:not(.tornado)) .tv-moment { background:none; border-left:0; box-shadow:none; padding-left:12px; filter:drop-shadow(0 10px 22px #0009); }
 .mq:where(:not(.tornado)) .tv-moment b { background:var(--mq-gold); color:var(--mq-navy); font:800 34px/1 var(--tv-cond); padding:0 24px; transform:skewX(-14deg); }
 .mq:where(:not(.tornado)) .tv-moment span { background:var(--mq-blue); font:700 37px/1.1 var(--tv-cond); letter-spacing:.02em; text-transform:uppercase; padding:15px 34px 16px 26px; transform:skewX(-14deg); }
