@@ -15,7 +15,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.186.0';
+const VERSION = '3.186.1';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -264,7 +264,7 @@ const TVW_SYSTEM = [
   '2. Keep every number and clock time that is in the desk\'s headline, written exactly as the sheet writes it (23\u00B0, 7 AM, 0.5 inches, 40%). Write no number as a word, except "zero" for 0\u00B0.',
   '3. Tell the same story as the desk\'s headline. Do not lead with something else.',
   '4. Say that something is falling now only if "falling" names it. Everything else is a forecast: where the sheet says a chance, slight, possible or likely, or gives a percentage under 55, keep that doubt in your words.',
-  '5. No advice, no warnings of your own, no opinions about the weather, nothing about roads, travel or records, no exclamation marks, no questions, no emoji, no "we", "I", "you" or "our".',
+  '5. No advice or warnings of your own (advice the desk\'s line already gives may stay, in its words), no opinions about the weather, nothing about roads, travel or records, no exclamation marks, no questions, no emoji, no "we", "I", "you" or "our".',
   '6. "headline": one line of at most 60 characters with no full stop at the end. "line": one or two sentences, at most 150 characters in all, that say what comes next, drawn from the desk\'s line and the periods.',
   'Answer with one JSON object and nothing else: {"headline":"...","line":"..."}'
 ].join('\n');
@@ -304,21 +304,34 @@ async function tvscript(request, env, ctx) {
   const who = (await sha256hex('tvw:' + (request.headers.get('CF-Connecting-IP') || ''))).slice(0, 16);
   if (!(await tvwAllow('ip/' + who, 3600, 30)) || !(await tvwAllow('all', 3600, 240))) return json({ error: 'The writer has had its share of calls for this hour.' }, 429, NS);
   const named = String(env.TV_WRITER_MODEL || '').trim(), models = /^claude-[a-z0-9.-]{3,60}$/.test(named) ? [named].concat(TVW_MODELS.filter((m) => m !== named)) : TVW_MODELS;
-  let res = null, model = '';
-  for (const m of models) {
-    model = m;
-    res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(12000),
+  /* v3.186.1: the current small model thinks before it writes unless told not to, and its thinking counts toward max_tokens: v3.186.0 gave
+     it 220 and it spent them all before a word of the answer ("The writer sent nothing usable", seen at Dallas on the live site). So thinking
+     is switched off for these two lines, with room to spare. A model that will not take that field (HTTP 400) is asked again without it and
+     with room to think; so is one that still ran out before its answer. What came back and why it could not be read goes in the error. */
+  const call = async (m, think, max) => {
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(12000),
       headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: m, max_tokens: 220, system: TVW_SYSTEM, messages: [{ role: 'user', content: JSON.stringify(sheet) }] }) });
-    if (res.status !== 404) break;   // a model this account does not have: the next one
-  }
-  if (!res || !res.ok) return json({ error: 'The writer did not answer (HTTP ' + (res ? res.status : 0) + ').' }, 502, NS);
-  let j = null; try { j = await res.json(); } catch (e) { j = null; }
-  const said = j && Array.isArray(j.content) ? j.content.filter((x) => x && x.type === 'text').map((x) => String(x.text || '')).join('') : '';
-  const m = /\{[\s\S]*\}/.exec(said); let o = null; try { o = m ? JSON.parse(m[0]) : null; } catch (e) { o = null; }
+      body: JSON.stringify(Object.assign({ model: m, max_tokens: max, system: TVW_SYSTEM, messages: [{ role: 'user', content: JSON.stringify(sheet) }] }, think ? {} : { thinking: { type: 'disabled' } })) });
+    let j = null; if (r.ok) { try { j = await r.json(); } catch (e) { j = null; } }
+    return { status: r.status, j };
+  };
   const clean = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
-  const out = { headline: clean(o && o.headline, 120), line: clean(o && o.line, 260), model, v: TVW_VERSION };
-  if (!out.headline) return json({ error: 'The writer sent nothing usable.' }, 502, NS);
+  const read = (j) => {
+    const blocks = j && Array.isArray(j.content) ? j.content : [], said = blocks.filter((x) => x && x.type === 'text').map((x) => String(x.text || '')).join('');
+    const m = /\{[\s\S]*\}/.exec(said); let o = null; try { o = m ? JSON.parse(m[0]) : null; } catch (e) { o = null; }
+    return { headline: clean(o && o.headline, 120), line: clean(o && o.line, 260), why: 'stopped: ' + clean(j && j.stop_reason, 30) + '; sent: ' + (blocks.map((x) => clean(x && x.type, 20)).join(', ') || 'nothing') + (said ? '; began: ' + clean(said, 140) : '') };
+  };
+  let r = null, model = '', think = false;
+  for (const m of models) {
+    model = m; think = false; r = await call(m, false, 400);
+    if (r.status === 400) { think = true; r = await call(m, true, 2000); }
+    if (r.status !== 404) break;   // a model this account does not have: the next one
+  }
+  if (!r || r.status !== 200) return json({ error: 'The writer did not answer (HTTP ' + (r ? r.status : 0) + ').' }, 502, NS);
+  let got = read(r.j);
+  if (!got.headline && r.j && r.j.stop_reason === 'max_tokens') { r = await call(model, think, 2000); if (r.status === 200) got = read(r.j); }
+  const out = { headline: got.headline, line: got.line, model, v: TVW_VERSION };
+  if (!out.headline) return json({ error: 'The writer sent nothing usable.', why: got.why }, 502, NS);
   const body = JSON.stringify(out);
   if (cache) { const put = cache.put(key, new Response(body, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=1200' } })); if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put; }
   return new Response(body, { status: 200, headers: head });

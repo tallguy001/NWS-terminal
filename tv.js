@@ -242,7 +242,11 @@ var TVM = (function () {
     function sheetOf(x) {   // the words the desk has built, and nothing else
       if (!x || !x.h || !x.pts || !x.pts.length || S.alerts.length) return null;                      // under any alert the desk's own words stand
       var ps = x.pts.slice(0, 3).map(function (p) { return { name: String(p.k), temp: (p.hi ? 'High ' : 'Low ') + p.t + '\u00B0', sky: String(p.v || '') }; });
-      if (OWN.test(x.h + ' ' + (x.note || '') + ' ' + ps.map(function (p) { return p.sky; }).join(' '))) return null;   // and for storms, ice and flooding
+      /* v3.186.1: the desk ends a snow total with "for the whole storm" whatever its size, so on 24 December 2026 six tenths of an inch of
+         snow showers kept the writer off at Oconomowoc all day. Those words alone are not a storm; an inch or more in the opening is. */
+      var mine = x.h + ' ' + (x.note || '');
+      if (OWN.test(mine.replace(/\bfor the whole storm\b/gi, ' ') + ' ' + ps.map(function (p) { return p.sky; }).join(' '))) return null;   // and for storms, ice and flooding
+      if (figures(mine).some(function (f) { return /\|in$/.test(f) && parseFloat(f) >= 1; })) return null;                                  // an inch or more is one
       var sky = skyNow(), fall = /snow|flurr|rain|drizzl|shower|sleet|hail|thunder/.test(sky) ? sky : '';
       return { place: city(), when: dayPart().toLowerCase(), desk_headline: x.h, desk_line: x.note || '', falling: fall, periods: ps };
     }
@@ -257,10 +261,10 @@ var TVM = (function () {
       tried[k] = (tried[k] || 0) + 1; asked.push(Date.now());
       var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null, t = setTimeout(function () { if (ctrl) ctrl.abort(); }, 14000);
       var p = fetch('/api/tvscript', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(again ? { sheet: sh, again: 1 } : { sheet: sh }), signal: ctrl ? ctrl.signal : undefined })
-        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (r) { return r.json().then(function (j) { return r.ok ? j : { fault: 'HTTP ' + r.status + (j && j.error ? ': ' + (j.error.message || j.error) : '') + (j && j.why ? ' (' + j.why + ')' : '') }; }, function () { return { fault: 'HTTP ' + r.status }; }); })
         .then(function (j) {
           clearTimeout(t);
-          if (!j || !j.headline) { said[k] = 'no answer'; return null; }
+          if (!j || !j.headline) { said[k] = 'no answer' + (j && j.fault ? ': ' + j.fault : ''); if (j && j.fault) log(said[k]); return null; }   // v3.186.1: with the route's reason
           var w = tidy(j), faults = accept(w, sh);
           if (faults.length) { said[k] = 'held back: ' + faults.join('; '); log('held back "' + w.h + '" / "' + w.note + '": ' + faults.join('; '));
             return tried[k] < 2 ? ask(sh, true) : null; }   // one more try, then the desk's words for as long as they stand

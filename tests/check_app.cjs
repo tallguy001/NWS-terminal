@@ -1073,6 +1073,21 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     else if (wr.aired) ok('Terminal TV: the writer answers', 'aired "' + wr.aired + '" for "' + wr.h + '"');
     else if (wr.said.some((t) => /^held back/.test(t))) ok('Terminal TV: the writer answers', (wr.said.filter((t) => /^held back/.test(t))[0] || '').slice(0, 220));
     else fail('Terminal TV: the writer answers', 'no answer for "' + wr.h + '": ' + JSON.stringify(wr.said));
+    /* v3.186.1: and the route itself, asked for one quiet morning's opening whatever the weather at home. On 24 December 2026 home was not
+       asked (a snow total "for the whole storm"), so the check above passed while the route could not read the model's answer for any place
+       that was. The words are fixed, so the site answers a second run inside 20 minutes from what it kept. */
+    const rt = await page.evaluate(async () => {
+      if (typeof TVM === 'undefined' || !TVM._writer || typeof tvWriterServer === 'undefined' || !tvWriterServer) return null;
+      const sheet = { place: 'Oconomowoc', when: 'this morning', desk_headline: 'Bitter cold: wind chills near 0\u00B0 by 7 AM tomorrow', desk_line: '', falling: '',
+        periods: [{ name: 'Today', temp: 'High 23\u00B0', sky: 'A slight chance of light snow, then a chance of snow showers (22%)' }, { name: 'Tonight', temp: 'Low 15\u00B0', sky: 'A chance of snow showers, then mostly cloudy' }, { name: 'Christmas Day', temp: 'High 33\u00B0', sky: 'Mostly sunny' }] };
+      try { const res = await fetch('/api/tvscript', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet }) }), j = await res.json().catch(() => null);
+        if (!res.ok || !j || !j.headline) return { bad: 'HTTP ' + res.status + ' ' + JSON.stringify(j).slice(0, 300) };
+        const w = TVM._writer.tidy(j); return { w: w.h + ' / ' + w.note, model: j.model, faults: TVM._writer.accept(w, sheet) }; }
+      catch (e) { return { bad: String(e && e.message) }; }
+    }).catch(() => null);
+    if (!rt) skip('Terminal TV: the writer\'s route answers', 'the site has no writer here');
+    else if (rt.bad) fail('Terminal TV: the writer\'s route answers', rt.bad);
+    else ok('Terminal TV: the writer\'s route answers', rt.model + ' wrote "' + rt.w + '"' + (rt.faults.length ? '; held back: ' + rt.faults.join('; ').slice(0, 220) : '; it passed the check'));
     /* v3.151.0: a new block comes in behind the wipe; the next segment of the same block (the Weather maps) does not */
     const flow = await page.evaluate(() => new Promise(res => {
       const w = document.querySelector('#tvEl .tv-wipe'), seen = [];
