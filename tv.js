@@ -48,7 +48,7 @@
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
-  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
+  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', look: P.get('look') === 'classic' ? 'classic' : '', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
   var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'cams'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['cams', 'Cameras']];
   function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'cams'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
   var requested = P.get('mode') || lsGet('tv_program', 'local');
@@ -365,7 +365,7 @@ var TVM = (function () {
     try { history.replaceState(null, '', location.pathname + location.search + '#' + args); } catch (e) { /* private browsing */ }
   }
   function build() {
-    var el = document.createElement('div'); el.id = 'tvEl'; el.className = 'tv'; el.setAttribute('role', 'application'); el.setAttribute('aria-label', 'Terminal TV');
+    var el = document.createElement('div'); el.id = 'tvEl'; el.className = CFG.look === 'classic' ? 'tv' : 'tv mq'; /* v3.187.0: the Marquee look (tv.css); &look=classic is the look before it */ el.setAttribute('role', 'application'); el.setAttribute('aria-label', 'Terminal TV');
     el.innerHTML = '<div class="tv-c">' +
       '<div class="tv-bg" aria-hidden="true"></div>' +
       '<header class="tv-top"><div class="tv-slab">' +
@@ -1821,7 +1821,9 @@ var TVM = (function () {
        it, a second and a half at most, and come up together; a later answer is for the next time round. */
     var w = WRITER.lines(x), hold = w ? null : WRITER.wait(x, 1500), title = (S.cur === UPDATE ? 'Local update' : dayPart()) + ' in ' + city(),
       src = typeof _secStamp !== 'undefined' && _secStamp.hourly ? 'National Weather Service forecast, issued ' + clock(_secStamp.hourly.ts) : 'National Weather Service forecast',
-      words = function (o) { return '<p class="tv-open-h' + (o.h.length > 60 ? ' long' : '') + '">' + esc(o.h) + '</p>' + (o.note ? '<p class="tv-open-note">' + esc(o.note) + '</p>' : ''); };
+      words = function (o) {   // v3.187.0: what stands before a colon near the start is the headline's topper ("Bitter cold"); the words read the same
+        var cut = o.h.indexOf(': '), hh = cut > 2 && cut < 34 ? '<span class="tv-open-k">' + esc(o.h.slice(0, cut)) + '</span><span class="tv-open-c">: </span>' + esc(o.h.slice(cut + 2)) : esc(o.h);
+        return '<p class="tv-open-h' + (o.h.length > 60 ? ' long' : '') + '">' + hh + '</p>' + (o.note ? '<p class="tv-open-note">' + esc(o.note) + '</p>' : ''); };
     layout('full');
     head(title, src + (w ? WRITER.TAG : ''));
     if (hold) { var me = S.cur; hold.then(function (w2) {
@@ -5785,7 +5787,7 @@ var TVM = (function () {
     if (S.on) return; S.on = true;
     document.documentElement.classList.add('tvmode'); document.documentElement.classList.remove('landing');
     if (!document.querySelector('link[data-tvfont]')) { var f = document.createElement('link'); f.rel = 'stylesheet'; f.setAttribute('data-tvfont', '1');
-      f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap'; document.head.appendChild(f); }
+      f.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700;1,800&display=swap'; /* v3.187.0: the heavy and slanted cuts Marquee uses */ document.head.appendChild(f); }
     build(); if (document.fonts) document.fonts.ready.then(function () { fitHead(); fitStory(); }); tickClock();
     if (typeof _serverCfgP !== 'undefined' && _serverCfgP && _serverCfgP.then) _serverCfgP.then(function () { WRITER.label(); }, function () { /* no server settings: the desk's words */ });   // v3.186.0
     /* v3.177.0: the forecast office's own total at the place for a map's window, when its grid covers the window (REGMAP.tvHome) */

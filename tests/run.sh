@@ -97,6 +97,7 @@ case "$MODE" in
     step "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
     step "Terminal TV's script desk: the dictionary, and every line of My Weather's screens through its check (made-up days)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_script.cjs" "$BASE"
     step "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
+    step "Terminal TV's Marquee look: the frame at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the opening (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
     ;;
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
@@ -138,6 +139,7 @@ case "$MODE" in
     step "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
     step "Terminal TV's script desk: the dictionary, and every line of My Weather's screens through its check (made-up days)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_script.cjs" "$BASE"
     step "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
+    step "Terminal TV's Marquee look: the frame at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the opening (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
     ;;
   compare)
     REF="${2:-origin/main}"

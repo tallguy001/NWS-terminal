@@ -1346,3 +1346,52 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .tv-since-row b { font:600 50px/1.05 var(--tv-cond); color:#fff; } .tv-since-row span { font:500 32px/1.2 var(--tv-ui); color:#d6e5f4; }
 .tv.upright .tv-since-row { grid-template-columns:1fr; gap:6px; } .tv.upright .tv-since-row b { font-size:44px; }
 @media (prefers-reduced-motion: reduce) { .tv.night .tv-c { transition:none; } }
+
+
+/* ════ v3.187.0: Marquee, the station look ════
+   Chosen from three looks on 24 December 2026. The frame keeps its measurements and changes its dress: a navy header over a gold line,
+   the name with TV on a slanted gold tab, heavy slanted capitals for titles, the clock on a gold tab, the channels as slanted tabs (gold
+   for the one that is on), one lower third for news (a gold time tab and a blue bar), a gold key on the ticker, three bars for the wipe.
+   Every rule here is written .mq:where(:not(.tornado)) so that it weighs no more than the rule it replaces: an alert's red header and
+   every other state still win, and under a tornado warning nothing of this applies. &look=classic opens the look before it.
+   Left as they were: the ticker's ground stays dark (its temperatures are coloured by how cold they are, and would be lost on blue),
+   and the screens' own contents. */
+.mq:where(:not(.tornado)) { --mq-navy:#06112B; --mq-deep:#0A1A3F; --mq-blue:#1D4ED8; --mq-gold:#FFC83D; --tv-gold:#FFC83D; --mq-strip:var(--mq-gold); }
+.mq.alerting:where(:not(.tornado)) { --mq-strip:#ff5c63; }
+.mq:where(:not(.tornado)) .tv-top { background:var(--mq-navy); border-bottom-color:transparent; }
+.mq:where(:not(.tornado)) .tv-top::after { content:''; position:absolute; left:0; right:0; bottom:-2px; height:8px; background:var(--mq-strip); }
+.mq:where(:not(.tornado)) .tv-network { font:italic 800 41px/1 var(--tv-cond); letter-spacing:.02em; }
+.mq:where(:not(.tornado)) .tv-network svg { display:none; }
+.mq:where(:not(.tornado)) .tv-network span { display:flex; align-items:center; gap:10px; }
+.mq:where(:not(.tornado)) .tv-network b { display:block; padding:3px 13px 5px; background:var(--mq-gold); color:var(--mq-navy); font-style:normal; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-title { border-left:0; padding-left:0; }
+.mq:where(:not(.tornado)) .tv-h { font:italic 800 62px/1 var(--tv-cond); letter-spacing:.012em; text-transform:uppercase; }
+.mq:where(:not(.tornado)) .tv-sub { color:#C7D3EA; }
+.mq:where(:not(.tornado)) .tv-why::before { color:var(--mq-gold); }
+.mq:where(:not(.tornado)) .tv-clock { padding:3px 18px 5px; background:var(--mq-gold); color:var(--mq-navy); font:800 47px/1 var(--tv-cond); transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-modes { gap:5px; }
+.mq:where(:not(.tornado)) .tv-modes button { background:var(--mq-blue); color:#fff; border-bottom:0; font-weight:700; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-modes button[aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
+.mq:where(:not(.tornado)) .tv-tick { background:var(--mq-navy); border-top-color:var(--mq-blue); }
+.mq:where(:not(.tornado)) .tv-tick-k { font-weight:800; letter-spacing:.05em; margin-left:-18px; padding-left:44px; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-moment { background:none; border-left:0; box-shadow:none; padding-left:12px; filter:drop-shadow(0 10px 22px #0009); }
+.mq:where(:not(.tornado)) .tv-moment b { background:var(--mq-gold); color:var(--mq-navy); font:800 34px/1 var(--tv-cond); padding:0 24px; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-moment span { background:var(--mq-blue); font:700 37px/1.1 var(--tv-cond); letter-spacing:.02em; text-transform:uppercase; padding:15px 34px 16px 26px; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-open-h { font-style:italic; font-weight:800; text-transform:uppercase; letter-spacing:.008em; }
+.mq:where(:not(.tornado)) .tv-open-k { display:block; color:var(--mq-gold); }
+.mq:where(:not(.tornado)) .tv-open-c { display:none; }
+.mq:where(:not(.tornado)) .tv-open-pts { background:#06112Bf2; border-top:7px solid var(--mq-blue); }
+.mq:where(:not(.tornado)) .tv-open-pt b { font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+/* the wipe: gold leads, blue follows, navy closes */
+.mq:where(:not(.tornado)) .tv-wipe::before { content:''; position:absolute; top:-10%; bottom:-10%; left:0; width:74%; background:var(--mq-gold); transform:translateX(-160%) skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-wipe.go::before { animation:tv-wipe 0.9s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.mq:where(:not(.tornado)) .tv-wipe i:first-child { background:var(--mq-blue); width:69%; }
+.mq:where(:not(.tornado)) .tv-wipe.go i:first-child { animation-delay:.04s; }
+.mq:where(:not(.tornado)) .tv-wipe i:last-child { background:var(--mq-navy); width:64%; }
+.mq:where(:not(.tornado)) .tv-wipe.go i:last-child { animation-delay:.08s; }
+/* v3.187.0, either look: on the opening the news bar lay over the Today card's forecast line (seen on the live site, 24 December 2026).
+   There it goes to the right under the header, over the scene, where no words are. */
+.tv[data-seg="open"] .tv-moment { left:auto; right:44px; bottom:auto; top:232px; max-width:700px; }
+/* portrait: the title keeps its capitals and small letters (in capitals it did not fit beside the radar), and the news bar clears the taller header */
+.mq.upright:where(:not(.tornado)) .tv-h { text-transform:none; letter-spacing:.004em; }
+.tv.upright[data-seg="open"] .tv-moment { top:270px; right:27px; left:auto; bottom:auto; max-width:640px; }
