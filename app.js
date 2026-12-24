@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.180.0';
+var APP_VERSION = '3.181.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17963,6 +17963,39 @@ var HRMAP = (function () {
       });
     });
   }
+  /* v3.181.0: what is near the place, for Terminal TV's live layer: the nearest radar echo and the nearest lightning within 30 miles, read
+     from the pictures the radar draws anyway (the mosaic, 120 miles across, and NOAA's 15-minute lightning density). Each is
+     { mi, deg } (miles off, and the bearing from the place, from true north), the echo with n, the number of half-mile squares with echo
+     inside 30 miles. A lone speck is not an echo: a square counts when three of its eight neighbours have echo too. */
+  function nearScan(has, w, h, cell, rot) {
+    var cx = (w - 1) / 2, cy = (h - 1) / 2, R30 = 30 / cell, best = null, n = 0, i, j;
+    for (j = Math.max(1, Math.floor(cy - R30)); j <= Math.min(h - 2, Math.ceil(cy + R30)); j++) for (i = Math.max(1, Math.floor(cx - R30)); i <= Math.min(w - 2, Math.ceil(cx + R30)); i++) {
+      if (!has(i, j)) continue; var dx = i - cx, dy = j - cy, d = Math.sqrt(dx * dx + dy * dy); if (d > R30) continue;
+      var nb = 0; for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) if ((a || b) && has(i + a, j + b)) nb++;
+      if (nb < 3) continue; n++;
+      if (!best || d < best.d) best = { d: d, dx: dx, dy: dy };
+    }
+    if (!best) return null;
+    var sx = best.dx * Math.cos(rot) - best.dy * Math.sin(rot), sy = best.dx * Math.sin(rot) + best.dy * Math.cos(rot);   // the picture is drawn turned by rot, north up
+    return { mi: best.d * cell, deg: (Math.atan2(sx, -sy) * 180 / Math.PI + 360) % 360, n: n };
+  }
+  function tvNear() {
+    return tvMosaic().then(function (d) {
+      if (!d || !d.image) return null;
+      var V = d.V, k = 4, w = Math.max(8, Math.round(d.w / k)), h = Math.max(8, Math.round(d.h / k)), cell = 120 / 1000 * (d.w / w), out = { at: d.at, frame: d, echo: null, ltg: null, ltgAt: 0 };
+      try {
+        var c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'); x.drawImage(d.image, 0, 0, w, h);
+        var px4 = x.getImageData(0, 0, w, h).data; out.echo = nearScan(function (i, j) { return px4[(j * w + i) * 4 + 3] > 110; }, w, h, cell, V.rot || 0);
+      } catch (e) { out.echo = null; out.echoErr = true; }
+      return ltgTimes().then(function (times) {
+        var t = ltgFor(times, d.at) || ltgFor(times, Date.now()); if (!t) return out;
+        return ltgGrid(ltgUrl(V, t, [w, h])).then(function (G) {
+          if (G && G.w === w && G.h === h) { out.ltgAt = t; if (G.any) { var ql = nearScan(function (i, j) { return G.cls[j * w + i] >= LTG_FROM; }, w, h, cell, V.rot || 0); out.ltg = ql ? { mi: ql.mi, deg: ql.deg } : null; } }
+          return out;
+        });
+      }).catch(function () { return out; });
+    });
+  }
   function frameTimes(s) {
     var b = baseOf(s.base), rad = function (t) { return { sat: null, rad: t, at: t }; };
     s.own = false;
@@ -19285,7 +19318,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 

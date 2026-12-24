@@ -1233,3 +1233,55 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .tv.alerting .tv-why { color:#ffe3e3; } .tv.alerting .tv-why::before { color:#fff; }
 .tv.upright .tv-why { padding-left:15px; font-size:17px; }
 .tv.upright .tv-why::before { font-size:15px; margin-right:8px; }
+
+/* v3.181.0: the live layer. A moment, at the foot of the screen over whatever is on */
+.tv-moment { position:absolute; z-index:4; left:44px; bottom:118px; max-width:1500px; display:flex; align-items:stretch; background:#061427f2; border-left:8px solid var(--tv-gold); box-shadow:0 10px 34px #0009; opacity:0; transform:translateY(16px); }
+.tv-moment[hidden] { display:none; }
+.tv-moment.in { opacity:1; transform:none; transition:opacity .45s ease, transform .45s ease; }
+.tv-moment b { flex:none; display:flex; align-items:center; padding:0 22px; background:#ffc94a1f; color:var(--tv-gold); font:700 34px/1 var(--tv-cond); letter-spacing:.02em; white-space:nowrap; }
+.tv-moment span { padding:15px 28px 16px 22px; color:#fff; font:600 38px/1.1 var(--tv-cond); letter-spacing:.005em; }
+.tv.has-crawl .tv-moment { bottom:172px; }
+.tv.tornado .tv-moment, .tv.demo .tv-moment { display:none; }
+.tv.upright .tv-moment { left:27px; right:27px; max-width:none; bottom:116px; }
+.tv.upright.has-crawl .tv-moment { bottom:170px; }
+.tv.upright .tv-moment b { font-size:30px; padding:0 16px; } .tv.upright .tv-moment span { font-size:32px; padding:13px 18px 14px 16px; }
+@media (prefers-reduced-motion: reduce) { .tv-moment.in { transition:none; } }
+/* the one line: what is next, fixed at the head of the ticker */
+.tv-nextline { flex:none; display:flex; align-items:center; gap:16px; max-width:36%; padding:0 26px 0 22px; background:#0b2342; border-right:2px solid #5c95c766; }
+.tv-nextline[hidden] { display:none; }
+.tv-nextline b { flex:none; font:700 21px/1 var(--tv-cond); letter-spacing:.09em; text-transform:uppercase; color:var(--tv-gold); }
+.tv-nextline p { margin:0; display:grid; gap:5px; min-width:0; }
+.tv-nextline span { display:block; color:#fff; font:600 27px/1.02 var(--tv-cond); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv-nextline span + span { color:#cfe3f7; }
+.tv.upright .tv-nextline { max-width:44%; gap:10px; padding:0 14px 0 12px; }
+.tv.upright .tv-nextline b { font-size:18px; } .tv.upright .tv-nextline span { font-size:23px; }
+/* the radar in the corner on My Weather while echoes are inside 30 miles */
+.tv:not([data-program="storm"]):not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:283px; }
+.tv.upright:not([data-program="storm"]):not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:249px; }
+.tv:not([data-program="storm"])[data-seg="radar"] .wx-monitor:not([hidden]), .tv:not([data-program="storm"])[data-seg="radar2"] .wx-monitor:not([hidden]), .tv:not([data-program="storm"])[data-seg="heading"] .wx-monitor:not([hidden]) { display:none; }
+.tv:not([data-program="storm"])[data-seg="radar"] .tv-title, .tv:not([data-program="storm"])[data-seg="radar2"] .tv-title, .tv:not([data-program="storm"])[data-seg="heading"] .tv-title { margin-right:0 !important; }
+/* Upstream, and What just happened */
+.tv-up { height:100%; display:grid; grid-template-columns:420px 1fr; grid-template-rows:1fr auto; gap:26px 60px; padding:20px 30px 0; align-items:center; }
+.tv-up-here { display:grid; gap:6px; align-content:center; padding:34px 36px; background:#0a2140a8; border-left:6px solid var(--acc); }
+.tv-up-here span { font:600 26px/1 var(--tv-cond); letter-spacing:.06em; text-transform:uppercase; color:#b9d2ea; }
+.tv-up-here b { font:600 150px/.95 var(--tv-cond); }
+.tv-up-here i { font:500 28px/1.15 var(--tv-ui); font-style:normal; color:#e6f0fb; }
+.tv-up-rows { display:grid; gap:0; align-content:center; }
+.tv-up-row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 130px minmax(0,1.3fr); gap:22px; align-items:baseline; padding:19px 6px; border-bottom:1px solid #8fb7de3d; }
+.tv-up-row b { font:600 46px/1 var(--tv-cond); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv-up-row span { font:500 28px/1 var(--tv-ui); color:#c5daee; white-space:nowrap; }
+.tv-up-row em { font:600 60px/1 var(--tv-cond); font-style:normal; text-align:right; }
+.tv-up-row i { font:500 28px/1.1 var(--tv-ui); font-style:normal; color:#e6f0fb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv-up .tv-stamp { grid-column:1/-1; }
+.tv.upright .tv-up { grid-template-columns:1fr; grid-template-rows:auto 1fr auto; padding:0; gap:22px; }
+.tv.upright .tv-up-here { grid-template-columns:auto 1fr; align-items:center; gap:4px 26px; padding:22px 28px; } .tv.upright .tv-up-here span { grid-column:1/-1; } .tv.upright .tv-up-here b { font-size:110px; }
+.tv.upright .tv-up-row { grid-template-columns:minmax(0,1.2fr) minmax(0,.9fr) 100px minmax(0,1.1fr); gap:14px; } .tv.upright .tv-up-row b { font-size:38px; } .tv.upright .tv-up-row em { font-size:48px; } .tv.upright .tv-up-row span, .tv.upright .tv-up-row i { font-size:24px; }
+.tv-after { height:100%; display:grid; grid-template-rows:1fr auto; gap:26px; padding:24px 30px 0; }
+.tv-after-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:26px; align-content:center; }
+.tv-after-f { display:grid; gap:10px; padding:30px 32px; background:#0a2140a8; border-top:5px solid var(--acc); min-width:0; }
+.tv-after-f span { font:600 25px/1 var(--tv-cond); letter-spacing:.07em; text-transform:uppercase; color:#b9d2ea; }
+.tv-after-f b { font:600 64px/1 var(--tv-cond); color:#fff; }
+.tv-after-f i { font:500 27px/1.15 var(--tv-ui); font-style:normal; color:#dbe8f6; min-height:1.15em; }
+.tv-after-reps h3 { margin:0 0 8px; font:600 25px/1 var(--tv-cond); letter-spacing:.07em; text-transform:uppercase; color:var(--tv-gold); }
+.tv-after-reps p { margin:4px 0; font:500 28px/1.2 var(--tv-ui); color:#e6f0fb; } .tv-after-reps b { color:#fff; font-weight:700; }
+.tv.upright .tv-after { padding:0; } .tv.upright .tv-after-facts { grid-template-columns:1fr 1fr; gap:18px; } .tv.upright .tv-after-f { padding:22px 22px; } .tv.upright .tv-after-f b { font-size:50px; }

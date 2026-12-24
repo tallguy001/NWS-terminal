@@ -18,6 +18,7 @@ function fixture() {
   window.live=(at,f,o={})=>{
     const base=Date.UTC(2026,11,23,6,0)+at*H, off=base-real(); Date.now=()=>real()+off;
     if (!o.keep) TVM._STORY.drop();   // v3.180.0: each call is an evening of its own unless it says it carries on from the last (keep)
+    TVM._S.tick=o.tick||[];   // v3.181.0: and has no towns upstream unless it names them (the region's real reports would bring "Upstream" into the rundown on the days they are colder to the west)
     const now=Date.now(), zero=Math.floor(now/H)*H, iso=t=>new Date(t).toISOString(), h0=Math.floor(at);
     window._hourlyPeriods=Array.from({length:60},(_,i)=>{ const t=zero+i*H, x=f((h0+i)%24,i); return {startTime:iso(t),endTime:iso(t+H),temperature:x.T,temperatureUnit:'F',windSpeed:(x.w||8)+' mph',windDirection:x.dir||'SW',probabilityOfPrecipitation:{value:x.pop||0},relativeHumidity:{value:60},shortForecast:x.sf||'Cloudy',isDaytime:(h0+i)%24>=7&&(h0+i)%24<17}; });
     const ser=a=>({uom:'wmoUnit:mm',values:(a||[]).map(b=>({validTime:iso(zero+b[0]*H)+'/PT'+b[1]+'H',value:b[2]}))}), B=o.blocks||{};
@@ -25,7 +26,7 @@ function fixture() {
     TVM._EVT.dirty=true; TVM._S.alerts=o.alerts||[]; TVM._S.cycle=0;
     const ob=o.obs||{}; window.__fp0=window.__fp0||{...window.forecastPeriods[0]}; Object.assign(window.forecastPeriods[0],window.__fp0,o.fp0||{});
     window._nowObs={tempF:ob.tempF==null?f(h0%24,0).T:ob.tempF,desc:ob.desc||'Cloudy',wind:'SW 8 mph',feels:null,x:{station:'Watertown (KRYV)',obsT:now-(ob.age==null?20:ob.age)*M,pressure:29.18,vis:10,rh:90,dewF:40}};
-    window.__rows=(o.rows||[]).map(r=>({properties:{timestamp:iso(now-r[0]*M),temperature:{value:(r[1]-32)*5/9},windDirection:{value:r[2]==null?null:r[2]},windSpeed:{value:r[3]==null?null:r[3]/0.621371},barometricPressure:{value:98800},textDescription:r[4]||'Cloudy'}}));
+    window.__rows=(o.rows||[]).map(r=>({properties:{timestamp:iso(now-r[0]*M),temperature:{value:(r[1]-32)*5/9},windDirection:{value:r[2]==null?null:r[2]},windSpeed:{value:r[3]==null?null:r[3]/0.621371},windGust:{value:r[5]==null?null:r[5]/0.621371},barometricPressure:{value:98800},textDescription:r[4]||'Cloudy'}}));
     NOWX.rows=()=>window.__rows;
     window._solarToday={sunrise:new Date(Date.UTC(2026,11,23,13,23)),sunset:new Date(Date.UTC(2026,11,23,6,0)+(o.sunset==null?16.37:o.sunset)*H)}; window.climateNormals=null;
     const s=TVM._story(), e=TVM._event(), L=TVM._live;

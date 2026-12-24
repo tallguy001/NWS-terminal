@@ -90,6 +90,7 @@ case "$MODE" in
     step "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
     step "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
     step "Terminal TV stories that begin and end, and a reason on every screen (made-up evenings)" node "$ROOT/tests/check_tv_story.cjs" "$BASE"
+    step "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
     step "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
     ;;
   full)
@@ -125,6 +126,7 @@ case "$MODE" in
     step "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
     step "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
     step "Terminal TV stories that begin and end, and a reason on every screen (made-up evenings)" node "$ROOT/tests/check_tv_story.cjs" "$BASE"
+    step "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
     step "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
     ;;
   compare)
