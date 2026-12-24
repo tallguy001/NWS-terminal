@@ -731,9 +731,10 @@ var TVM = (function () {
   }
   function evLine(e) {   // the one sentence that says where the event stands; the amount is the NWS forecast's own figure
     if (!e) return ''; var w = evWord(e), amt = evAmount(e);
-    if (e.phase === 'ongoing' && e.b - Date.now() > 36 * 36e5) return w + ' on and off through ' + dayPhrase(e.b - 1) + (amt ? '; ' + amt + ' in all' : '');   // v3.157.0: a wet spell of days
+    var all = amt && !/ in all$/.test(amt) ? amt + ' in all' : amt;   // v3.178.1: a mix's amount ends "in of water in all" already; on 23 December 2026 the snow map's line ended "in all in all"
+    if (e.phase === 'ongoing' && e.b - Date.now() > 36 * 36e5) return w + ' on and off through ' + dayPhrase(e.b - 1) + (amt ? '; ' + all : '');   // v3.157.0: a wet spell of days
     if (e.phase === 'ongoing') { var n = evNow(e), endAt = n.cur && n.gap ? n.cur.b : e.b;   // v3.177.0: the spell on now ends where its chance does; what follows a dry stretch is said as what it is
-      return w + ' now' + (e.pk[1] && e.pk[1] > Date.now() && e.pk[1] < endAt ? ', heaviest until ' + evWhen(e.pk[1]) : '') + ', ending around ' + evWhen(endAt) + (n.cur && n.gap ? ', then ' + (n.nx.kind === n.cur.kind ? 'more ' : '') + spellWord(n.nx) + ' after ' + evClock(n.nx.a) : '') + (amt ? '; ' + amt + ' in all' : ''); }
+      return w + ' now' + (e.pk[1] && e.pk[1] > Date.now() && e.pk[1] < endAt ? ', heaviest until ' + evWhen(e.pk[1]) : '') + ', ending around ' + evWhen(endAt) + (n.cur && n.gap ? ', then ' + (n.nx.kind === n.cur.kind ? 'more ' : '') + spellWord(n.nx) + ' after ' + evClock(n.nx.a) : '') + (amt ? '; ' + all : ''); }
     if (e.phase === 'after') return w + ' ended around ' + evWhen(e.b) + (amt ? '; the forecast had ' + amt : '');
     return w + ', ' + evSpan(e.a, e.b) + (amt ? ': ' + amt : '') + (e.phase === 'outlook' ? '. An early forecast' : '');
   }
@@ -4825,7 +4826,8 @@ var TVM = (function () {
         if (my !== S.seq) return false;
         var inBox = live.filter(function (x) { return x.c.lon >= s.b[0] - 0.3 && x.c.lon <= s.b[2] + 0.3 && x.c.lat >= s.b[1] - 0.3 && x.c.lat <= s.b[3] + 0.3; }).slice(0, 2);
         if (!inBox.length) return false;
-        layout('full'); head('Live from the storm', nm(s)); lead(inBox.map(function (x) { return x.c.town || x.c.title; }).join(' and '));
+        var towns = []; inBox.forEach(function (x) { var t = x.c.town || x.c.title; if (t && towns.indexOf(t) < 0) towns.push(t); });   // v3.178.1: two cameras in one town said "Buffalo, NY and Buffalo, NY"
+        layout('full'); head('Live from the storm', nm(s)); lead(towns.join(' and '));
         st.innerHTML = '<div class="tv-cams live n' + inBox.length + '">' + inBox.map(function (x) {
           var c = x.c, src = c.src === 'yt' ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(c.vid) + '?autoplay=1&mute=1&playsinline=1&rel=0&controls=0&iv_load_policy=3&disablekb=1' : 'https://api.wetmet.net/widgets/stream/frame.php?uid=' + encodeURIComponent(c.uid);
           var who = c.src === 'yt' ? (c.channel || 'YouTube') + ' on YouTube' : (c.owner || 'Weather Vision');

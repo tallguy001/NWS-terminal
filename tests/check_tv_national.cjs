@@ -89,6 +89,11 @@ async function national(browser,base) {
     v=await air('nat-cities-A','.nat-board'); assert.equal(v.lead,'Most rain in the forecast: New York City, 2.91 in'); assert.deepEqual(v.head,['City','Now','Strongest alert','Rain','Gusts to'],'half an inch of snow in one city is not a column for a flood');
     v=await air('nat-reports-A','.nat-reports'); assert.equal(v.h,'Reports so far'); assert.equal(v.lead,'64 reports in the last 24 hours: 33 snow, 20 wind and 4 ice'); assert.equal(v.rows.length,6);
     assert.match(v.rows[0],/^14\.3 ?\|? ?in \| Winterset \| Madison County, IA \| Heavy snow \| 2 h ago$/); assert.match(v.rows[3],/\| Wind gust \| Semi blown over on Interstate 90/,'a report\u2019s kind is said in words, not "Non-tstm wnd gst"');
+    // the camera screen: two cameras in one town name the town once (on 23 December 2026 it said "Buffalo, NY and Buffalo, NY")
+    await p.evaluate(()=>{ CAMS.tvLive=async()=>[{c:{src:'yt',vid:'aaaaaaaaaaa',title:'Buffalo from the roof',town:'Buffalo, NY',lat:43,lon:-92,channel:'BTPM'}},{c:{src:'yt',vid:'bbbbbbbbbbb',title:'Theatre District',town:'Buffalo, NY',lat:43,lon:-92,channel:'WIVB'}}]; });
+    v=await air('nat-cam-A','.tv-cams'); assert.equal(v.h,'Live from the storm'); assert.equal(v.lead,'Buffalo, NY'); assert.equal(await p.locator('#tvEl .tv-stage .tv-cam').count(),2);
+    await p.evaluate(()=>{ const was=CAMS.tvLive; CAMS.tvLive=async()=>(await was()).map((x,i)=>i?{c:{...x.c,town:'Rochester, NY'}}:x); });
+    v=await air('nat-cam-A','.tv-cams'); assert.equal(v.lead,'Buffalo, NY and Rochester, NY');
     // a screen with nothing to show steps aside
     assert.deepEqual(await p.evaluate(`(()=>{ nat([['A','One town','winter',4]],{cities:{A:[]},reports:{A:{rows:[],counts:{},total:0}}}); return [natShow('nat-cities-A'),natShow('nat-reports-A'),natShow('nat-map-Z')]; })()`),[false,false,false]);
 

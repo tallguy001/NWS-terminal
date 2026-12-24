@@ -50,7 +50,7 @@ async function live(browser,base) {
     assert.equal(r.kind,'rain'); assert.equal(r.phase,'ongoing','the fixture is the evening it is meant to be: one rain event, under way');
     assert.equal(r.h,'Sharply colder this evening: 51° now, 24° by 5 AM');
     assert.equal(r.note,'Rain ends around 8 PM. Wet roads can freeze once it falls below 32° around 10 PM. Snow showers possible after 1 AM.');
-    assert.match(r.line,/^Rain now, .*ending around 8 PM tonight, then snow showers after 1 AM; /); assert.doesNotMatch(r.h+r.note+r.line,/8 AM/);
+    assert.match(r.line,/^Rain now, .*ending around 8 PM tonight, then snow showers after 1 AM; /); assert.doesNotMatch(r.h+r.note+r.line,/8 AM/); assert.match(r.line,/ in of rain in all$/);
     assert.deepEqual(r.ids.slice(0,7),['open','now','radar','surface','temps','turn','satellite'],'the front, the temperatures either side of it and the fall come straight after the radar');
     assert.ok(r.ids.indexOf('turn')<r.ids.indexOf('forecast')&&r.ids.filter(x=>x==='surface'||x==='temps').length===2,'each once');
     assert.ok(await p.evaluate(()=>{ TVM._S.cycle=1; const a=TVM._rundown().map(s=>s.id); TVM._S.cycle=2; const b=TVM._rundown().map(s=>s.id); TVM._S.cycle=0; return ['surface','temps','turn'].every(x=>a.includes(x)&&b.includes(x)); }),'and come round every time');
@@ -88,6 +88,7 @@ async function live(browser,base) {
     assert.equal(r.crash,false); assert.equal(r.kind,'mix');
     assert.equal(r.h,'Rain now, changing to a wintry mix about 9 PM, until about 10 PM tonight');
     assert.equal(r.note,'Wet roads can freeze once it falls below 32° around 10 PM. The National Weather Service forecast has about 0.5 inches of snow, 0.14 in of water in all.');
+    assert.match(r.line,/; about 0\.5 inches of snow, 0\.14 in of water in all$/,'v3.178.1: "in all" once (the snow map\u2019s line ended "in all in all")');
     // dry roads, or a freeze more than six hours off, and nothing is said of it
     r=await run(20.75,`(h,i)=>({...(${NINE})(h,i),T:[40,39,38,37,36,35,34,33,32,31,30,29][i]??28})`,`{obs:{tempF:40,desc:'Light Rain'},blocks:{snow:[[-2,6,2.5],[4,6,10.2],[10,6,0],[16,6,0]],qpf:[[-2,6,3],[4,6,0.6],[10,6,0],[16,6,0]]}}`);
     assert.doesNotMatch(r.note,/Wet roads/,'32° is eight hours off');
