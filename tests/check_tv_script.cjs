@@ -100,6 +100,11 @@ async function scenes(base) {
     assert.match(S.hourly.lead, /; light snow now$/); assert.match(S.outlook.text, /A chance of snow showers, then mostly cloudy/); assert.match(S.outlook.text, /Chance of snow\s*11%/); assert.doesNotMatch(S.outlook.text, /Precipitation/);
     assert.equal(S.winter.head, 'The cold'); assert.match(S.winter.lead, /^Wind chill (near zero|-?\d+°) (now|by )/); assert.match(S.winter.text, /Coldest wind chill, next 24 hours/); assert.match(S.winter.text, /Snow, next 48 hours/);
     assert.match(S.forecast.text, /A chance of light snow, then snow showers/);
+    /* "The cold" is a new layout: nothing of it may run off the stage, on a TV, an iPad either way up, or a phone */
+    for (const [w, h] of [[1920, 1080], [1180, 820], [820, 1180], [390, 844]]) { await p.setViewportSize({ width: w, height: h }); await air('winter'); await p.waitForTimeout(250);
+      const out = await p.evaluate(() => { const st = document.querySelector('#tvEl .tv-stage').getBoundingClientRect(); return [...document.querySelectorAll('#tvEl .tv-win-l, #tvEl .tv-win-r, #tvEl .tv-win-big, #tvEl .tv-win-bars, #tvEl .tv-win-r .tv-fact, #tvEl .tv-stage .tv-stamp')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < st.left - 2 || r.right > st.right + 2 || r.top < st.top - 2 || r.bottom > st.bottom + 2); }).map((e) => e.className); });
+      assert.deepEqual(out, [], 'The cold at ' + w + ' by ' + h + ': off the stage: ' + out.join(', ')); }
+    await p.setViewportSize({ width: 1180, height: 820 });
 
     /* 2. the same morning ten degrees warmer and nearly calm: a dusting and no cold to speak of has no winter screen at all */
     r = await run(31.3, `(h,i)=>({...(${SNOW})(h,i),T:33,w:4})`, `{obs:{tempF:33,desc:'Light Snow'},blocks:${DUST},fp0:{shortForecast:'Chance Light Snow then Chance Snow Showers',detailedForecast:'',probabilityOfPrecipitation:{value:40}}}`);
