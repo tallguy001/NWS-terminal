@@ -116,6 +116,10 @@ var TVM = (function () {
     function twice(a, sep, rest) { return !TWICE_OK.test(a) && (/ /.test(a) || sep === ' ' || !/^ ?[A-Za-z]/.test(rest)); }
     function once(m, a, sep, at, all) { return twice(a, sep, all.slice(at + m.length)) ? a : m; }
     var RULES = [
+      /* v3.187.1, seen on the live site on 24 December 2026: "Rain, 7 PM tonight to 4 AM tonight" (the day said at both ends of a span) and
+         "until about 5 PM tonight" (nobody says that of 5 o'clock). Both are mended where they are made; these catch any other maker. */
+      ['a span\u2019s day said twice', /\b(\d{1,2}(?::\d\d)? [AP]M|noon|midnight) (today|tonight|tomorrow|this evening|[A-Z][a-z]+day) to (\d{1,2}(?::\d\d)? [AP]M|noon|midnight) \2\b/g, '$1 to $3 $2'],
+      ['five o\u2019clock tonight', /\b(5(?::\d\d)?) PM tonight\b/g, '$1 PM today'],
       ['stamp', /(^|\s)\d{3,4} (?:AM|PM) [A-Z]{2,4} (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2} \d{4}\s*/g, '$1'],
       ['source twice', /,? by the National Weather Service forecast(?=[.;]|$)/g, ''],
       ['twice', /\b([A-Za-z][\w'\u2019\u00B0%.]*(?:,? [\w'\u2019\u00B0%.]+){0,3}?)((?:,| and|,? then)? )\1(?![\w\u00B0%])/gi, once],
@@ -1046,7 +1050,7 @@ var TVM = (function () {
   function evClock(t) { var c = new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() }).replace(':00', ''); return c === '12 AM' ? 'midnight' : c === '12 PM' ? 'noon' : c; }
   function evWhen(t, dated) {   // "3 AM today", "6 AM Tuesday", "6 AM Thursday, Dec 24"; midnight belongs to the night before ("midnight Tuesday night")
     var c = evClock(t), mid = c === 'midnight', d = evDay(mid ? t - 36e5 : t, dated), h = +new Date(t).toLocaleString('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz() });
-    if (d === 'today') return mid ? 'midnight tonight' : c + (h >= 17 ? ' tonight' : h < 5 ? ' overnight' : ' today');
+    if (d === 'today') return mid ? 'midnight tonight' : c + (h >= 18 ? ' tonight' : h < 5 ? ' overnight' : ' today');   // v3.187.1: 5 PM is "5 PM today"; nobody says "5 PM tonight"
     if (d === 'tomorrow') return mid ? 'midnight tomorrow night' : h < 5 ? c + ' tonight' : c + ' tomorrow';
     return mid ? 'midnight ' + d.replace(/(,|$)/, ' night$1') : c + ' ' + d;
   }
@@ -1069,7 +1073,8 @@ var TVM = (function () {
   }
   function clockSpan(a, b) {   // "6 AM to 6 PM Tuesday", "11 PM tonight to 9 AM tomorrow"
     var dated = false, wb = evWhen(b, dated);
-    if (ymd(a) === ymd(b) && evClock(b) !== 'midnight' && wb.indexOf(evClock(b) + ' ') === 0) { var wa = evWhen(a, dated); if (wa.slice(evClock(a).length) === wb.slice(evClock(b).length)) return evClock(a) + ' to ' + wb; }
+    var wa0 = evWhen(a, dated), nightBoth = / tonight$/.test(wa0) && / tonight$/.test(wb);   // v3.187.1: "7 PM to 4 AM tonight", not "7 PM tonight to 4 AM tonight" (the night runs past midnight)
+    if ((ymd(a) === ymd(b) || nightBoth) && evClock(b) !== 'midnight' && wb.indexOf(evClock(b) + ' ') === 0) { var wa = wa0; if (wa.slice(evClock(a).length) === wb.slice(evClock(b).length)) return evClock(a) + ' to ' + wb; }
     return evWhen(a, dated) + ' to ' + wb;
   }
   function leadUnder(title, line) {   // v3.156.0: a lead does not open with the word its title already says ("Storms and rain" over "Storms and rain, 6 AM Tuesday...")
@@ -1677,7 +1682,7 @@ var TVM = (function () {
       h = ev.phase === 'ongoing' ? (ev.b - now > 36 * 36e5 ? w + ' on and off through ' + dayPhrase(ev.b - 1) : ongoingHead(ev)) : w + ' ' + dayPhrase(ev.a) + (ah ? ': ' + ah : '');
       var fz = ev.phase === 'ongoing' ? freezeAhead() : null, fz0 = ev.phase === 'ongoing' && !fz ? frozeSince() : null;   // v3.178.0; v3.180.0: and once it is here
       note = ev.phase === 'ongoing' ? [fz ? 'Wet roads can freeze once it falls below 32\u00B0 around ' + evClock(fz.at) + '.' : fz0 && fz0.wet ? frozeLine(fz0) : '',
-                                       evAmount(ev) ? 'The National Weather Service forecast has ' + evAmount(ev) + (fz ? '.' : ' for the whole ' + (evWinter(ev) ? 'storm' : 'event') + '.') : ''].filter(Boolean).join(' ')
+                                       evAmount(ev) ? 'The National Weather Service forecast has ' + evAmount(ev) + (fz ? '.' : !evWinter(ev) ? ' for the whole event.' : ev.al || (ev.sn || 0) >= 1 || (ev.ic || 0) >= 0.01 ? ' for the whole storm.' : ' in all.') : '']   /* v3.187.1: six tenths of an inch of snow showers is not "the whole storm" (Oconomowoc, 24 December 2026) */.filter(Boolean).join(' ')
            : 'From ' + evSpan(ev.a, ev.b) + evPk() + '.' + evExact();
     }
     else if (evLive && ev.phase === 'after') h = evWord(ev) + ' over: it ended ' + dayPhrase(ev.b).replace(/^tonight$/, 'this evening');
@@ -1701,6 +1706,10 @@ var TVM = (function () {
       var pp = pop(p); return { ic: typeof wxColor === 'function' ? wxColor(p.shortForecast, !p.isDaytime, pp) : '', k: p.name, t: tF(p), hi: p.isDaytime,
         v: DESK.pct(p.shortForecast, pp) };   // v3.185.0: "A chance of light snow, then snow showers (40%)", not the forecast office's shorthand
     });
+    /* v3.187.1: thunder at the station is the headline, whatever the forecast's own story is. At Atlanta on 24 December 2026 the opening said
+       "A freeze tonight: low 27°" while the station reported a thunderstorm. What it would have said goes under it. */
+    var thunder = skyNow();
+    if (!al && /thunder/.test(thunder) && !/thunder|storm/i.test(h)) { note = h ? h + '.' + (note && (h + note).length < 120 ? ' ' + note : '') : note; h = /vicinity|nearby|distant/.test(thunder) ? 'Thunder nearby now' : 'Thunderstorm now'; }
     h = DESK.air(h, 'the headline'); note = DESK.air(note, 'the line under the headline');   // v3.185.0
     var clash = DESK.check(h, { with: note }).filter(function (x) { return /on the way/.test(x); }); if (clash.length) { try { console.warn('[TV] script: the opening has ' + clash.join('; ')); } catch (er) { /* no console */ } }
     return { h: h, note: note, pts: pts };
@@ -3328,7 +3337,7 @@ var TVM = (function () {
     function nextLine() {
       var now = Date.now(), sp = spells(60), cur = sp[0] && sp[0].a <= now + 30 * MIN ? sp[0] : null, nx = cur ? sp[1] : sp[0], out = [], fz = freezeAhead(), cr = crash(), fs = frozeSince();
       var cross = fz || (cr && cr.cross) || null;
-      if (cur) out.push([cur.turn ? cur.turn.at : cur.b, cur.turn ? cap(spellWord(cur)) + ' changes to ' + spellWord(cur, cur.turn.to) + ' about ' + evClock(cur.turn.at) : cap(spellWord(cur)) + ' ends about ' + evClock(cur.b)]);
+      if (cur) out.push([cur.turn ? cur.turn.at : cur.b, cur.turn ? cap(spellWord(cur)) + (/s$/.test(spellWord(cur)) ? ' change to ' : ' changes to ') + spellWord(cur, cur.turn.to) + ' about ' + evClock(cur.turn.at) : cap(spellWord(cur)) + (/s$/.test(spellWord(cur)) ? ' end about ' : ' ends about ') + evClock(cur.b)]);   /* v3.187.1: "Snow showers end", not "ends" */
       if (cross && cross.at > now) out.push([cross.at, (fz || freezeUp({ cross: cross }) ? 'Roads can freeze about ' : 'Below 32\u00B0 about ') + evClock(cross.at)]);
       else if (fs && fs.wet && now - fs.at <= 3 * HOUR) out.push([now, 'Below freezing: wet roads can be icy']);
       if (nx && nx.a - now <= 36 * HOUR) out.push([nx.a, cap(spellWord(nx)) + ' from about ' + evWhen(nx.a)]);
@@ -5844,6 +5853,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

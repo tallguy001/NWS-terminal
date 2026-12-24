@@ -43,7 +43,9 @@ function words() {
     ['Snow now, likely ending around 9 AM today, by the National Weather Service forecast.', 'Snow now, likely ending around 9 AM today.'],
     ['646 AM CST Thu Dec 24 2026 A few wind gusts up to 45 mph have been seen.', 'A few wind gusts up to 45 mph have been seen.'],
     ['a 80% chance of rain and a 8% chance later', 'an 80% chance of rain and an 8% chance later'], ['1 in of snow in all', '1 inch of snow in all'], ['About 1 inches in the next 24 hours', 'About 1 inch in the next 24 hours'],
-    ['Rain, then rain.', 'Rain.'], ['Tonight tonight', 'Tonight'], ['Madison, WI, Madison, WI', 'Madison, WI'], ['Rain ends at 8 PM .', 'Rain ends at 8 PM.'], ['40 % chance', '40% chance']].forEach(([a, b]) => assert.equal(D.polish(a), b, 'polish: ' + a));
+    ['Rain, then rain.', 'Rain.'], ['Tonight tonight', 'Tonight'], ['Madison, WI, Madison, WI', 'Madison, WI'], ['Rain ends at 8 PM .', 'Rain ends at 8 PM.'], ['40 % chance', '40% chance'],
+    /* v3.187.1, both on the live site on 24 December 2026 */
+    ['Rain, 7 PM tonight to 4 AM tonight', 'Rain, 7 PM to 4 AM tonight'], ['Snow showers now, until about 5 PM tonight', 'Snow showers now, until about 5 PM today'], ['ending around 5:30 PM tonight', 'ending around 5:30 PM today'], ['6 AM Tuesday to 6 PM Tuesday', '6 AM to 6 PM Tuesday']].forEach(([a, b]) => assert.equal(D.polish(a), b, 'polish: ' + a));
   /* and what it leaves alone: lines that are right, a tile's "in", and the same word twice where it is meant */
   const GOOD = ['Sharply colder this evening: 51° now, 24° by 5 AM', 'Rain ends around 8 PM. Wet roads can freeze once it falls below 32° around 10 PM. Snow showers possible after 1 AM.', 'Tonight and Christmas Day',
     'From 6 AM Tuesday to 6 AM Wednesday', '0.5 in at the marker', 'Wind W 15 to 20 mph', 'Light snow now; snow chance up to 40% this hour · steady near 22° · W wind 25 mph', 'The next 12 hours, National Weather Service hourly forecast',
@@ -120,8 +122,33 @@ async function scenes(base) {
     S = await clean('23 December, evening', ['open', 'now', 'hourly', 'forecast']);
     r = await run(17.6, EVENING, `{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS},mode:'pro'}`); assert.ok(!r.ids.includes('xsec') && r.ids.includes('velocity'), 'More detail keeps the velocity and has no cross-section: ' + r.ids.join(' '));
 
+    /* 4. v3.187.1, four lines the live site aired on 24 December 2026.
+       Oconomowoc, 9:30 AM: "Snow showers now, until about 5 PM tonight" over "about 0.6 inches of snow for the whole storm", and "Snow showers ends
+       about 5 PM" at the head of the ticker. Six tenths of an inch is not a storm, and nobody says "5 PM tonight". */
+    const SHOWERS = `(h,i)=>({T:24,pop:h<17?60:h<19?20:8,sf:h<17?'Snow Showers Likely':'Mostly Cloudy',dir:'W',w:12})`;
+    r = await run(33.5, SHOWERS, `{obs:{tempF:24,desc:'Light Snow Showers'},blocks:{snow:[[-4,6,7.6],[2,6,7.6],[8,6,0],[14,6,0]],qpf:[[-4,6,0.6],[2,6,0.6],[8,6,0]]},fp0:{shortForecast:'Snow Showers Likely',detailedForecast:'',probabilityOfPrecipitation:{value:60}}}`);
+    assert.equal(r.h, 'Snow showers now, until about 5 PM today'); assert.match(r.note, /about 0\.6 inches of snow in all\.$/); assert.doesNotMatch(r.h + r.note + r.line, /5 PM tonight|whole storm/);
+    assert.equal((await p.evaluate(() => TVM._nowl.next()))[0], 'Snow showers end about 5 PM', 'showers end; snow ends');
+    /* three inches is still a storm */
+    r = await run(33.5, SHOWERS.replace("'Snow Showers Likely'", "'Snow'").replace('60', '90'), `{obs:{tempF:24,desc:'Snow'},blocks:{snow:[[-4,6,38.1],[2,6,38.1],[8,6,0]],qpf:[[-4,6,3.8],[2,6,3.8],[8,6,0]]},fp0:{shortForecast:'Snow',detailedForecast:'',probabilityOfPrecipitation:{value:90}}}`);
+    assert.match(r.h + ' ' + r.note, /for the whole storm|inches/, 'three inches keeps its storm: ' + r.h + ' / ' + r.note); assert.doesNotMatch(r.note, / in all\.$/);
+    /* an evening's rain that runs past midnight said "7 PM tonight to 4 AM tonight" */
+    r = await run(15.2, `(h,i)=>({T:44,pop:(h>=19||h<4)?85:15,sf:(h>=19||h<4)?'Rain':'Cloudy',dir:'S',w:10})`, `{obs:{tempF:45,desc:'Cloudy'},blocks:{qpf:[[4,6,9],[10,6,8],[16,6,0]]},fp0:{shortForecast:'Rain',detailedForecast:'',probabilityOfPrecipitation:{value:85}}}`);
+    assert.match(r.line, /^Rain, 7 PM to 4 AM tonight/); assert.doesNotMatch(r.h + r.note + r.line, /tonight to \d+ [AP]M tonight/);
+    assert.deepEqual(await p.evaluate(() => { const z = Math.floor(Date.now() / 36e5) * 36e5, at = (h) => z + h * 36e5; return [TVM._clockSpan(at(4), at(13)), TVM._clockSpan(at(4), at(20)), TVM._clockSpan(at(4), at(7)), TVM._evWhen(at(2)), TVM._evWhen(at(3))]; }),
+      ['7 PM to 4 AM tonight', '7 PM tonight to 11 AM tomorrow', '7 PM to 10 PM tonight', '5 PM today', '6 PM tonight']);
+    /* Atlanta, about 5:30 PM: the opening led with tonight's freeze while the station reported a thunderstorm. What is overhead leads; the
+       forecast's own story goes under it. A storm in the vicinity is "nearby"; a cloudy sky changes nothing. */
+    await periods([['Mostly Clear', 5, 27], ['Sunny', 0, 48], ['Clear', 0, 30], ['Sunny', 0, 52]]);
+    const COOL = `(h,i)=>({T:i<4?50:i<9?38:27,pop:3,sf:'Mostly Clear',dir:'NW',w:8})`;
+    r = await run(17.6, COOL, `{obs:{tempF:50,desc:'Mostly Cloudy'},blocks:{}}`); const plain = r.h; assert.doesNotMatch(plain, /thunder/i);
+    r = await run(17.6, COOL, `{obs:{tempF:50,desc:'Thunderstorm'},blocks:{}}`); assert.equal(r.h, 'Thunderstorm now'); assert.ok(r.note.indexOf(plain + '.') === 0, 'the forecast\'s story goes under it: ' + r.note);
+    r = await run(17.6, COOL, `{obs:{tempF:50,desc:'Thunderstorm in Vicinity'},blocks:{}}`); assert.equal(r.h, 'Thunder nearby now');
+    r = await run(17.6, COOL, `{obs:{tempF:50,desc:'Thunderstorm',age:120},blocks:{}}`); assert.equal(r.h, plain, 'a report two hours old is not "now"');
+    S = await clean('24 December, the four mended lines', ['open']);
+
     assert.deepEqual(said, [], 'the desk logged a fault on air'); assert.deepEqual(errors, []);
-    console.log('PASS My Weather with the script desk: the morning of 24 December as it should have read, a dusting with and without the cold, three inches, and the evening before; every line of ' + 11 + ' screens through the check');
+    console.log('PASS My Weather with the script desk: the morning of 24 December as it should have read, a dusting with and without the cold, three inches, the evening before, and four lines mended in v3.187.1; every line of ' + 12 + ' screens through the check');
   } finally { await p.close(); await browser.close(); }
 }
 
