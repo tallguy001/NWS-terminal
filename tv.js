@@ -48,7 +48,7 @@
 var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
-  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', look: P.get('look') === 'classic' ? 'classic' : '', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
+  var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', look: P.get('look') === 'classic' ? 'classic' : '', ident: P.get('ident') !== '0', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
   var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'cams'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['cams', 'Cameras']];
   function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'cams'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
   var requested = P.get('mode') || lsGet('tv_program', 'local');
@@ -384,6 +384,7 @@ var TVM = (function () {
       '<div class="tv-next" aria-hidden="true"><span>Coming up</span><b></b></div>' +
       '<div class="tv-demo">Demo: a made-up storm, not a forecast</div>' +
       '<div class="tv-wipe" aria-hidden="true"><i></i><i></i></div>' +
+      '<div class="tv-ident" aria-hidden="true" hidden><i></i><i></i><i></i><div class="tv-ident-mark"><span>Terminal</span><b><span>TV</span></b></div><div class="tv-ident-tab"><span></span></div></div>' +
       '<div class="tv-crawl hidden" role="status"><span class="tv-crawl-k"></span><div class="tv-crawl-run"><div class="tv-crawl-track"></div></div></div>' +
       '<footer class="tv-tick"><span class="tv-tick-k">Around the region</span><div class="tv-nextline" hidden><b>Next</b><p></p></div><div class="tv-tick-run"><div class="tv-tick-track"></div></div></footer>' +
       '<div class="tv-ctl" role="group" aria-label="Playback controls"><button type="button" data-tv="prev">Previous</button><button type="button" data-tv="pause">Pause</button>' +
@@ -1313,6 +1314,31 @@ var TVM = (function () {
   function blockOf(seg) { return seg ? (BLOCK[seg.id] || seg.id) : ''; }
   function replay(el, cls) { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
   function wipe() { replay(q('#tvEl .tv-wipe'), 'go'); }
+  /* v3.188.0: the ident. Between one round of the rundown and the next the station's mark has the whole frame for four seconds, with the
+     channel and the place under it, and the next round opens from behind it. Only in the Marquee look, and only when the rundown turns over
+     by itself: never over a warning or a bulletin, never on the dimmed overnight screens, never while one screen is held, and never when the
+     viewer is stepping through by hand. Any move (Next, a channel, a break-in) takes it off at once. &ident=0 turns it off. */
+  var IDENT = (function () {
+    var t1 = 0, t2 = 0, live = false, shown = 0;
+    function box() { return q('#tvEl .tv-ident'); }
+    function fits(seg) {
+      var tv = q('#tvEl'); if (!tv || !tv.classList.contains('mq') || !CFG.ident || CFG.fast || CFG.seg) return false;
+      if (seg === ALERT || seg === TORNADO || seg === BULLETIN || seg === NIGHT || seg === HEADING || seg === UPDATE) return false;
+      if (tv.classList.contains('tornado') || tv.classList.contains('demo') || S.alerts.some(isWarn) || quietNight()) return false;
+      return true;
+    }
+    function cut() { clearTimeout(t1); clearTimeout(t2); var e = box(); if (e) { e.hidden = true; e.classList.remove('go', 'out'); } live = false; }
+    function name() { var m = CFG.mode === 'pro' ? 'local' : CFG.mode, c = CHANNELS.filter(function (x) { return x[0] === m; })[0], pl = m === 'national' ? '' : city(); return (c ? c[1] : 'Terminal TV') + (pl ? ' \u00B7 ' + pl : ''); }
+    function play(then) {
+      var e = box(); if (!e) { then(); return; }
+      cut(); live = true; shown++;
+      var still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      e.querySelector('.tv-ident-tab span').textContent = name();
+      e.hidden = false; void e.offsetWidth; e.classList.add('go');
+      t1 = setTimeout(function () { then(); e.classList.add('out'); t2 = setTimeout(cut, still ? 80 : 560); }, still ? 2600 : 3450);
+    }
+    return { fits: fits, play: play, cut: cut, on: function () { return live; }, shown: function () { return shown; }, name: name };
+  })();
   function buildIn(st, r) {   // the segment's facts arrive one after another (borrowed map cards are left as they draw themselves)
     [st, r].forEach(function (root) {
       var k = 0;
@@ -1841,7 +1867,7 @@ var TVM = (function () {
       box.classList.remove('tv-hold'); box.classList.add('tv-in'); }); }
     st.innerHTML = '<div class="tv-open">' + horizon(skyFor()) + '<div class="tv-story' + (hold ? ' tv-hold' : '') + '">' + words(w || x) +
       '</div><div class="tv-open-pts">' + x.pts.map(function (p) {
-        return '<div class="tv-open-pt"><span class="tv-open-ic" aria-hidden="true">' + p.ic + '</span><b>' + esc(p.k) + '</b><span class="tv-open-t" style="color:' + tcol(p.t) + '">' + (p.hi ? 'High ' : 'Low ') + p.t + '°</span><span class="tv-open-v">' + esc(p.v) + '</span></div>';
+        return '<div class="tv-open-pt"><span class="tv-open-ic" aria-hidden="true">' + p.ic + '</span><b>' + esc(p.k) + '</b><span class="tv-open-t" style="color:' + tcol(p.t) + '"><i>' + (p.hi ? 'High' : 'Low') + '</i> ' + p.t + '°</span><span class="tv-open-v">' + esc(p.v) + '</span></div>';
       }).join('') + '</div></div>';
   }
 
@@ -3467,15 +3493,15 @@ var TVM = (function () {
   function go(step, automatic, interrupt) {
     if (S.on && TORN.take()) {   // v3.173.0: a tornado warning has the channel: Next and Previous change its shot, and nothing breaks in
       if (S.cur === TORNADO && TORN.on()) { if (!automatic && !interrupt && step) TORN.next(step); return; }
-      clearTimeout(S.timer); VOICE.stop(); S.dur = 0; if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; } S.radarStandby = null; S.loopPending = false; S.loopProgress = 0;
+      clearTimeout(S.timer); IDENT.cut(); VOICE.stop(); S.dur = 0; if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; } S.radarStandby = null; S.loopPending = false; S.loopProgress = 0;
       airSeg(TORNADO, rundown(), ++S.seq); return;
     }
-    clearTimeout(S.timer); if (!S.on) return;
+    clearTimeout(S.timer); IDENT.cut(); if (!S.on) return;
     VOICE.stop(); S.dur = 0;   // Play during a transition must not arm the previous segment's timer.
     if (S.loopWatch) { S.loopWatch.disconnect(); S.loopWatch = null; }
     S.radarStandby = null;
     S.loopPending = false; S.loopProgress = 0;
-    var list = rundown(), my = ++S.seq, seg;
+    var list = rundown(), my = ++S.seq, seg, turned = false;
     var warns = S.alerts.filter(isWarn);
     /* How often a warning comes back after its first showing. Tornado, thunderstorm, flash flood and squall warnings last an
        hour or a few: every third segment. One that runs for a day or more (river, coast, wind, winter): every seventh. One that
@@ -3496,17 +3522,19 @@ var TVM = (function () {
          first four between one screen and the next. The rundown carries on from where it stood; it starts over only on coming to the channel. */
       if (at < 0 && cur && NAT.on()) at = /^(nat|ch)-/.test(cur.id) && S.i != null ? Math.min(S.i, list.length - 1) : -1;
       else if (at < 0 && cur) at = ord.indexOf(cur.id) < 0 ? -1 : list.filter(function (s) { return ord.indexOf(s.id) < ord.indexOf(cur.id); }).length - 1;
-      var ni = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; if ((step == null || step > 0) && at >= 0 && ni <= at && list.length > 1) S.cycle = (S.cycle || 0) + 1;   // v3.158.0: a pass round the rundown
+      var ni = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; if ((step == null || step > 0) && at >= 0 && ni <= at && list.length > 1) { S.cycle = (S.cycle || 0) + 1; turned = !!automatic; }   // v3.158.0: a pass round the rundown
       S.i = ni; seg = list[S.i]; S.prev = seg; S.since++; S.sinceB = (S.sinceB == null ? 2 : S.sinceB + 1);
     }
     /* v3.158.0: no blank air. A segment that fetches (the surface map, Future radar, the models) is made ready first, while the one
        on air stays on; one that cannot be made ready is passed over without its title ever showing. */
+    /* v3.188.0: a round that turned over by itself opens from behind the ident */
+    var air = function () { if (turned && IDENT.fits(seg)) IDENT.play(function () { if (my === S.seq && S.on) airSeg(seg, list, my); }); else airSeg(seg, list, my); };
     if (seg !== ALERT && seg !== BULLETIN && seg.prep) {
       var pe = prepOf(seg);
-      if (!pe.done) { pe.p.then(function () { if (my !== S.seq) return; if (pe.ok === false && list.length > 1) { go(1); return; } airSeg(seg, list, my); }); return; }
+      if (!pe.done) { pe.p.then(function () { if (my !== S.seq) return; if (pe.ok === false && list.length > 1) { go(1); return; } air(); }); return; }
       if (pe.ok === false && list.length > 1) { S.timer = setTimeout(function () { if (my === S.seq) go(1); }, 30); return; }
     }
-    airSeg(seg, list, my);
+    air();
   }
   function prepOf(seg) {
     S.preps = S.preps || {}; var k = seg.id + '|' + placeKey(), e = S.preps[k];
@@ -5853,6 +5881,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _ident: IDENT, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

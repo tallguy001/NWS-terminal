@@ -225,6 +225,7 @@
 .tv-open-ic svg { width: 96px; height: 96px; display: block; }
 .tv-open-pt b { font: 600 40px/1.05 var(--tv-cond); }
 .tv-open-t { font: 500 50px/1.1 var(--tv-cond); }
+.tv-open-t i { font-style: normal; }   /* v3.188.0: "High" and "Low" are an element of their own, for the Marquee look's label */
 .tv-open-v { font: 400 23px/1.3 var(--tv-ui); color: var(--tv-t2); }
 
 .tv-fact { display: grid; gap: 4px; padding: 18px 0 20px; border-top: 1px solid var(--tv-line); }
@@ -1395,3 +1396,102 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 /* portrait: the title keeps its capitals and small letters (in capitals it did not fit beside the radar), and the news bar clears the taller header */
 .mq.upright:where(:not(.tornado)) .tv-h { text-transform:none; letter-spacing:.004em; }
 .tv.upright[data-seg="open"] .tv-moment { top:270px; right:27px; left:auto; bottom:auto; max-width:640px; }
+
+/* ════ v3.188.0: Marquee, the rest of the package ════
+   v3.187.0 dressed the frame. This dresses what is in it, and adds the ident.
+   The kit, the same on every screen: a panel is navy with a blue strip for its name; a label is gold capitals; a figure is heavy italic.
+   Colour that carries meaning (a temperature's colour, a plan card's good, fair or poor) is left as it was.
+   Rules that change a card's layout are for wide screens only (:not(.upright)); upright screens keep their own layouts and take the kit's type
+   and colours. Nothing here applies under a tornado warning or in &look=classic. */
+.tv-ident { display:none; }
+.mq:where(:not(.tornado)) .tv-ident { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:44px; overflow:hidden; background:var(--mq-deep); pointer-events:none; }
+.mq:where(:not(.tornado)) .tv-ident[hidden] { display:none; }
+.mq:where(:not(.tornado)) .tv-ident > i { position:absolute; top:0; bottom:0; transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-ident > i:nth-of-type(1) { left:-230px; width:390px; background:var(--mq-blue); }
+.mq:where(:not(.tornado)) .tv-ident > i:nth-of-type(2) { left:186px; width:58px; background:var(--mq-gold); }
+.mq:where(:not(.tornado)) .tv-ident > i:nth-of-type(3) { right:-260px; width:480px; background:#13307A; }
+.mq:where(:not(.tornado)) .tv-ident-mark { position:relative; display:flex; align-items:center; gap:36px; font:italic 800 232px/1 var(--tv-cond); letter-spacing:.02em; text-transform:uppercase; color:#fff; }
+.mq:where(:not(.tornado)) .tv-ident-mark b { padding:16px 66px 24px; background:var(--mq-gold); transform:skewX(-14deg); font:inherit; }
+.mq:where(:not(.tornado)) .tv-ident-mark b span { display:block; color:var(--mq-navy); transform:skewX(14deg); }
+.mq:where(:not(.tornado)) .tv-ident-tab { position:relative; max-width:1500px; padding:20px 66px 22px; background:var(--mq-blue); transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .tv-ident-tab span { display:block; transform:skewX(14deg); font:700 54px/1 var(--tv-cond); letter-spacing:.18em; text-transform:uppercase; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mq:where(:not(.tornado)) .tv-ident.go { animation:tv-ident-in .5s cubic-bezier(.3,.7,.2,1) both; }
+.mq:where(:not(.tornado)) .tv-ident.go > i:nth-of-type(1) { animation:tv-ident-bar .7s .05s cubic-bezier(.2,.8,.2,1) both; }
+.mq:where(:not(.tornado)) .tv-ident.go > i:nth-of-type(2) { animation:tv-ident-bar .7s .16s cubic-bezier(.2,.8,.2,1) both; }
+.mq:where(:not(.tornado)) .tv-ident.go > i:nth-of-type(3) { animation:tv-ident-bar2 .7s .1s cubic-bezier(.2,.8,.2,1) both; }
+.mq:where(:not(.tornado)) .tv-ident.go .tv-ident-mark { animation:tv-ident-rise .55s .3s cubic-bezier(.2,.8,.2,1) both; }
+.mq:where(:not(.tornado)) .tv-ident.go .tv-ident-tab { animation:tv-ident-tab .5s .55s cubic-bezier(.2,.8,.2,1) both; }
+.mq:where(:not(.tornado)) .tv-ident.go.out { animation:tv-ident-out .5s cubic-bezier(.6,0,.7,.3) both; }
+@keyframes tv-ident-in { from { clip-path:polygon(0 0, 0 0, -270px 100%, 0 100%); } to { clip-path:polygon(0 0, calc(100% + 270px) 0, 100% 100%, 0 100%); } }
+@keyframes tv-ident-out { from { clip-path:polygon(0 0, calc(100% + 270px) 0, 100% 100%, -270px 100%); } to { clip-path:polygon(calc(100% + 270px) 0, calc(100% + 270px) 0, 100% 100%, 100% 100%); } }
+@keyframes tv-ident-bar { from { transform:translateX(-520px) skewX(-14deg); } to { transform:skewX(-14deg); } }
+@keyframes tv-ident-bar2 { from { transform:translateX(520px) skewX(-14deg); } to { transform:skewX(-14deg); } }
+@keyframes tv-ident-rise { from { opacity:0; transform:translateY(46px); } to { opacity:1; transform:none; } }
+@keyframes tv-ident-tab { from { opacity:0; transform:translateX(-70px) skewX(-14deg); } to { opacity:1; transform:skewX(-14deg); } }
+.mq.upright:where(:not(.tornado)) .tv-ident-mark { font-size:170px; gap:26px; } .mq.upright:where(:not(.tornado)) .tv-ident-mark b { padding:12px 46px 18px; }
+.mq.upright:where(:not(.tornado)) .tv-ident-tab { max-width:940px; padding:16px 44px 18px; } .mq.upright:where(:not(.tornado)) .tv-ident-tab span { font-size:40px; letter-spacing:.14em; }
+.mq.upright:where(:not(.tornado)) .tv-ident > i:nth-of-type(1) { left:-330px; } .mq.upright:where(:not(.tornado)) .tv-ident > i:nth-of-type(2) { left:86px; width:40px; } .mq.upright:where(:not(.tornado)) .tv-ident > i:nth-of-type(3) { right:-400px; }
+@media (prefers-reduced-motion: reduce) { .tv-ident, .tv-ident * { animation:none !important; } }
+
+/* the kit */
+.mq:where(:not(.tornado)) .tv-stage .tv-k, .mq:where(:not(.tornado)) .tv-rail .tv-k { font:700 22px/1.15 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; color:var(--mq-gold); }
+.mq:where(:not(.tornado)) .tv-stage .tv-v:not(.tv-p), .mq:where(:not(.tornado)) .tv-rail .tv-v:not(.tv-p) { font-family:var(--tv-cond); font-style:italic; font-weight:700; }
+.mq:where(:not(.tornado)) .tv-rail-h { margin:0 0 16px; padding:12px 22px 13px; background:var(--mq-blue); color:#fff; font:700 28px/1 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; }
+.mq:where(:not(.tornado)) .tv-why { align-self:end; margin:0 0 0 24px; padding:3px 26px 3px 22px; max-width:calc(100% - 24px); background:var(--mq-blue); color:#fff; font:700 17px/1 var(--tv-cond); letter-spacing:.12em; text-transform:uppercase; clip-path:polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }   /* no taller than the line it was: the act rail's bars stand clear above it */
+.mq:where(:not(.tornado)) .tv-why::before { color:var(--mq-gold); font:700 17px/1 var(--tv-cond); letter-spacing:.12em; }
+/* the news bar sits just above the ticker, clear of the cards (it stood 25px higher, over the bottom of them) */
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-moment { bottom:100px; }
+.mq.has-crawl:where(:not(.tornado)):where(:not(.upright)) .tv-moment { bottom:154px; }
+
+/* the opening: three periods */
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-pts { margin:0; padding:6px 0 0; column-gap:6px; background:var(--mq-deep); border-top:0; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-pt { grid-template-columns:auto auto minmax(0,1fr); grid-template-rows:auto 1fr; column-gap:26px; align-items:center; padding:0 34px 22px; border-left:0; background:var(--mq-navy); }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-pt b { grid-column:1 / -1; grid-row:1; margin:0 -34px 18px; padding:12px 34px 13px; background:var(--mq-blue); font:700 26px/1 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-ic { grid-row:2; grid-column:1; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-ic svg { width:112px; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-t { grid-row:2; grid-column:2; font:italic 800 98px/.92 var(--tv-cond); white-space:nowrap; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-open-v { grid-row:2; grid-column:3; color:#fff; }
+.mq:where(:not(.tornado)) .tv-open-t i { display:block; margin-bottom:6px; font:700 22px/1 var(--tv-cond); letter-spacing:.16em; text-transform:uppercase; color:var(--mq-gold); }
+.mq.upright:where(:not(.tornado)) .tv-open-t { font-style:italic; font-weight:800; }
+.mq.upright:where(:not(.tornado)) .tv-open-pt b { font-style:italic; font-weight:800; text-transform:uppercase; }
+
+/* two periods side by side */
+.mq:where(:not(.tornado)) .tv-duo { gap:6px; }
+.mq:where(:not(.tornado)) .tv-duo section, .mq:where(:not(.tornado)) .tv-duo section + section { background:var(--mq-navy); }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-duo section, .mq:where(:not(.tornado)):where(:not(.upright)) .tv-duo section + section { justify-content:flex-start; gap:2.4cqh; padding:0 55px 3cqh; }
+.mq:where(:not(.tornado)) .tv-duo h2 { background:var(--mq-blue); color:#fff; font:700 clamp(30px,4.6cqh,42px)/1 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-duo h2 { margin:0 -55px; padding:16px 55px 17px; }
+.mq.upright:where(:not(.tornado)) .tv-duo h2 { align-self:start; padding:16px 30px 17px; font-size:44px; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-duo-temp { margin-top:auto; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-duo footer { margin-bottom:auto; }
+.mq:where(:not(.tornado)) .tv-duo-temp { font-style:italic; font-weight:800; }
+.mq:where(:not(.tornado)) .tv-duo-temp b, .mq:where(:not(.tornado)) .tv-duo section + section b { color:var(--mq-gold); font:700 27px/1.2 var(--tv-cond); font-style:normal; letter-spacing:.16em; text-transform:uppercase; }
+
+/* right now */
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-now { box-sizing:border-box; padding-bottom:42px; }   /* room for the news bar under the panels */
+.mq:where(:not(.tornado)) .tv-now-t { font-style:italic; font-weight:800; }
+.mq:where(:not(.tornado)) .tv-now-grid { background:var(--mq-navy); border-top:10px solid var(--mq-blue); }
+.mq:where(:not(.tornado)) .tv-now-next { padding:0; column-gap:6px; row-gap:6px; background:none; border-left:0; }
+.mq:where(:not(.tornado)) .tv-now-next p { padding:0 30px 18px; background:var(--mq-navy); }
+.mq:where(:not(.tornado)) .tv-now-next b { margin:0 -30px 14px; padding:10px 30px 11px; background:var(--mq-blue); color:#fff; font:700 23px/1 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; }
+
+/* the week */
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-week { column-gap:6px; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-week .tv-day { justify-content:space-between; padding:0 10px 14px; border-top:0; border-left:0; background:var(--mq-navy); }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-week .tv-day-n { align-self:stretch; margin:0 -10px; padding:12px 6px 13px; background:var(--mq-blue); font:700 clamp(25px,3.6cqh,31px)/1 var(--tv-cond); letter-spacing:.12em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-week .tv-day.first { background:var(--mq-navy); }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-week .tv-day.first .tv-day-n { background:var(--mq-gold); color:var(--mq-navy); }
+.mq:where(:not(.tornado)) .tv-week .tv-day-hi { font-style:italic; font-weight:800; }
+.mq:where(:not(.tornado)) .tv-week .tv-day-lo { font-style:italic; font-weight:700; }
+.mq:where(:not(.tornado)) .tv-week-lead b { color:var(--mq-gold); font:700 24px/1 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; }
+
+/* plan your day, the almanac, the forecasters' words */
+.mq:where(:not(.tornado)) .tv-plan-c { background:var(--mq-navy); }
+.mq:where(:not(.tornado)) .tv-plan-c > span, .mq:where(:not(.tornado)) .tv-plan-h h3 { color:var(--mq-gold); font:700 25px/1.1 var(--tv-cond); letter-spacing:.14em; }
+.mq:where(:not(.tornado)) .tv-plan-c > b { font-style:italic; font-weight:800; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-alm { column-gap:6px; padding-top:0; }
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-alm-col { padding:14px 44px 18px; background:var(--mq-navy); border-top:10px solid var(--mq-blue); }
+.mq:where(:not(.tornado)) .tv-afd p { padding:20px 34px 22px; margin-bottom:10px; background:var(--mq-navy); border-left:10px solid var(--mq-gold); }
+.mq:where(:not(.tornado)) .tv-afd.long p { margin-bottom:8px; padding:14px 30px 16px; }
+.mq:where(:not(.tornado)) .tv-afd p.tv-afd-u { border-left-color:var(--mq-blue); }
+.mq:where(:not(.tornado)) .tv-afd-u b { color:var(--mq-gold); font:700 22px/1.2 var(--tv-cond); letter-spacing:.14em; text-transform:uppercase; }
