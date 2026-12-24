@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.176.1';
+var APP_VERSION = '3.177.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12576,6 +12576,12 @@ var REGMAP = (function () {
      cover the NWS forecast periods that touch it (6-hour blocks, so the edges are the blocks' edges) in place of the chosen
      window. It is never saved and TV takes it away when the map leaves the screen. */
   var TVW = null;
+  /* v3.177.0: one figure for the place on every Terminal TV screen. These maps are drawn from the national forecast grid (NDFD), which
+     can trail the forecast office's own grid by an hour: at Oconomowoc at 5:36 PM on 23 December 2026 the map's marker said 0.7 in of
+     snow and the next screen, from the office's grid updated at 5:21 PM, said 0.3. TV hands in a function that gives the office's
+     total for the map's window, and the marker and its line under the title show that. PCPL keeps both, for TV's words. */
+  var TVH = null, PCPL = null;
+  function tvHome(fn) { TVH = typeof fn === 'function' ? fn : null; }
   function tvWin(w) { TVW = w && +w.b > +w.a ? { a: +w.a, b: +w.b } : null; }
   function tvShown(key) { return TVW ? pcpWin(key).w : null; }   // for TV's words: the window on the map, and whether it stops short of the event's end
   function pcpWin(key) {   // the chosen window for this amount, falling back to the first when the choice is not offered
@@ -12688,17 +12694,19 @@ var REGMAP = (function () {
     var min = snow ? 0.05 : 0.005;
     var num = function (v) { return snow ? (v < 0.05 ? (v > 0 ? 'T' : '0') : v < 9.95 ? v.toFixed(1) : String(R(v))) : (v < 0.005 ? '0' : v.toFixed(2)); };
     var say = function (v, sn) { return sn ? (v <= 0 ? 'none' : v < 0.05 ? 'a trace' : v.toFixed(1) + ' in') : (v < 0.005 ? 'none' : v.toFixed(2) + ' in'); };
-    var span = hrDay(Wn.a) + ' to ' + hrDay(Wn.b), pts = [], top = 0;
+    var span = hrDay(Wn.a) + ' to ' + hrDay(Wn.b), pts = [], top = 0, own = null;
+    try { own = TVH ? TVH(key, Wn.a, Wn.b) : null; } catch (e) { own = null; }   // v3.177.0 (see tvHome)
     D.stn.forEach(function (o) {
-      var f = N.by[o.id], v = f ? sumIn(f[key], T, Wn.a, Wn.b) : null; if (v == null) return;
+      var f = N.by[o.id], v = f ? sumIn(f[key], T, Wn.a, Wn.b) : null; if (o.home && own != null && isFinite(own)) v = own; if (v == null) return;
       if (v > top) top = v;
       pts.push({ o: o, v: v, main: num(v), wide: v >= min,
                  detail: head(o, 'NWS forecast ' + word + ', ' + esc(span) + ': <b>' + say(v, snow) + '</b>') + pcpTable(f, N, Wn, snow) });
     });
     var G = pcpGrid(key, T, Wn.a, Wn.b), hv = N.home ? sumIn(N.home[key], T, Wn.a, Wn.b) : null;
+    PCPL = { key: key, a: Wn.a, b: Wn.b, ndfd: hv, own: own != null && isFinite(own) ? own : null }; if (PCPL.own != null) hv = PCPL.own;
     if (G && G.max > top) top = G.max;
     return { title: 'Forecast ' + word + ', ' + span, pts: pts,
-             subText: 'NWS forecast (NDFD) · ' + (top < min ? 'none in view' : hv != null ? say(hv, snow) + ' at the marker' : pts.length + ' points'),
+             subText: 'NWS forecast (NDFD) · ' + (PCPL.own != null ? say(hv, snow) + ' at the marker, the forecast office’s figure' : top < min ? 'none in view' : hv != null ? say(hv, snow) + ' at the marker' : pts.length + ' points'),
              sub2: (snow ? 'inches of new snow' : 'inches of liquid, with melted snow counted') + '. ' +
                    (G ? 'Shading samples the NWS forecast about every ' + R(G.mi) + ' miles' : 'The forecast grid did not load, so the shading is blended from the labelled stations only'),
              field: { levels: snow ? SNOW_LV : RAIN_LV, cuts: cutsOf(snow ? SNOW_LV : RAIN_LV), colors: snow ? SNOW_C : RAIN_C, grid: G, unit: ' in' },
@@ -15810,7 +15818,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { _alertColor: alertColorOf, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvShown: tvShown, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 
@@ -21028,16 +21036,27 @@ var NOWX = (function () {
      observation within 90 minutes, else this hour's forecast) and where the NWS hourly forecast takes it; the wind, and
      the wind chill when it is 3 degrees or more below the air. Nothing here is fetched. */
   function chill(f, mph) { return f <= 50 && mph >= 3 ? 35.74 + 0.6215 * f - 35.75 * Math.pow(mph, 0.16) + 0.4275 * f * Math.pow(mph, 0.16) : f; }
+  function fallingNow(now) {   // v3.177.0: what the latest station report says is falling ("light drizzle"), when the report is under 75 minutes old; '' otherwise
+    var o = typeof _nowObs !== 'undefined' ? _nowObs : null, x = o && o.x; if (!o || !x || !x.obsT || now - x.obsT > 75 * 60000 || x.obsT - now > 10 * 60000) return '';
+    var d = String(o.desc || '').replace(/\b(thunderstorms?|showers?|rain|snow|fog) in vicinity\b/ig, ' ').replace(/\s+/g, ' ').trim();
+    if (!/rain|drizzle|snow|sleet|ice pellets|thunderstorm|shower|hail/i.test(d)) return '';
+    return d.replace(/\s+and\s+(fog\/mist|fog|mist|haze|breezy|windy|smoke)\b.*$/i, '').replace(/\s+(fog\/mist|fog|mist|haze)$/i, '').trim().toLowerCase();
+  }
   function next6Parts() {   // v3.170.0: the pieces, for the panel; next6() joins them as before for Terminal TV
     var hp = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods ? _hourlyPeriods : null, now = Date.now(); if (!hp || !hp.length) return [];
     var H = hp.filter(function (p) { var t = Date.parse(p.startTime); return t + HOUR > now && t < now + 6 * HOUR; }); if (H.length < 3) return [];
     var parts = [], lastObs = (S.rows || []).map(function (r) { return { t: Date.parse(r.properties.timestamp), f: r.properties.temperature && r.properties.temperature.value != null ? cToF(r.properties.temperature.value) : NaN }; })
       .filter(function (o) { return isFinite(o.t) && isFinite(o.f) && now - o.t < 90 * 60000; }).sort(function (a, b) { return b.t - a.t; })[0];
     var hx = typeof NEXTPX !== 'undefined' ? NEXTPX.next6() : null, pop = H.reduce(function (m, p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return v != null && v > m.v ? { v: v, p: p } : m; }, { v: 0, p: null });
-    if (hx && hx.wet) parts.push(hx.text.charAt(0).toUpperCase() + hx.text.slice(1));
-    else if (hx) parts.push((hx.trace ? hx.text.charAt(0).toUpperCase() + hx.text.slice(1) : 'Dry') + (pop.v >= 40 ? (hx.trace ? '' : ' in the HRRR') + '; NWS has a ' + pop.v + '% chance ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))) : ''));
-    else if (pop.v >= 30) parts.push((/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))));   // at 1:35 PM the likeliest hour can be the one under way
-    else parts.push('Dry');
+    /* v3.177.0: what the station reports falling comes first. At Oconomowoc at 5:35 PM on 23 December 2026 this line read "Rain from about
+       7:15 PM" under a report of light drizzle with a 92% chance for the hour: the HRRR's first wet quarter hour was still ahead. */
+    var fall = fallingNow(now), cap1 = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); }, nws = function () { return 'NWS has a ' + pop.v + '% chance ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))); };
+    if (hx && hx.wet) parts.push(fall && !hx.now ? cap1(fall) + ' now; ' + hx.text : cap1(hx.text));
+    else if (hx && fall) parts.push(cap1(fall) + ' now' + (hx.trace ? '; the HRRR has it ' + hx.text : ', which the HRRR does not show') + (pop.v >= 40 ? '; ' + nws() : ''));
+    else if (hx) parts.push((hx.trace ? cap1(hx.text) : 'Dry') + (pop.v >= 40 ? (hx.trace ? '' : ' in the HRRR') + '; ' + nws() : ''));
+    else if (pop.v >= 30) { var chance = (/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime))));   // at 1:35 PM the likeliest hour can be the one under way
+      parts.push(fall ? cap1(fall) + ' now; ' + chance.charAt(0).toLowerCase() + chance.slice(1) : chance); }
+    else parts.push(fall ? cap1(fall) + ' now' : 'Dry');
     /* v3.156.0: with a fresh observation, the hour already under way is that observation, not its forecast (at 6:35 PM, 51° observed
        is not "up to 55°" because the 6 PM hour's forecast said 55) */
     var Hf = lastObs ? H.filter(function (p) { return Date.parse(p.startTime) > now; }) : H; if (!Hf.length) Hf = H;
@@ -21255,7 +21274,7 @@ var NOWX = (function () {
       el.innerHTML = '<p class="nw-muted">The forecast discussion did not load (' + esc(e.message) + '). <button type="button" class="nw-link" onclick="switchSection(\'afd\')">Open Discussion</button></p>';
     }
   }
-  return { obs: obs, draw: draw, status: status, reset: reset, noHourly: function () { S.noHr = true; status(); }, setAlerts: setAlerts, afd: afd, _turns: turns, next6: function () { return next6(); }, nextPrecip: function () { return nextPrecip(); } };   // next6, nextPrecip: v3.142.0, for Terminal TV
+  return { obs: obs, draw: draw, status: status, reset: reset, noHourly: function () { S.noHr = true; status(); }, setAlerts: setAlerts, afd: afd, _turns: turns, next6: function () { return next6(); }, nextPrecip: function () { return nextPrecip(); }, rows: function () { return S.rows; }, _falling: fallingNow };   // next6, nextPrecip: v3.142.0, for Terminal TV; rows: v3.177.0, the station's reports, for its trend
 })();
 
 var OBSUI = (function () {
@@ -23746,7 +23765,7 @@ var NEXTPX = (function () {
                    : k + ' from about ' + at(F[s.a].t) + (last ? '' : ' to ' + at(F[s.b].t + Q));
     ch.list = ch.list.filter(function (c) { return c.t <= end; });
     if (ch.list.length) t += ', turning to ' + ch.list[0].k + ' about ' + at(ch.list[0].t);
-    return { wet: true, text: t };
+    return { wet: true, text: t, now: nowWet };   // now: v3.177.0, the first wet spell is under way
   }
   return { load: load, refresh: refresh, next6: next6, _say: say, _frames: frames, _state: function () { return cur; } };
 })();

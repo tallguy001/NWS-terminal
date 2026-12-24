@@ -259,6 +259,10 @@
 .tv-now-t sup { font-size: 140px; vertical-align: top; position: relative; top: 0.12em; margin-left: 4px; }
 .tv-now-d { display: flex; align-items: center; gap: 22px; margin-top: 26px; font: 500 64px/1 var(--tv-cond); color: var(--tv-t1); }
 .tv-now-ic svg { width: 92px; height: 92px; display: block; }
+/* v3.177.0: what the station has done in the past hour, under what it reports */
+.tv-now-tr { display: block; margin-top: 12px; font: 500 40px/1.1 var(--tv-cond); font-style: normal; letter-spacing: .01em; color: #c9dcf2; }
+.tv-now-tr.down { color: #9ad4ff; }
+.tv-now-tr.up { color: #ffd08a; }
 .tv-now-grid { align-self: center; display: grid; grid-template-columns: 1fr 1fr; column-gap: 56px; padding: 10px 36px; border-radius: 20px; background: rgba(5, 12, 26, 0.55); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .tv-now-t, .tv-now-d { text-shadow: 0 4px 30px rgba(3, 8, 20, 0.5); }
 .tv-now-grid .tv-fact:nth-child(2) { border-top: 0; }
@@ -445,7 +449,12 @@
   background: #081528; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
 .tv-ctl.on { opacity: 1; pointer-events: auto; }
 .tv-ctl button { grid-column: span 2; font: 600 28px/1 var(--tv-cond); color: var(--tv-t1); background: #183451; border: 1px solid #43617D; border-radius: 8px; padding: 0; cursor: pointer; }
-.tv-ctl button:nth-child(n+4) { grid-column: span 3; }
+/* v3.177.0: eight controls in three rows: Previous, Pause, Next; Music, Narrator, My places; More detail, Leave TV. Without the narrator's
+   button the middle row is two. */
+.tv-ctl button:nth-child(n+7) { grid-column: span 3; }
+.tv-ctl:has([data-tv="voice"].hidden) [data-tv="music"], .tv-ctl:has([data-tv="voice"].hidden) [data-tv="places"] { grid-column: span 3; }
+.tv-ctl [data-tv="detail"][aria-pressed="true"] { color: var(--tv-gold); border-color: currentColor; }
+.tv-ctl button:disabled { opacity: .5; cursor: default; }
 .tv-ctl button:hover, .tv-ctl button:active { background: #255078; }
 .tv-ctl:has(button:focus-visible) { opacity: 1; pointer-events: auto; }
 .tv-ctl button:focus-visible { outline: 3px solid var(--tv-sky); outline-offset: 2px; }
@@ -525,7 +534,7 @@
 .tv-place { font-size:23px; }
 .tv-ctl { right:40px; top:2px; height:130px; width:510px; padding:4px; gap:6px; border:0; border-radius:0; background:#0a203b; }
 .tv-ctl button { border-radius:4px; font-size:26px; }
-.tv-modes { position:absolute; right:44px; bottom:9px; width:500px; display:grid; grid-template-columns:repeat(3,1fr); }
+.tv-modes { position:absolute; right:44px; bottom:9px; width:500px; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); }   /* v3.177.0: as many columns as there are channels */
 .tv-modes button { padding:0; height:62px; background:#0f2e4f; border:0; border-bottom:4px solid #3f6387;
   cursor:pointer; font:600 25px/1 var(--tv-cond); color:#d5eaff; text-transform:uppercase; letter-spacing:.08em; }
 .tv-modes button[aria-pressed="true"] { color:var(--tv-gold); background:#183e62; border-color:currentColor; }

@@ -87,6 +87,7 @@ case "$MODE" in
     step "Terminal TV narrator (made-up recordings)" node "$ROOT/tests/check_tv_voice.cjs" "$BASE"
     step "Terminal TV my places (made-up answers)" node "$ROOT/tests/check_tv_places.cjs" "$BASE"
     step "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
+    step "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
     ;;
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
@@ -118,6 +119,7 @@ case "$MODE" in
     step "Terminal TV narrator (made-up recordings)" node "$ROOT/tests/check_tv_voice.cjs" "$BASE"
     step "Terminal TV my places (made-up answers)" node "$ROOT/tests/check_tv_places.cjs" "$BASE"
     step "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
+    step "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
     ;;
   compare)
     REF="${2:-origin/main}"

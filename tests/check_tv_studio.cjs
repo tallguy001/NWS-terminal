@@ -25,11 +25,17 @@ async function studio(browser, base) {
     await page.evaluate(id=>{TVM._CFG.seg=id;TVM.go(0);},id);
     await ready(id);
   };
+  // v3.177.0: two channels, My Weather and Storm. Pro is My Weather with more detail: its switch is in the controls, and My Weather
+  // comes back from Storm with the detail it had.
+  const detail = async ()=>{ await page.evaluate(()=>document.getElementById('tvEl').click()); await page.locator('#tvEl [data-tv="detail"]').tap(); };
   const tune = async mode=>{
-    await page.locator('[data-program-choice="'+mode+'"]').tap();
+    if (mode==='pro') await detail();
+    else { await page.locator('[data-program-choice="'+mode+'"]').tap(); if (mode==='local' && await page.evaluate(()=>TVM._CFG.mode==='pro')) { await ready('open'); await detail(); } }
     await ready('open');
     assert.equal(new URLSearchParams(page.url().split('#')[1]).get('mode'),mode);
-    assert.equal(await page.locator('.tv-modes [aria-pressed=true]').getAttribute('data-program-choice'),mode);
+    assert.equal(await page.locator('.tv-modes [aria-pressed=true]').getAttribute('data-program-choice'),mode==='pro'?'local':mode);
+    assert.equal(await page.locator('#tvEl [data-tv="detail"]').getAttribute('aria-pressed'),String(mode==='pro'));
+    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','Storm']);
     assert.equal(await page.evaluate(()=>TVM._CFG.seg),'');
     return page.evaluate(()=>TVM._rundown().map(s=>s.id));
   };
