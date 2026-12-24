@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.181.0';
+var APP_VERSION = '3.182.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -25678,7 +25678,31 @@ var STORMZ = (function () {
     st.counties.forEach(function (c) { var k = S.cty[c], d = miles(la, lo, k.la, k.lo); if (d < best) { best = d; bc = k; } });
     return bc ? { in: false, mi: R(best), dir: compass(bearing(la, lo, bc.la, bc.lo)) } : null;
   }
-  return { events: events, tv: { storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, home: tvHome, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  /* v3.182.0, for National's Travel screen: every airport the FAA reports a ground stop, delay or closure at, each with the storm it is in
+     (within 50 km of one of its counties) or none, and for each storm the interstates that run through its counties under a warning,
+     the longest stretch first. Airline cancellations are not in the FAA's status. */
+  function tvTravel(list) {
+    list = list || [];
+    return Promise.all([Promise.resolve(need('faa', TTL.faa, loadFaa)).catch(function () {}), typeof usOverlay === 'function' ? usOverlay().catch(function () { return null; }) : null]).then(function (r) {
+      var F = S.d.faa, air = [], roads = [], ov = r[1];
+      (F ? F.list : []).forEach(function (x) {
+        var s = (USNOW._t.STN || []).filter(function (q) { return q[0] === 'K' + x.code; })[0], inn = null;
+        if (s) list.some(function (st) { if (near(st, s[1], s[2], 50)) { inn = st.key; return true; } return false; });
+        air.push({ code: x.code, type: x.type, text: faaText(x), reason: String(x.f.Reason || '').replace(/^!\S+\s+\S+\s+/, ''), storm: inn });
+      });
+      list.forEach(function (st) {
+        var by = {};
+        ((ov && ov.roads) || []).forEach(function (rd) {
+          if (rd[0] !== 'i') return; var p = rd[2], hit = 0;
+          for (var i = 0; i + 1 < p.length; i += 6) { var lo = p[i] / 1000, la = p[i + 1] / 1000; if (!inStormBox(st, la, lo, 0)) continue; var f = countyAt(st, lo, la), rr = f && S.byC[f]; if (rr && rr.al.some(function (a) { return kind(a.ev) === 'warn' && (!a.poly || inPoly(a.poly, lo, la)); })) hit++; }
+          if (hit >= 2) by[rd[1]] = (by[rd[1]] || 0) + hit;
+        });
+        roads.push({ key: st.key, routes: Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }) });
+      });
+      return { at: F ? F.at : null, air: air, roads: roads, err: F ? '' : (S.err.faa || 'no answer') };
+    });
+  }
+  return { events: events, tv: { storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.

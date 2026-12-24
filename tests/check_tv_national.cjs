@@ -43,20 +43,20 @@ async function national(browser,base) {
     const state=()=>p.evaluate(()=>({mode:TVM._CFG.mode,program:document.getElementById('tvEl').dataset.program,pressed:document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,off:[...document.querySelectorAll('.tv-modes button')].map(b=>b.disabled),detail:document.querySelector('[data-tv="detail"]').disabled,url:new URLSearchParams(location.hash.slice(1)).get('mode'),nat:TVM._rundown().some(s=>/^nat-/.test(s.id))}));
 
     // 1. three channels; National by its button, kept in the address
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm']);
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras']);
     await p.evaluate(`nat(${THREE})`); await tap('[data-program-choice="national"]'); await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(await state(),{mode:'national',program:'national',pressed:'national',off:[false,false,false],detail:true,url:'national',nat:true});
+    assert.deepEqual(await state(),{mode:'national',program:'national',pressed:'national',off:[false,false,false,false,false],detail:true,url:'national',nat:true});
 
     // 2. the rundown three storms make, and the second story's screens taking turns
     let ids=await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-map-C','nat-ol-ero1','nat-ol-win11','nat-ol-610t','nat-home']);
+    assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-map-C','nat-here','nat-travel','nat-ol-ero1','nat-ol-win11','nat-ol-610t','nat-home']);
     assert.deepEqual(await p.evaluate(()=>{ TVM._S.cycle=1; const l=TVM._rundown().map(s=>s.id); TVM._S.cycle=0; return l.slice(6,8); }),['nat-map-B','nat-reports-B']);
     assert.deepEqual(await p.evaluate(()=>[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]),['nation','stories','ahead','home']);
     // v3.180.0: every National screen says why it is on, and a story's screens say where the storm ranks
     { const why=await p.evaluate(()=>TVM._rundown().map(s=>[s.id,TVM._why(s)])); assert.deepEqual(why.filter(x=>!x[1]).map(x=>x[0]),[],'National screens with no reason');
       const w=Object.fromEntries(why), maps=why.filter(x=>/^nat-map-/.test(x[0])); assert.equal(maps[0][1],'The most dangerous storm in force now'); assert.match(maps[1][1],/^Second of \d storms, by danger$/);
       assert.equal(w['nat-index'],'Every storm in force, the most dangerous first'); assert.equal(w.nationalRadar,'The country’s radar, every time round'); assert.match(w['nat-home'],/^Back home: the headline for /); }
-    assert.deepEqual(await p.evaluate(`nat([['S','Severe storms, Texas and Oklahoma','severe',40]])`),['nat-index','nationalRadar','nat-map-S','nat-cities-S','nat-reports-S','nat-cam-S','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home']);
+    assert.deepEqual(await p.evaluate(`nat([['S','Severe storms, Texas and Oklahoma','severe',40]])`),['nat-index','nationalRadar','nat-map-S','nat-cities-S','nat-reports-S','nat-cam-S','nat-here','nat-travel','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home']);
     assert.deepEqual(await p.evaluate(`nat([])`),['nat-index','nationalRadar','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home'],'a quiet country: the nation and the outlooks');
     assert.ok(await p.evaluate(()=>{ history.replaceState(null,'',location.hash+'&broadcast=1'); TVM._CFG.broadcast=true; nat([['A','x','flood',5]]); const l=TVM._rundown().map(s=>s.id); TVM._CFG.broadcast=false; return !l.includes('nat-cam-A')&&l.includes('nat-map-A'); }),'a stream leaves the cameras out');
     // every screen that speaks borrows a line the narrator already has
@@ -65,10 +65,10 @@ async function national(browser,base) {
     // 3. home comes first: a long warning shows in its turn and the channel stays; a warning that cannot wait takes the channel
     // a new warning goes on air the way the alerts reader puts it there; when the last one ends the reader marks the program again
     const alert=(ev,o)=>p.evaluate(`(()=>{ TVM._S.alerts=${ev?`[{id:'t',event:'${ev}',status:'Actual',ends:Date.now()+6*3600000,onset:Date.now()-600000,headline:'Test',area:'Waukesha'${o||''}}]`:'[]'}; TVM._EVT.dirty=true; nat(${THREE}); TVM._S.warnShown=0; ${ev?'TVM.go(1,false,true)':'TVM._mark()'}; document.getElementById('tvEl').click(); })()`).then(()=>p.waitForTimeout(600)).then(state);
-    let s=await alert('Winter Storm Warning'); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false]],'a winter storm warning at home leaves National on');
-    s=await alert('Severe Thunderstorm Warning'); assert.deepEqual([s.program,s.nat,s.off],['storm',false,[true,true,true]],'a severe thunderstorm warning at home takes it');
+    let s=await alert('Winter Storm Warning'); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false,false,false]],'a winter storm warning at home leaves National on');
+    s=await alert('Severe Thunderstorm Warning'); assert.deepEqual([s.program,s.nat,s.off],['storm',false,[true,true,true,true,true]],'a severe thunderstorm warning at home takes it');
     assert.ok(await p.evaluate(()=>TVM._rundown().some(x=>x.id==='radar')));
-    s=await alert(''); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false]],'and it comes back when the warning ends');
+    s=await alert(''); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false,false,false]],'and it comes back when the warning ends');
     // the home recap ("Local update") does not break into this channel
     assert.notEqual(await p.evaluate(()=>{ TVM._S.paused=false; TVM._S.lastLocal=Date.now()-200000; TVM._S.prev=TVM._rundown()[2]; TVM.go(1,true); const id=TVM._S.cur.id; TVM._S.paused=true; return id; }),'update');
 
@@ -136,4 +136,5 @@ async function national(browser,base) {
     console.log('PASS National: three channels, the rundown the day\u2019s storms make, a quiet country, what a warning at home does, the story map, the cities and the reports, at five screen sizes');
   } finally { await p.close(); }
 }
+module.exports={fixture,THREE};
 if (require.main===module) (async()=>{ const b=await launch(false); try { await national(b,process.argv[2]); } finally { await b.close(); } })().catch(e=>{console.error(e);process.exitCode=1;});

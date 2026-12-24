@@ -1285,3 +1285,45 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .tv-after-reps h3 { margin:0 0 8px; font:600 25px/1 var(--tv-cond); letter-spacing:.07em; text-transform:uppercase; color:var(--tv-gold); }
 .tv-after-reps p { margin:4px 0; font:500 28px/1.2 var(--tv-ui); color:#e6f0fb; } .tv-after-reps b { color:#fff; font-weight:700; }
 .tv.upright .tv-after { padding:0; } .tv.upright .tv-after-facts { grid-template-columns:1fr 1fr; gap:18px; } .tv.upright .tv-after-f { padding:22px 22px; } .tv.upright .tv-after-f b { font-size:50px; }
+
+/* v3.182.0: five channels in the row that held three */
+.tv-modes:not(.few) { grid-auto-columns:auto; }
+.tv-modes:not(.few) button { padding:0 8px; font-size:20px; letter-spacing:.045em; white-space:nowrap; }
+.tv[data-program="chase"] .tv-modes [aria-pressed="true"] { color:#ffa3a3; border-color:currentColor; }
+.tv[data-program="cams"] .tv-modes [aria-pressed="true"] { color:#b9efb1; border-color:currentColor; }
+.tv[data-program="chase"]:not(.alerting) .tv-title { border-color:#ff8f8f; } .tv[data-program="cams"]:not(.alerting) .tv-title { border-color:#9fe59a; }
+/* Chase: the board, and the storm on radar */
+.ch-board { height:100%; display:grid; align-content:center; gap:0; padding:10px 26px 0; }
+.ch-row { display:grid; grid-template-columns:54px 290px minmax(0,1.25fr) minmax(0,1.35fr) minmax(0,.9fr); gap:22px; align-items:center; padding:15px 8px; border-bottom:1px solid #8fb7de3d; }
+.ch-row.top { background:#ff5a5a14; }
+.ch-n { font:700 40px/1 var(--tv-cond); color:#9fb9d3; text-align:center; }
+.ch-k { justify-self:start; padding:7px 14px 8px; border-radius:4px; font:700 25px/1 var(--tv-cond); letter-spacing:.05em; text-transform:uppercase; white-space:nowrap; background:#e0a52e; color:#1a1204; }
+.ch-k[data-k="tor"] { background:#d92332; color:#fff; } .ch-k[data-k="ew"] { background:#b3238a; color:#fff; } .ch-k[data-k="ff"] { background:#1e9a52; color:#fff; } .ch-k[data-k="sq"] { background:#7b6be0; color:#fff; }
+.ch-w, .ch-h { display:grid; gap:4px; min-width:0; }
+.ch-row b { font:600 34px/1.05 var(--tv-cond); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch-row small { font:500 22px/1.15 var(--tv-ui); color:#c3d8ec; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch-f { font:500 24px/1.15 var(--tv-ui); color:#e6f0fb; text-align:right; }
+.ch-board .tv-stamp { margin-top:14px; }
+.tv.upright .ch-row { grid-template-columns:38px 216px minmax(0,1fr) minmax(0,1fr); gap:12px; } .tv.upright .ch-f { display:none; } .tv.upright .ch-k { font-size:19px; padding:6px 8px; letter-spacing:.03em; } .tv.upright .ch-row b { font-size:28px; } .tv.upright .ch-row small { font-size:19px; }
+.ch-live { position:relative; width:100%; height:100%; min-height:300px; background:#07172c; overflow:hidden; } .ch-live svg { position:absolute; left:0; top:0; width:100%; height:100%; }
+.ch-poly { fill:rgba(255,90,90,.13); stroke-width:5; stroke-linejoin:round; }
+.ch-track { stroke:#fff; stroke-width:4; stroke-dasharray:14 10; fill:none; } .ch-tick { fill:#fff; stroke:#071324; stroke-width:3; }
+.ch-tt { font:700 26px var(--tv-cond); fill:#fff; paint-order:stroke; stroke:#071324; stroke-width:6px; }
+.ch-cap { position:absolute; left:14px; bottom:12px; margin:0; padding:5px 12px; background:#041324e0; color:#e6f0fb; font:500 20px/1.2 var(--tv-ui); }
+/* National: Is it coming here? and Travel */
+.nat-here { height:100%; display:grid; align-content:center; padding:10px 30px 0; }
+.nat-here-row { display:grid; grid-template-columns:minmax(0,1fr) 300px minmax(0,1.6fr); gap:28px; align-items:baseline; padding:19px 8px; border-bottom:1px solid #8fb7de3d; }
+.nat-here-row b { font:600 44px/1 var(--tv-cond); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .nat-here-row b small { margin-left:14px; font:700 19px/1 var(--tv-cond); letter-spacing:.08em; text-transform:uppercase; color:var(--tv-gold); }
+.nat-here-row span { font:600 38px/1 var(--tv-cond); color:#bcd3ea; white-space:nowrap; } .nat-here-row.in span { color:#ff9d9d; }
+.nat-here-row i { font:500 26px/1.15 var(--tv-ui); font-style:normal; color:#e6f0fb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nat-here .tv-stamp { margin-top:16px; }
+.tv.upright .nat-here-row { grid-template-columns:minmax(0,1fr) 210px; } .tv.upright .nat-here-row i { grid-column:1/-1; } .tv.upright .nat-here-row b { font-size:38px; } .tv.upright .nat-here-row span { font-size:32px; text-align:right; }
+.nat-trav { height:100%; display:grid; grid-template-columns:1.15fr 1fr; gap:50px; padding:16px 30px 0; align-content:center; }
+.nat-trav h3 { margin:0 0 10px; font:600 25px/1 var(--tv-cond); letter-spacing:.07em; text-transform:uppercase; color:var(--tv-gold); }
+.nat-trav-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:20px; align-items:center; padding:13px 4px; border-bottom:1px solid #8fb7de3d; }
+.nat-trav-road .nat-trav-row { grid-template-columns:minmax(0,1fr); }
+.nat-trav-row b { min-width:92px; font:700 40px/1 var(--tv-cond); color:#fff; } .nat-trav-row.in b { color:#ff9d9d; }
+.nat-trav-row span { display:grid; gap:3px; min-width:0; font:600 30px/1.08 var(--tv-cond); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nat-trav-row small { font:500 21px/1.15 var(--tv-ui); color:#c3d8ec; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nat-trav-none { margin:8px 0; font:500 26px/1.2 var(--tv-ui); color:#c3d8ec; }
+.tv.upright .nat-trav { grid-template-columns:1fr; gap:26px; padding:0; }
