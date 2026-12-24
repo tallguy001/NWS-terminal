@@ -80,7 +80,7 @@ async function story(browser,base) {
       assert.ok(out.length>=6,name+': a rundown'); assert.deepEqual(out.filter(x=>!x[1]).map(x=>x[0]),[],name+': screens with no reason');
       assert.deepEqual(out.filter(x=>x[1].length>62).map(x=>x.join(' = ')),[],name+': a reason is one short line');
       if (name==='fall') { const w=Object.fromEntries(out); assert.equal(w.open,'The top story: the fall to 24°'); assert.equal(w.surface,'Part of the story: the fall to 24°'); assert.equal(w.turn,'Part of the story: the fall to 24°');
-        assert.equal(w.radar,'Rain is falling at the station'); assert.equal(w.hourly,'Every time round: the next 24 hours'); assert.match(w.forecaster||w.almanac||w.national,/, by turns$/); }
+        assert.equal(w.radar,'Rain is falling at the station'); assert.equal(w.hourly,'Every time round: the next 24 hours'); assert.match(w.almanac||w.national||w.cams,/, by turns$/); if (w.forecaster) assert.equal(w.forecaster,'Every time round: the forecasters\u2019 own words','v3.185.0: on My Weather the forecasters\' words follow the week ahead, every time'); }
       if (name==='warned') assert.equal(Object.fromEntries(out).open,'Winter Storm Warning in force for Oconomowoc');
     }
     await p.evaluate(SCENES.quiet);
