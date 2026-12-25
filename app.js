@@ -509,6 +509,7 @@ function switchSection(name) {
   if (typeof TVM !== 'undefined' && TVM.on()) { _currentSection = name; return; }   // v3.142.0: Terminal TV owns the screen and draws what it borrows itself   // v3.44.0: one screen, Radar and satellite; old links still land
   if (name === 'forecast' && typeof RADAROV !== 'undefined') { var _rv = RADAROV._state(); if (_rv.data && Date.now() - _rv.at > 5 * 60000) RADAROV.refresh(false); }
   if (name === 'forecast' && typeof NEXTPX !== 'undefined') NEXTPX.refresh(false);   // v3.77.0: kept ten minutes
+  if (typeof KEEP !== 'undefined') KEEP.leave();   // v3.197.0
   if (name === 'forecast' && typeof NOWCAST !== 'undefined') NOWCAST.refresh(false);   // v3.194.0: kept four and a half
   if (typeof LAND !== 'undefined' && LAND.on() && !LAND.leaveFor(name)) return;   // v3.92.0: the start page is up: show the loaded place, or ask for one
   if (typeof STORMZ !== 'undefined' && STORMZ.on() && !STORMZ.leaveFor(name)) return;   // v3.84.0: the Storm Zone is up: same rule as the US map
@@ -6553,6 +6554,7 @@ async function fetchCurrentObservation(lat, lon, seq) {
     if (typeof HRMAP !== 'undefined') HRMAP.coldCheck();   // v3.191.0: the radar on show may have been drawn before this report came
     if (typeof RADAROV !== 'undefined') RADAROV.render();
     if (typeof NEXTPX !== 'undefined') NEXTPX.redraw();   // v3.194.0: the timing row and the verdict above it are read with the same report in hand
+    if (typeof KEEP !== 'undefined') KEEP.obs(typeof _lastLoc !== 'undefined' ? _lastLoc : '');   // v3.197.0
     if (typeof STORMNOW !== 'undefined' && STORMNOW.now()) STORMNOW.look();   // v3.193.0: what the station reports falling is one of its lines
 
     // Expandable detail section
@@ -7435,6 +7437,7 @@ async function doFetch(opts) {
   var fromLand = typeof LAND !== 'undefined' && LAND.on();   // v3.92.0: asked from the start page, which stays up and says what is happening until the place is ready
   if (typeof HOME !== 'undefined') HOME.off();
   if (typeof STORMZ !== 'undefined') STORMZ.off();   // v3.84.0
+  if (typeof KEEP !== 'undefined') { if (!soft && navigator.onLine === false && KEEP.show(loc, 'offline')) return; KEEP.hide(); }   // v3.197.0: known to be offline: what was saved, at once
   hide('emptyEl'); hide('errorEl');   // v3.162.0: the home page's map stays live while a place it was asked from loads (LAND.off turns it off)
   if (!soft) { hide('resultsEl'); if (fromLand) LAND.wait(loc); else show('loadingEl'); }
   else { var _fc = document.getElementById('freshChip'); if (_fc) _fc.classList.add('refreshing'); }
@@ -7658,10 +7661,12 @@ async function doFetch(opts) {
     if (typeof BACK !== 'undefined') BACK.render();   // v3.138.0
     rememberLocation(loc, displayName);
     updateFavButton();
+    if (typeof KEEP !== 'undefined') KEEP.save(loc, displayName, forecastPeriods, hourly && hourly.properties && hourly.properties.periods, alerts, alertsFailed);   // v3.197.0
 
   } catch(err) {
     if (_stale()) return;   // a newer search owns the screen now
     hide('loadingEl');
+    if (!soft && typeof KEEP !== 'undefined' && KEEP.show(loc, err)) return;   // v3.197.0: no connection, and this place was saved
     if (fromLand && typeof LAND !== 'undefined' && LAND.on()) { LAND.fail(err.message, loc); return; }   // v3.92.0: said beside the box it was typed in
     document.getElementById('errorEl').innerHTML = '<b>That location could not be loaded.</b> ' + esc(err.message) +
       ' <button type="button" class="btn-link" onclick="openStatus()">Check data sources</button> · <button type="button" class="btn-link" onclick="HOME.open()">Back to the US map</button>';
@@ -7683,7 +7688,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.196.0';
+var APP_VERSION = '3.197.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -7839,7 +7844,7 @@ function renderHealth() {
     btn.title = sum.bad.length ? sum.bad.join(', ') : label;
   }
   var ob = document.getElementById('offlineBar');
-  if (ob) ob.classList.toggle('hidden', navigator.onLine);
+  if (ob) { ob.classList.toggle('hidden', navigator.onLine || !!(typeof KEEP !== 'undefined' && KEEP.on())); var _kn = typeof KEEP !== 'undefined' && typeof _lastLoc !== 'undefined' && _lastLoc ? KEEP.get(_lastLoc) : null; ob.textContent = 'You are offline. What is on screen is the last data that loaded' + (_kn ? ', at ' + fmtLocTime(new Date(_kn.at)) : '') + '. A new warning will not show until there is a signal.'; }
 
   var drawer = document.getElementById('statusDrawer');
   if (!drawer || !drawer.classList.contains('open')) return;
@@ -15628,7 +15633,7 @@ var REGMAP = (function () {
   function sndClose() {
     var m = sndEl('sndModal'); if (!m || !m.classList.contains('open')) return;
     m.classList.remove('open'); SQ.seq++; sndEl('sndModalBody').innerHTML = ''; SQ.shownP = null; document.body.classList.remove('snd-open');
-    var ci = document.getElementById('chatInput'); if (ci) ci.placeholder = 'Ask about the weather here or anywhere in the US\u2026';
+    var ci = document.getElementById('chatInput'); if (ci) ci.placeholder = 'Ask about weather anywhere in the US\u2026';
     var op = SQ.opener; SQ.opener = null; SQ.o = null;
     if (op && op.isConnected && op.focus) op.focus();
   }
@@ -21594,7 +21599,7 @@ var NOWX = (function () {
   function dayLong(t) { return locDTF({ weekday: 'long' }).format(new Date(t)); }
 
   /* ---------- status lines ---------- */
-  function setAlerts(list) { S.alerts = list || []; status(); if (typeof STORMNOW !== 'undefined') STORMNOW.look(); }
+  function setAlerts(list) { S.alerts = list || []; if (typeof KEEP !== 'undefined') KEEP.alerts(list); status(); if (typeof STORMNOW !== 'undefined') STORMNOW.look(); }
   /* v3.157.0: words that sit mid-sentence: "by midnight", "Monday night", "tonight" (the hour labels and period names are capitalised for headings) */
   function midLc(x) { return x === 'Midnight' || x === 'Noon' ? x.toLowerCase() : x; }
   function midName(n) { n = String(n || ''); return /^(Today|Tonight|Overnight|This |Late )/.test(n) ? n.toLowerCase() : n.replace(/ Night$/, ' night').replace(/ Afternoon$/, ' afternoon'); }
@@ -24847,6 +24852,80 @@ var STORMNOW = (function () {
   return { look: look, reset: reset, now: function () { return cur.ev; }, words: function () { var ev = cur.ev; return ev ? name(ev) + ': ' + headline(ev) : ''; }, _find: find, _parse: parse, _html: html, _headline: headline, _facts: facts, _changed: changed, _official: official, _when: when, _range: range, _keep: keep, _snaps: snaps, _state: function () { return cur; }, _draw: function (ev, g) { cur.ev = ev; cur.grid = g; render(); } };
 })();
 
+/* ══════════════════════════════════════════════════════════════════
+   KEEP (v3.197.0): the last forecast, when there is no signal.
+   Opening the app without a connection used to give the browser's own error page; with a poor one, "That location could not be loaded". Now
+   the service worker keeps the app itself (sw.js), and this keeps what was last read for the eight places opened most recently: the alerts, the
+   station's report, the days and the hours. They are shown on a page of their own and never in the app's ordinary panels, so an old alert or an
+   old temperature cannot pass for the present one. The page says when it was saved, drops the hours and alerts that have run out, and says what
+   it cannot know: a warning issued since. When the connection returns the place loads by itself.
+   ══════════════════════════════════════════════════════════════════ */
+var KEEP = (function () {
+  var MAX = 8, IX = 'nwst_kept', S = { on: '', now: null };
+  function list() { var a = []; try { a = JSON.parse(lsGet(IX, '[]')) || []; } catch (e) { a = []; } return Array.isArray(a) ? a.filter(function (x) { return x && x.k && x.n && x.at; }) : []; }
+  function keyOf(n) { return String(n || '').trim().toLowerCase(); }
+  function get(n) { var k = keyOf(n), hit = list().filter(function (x) { return x.k === k || keyOf(x.n) === k; })[0]; if (!hit) return null; try { return JSON.parse(lsGet('nwst_kept_' + hit.k, 'null')); } catch (e) { return null; } }
+  function put(d) {
+    try {
+      localStorage.setItem('nwst_kept_' + d.k, JSON.stringify(d));
+      var L = list().filter(function (x) { return x.k !== d.k; }); L.unshift({ k: d.k, n: d.n, at: d.at }); L.splice(MAX).forEach(function (x) { localStorage.removeItem('nwst_kept_' + x.k); }); localStorage.setItem(IX, JSON.stringify(L));
+    } catch (e) { /* storage full or off: nothing is kept, and the app is as it was */ }
+  }
+  function alertsOf(A) { return (A || []).slice(0, 10).map(function (a) { return { e: a.event, x: Date.parse(a.ends || a.expires || '') || 0, h: a.headline || '', d: String(a.description || '').slice(0, 2500), i: String(a.instruction || '').slice(0, 900), s: a.severity || '' }; }); }
+  function save(loc, name, P, hourly, alerts, failed) {   // after a place has loaded
+    var H = (hourly || []).slice(0, 156).map(function (p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return [Date.parse(p.startTime), p.temperature, v == null ? null : v, ((p.windDirection || '') + ' ' + (p.windSpeed || '')).trim(), p.shortForecast || '']; });
+    var old = S.now && S.now.k === keyOf(loc) ? S.now : null;
+    S.now = { k: keyOf(loc), n: name || loc, loc: loc, at: Date.now(), tz: typeof locTimezone !== 'undefined' && locTimezone || '', obs: old && old.obs || null, al: failed ? null : alertsOf(alerts), alAt: failed ? 0 : Date.now(), H: H,
+      P: (P || []).slice(0, 14).map(function (p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return [p.name, Date.parse(p.endTime), p.isDaytime !== false, p.temperature, v == null ? null : v, p.shortForecast || '', p.detailedForecast || '']; }) };
+    put(S.now); hide();
+  }
+  function obs(loc) { var o = typeof _nowObs !== 'undefined' ? _nowObs : null; if (!S.now || !o || !o.x || !o.x.obsT || keyOf(loc) !== S.now.k) return; S.now.obs = { t: o.x.obsT, f: o.tempF, d: o.desc || '', w: o.wind || '', s: o.x.station || '' }; put(S.now); }
+  function alerts(A) { if (!S.now || !A || typeof _lastLoc === 'undefined' || keyOf(_lastLoc) !== S.now.k) return; var n = alertsOf(A); if (S.now.al && JSON.stringify(n) === JSON.stringify(S.now.al) && Date.now() - S.now.alAt < 10 * 6e4) return; S.now.al = n; S.now.alAt = Date.now(); put(S.now); }
+
+  /* ---------- the page ---------- */
+  function fmt(t, tz, o) { o = Object.assign({}, o); if (tz) o.timeZone = tz; try { return new Date(t).toLocaleString('en-US', o); } catch (e) { delete o.timeZone; return new Date(t).toLocaleString('en-US', o); } }
+  function clock(t, tz) { return fmt(t, tz, { hour: 'numeric', minute: '2-digit' }); }
+  function dayOf(t, tz) { return fmt(t, tz, { year: 'numeric', month: 'numeric', day: 'numeric' }); }
+  function when(t, tz, now) { return clock(t, tz) + (dayOf(t, tz) === dayOf(now, tz) ? '' : dayOf(t, tz) === dayOf(now - 864e5, tz) ? ' yesterday' : dayOf(t, tz) === dayOf(now + 864e5, tz) ? ' tomorrow' : ' ' + fmt(t, tz, { weekday: 'long', month: 'short', day: 'numeric' })); }
+  function ago(ms) { var m = Math.round(ms / 6e4); return m < 2 ? 'just now' : m < 60 ? m + ' minutes ago' : m < 120 ? 'an hour ago' : m < 48 * 60 ? Math.round(m / 60) + ' hours ago' : Math.round(m / 1440) + ' days ago'; }
+  function html(d, now) {
+    var tz = d.tz, up = (d.al || []).filter(function (a) { return !a.x || a.x > now; }), over = (d.al || []).filter(function (a) { return a.x && a.x <= now; }), hs = (d.H || []).filter(function (h) { return h[0] + 36e5 > now; }).slice(0, 24), P = (d.P || []).filter(function (p) { return p[1] > now; }), o = '';
+    o += '<header class="kp-top"><p class="kp-k">No signal</p><h1>' + esc(d.n) + '</h1><p class="kp-at">Saved at <b>' + esc(when(d.at, tz, now)) + '</b>, ' + esc(ago(now - d.at)) + '. Nothing below is newer than that.</p>' +
+      '<div class="kp-go"><button type="button" class="btn" data-kp="again">Try again</button></div></header>';
+    o += '<section class="kp-al' + (up.length ? ' some' : '') + '"><h2>Alerts</h2>' + (d.al == null ? '<p>The alerts could not be read when this was saved.</p>' : !up.length ? '<p>' + (over.length ? 'Every alert in effect then has ended.' : 'None were in effect at ' + esc(when(d.alAt || d.at, tz, now)) + '.') + '</p>' :
+        up.map(function (a) { return '<details><summary><b>' + esc(a.e) + '</b> ' + (a.x ? 'until ' + esc(when(a.x, tz, now)) : '') + '</summary><p>' + esc(a.d || a.h).replace(/\n\s*\n/g, '</p><p>').replace(/\n/g, ' ') + '</p>' + (a.i ? '<p>' + esc(a.i).replace(/\s*\n\s*/g, ' ') + '</p>' : '') + '</details>'; }).join('')) +
+      (over.length && up.length ? '<p>Ended since: ' + over.map(function (a) { return esc(a.e); }).join(', ') + '.</p>' : '') +
+      '<p class="kp-warn">A warning issued after ' + esc(when(d.alAt || d.at, tz, now)) + ' is not here. Without a connection, rely on a weather radio or your phone’s own emergency alerts.</p></section>';
+    if (d.obs && now - d.obs.t < 12 * 36e5) o += '<section><h2>The last report</h2><p><b class="kp-t">' + esc(d.obs.f) + '°</b> ' + esc([d.obs.d, d.obs.w ? 'wind ' + d.obs.w : ''].filter(Boolean).join(', ')) + ', at ' + esc(when(d.obs.t, tz, now)) + (d.obs.s ? ', ' + esc(d.obs.s) : '') + '.</p></section>';
+    if (hs.length) o += '<section><h2>Hour by hour</h2><div class="kp-scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">Temp</th><th scope="col">Chance</th><th scope="col">Sky</th><th scope="col">Wind</th></tr></thead><tbody>' + hs.map(function (h, i) { var nd = i && dayOf(h[0], tz) !== dayOf(hs[i - 1][0], tz); return '<tr' + (nd ? ' class="nd"' : '') + '><th scope="row">' + esc(fmt(h[0], tz, nd || !i ? { weekday: 'short', hour: 'numeric' } : { hour: 'numeric' })) + '</th><td>' + esc(h[1]) + '°</td><td>' + (h[2] == null ? '' : esc(h[2]) + '%') + '</td><td>' + esc(h[4]) + '</td><td>' + esc(h[3]) + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
+    if (P.length) o += '<section><h2>The days ahead</h2><dl class="kp-days">' + P.map(function (p) { return '<div><dt>' + esc(p[0]) + '</dt><dd><b>' + (p[2] ? 'High ' : 'Low ') + esc(p[3]) + '°</b> ' + esc(p[6] || p[5]) + '</dd></div>'; }).join('') + '</dl><p class="kp-src">National Weather Service forecast, as saved. A name such as “Tonight” is the night it was when saved.</p></section>';
+    if (!hs.length && !P.length) o += '<section><p>This forecast has run out. It will be replaced when there is a connection.</p></section>';
+    return o + others(d.k);
+  }
+  function others(k) { var L = list().filter(function (x) { return x.k !== k; }); return L.length ? '<section><h2>Also saved</h2><div class="kp-more">' + L.map(function (x) { return '<button type="button" class="btn btn-ghost" data-kp-loc="' + esc(x.k) + '">' + esc(x.n) + ' <small>' + esc(ago(Date.now() - x.at)) + '</small></button>'; }).join('') + '</div></section>' : ''; }
+  function el() { return document.getElementById('keptEl'); }
+  function hide() { var e = el(); if (e && S.on) { e.classList.add('hidden'); e.innerHTML = ''; } S.on = ''; document.documentElement.classList.remove('is-kept'); }
+  function leave() { if (!S.on || typeof _lastLoc === 'undefined' || !_lastLoc) return; hide(); show2('resultsEl'); }   // a tab was pressed, and there is a place loaded behind this page
+  function show2(id) { var q = document.getElementById(id); if (q) q.classList.remove('hidden'); }
+  function net(err) { return navigator.onLine === false || /network|failed to fetch|load failed|timed? ?out|abort|offline|connection|HTTP 5\d\d|returned 5\d\d/i.test(String(err && err.message || err || '')); }
+  function show(loc, err) {   // -> true when a saved forecast has taken the screen
+    var d, e = el(); if (!e || !net(err) || !(d = get(loc))) return false; S.on = d.k;
+    ['errorEl', 'loadingEl', 'resultsEl', 'emptyEl'].forEach(function (x) { var q = document.getElementById(x); if (q) q.classList.add('hidden'); }); if (typeof HOME !== 'undefined') HOME.off(); if (typeof LAND !== 'undefined') LAND.off(); if (typeof ZONEMAP !== 'undefined') ZONEMAP.off();
+    var box = document.getElementById('locationInput'); if (box) box.value = d.loc; if (typeof PLACESW !== 'undefined') PLACESW.setName(d.n);
+    e.innerHTML = html(d, Date.now()); e.classList.remove('hidden'); document.documentElement.classList.add('is-kept'); window.scrollTo(0, 0); return true;
+  }
+  function again() { var d = get(S.on); if (!d) return; document.getElementById('locationInput').value = d.loc; doFetch({}); }
+  function start() {   // the start page without a signal: the places that can still be opened
+    var b = document.getElementById('ldKept'); if (!b) return; var L = list(), on = navigator.onLine === false && L.length;
+    b.classList.toggle('hidden', !on); b.innerHTML = on ? '<p><b>No signal.</b> These forecasts are saved on this device:</p><div class="kp-more">' + L.map(function (x) { return '<button type="button" class="btn" data-kp-loc="' + esc(x.k) + '">' + esc(x.n) + ' <small>saved ' + esc(ago(Date.now() - x.at)) + '</small></button>'; }).join('') + '</div>' : '';
+  }
+  document.addEventListener('click', function (ev) { var t = ev.target.closest && ev.target.closest('[data-kp],[data-kp-loc]'); if (!t) return; if (t.hasAttribute('data-kp')) again(); else { var d = get(t.getAttribute('data-kp-loc')); if (d) { if (navigator.onLine === false) show(d.loc, 'offline'); else { document.getElementById('locationInput').value = d.loc; doFetch({}); } } } });
+  window.addEventListener('online', function () { start(); if (S.on) setTimeout(again, 1500); });
+  window.addEventListener('offline', start);
+  setInterval(function () { if (S.on && !document.hidden) { var d = get(S.on), e = el(), open = [].map.call(e.querySelectorAll('details'), function (x) { return x.open; }); if (d && !e.contains(document.activeElement)) { e.innerHTML = html(d, Date.now()); [].forEach.call(e.querySelectorAll('details'), function (x, i) { x.open = !!open[i]; }); } } }, 60000);   // hours and alerts run out while it is read
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  return { save: save, obs: obs, alerts: alerts, show: show, hide: hide, leave: leave, get: get, list: list, start: start, on: function () { return S.on; }, _html: html, _put: put };
+})();
 /* TROP (v3.79.0): the Tropical screen (Forecast → Tropical). The National Hurricane Center's live GIS through NOAA's map
    service (this site's /p/nwsmap proxy, kept five minutes at the edge): for each storm slot in use (AT1-5, EP1-5, CP1-5)
    the forecast cone, track and points, coastal watches and warnings and the past track; the Tropical Weather Outlook's
