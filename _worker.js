@@ -18,7 +18,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.193.0';
+const VERSION = '3.194.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
