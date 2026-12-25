@@ -10,6 +10,7 @@
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
    - /api/livecams   live-streamed cameras on YouTube near a point, with the stream each is on now (YOUTUBE_API_KEY for channels with long lists);
                      ?st=WI every camera in one state, ?index=1 the count in each state (v3.140.0)
+   - /api/livepics   for up to 40 of those streams, whether YouTube's picture is a recent frame or one the channel chose, and when (v3.202.0)
    - /api/avwxcams   AviationWX.org's airport weathercams, read through here because its JSON carries no CORS header (v3.107.0)
    - /api/meso       GOES-19's two 1-minute mesoscale sectors: where each is now and which of STAR's pictures of it there are (v3.141.0)
    - /api/wisconet   Wisconet (UW-Madison's Wisconsin mesonet): every station's newest 5-minute report, soil included; no key, cached 5 minutes (v3.192.0)
@@ -18,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.201.0';
+const VERSION = '3.202.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1587,6 +1588,41 @@ async function liveList(ch, ctx, env) {   // -> { at, streams, whole, kept?, api
   if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(streams), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Fetched-At': String(now), 'X-Whole': whole ? '1' : '0' } })));
   return liveMem[ch];
 }
+/* v3.202.0: what YouTube's picture of a live stream is. Where the channel has set none, the picture at i.ytimg.com is a frame YouTube
+   takes from the stream about every five minutes, and its ETag is a small number that goes up by one with each. Where the channel has
+   set its own, the picture never changes and the ETag is the Unix time it was set. Found 25 December 2026 on the 504 cameras here: 212
+   small numbers, whose frames carried the clock of the last few minutes, and 291 times, half of them over four months old and the oldest
+   over seven years; four and a half minutes on, 151 of the 212 had moved and none of the 291. The page cannot read an ETag from another site, so it asks here:
+   ?v= up to 40 stream ids -> { pics: { id: 0 for a frame, seconds for a picture set then, null when neither can be told } }. One
+   request a stream and two for the cache, inside Cloudflare's 50. Kept an hour. */
+const LIVE_PIC_MAX = 40, LIVE_PIC_KEEP_MS = 60 * 60000;
+async function livepics(request, env, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
+  if (!isSameOriginRead(request)) return json({ error: 'This route only answers the app itself.' }, 401, NS);
+  if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
+  const ids = [...new Set(String(new URL(request.url).searchParams.get('v') || '').split(','))].sort(), now = Date.now(), pics = {};
+  if (ids.length > LIVE_PIC_MAX || !ids.every((v) => /^[\w-]{11}$/.test(v))) return json({ error: 'v must be 1 to ' + LIVE_PIC_MAX + ' stream ids' }, 400, NS);
+  const take = (o, at) => { for (const v of ids) if (!(v in pics) && o && v in o && (o[v] === null || Number.isFinite(o[v]))) { pics[v] = o[v]; liveMem['pic:' + v] = { at, t: o[v] }; } };
+  for (const v of ids) { const m = liveMem['pic:' + v]; if (m && now - m.at < LIVE_PIC_KEEP_MS) pics[v] = m.t; }
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, key = new Request('https://nws-terminal.internal/livepics/1/' + ids.join(','));
+  if (cache && ids.some((v) => !(v in pics))) {
+    const hit = await cache.match(key);
+    if (hit) { const at = Number(hit.headers.get('X-Fetched-At')) || 0; if (now - at < LIVE_PIC_KEEP_MS) try { take(await hit.json(), at); } catch { /* ask afresh */ } }
+  }
+  const ask = ids.filter((v) => !(v in pics)), got = {};
+  await Promise.all(ask.map(async (v) => {
+    try {
+      const res = await fetch('https://i.ytimg.com/vi/' + v + '/hqdefault_live.jpg', { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+      if (!res.ok && res.status !== 404) return;   // not an answer about the picture: ask again next time
+      const n = res.ok ? Number((/\d+/.exec(res.headers.get('ETag') || '') || [])[0]) : NaN;
+      got[v] = !Number.isFinite(n) ? null : n < 1e9 ? 0 : n <= now / 1000 + 86400 ? n : null;
+    } catch { /* the same */ }
+  }));
+  take(got, now);
+  if (ask.length && cache && ctx && ctx.waitUntil && ids.every((v) => v in pics)) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(pics), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Fetched-At': String(now) } })));
+  return json({ pics }, 200, NS);
+}
 async function livecams(request, env, ctx) {
   const NS = { 'Cache-Control': 'no-store' };
   if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
@@ -2842,6 +2878,10 @@ export default {
     if (path === '/api/livecams') {   // v3.100.0
       try { return await livecams(request, env, ctx); }
       catch (err) { return json({ error: 'Live camera request failed.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
+    }
+    if (path === '/api/livepics') {   // v3.202.0
+      try { return await livepics(request, env, ctx); }
+      catch (err) { return json({ error: 'The cameras\u2019 pictures could not be looked up.' }, 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/avwxcams') {   // v3.107.0
       try { return await avwxcams(request, env, ctx); }

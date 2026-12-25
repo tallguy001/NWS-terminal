@@ -3358,15 +3358,20 @@ body.snd-open #chatPanel { z-index: 9600; }
 .cam-shot:hover .cam-vonly-play { background: rgba(230,237,245,.12); }
 
 /* v3.100.0: cameras that stream live on YouTube. The play card of the video-only road cameras, with a LIVE mark (red means live, as on
-   every broadcast). No picture: YouTube's thumbnail for these streams is a still the channel chose, not the current view. */
+   every broadcast). v3.202.0: its picture lies over the play card, a recent frame as it is, one the channel chose dimmed and marked. */
 .cam-shot.is-live { position: relative; background: #000; }   /* 4:3, like every camera box (v3.100.1) */
 .cam-live-badge { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 3px; background: #C81E1E; color: #fff;
   font: 700 10px/16px var(--font-mono); letter-spacing: .06em; }
 .cam-card.cam-off .cam-title { color: var(--text-3); }
 /* v3.110.0: stations' Weather Vision cameras show their latest frame under the play mark; if it will not load, the play card shows */
 .cam-shot.is-wv img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; }
+.cam-shot:not(.has-pic) .cam-wv-play, .cam-shot:not(.has-pic) .cam-file { display: none; }   /* v3.202.0: one play mark at a time */
 .cam-shot .cam-wv-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; padding-left: 3px;
   background: rgba(8,12,18,.55); border: 1.5px solid rgba(230,237,245,.8); color: #fff; font-size: 15px; }
+/* v3.202.0: YouTube serves these 480 by 360 with black bars over and under a 16:9 picture: enlarged by a third, the bars fall outside the box */
+.cam-shot.is-live img.cam-yt { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; transform: scale(1.34); }
+.cam-shot img.cam-yt.is-file { filter: saturate(.3) brightness(.62); }
+.cam-file { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 8px; background: rgba(8,12,18,.8); color: #e6edf5; font-size: 11px; line-height: 16px; font-weight: 600; text-align: left; }
 .cam-sub.is-unchecked { color: var(--warn-c); }   /* YouTube could not be read: the stream is the last one known */
 
 /* v3.89.0: road cameras on the maps */

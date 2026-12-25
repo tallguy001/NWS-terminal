@@ -3,6 +3,8 @@
    - The loaded place's state opens at the top with its cameras nearest first and the distance on each card; in Buffalo, Buffalo's come first.
    - Going to another place opens that state and closes the one that had opened itself; a state the reader opened stays as it was left.
    - A state with a camera within 100 miles is nearest first too; one farther off stays by town, A to Z, with no distances.
+   - Every camera confirmed live has a picture (v3.202.0): a recent frame as it is, one its channel chose dimmed and marked "File photo" with its
+     date; one that will not load leaves the play card, with one play mark; one not confirmed live has none.
      node tests/check_livecams_page.cjs <base url> [site folder] */
 const assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path'), { launch } = require('./lib.cjs');
 let n = 0; const ok = (name, note) => { n++; console.log('  PASS  ' + name + (note ? '  ' + note : '')); };
@@ -11,13 +13,16 @@ let n = 0; const ok = (name, note) => { n++; console.log('  PASS  ' + name + (no
   fs.writeFileSync(mod, fs.readFileSync(path.join(site, '_worker.js'), 'utf8') + '\nexport { LIVECAMS };\n');
   const W = await import('file://' + mod), real = globalThis.fetch;
   globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
-  globalThis.fetch = async (u) => { const ids = new URL(String(u)).searchParams.get('id'); if (!ids) return new Response('', { status: 404 });
-    return new Response(JSON.stringify({ items: W.LIVECAMS.filter(c => ids.split(',').includes(c.vid)).map(c => ({ id: c.vid, snippet: { title: (c.match ? c.match.split('|')[0] : c.town) + ' ' + c.tag, liveBroadcastContent: 'live' } })) })); };
+  const naval = W.LIVECAMS.find(x => x.key === 'bnp-park').vid, sheas = W.LIVECAMS.find(x => x.key === 'wivb-sheas').vid, off = W.LIVECAMS.find(x => x.key === 'btpm-roof').vid, picAsks = [];
+  globalThis.fetch = async (u) => { if (String(u).startsWith('https://i.ytimg.com/')) return new Response(null, { status: 200, headers: { ETag: String(u).includes(naval) ? '"1688150000"' : '"4321"' } }); const ids = new URL(String(u)).searchParams.get('id'); if (!ids) return new Response('', { status: 404 });
+    return new Response(JSON.stringify({ items: W.LIVECAMS.filter(c => ids.split(',').includes(c.vid) && c.vid !== off).map(c => ({ id: c.vid, snippet: { title: (c.match ? c.match.split('|')[0] : c.town) + ' ' + c.tag, liveBroadcastContent: 'live' } })) })); };
   const browser = await launch(false);
   try {
     const c = await browser.newContext({ viewport: { width: 1180, height: 820 }, serviceWorkers: 'block' }), p = await c.newPage(), errors = []; p.on('pageerror', e => errors.push(e.message));
     await p.route('**/*', async r => { const u = new URL(r.request().url());
-      if (u.pathname === '/api/livecams') { const a = await W.default.fetch(new Request('https://nws.test' + u.pathname + u.search, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), { YOUTUBE_API_KEY: 'test-key-1' }, { waitUntil: q => q }); return r.fulfill({ status: a.status, contentType: 'application/json', body: await a.text() }); }
+      if (u.hostname === 'i.ytimg.com') return u.pathname.includes(sheas) ? r.abort() : r.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#48a"/></svg>' });
+      if (u.pathname === '/api/livepics') picAsks.push(u.searchParams.get('v').split(',').length);
+      if (u.pathname === '/api/livecams' || u.pathname === '/api/livepics') { const a = await W.default.fetch(new Request('https://nws.test' + u.pathname + u.search, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), { YOUTUBE_API_KEY: 'test-key-1' }, { waitUntil: q => q }); return r.fulfill({ status: a.status, contentType: 'application/json', body: await a.text() }); }
       return u.origin === new URL(base).origin && !/^\/(p|api)\//.test(u.pathname) ? r.continue() : r.abort(); });
     await p.goto(base + '/', { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => typeof CAMS !== 'undefined' && typeof LAND !== 'undefined');
     const go = async (name, lat, lon) => { await p.evaluate(([name, lat, lon]) => { document.documentElement.classList.remove('landing'); document.getElementById('resultsEl').classList.remove('hidden'); const [city, state] = name.split(', ');
@@ -33,6 +38,15 @@ let n = 0; const ok = (name, note) => { n++; console.log('  PASS  ' + name + (no
     const buf = ny.cards.filter(k => town(k) === 'Buffalo, NY').length; assert(buf >= 4 && ny.cards.slice(0, buf).every(k => town(k) === 'Buffalo, NY'), 'Buffalo\u2019s cameras are not first: ' + JSON.stringify(ny.cards.slice(0, 7)));
     ok('In Buffalo, New York is open at the top with Buffalo\u2019s cameras first', buf + ' in Buffalo, then ' + town(ny.cards[buf]) + ' at ' + d[buf] + ' mi; last ' + town(ny.cards[ny.cards.length - 1]) + ' at ' + d[d.length - 1] + ' mi');
 
+    const pics = await p.evaluate(async () => { document.querySelectorAll('#lst-NY img').forEach(i => { i.loading = 'eager'; }); await new Promise(q => setTimeout(q, 700)); const vis = e => !!e && getComputedStyle(e).display !== 'none';
+      return [...document.querySelectorAll('#lst-NY .cam-card')].filter(k => /YouTube/.test(k.textContent)).map(k => { const b = k.querySelector('.cam-shot'), i = b.querySelector('img'), f = b.querySelector('.cam-file');
+        return { yt: b.dataset.yt, img: !!i, src: i ? i.src : '', dim: i ? getComputedStyle(i).filter : '', file: vis(f) ? f.textContent : '', mark: vis(b.querySelector('.cam-wv-play')), label: b.getAttribute('aria-label') }; }); });
+    const pic = v => pics.find(x => x.yt === v), rest = pics.filter(x => ![naval, sheas, off].includes(x.yt));
+    assert(rest.length > 50 && rest.every(x => x.img && x.mark && !x.file && x.dim === 'none' && /hqdefault_live\.jpg\?t=\d+$/.test(x.src)), 'a recent frame is missing or marked: ' + JSON.stringify(rest.find(x => !x.img || !x.mark || x.file || x.dim !== 'none')));
+    assert.equal(pic(naval).file, 'File photo \u00B7 Jun 2023'); assert.match(pic(naval).dim, /brightness/); assert.match(pic(naval).label, /file photo from Jun 2023/);
+    assert.deepEqual([pic(sheas).img, pic(sheas).mark, pic(sheas).file], [false, false, ''], 'a picture that will not load: ' + JSON.stringify(pic(sheas))); assert.deepEqual([pic(off).img, pic(off).mark], [false, false], 'a camera off the air has a picture');
+    ok('Each camera has its picture, an old one marked and dated', rest.length + ' frames; Naval Park \u201CFile photo \u00B7 Jun 2023\u201D; one that fails or is off the air keeps the play card');
+
     await p.evaluate(() => document.querySelector('[data-st="FL"]').click()); await p.waitForTimeout(400); o = await look(); const fl = o.find(s => s.st === 'FL');
     assert.equal(fl.order, 'By town, A to Z'); assert(fl.cards.length > 60 && fl.cards.every(k => !/ mi /.test(k.sub))); const t = fl.cards.map(k => k.sub.toLowerCase()); assert.deepEqual(t, t.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     ok('A state far away stays by town, A to Z', 'Florida from Buffalo, ' + fl.cards.length + ' cameras, no distances');
@@ -46,6 +60,6 @@ let n = 0; const ok = (name, note) => { n++; console.log('  PASS  ' + name + (no
     ok('Another place in the same state sorts afresh and leaves what the reader closed closed', 'Worcester first');
     await p.evaluate(() => document.querySelector('#lstFilterNav [data-lnow="1"]').click()); o = await look(); nearest(o[0], 'Streaming now'); assert.match(await p.evaluate(() => CAMS.describeStates()), /Massachusetts \(\d+ cameras, \d+ streaming; nearest first\)/); ok('\u201CStreaming now\u201D keeps the order');
     for (const w of [390, 360]) { await p.setViewportSize({ width: w, height: 844 }); await p.waitForTimeout(150); assert(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, w + ' px scrolls sideways'); } ok('It fits a phone', '390 and 360 px');
-    assert.deepEqual(errors, []); console.log('  ' + n + ' checks passed');
+    assert(picAsks.length > 3 && picAsks.every(x => x <= 40), 'pictures asked for ' + picAsks); assert.deepEqual(errors, []); console.log('  ' + n + ' checks passed');
   } finally { await browser.close(); globalThis.fetch = real; fs.rmSync(tmp, { recursive: true, force: true }); }
 })().catch(e => { console.log('  FAIL  ' + String(e && e.message || e).slice(0, 700)); process.exit(1); });

@@ -275,6 +275,26 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
   });
 
+  await check('/api/livepics tells a frame from a picture the channel chose by YouTube’s ETag, stays inside 50 requests for 40 streams, and is kept an hour (v3.202.0)', async () => {
+    const realFetch = globalThis.fetch, realCaches = globalThis.caches, store = new Map(), T = 1688000000; let n = 0;
+    const ids = Array.from({ length: 40 }, (_, i) => 'PIC' + String(i).padStart(8, '0')), tag = { [ids[1]]: '"' + T + '"', [ids[2]]: 'W/"' + T + '"', [ids[3]]: '', [ids[4]]: '"9999999999"' };
+    globalThis.caches = { default: { match: async (r) => { n++; const h = store.get(r.url); return h ? h.clone() : undefined; }, put: async (r, res) => { n++; store.set(r.url, res); } } };
+    globalThis.fetch = async (u, o) => { n++; const v = (/^https:\/\/i\.ytimg\.com\/vi\/([\w-]{11})\/hqdefault_live\.jpg$/.exec(String(u)) || [])[1]; must(v && o && o.method === 'HEAD', 'asked for ' + u + ' ' + (o && o.method));
+      return v === ids[5] ? new Response(null, { status: 404 }) : v === ids[6] ? new Response(null, { status: 503 }) : new Response(null, { status: 200, headers: v in tag ? (tag[v] ? { ETag: tag[v] } : {}) : { ETag: '"1234"' } }); };
+    const get = async (v, h) => { const waits = []; const res = await W.default.fetch(new Request('https://nws.test/api/livepics?v=' + v, { headers: h || { 'Sec-Fetch-Site': 'same-origin' } }), { YOUTUBE_API_KEY: KEY }, { waitUntil: (p) => { waits.push(p); return p; } }); const j = await res.json(); await Promise.all(waits); return { status: res.status, pics: j.pics }; };
+    try {
+      reset(); const a = await get(ids.join(','));
+      must(a.status === 200 && a.pics[ids[0]] === 0 && a.pics[ids[1]] === T && a.pics[ids[2]] === T, 'frame, dated, weakly tagged: ' + JSON.stringify([a.pics[ids[0]], a.pics[ids[1]], a.pics[ids[2]]]));
+      must(a.pics[ids[3]] === null && a.pics[ids[4]] === null && a.pics[ids[5]] === null && !(ids[6] in a.pics), 'no tag, a date to come, no picture, no answer: ' + JSON.stringify(ids.slice(3, 7).map((v) => a.pics[v])));
+      must(n <= 50, '40 streams took ' + n + ' requests'); const first = n;
+      n = 0; await get(ids[0] + ',' + ids[1]); must(n === 0, 'asked again within the hour: ' + n);
+      const good = ids.filter((v) => v !== ids[6]); reset(); await get(good.join(',')); reset(); n = 0; const c = await get(good.slice().reverse().join(',')); must(n === 1 && c.pics[ids[1]] === T, 'the kept answer was not used on a cold start: ' + n + ' requests');
+      for (const bad of ['', 'short', ids.concat('PIC99999999').join(','), '../../etc/x']) must((await get(bad)).status === 400, 'took v=' + bad.slice(0, 20));
+      must((await get(ids[0], { 'Sec-Fetch-Site': 'cross-site' })).status >= 400, 'answered another site');
+      return first + ' requests for 40 streams';
+    } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+  });
+
   await check('AviationWX airport cameras: each listed camera keeps its airport, position and an api.aviationwx.org still; other hosts and maintenance airports are dropped (v3.107.0)', () => {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'avwx-bulk-sample.json'), 'utf8')), cams = avwxTrim(j);
     const good = j.airports.filter((a) => !a.maintenance && a.id !== 'evil1').reduce((n, a) => n + a.webcams.length, 0);

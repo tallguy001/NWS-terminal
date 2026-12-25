@@ -7688,7 +7688,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.201.0';
+var APP_VERSION = '3.202.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10113,6 +10113,7 @@ var CAMS = (function () {
       (dataMore && sp !== 'live' ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
       alsoHtml(sp) +
       notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('');
+    picsLoad(list);
   }
   /* The credit lines over a list of cards: who owns each kind of camera on it (v3.140.0: shared with Live cams by state). */
   function creditsOf(list) {
@@ -10132,7 +10133,42 @@ var CAMS = (function () {
         esc(list.filter(function (x) { return isWv(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
         ', in the station\u2019s own Weather Vision player. Each camera belongs to its station; the picture is its latest frame. Tap one to play it live.</div>' : '') +
       (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
-        'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '');
+        'Their pictures are frames YouTube takes from the stream, as a rule in the last ten minutes. \u201CFile photo\u201D marks a picture the channel chose instead, ' +
+        'with the date it was set: it does not show the weather now. Tap one to see it live.</div>' : '');
+  }
+  /* v3.202.0: a YouTube camera's picture. Where the channel has set none, YouTube's is a frame from the stream, a few minutes old; where it
+     has, that picture stays for months or years, so it is dimmed and marked "File photo" with its date. Which one it is comes from
+     /api/livepics, at most 40 streams a request, kept an hour; until it answers, and for a stream not confirmed live, the play card shows. */
+  var PIC_KEEP_MS = 60 * 60000, PIC_ASK = 40, ytPic = {}, ytPicAt = {}, ytPicBusy = {};   // ytPic: 0 a frame, seconds since 1970 a picture set then, null not known
+  function picDate(t) {
+    var d = new Date(t * 1000), old = Date.now() - d > 60 * 86400000;
+    return d.toLocaleDateString('en-US', old ? { month: 'short', year: 'numeric' } : { month: 'short', day: 'numeric' });
+  }
+  var PIC_ON = 'onload="this.parentNode.classList.add(\'has-pic\')" onerror="this.remove()"';   // the mark over a picture shows once the picture does; until then, or without one, the play card's own is the only one
+  function picShown(c) { return c.live === true && ytPic[c.vid] != null; }
+  function picAria(c) { return (c.live === false ? 'Not streaming now: ' : 'Play live stream: ') + c.title + (picShown(c) && ytPic[c.vid] ? ' (the picture is a file photo from ' + picDate(ytPic[c.vid]) + ')' : ''); }
+  function picHtml(c) {
+    if (!picShown(c)) return '';
+    var t = ytPic[c.vid];   // hqdefault is 4:3 with a 16:9 picture's black bars in it; the styles crop them off
+    return '<img class="cam-yt' + (t ? ' is-file' : '') + '" loading="lazy" decoding="async" alt="" src="https://i.ytimg.com/vi/' + c.vid + '/hqdefault_live.jpg' + (t ? '' : '?t=' + Math.floor(Date.now() / 300000)) + '" ' +
+      PIC_ON + '><span class="cam-wv-play" aria-hidden="true">\u25B6</span>' + (t ? '<span class="cam-file" aria-hidden="true">File photo \u00B7 ' + esc(picDate(t)) + '</span>' : '');
+  }
+  function picsLoad(list) {   // list: [{ c }] as the cards are drawn; the pictures come in under the cards already on the page
+    var now = Date.now(), want = {}, v;
+    list.forEach(function (x) { var c = x.c; if (isLive(c) && c.live === true && !ytPicBusy[c.vid] && !(now - (ytPicAt[c.vid] || 0) < PIC_KEEP_MS)) want[c.vid] = c; });
+    v = Object.keys(want).sort();   // in one order, so the server's kept answers serve every place
+    for (var i = 0; i < v.length; i += PIC_ASK) picsAsk(v.slice(i, i + PIC_ASK), want);
+  }
+  function picsAsk(v, cams) {
+    v.forEach(function (k) { ytPicBusy[k] = 1; });
+    netFetch('/api/livepics?v=' + v.join(','), { cache: 'no-store' }).then(both2).then(function (res) {
+      if (!res.ok || !res.j.pics) throw new Error(res.j.error || ('HTTP ' + res.status));
+      v.forEach(function (k) { if (k in res.j.pics) { var t = res.j.pics[k]; ytPic[k] = typeof t === 'number' && isFinite(t) ? t : null; ytPicAt[k] = Date.now(); } });
+      document.querySelectorAll('.cam-shot[data-yt]').forEach(function (b) {
+        var c = cams[b.getAttribute('data-yt')], under = b.querySelector('.cam-vonly'); if (!c || !under || b.querySelector('img') || !picShown(c) || v.indexOf(c.vid) < 0) return;
+        under.insertAdjacentHTML('afterend', picHtml(c)); b.setAttribute('aria-label', picAria(c));
+      });
+    }).catch(function () { /* the play cards stay; asked again when the list is next drawn */ }).then(function () { v.forEach(function (k) { delete ytPicBusy[k]; }); });
   }
   /* One camera's card. x: { c, d, b }; d (miles) and b (bearing) are null and '' in a state far from the loaded place on Live cams by state (v3.201.0). */
   function distTxt(x) { return x.d == null ? '' : x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b; }
@@ -10143,7 +10179,7 @@ var CAMS = (function () {
         return '<article class="cam-card">' +
           '<button type="button" class="cam-shot is-live is-wv" data-cam="' + esc(c.id) + '" aria-label="Play live camera: ' + esc(c.title) + '">' +
             '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span>' +
-            (c.thumb ? '<img loading="lazy" decoding="async" alt="" src="' + esc(bust(c.thumb, stamp)) + '" onerror="this.remove()"><span class="cam-wv-play" aria-hidden="true">\u25B6</span>' : '') +
+            (c.thumb ? '<img loading="lazy" decoding="async" alt="" src="' + esc(bust(c.thumb, stamp)) + '" ' + PIC_ON + '><span class="cam-wv-play" aria-hidden="true">\u25B6</span>' : '') +
             '<span class="cam-live-badge" aria-hidden="true">LIVE</span></button>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + wsub + '</div>' +
           '<div class="cam-sub">Live camera \u00B7 ' + esc(c.owner) + '</div></div></article>';
@@ -10152,9 +10188,9 @@ var CAMS = (function () {
         var lsub = [distTxt(x), c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         var off = c.live === false;
         return '<article class="cam-card' + (off ? ' cam-off' : '') + '">' +
-          '<button type="button" class="cam-shot is-live" data-cam="' + esc(c.id) + '" aria-label="' + (off ? 'Not streaming now: ' : 'Play live stream: ') + esc(c.title) + '">' +
+          '<button type="button" class="cam-shot is-live" data-cam="' + esc(c.id) + '" data-yt="' + esc(c.vid) + '" aria-label="' + esc(picAria(c)) + '">' +
             (off ? '<span class="cam-vonly">Not streaming right now<small>Tap for the channel\u2019s streams</small></span>'
-                 : '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span><span class="cam-live-badge" aria-hidden="true">LIVE</span>') + '</button>' +
+                 : '<span class="cam-vonly"><span class="cam-vonly-play" aria-hidden="true">\u25B6</span>Live video<small>Tap to play</small></span>' + picHtml(c) + '<span class="cam-live-badge" aria-hidden="true">LIVE</span>') + '</button>' +
           '<div class="cam-meta"><div class="cam-title">' + esc(c.title) + '</div><div class="cam-sub">' + lsub + '</div>' +
           '<div class="cam-sub' + (c.live === null ? ' is-unchecked' : '') + '">Live stream \u00B7 YouTube' + (c.live === null ? (c.unlisted ? ' \u00B7 not confirmed' : ' \u00B7 not checked just now') : '') + '</div></div></article>';
       }
@@ -10442,7 +10478,7 @@ var CAMS = (function () {
       var vid = ytId(c && c.vid); if (!vid || !/^[a-z0-9-]+$/.test(String(c.id || ''))) return null;
       return { src: 'yt', id: 'yt-' + c.id, vid: vid, title: String(c.title || 'Live camera'), venue: String(c.venue || ''), town: String(c.town || ''), lat: +c.lat, lon: +c.lon,
                live: c.live === true ? true : c.live === false ? false : null, unlisted: c.unlisted === true, stream: String(c.stream || ''), channel: String(c.channel || 'YouTube'), about: String(c.about || ''),
-               channelUrl: httpsURL(c.channelUrl) };   // no picture: YouTube's "live" thumbnail is the channel's chosen still, not the current view
+               channelUrl: httpsURL(c.channelUrl) };   // its picture: picHtml (v3.202.0)
     }).filter(function (c) { return c && isFinite(c.lat) && isFinite(c.lon); });
   }
   function liveAlso(j) {
@@ -10652,6 +10688,7 @@ var CAMS = (function () {
       (d.busy ? '<div class="source-note">Checking again\u2026</div>' : '') +
       alsoHtml('live', d.also) +
       d.notes.map(function (x) { return '<div class="source-note cams-miss">' + esc(x) + '</div>'; }).join('');
+    picsLoad(xs);
   }
   function stToggle(st, show) {
     var on = show === undefined ? !stOpen[st] : show;
@@ -10860,7 +10897,7 @@ var CAMS = (function () {
          URLs, at most once a minute so a dead camera cannot cause a loop. */
       sec.addEventListener('error', function (e) {
         var t = e.target;
-        if (!t || t.tagName !== 'IMG') return;
+        if (!t || t.tagName !== 'IMG' || t.classList.contains('cam-yt')) return;   // a YouTube picture that will not load leaves its play card
         var shot = t.parentNode;
         if (shot && shot.classList) { shot.classList.add('is-broken'); t.remove(); shot.insertAdjacentHTML('beforeend', '<span class="cam-noimg">Image unavailable</span>'); }
         if (Date.now() - dataAt > 60000 && Date.now() - lastErrRetry > 60000) { lastErrRetry = Date.now(); load(true); }
