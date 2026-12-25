@@ -880,7 +880,8 @@ function renderPeriod(p) {
       '</div><dl class="nm-figs">' + figs + '</dl>' +
       (departure != null ? '<p class="nm-dep">' + (departure === 0 ? 'The forecast ' + (isDay ? 'high' : 'low') + ' of ' + fcstTemp + '° is right at normal (0° from normal).' :
         'The forecast ' + (isDay ? 'high' : 'low') + ' of ' + fcstTemp + '° is <b>' + Math.abs(departure) + '° ' + (departure > 0 ? 'above' : 'below') + '</b> normal.') + '</p>' : '') +
-      '<p class="nm-src">' + cn.years + ' years of ERA5 reanalysis (' + (cn.firstYear || 1970) + '–' + (cn.lastYear || '') + '). Normals are 1991–2020. Records are gridded estimates, not station records.</p></div>';
+      '<p class="nm-src">' + (cn.recStation ? 'Records: ' + (cn.recStation.joined ? 'the official record for ' + esc(cn.recStation.name) + ', ' : esc(cn.recStation.name) + ' weather station, ' + (cn.recStation.mi < 1 ? 'under a mile' : Math.round(cn.recStation.mi) + ' mi') + ' away, ') + cn.recStation.n + ' years of this date since ' + cn.recStation.first + ' (NOAA, through ACIS). Normals: 1991–2020 at this spot, ERA5 reanalysis.' :
+        cn.years + ' years of ERA5 reanalysis (' + (cn.firstYear || 1970) + '–' + (cn.lastYear || '') + '). Normals are 1991–2020. Records are gridded estimates, not station records.') + '</p></div>';
   }
 
   document.getElementById('periodDetail').innerHTML =
@@ -2402,7 +2403,7 @@ async function fetchNormalsAndRecords(lat, lon, seq) {
       var cached = localStorage.getItem(ck);
       if (cached) {
         if (seq != null && seq !== _fetchSeq) return;
-        climateNormals = JSON.parse(cached);
+        climateNormals = JSON.parse(cached); stationRecords(lat, lon, mmdd, seq);
         if (typeof NOWX !== 'undefined') setTimeout(NOWX.draw, 0);
         if (typeof activeTab !== 'undefined' && forecastPeriods && forecastPeriods[activeTab]) {
           renderPeriod(forecastPeriods[activeTab]);
@@ -2466,9 +2467,29 @@ async function fetchNormalsAndRecords(lat, lon, seq) {
     if (forecastPeriods.length > 0 && forecastPeriods[activeTab]) {
       renderPeriod(forecastPeriods[activeTab]);
     }
+    stationRecords(lat, lon, mmdd, seq);
   } catch(e) {
     console.warn('[CLIMATE] Normals fetch failed:', e);
   }
+}
+/* v3.191.0: the day's records from the nearest long-running weather station (/api/records, NOAA's station archive through ACIS), in place of
+   the reanalysis grid's, which starts in 1970 and is an estimate: for 24 December it gave Oconomowoc 54 (2023) where the town's own station,
+   there since 1893, has 57. The grid's stay until the station's are in, and where no station within 25 miles has 40 years. */
+async function stationRecords(lat, lon, mmdd, seq) {
+  try {
+    var mine = climateNormals, ck = 'nws_rec1_' + Number(lat).toFixed(2) + '_' + Number(lon).toFixed(2) + '_' + mmdd, j = null;
+    try { j = JSON.parse(localStorage.getItem(ck) || 'null'); } catch (e) { j = null; }
+    if (!j) {
+      var r = await netFetch('/api/records?lat=' + Number(lat).toFixed(2) + '&lon=' + Number(lon).toFixed(2) + '&md=' + mmdd);
+      if (!r.ok || !/json/i.test(r.headers.get('Content-Type') || '')) return;
+      j = await r.json(); if (!j || !j.station || !j.high || !j.low) return;
+      try { localStorage.setItem(ck, JSON.stringify(j)); } catch (e) { /* quota */ }
+    }
+    if ((seq != null && seq !== _fetchSeq) || climateNormals !== mine || !mine) return;
+    mine.recordHigh = { value: j.high.v, year: j.high.years.join(', ') }; mine.recordLow = { value: j.low.v, year: j.low.years.join(', ') };
+    mine.recStation = { name: j.station, mi: j.mi, joined: j.joined, first: j.first, n: j.n };
+    if (forecastPeriods.length > 0 && forecastPeriods[activeTab]) renderPeriod(forecastPeriods[activeTab]);
+  } catch (e) { /* the grid's records stay, and say what they are */ }
 }
 
 // ---- CLIMATE / YESTERDAY SUMMARY ----
@@ -6520,6 +6541,8 @@ async function fetchCurrentObservation(lat, lon, seq) {
     _nowObs.x = { dewF: dewF, rh: humidity, pressure: pressureInHg, vis: visMi, feelsWhy: feelsWhy, night: obsIsNight, obsT: obsTime ? obsTime.getTime() : null,   // v3.142.0: the rest of the hero, for Terminal TV
                   station: (obs._stationName || obs._stationId || '') + (obs._stationId && obs._stationName && obs._stationName !== obs._stationId ? ' (' + obs._stationId + ')' : '') };
     renderNowStrip();
+    if (typeof HRMAP !== 'undefined') HRMAP.coldCheck();   // v3.191.0: the radar on show may have been drawn before this report came
+    if (typeof RADAROV !== 'undefined') RADAROV.render();
 
     // Expandable detail section
     if (allSorted.length > 1) {
@@ -7646,7 +7669,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.190.0';
+var APP_VERSION = '3.191.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -8852,6 +8875,15 @@ setInterval(paintSectionAges, 30000);
 /* Conditions strip: temperature, wind, next sun event and alert count stay
    in view on every section except Current (which shows them in full). */
 var _nowObs = null;
+/* v3.191.0: is it cold enough here for what falls to be snow? The station's temperature (report under 90 minutes old), else this
+   hour's forecast; 36 degrees or less, or snow or ice in the report itself. In cold air the radar screens keep echoes down to
+   -5 dBZ: dry snow is a weak target, and most of a light snow lies under 10. */
+function coldAir() {
+  var o = _nowObs, x = o && o.x, fresh = !!(x && x.obsT && Math.abs(Date.now() - x.obsT) < 90 * 60000);
+  if (fresh && /snow|flurr|sleet|ice pellets|freezing (rain|drizzle)/i.test(o.desc || '') && !/snow in vicinity/i.test(o.desc || '')) return true;
+  var t = fresh && o.tempF != null ? +o.tempF : typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods && _hourlyPeriods[0] ? +_hourlyPeriods[0].temperature : NaN;
+  return isFinite(t) && t <= 36;
+}
 function renderNowStrip() {
   var el = document.getElementById('nowStrip');
   if (!el) return;
@@ -17865,7 +17897,7 @@ var HRMAP = (function () {
       var M = vol.cut && vol.cut.mom[P[0]];
       if (!M && s.tvLoop) throw new Error('Incomplete TV scan');
       if (!M) return null;
-      var site = siteOf(s), lut = [], winter = s.tvLoop && s.tvLoop.winter && P[0]==='REF', thr = winter ? 0 : s.weak ? -30 : 10;
+      var site = siteOf(s), lut = [], winter = s.tvLoop && s.tvLoop.winter && P[0]==='REF', thr = winter ? 0 : s.weak ? -30 : coldCut(s) ? -5 : 10;
       for (var i = 0; i < 256; i++) { var v = i === 0 ? NaN : i === 1 ? Infinity : (i - M.of) / M.sc; if (P[0] === 'VEL' && isFinite(v)) v *= 1.943844; if (P[0] === 'REF' && v < thr) v = NaN; lut.push(v); }
       var nb = 0; M.rads.forEach(function (r) { if (r.v.length > nb) nb = r.v.length; });
       return (s.tvLoop ? tvPolar : l3Layer)(V, { code: winter ? 'winter' : P[1], lat: vol.lat != null ? vol.lat : site.lat, lon: vol.lon != null ? vol.lon : site.lon, first: M.r0 / M.dr, gate: M.dr / 1000, nb: nb, lut: lut,
@@ -17979,7 +18011,7 @@ var HRMAP = (function () {
     if (m === 'ZDR') return (v > 0 ? '+' : '') + v.toFixed(1) + ' dB'; if (m === 'RHO') return v.toFixed(3); return String(v);
   }
   function xsRender(k, box, vol, f, P) {
-    var s = state(k), site = siteOf(s), m = P[0], pal = PAL[P[1]], thr = s.weak ? -30 : 10;
+    var s = state(k), site = siteOf(s), m = P[0], pal = PAL[P[1]], thr = s.weak ? -30 : coldCut(s) ? -5 : 10;
     var cuts = vol.cuts.filter(function (c) { return c.mom[m]; }).sort(function (a, b) { return a.el - b.el; }), n = cuts.length;
     var nom = function (c) { var a = vol.angles[c.idx]; return a != null ? a : Math.round(c.el * 10) / 10; };   // the angle the scan pattern names, for the words; the beams are drawn at the angle measured
     var la0 = vol.lat != null ? vol.lat : site.lat, lo0 = vol.lon != null ? vol.lon : site.lon, cl = Math.cos(la0 * D2R), KM = 111.195;
@@ -18046,7 +18078,7 @@ var HRMAP = (function () {
       (near.rk < Math.min(cols[0].rk, cols[pw - 1].rk) - 2 ? '; the line passes ' + Math.round(near.rk / 1.609344) + ' mi from the radar' : '') + '.' +
       (vol.live && !vol.complete ? ' The radar is still scanning this volume: beams above ' + nom(cuts[n - 1]).toFixed(1) + '° are not in yet.' : '') +
       (f !== s.frames[s.idx] ? ' The frame on the map is a volume the radar is still scanning, so the slice is from the newest whole one, ' + clock(f.at) + '.' : '') +
-      (!top ? ' No ' + (m === 'REF' ? 'echo' + (s.weak ? '' : ' of 10 dBZ or more') : 'data') + ' along this line.' : '');
+      (!top ? ' No ' + (m === 'REF' ? 'echo' + (s.weak ? '' : ' of ' + (coldCut(s) ? '\u22125' : '10') + ' dBZ or more') : 'data') + ' along this line.' : '');
     var read = box.querySelector('.hr-xs-read'), pick = function (e) {
       var r = cv.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top; if (cx < L || cx > L + PW || cy < T || cy > T + PH) return;
       var c = cols[Math.max(0, Math.min(pw - 1, Math.floor((cx - L) / PW * pw)))], hk = (T + PH - cy) / PH * kmTop, g = null;
@@ -18521,6 +18553,7 @@ var HRMAP = (function () {
     if (isSite(s) && !(currentLat && currentLon)) s.base = 'radar';
     if (isSite(s) && s.view === 'us') { s.view = 'loc'; s.half = 120; s.off = [0, 0]; }
     if (isSite(s) && !siteFocus && Math.sqrt(s.off[0] * s.off[0] + s.off[1] * s.off[1]) > 240000) s.off = [0, 0];   // (v3.136.0: not when the frame is on a storm, whose own nearest radar is used)   // one radar reaches about 140 miles: a frame moved further than that goes back to the location
+    s.cold = k === 'radar' && coldAir();   // v3.191.0
     s.V = viewOf(s); s.shown = true; bar(k);
     var stage = el.querySelector('.hr-stage'), my = ++s.seq;
     if (keep) { stage.classList.remove('is-loading'); preview(stage, keep.V, s.V); } else if (stage.querySelector('svg')) stage.classList.add('is-loading');
@@ -18979,10 +19012,19 @@ var HRMAP = (function () {
   var lutP = null;
   function lut(id, lay) {   // the service's own colour key, read back so weak echoes can be told from weather
     return lutP || (lutP = new Promise(function (res) { var im = new Image(); im.onerror = function () { res(null); };
-      im.onload = function () { try { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = 1; var x = c.getContext('2d'); x.drawImage(im, 0, -3); res({ px: x.getImageData(0, 0, c.width, 1).data, n: c.width, cut: Math.round(c.width * 188 / 500) }); } catch (e) { res(null); } };
+      im.onload = function () { try { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = 1; var x = c.getContext('2d'); x.drawImage(im, 0, -3); res({ px: x.getImageData(0, 0, c.width, 1).data, n: c.width, cut: Math.round(c.width * 188 / 500), cold: Math.round(c.width * 113 / 500) }); } catch (e) { res(null); } };
       im.src = legendUrl(id, lay); }));
   }
-  function clean(im, L, V) {   // drop everything the key puts under 10 dBZ: clear-air return and ground clutter; v3.184.0: and, with the frame's view, the wind farms
+  /* v3.191.0: the key's figures put 10 dBZ at 188 of its 500 pixels, 0 at 138 and -5 at 113. The cut was at 10 all year, so on 24 December 2026, with light
+     snow at all three airports round Oconomowoc, the Radar page showed wisps where the radar had snow from Madison to the lake. In cold air
+     (coldAir) it is -5: snow was reported under 2 dBZ that evening. Terminal TV sets its own cut for winter. */
+  function coldCut(s) { return !s.tvLoop && !!s.cold; }
+  function coldCheck() {   // the station's report came, or the air crossed the line: the radar on show is drawn again when its cut changes
+    var s = inst.radar, el = document.getElementById('hrMap-radar');
+    if (!s || !s.shown || !s.frames || !s.frames.length || s.weak || s.fut || s.tvLoop || !isSite(s) || !el || !el.offsetParent || el.closest('#tvEl')) return;
+    if (!!s.cold !== coldAir()) show('radar', true);
+  }
+  function clean(im, L, V, cold) {   // drop everything the key puts under 10 dBZ (-5 in cold air): clear-air return and ground clutter; v3.184.0: and, with the frame's view, the wind farms
     try {
       var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; var x = c.getContext('2d'); x.drawImage(im, 0, 0);
       var d = x.getImageData(0, 0, c.width, c.height), a = d.data, keep = {}, lp = L.px;
@@ -18990,7 +19032,7 @@ var HRMAP = (function () {
       for (var i = 0; i < a.length; i += 4) {
         if (!a[i + 3]) continue;
         var key = (a[i] << 16) | (a[i + 1] << 8) | a[i + 2], kp = keep[key];
-        if (kp === undefined) kp = keep[key] = near(a[i], a[i + 1], a[i + 2]) >= L.cut;
+        if (kp === undefined) kp = keep[key] = near(a[i], a[i + 1], a[i + 2]) >= (cold ? L.cold : L.cut);
         if (!kp) a[i + 3] = 0;
       }
       /* the key runs from -25 dBZ at its left end to 75 at its right (futPal reads it the same way) */
@@ -19197,7 +19239,7 @@ var HRMAP = (function () {
     if (f.rad != null) jobs.push(turbines().then(function () { return one('hr-rad' + (f.sat != null ? ' hr-over' : ''), tvRadarUrl(s.V, f.src, f.rad, size), f.src === 'og' ? function (im) { return mosClean(im, V); } : null); }));   // v3.184.0
     if (f.l2) jobs.push(l2Layer(s, V, f, size, crisp).then(function (cv) { return cv || document.createElement('span'); }, function () { return null; }));   // v3.144.0: Radar Pro
     else if (f.site != null && f.key) jobs.push(l3Get(f.key).then(function (d) { return l3Layer(V, d, size) || document.createElement('span'); }, function () { return null; }));   // a quiet scan is an empty layer, not a failure
-    else if (f.site != null) { var id = siteOf(s).id; jobs.push(Promise.all([s.base === 'site' && !s.weak ? lut(id, b[4]) : null, s.base === 'site' && !s.weak ? turbines() : null]).then(function (q) { var L = q[0]; return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L, V); } : null); })); }
+    else if (f.site != null) { var id = siteOf(s).id; jobs.push(Promise.all([s.base === 'site' && !s.weak ? lut(id, b[4]) : null, s.base === 'site' && !s.weak ? turbines() : null]).then(function (q) { var L = q[0]; return one('hr-rad', siteUrl(s.V, id, b[4], f.site, size), L ? function (im) { return clean(im, L, V, coldCut(s)); } : null); })); }
     var live = s.ltg && f.live && s.live, want = live || (s.ltg && f.ltg != null);
     var clip = ltgClip(s), lj = live ? Promise.resolve(liveLayer(V, s.live, f.live, size, crisp, clip)) : want ? ltgLayer(V, f.ltg, size, crisp, clip).catch(function () { return null; }) : Promise.resolve(null);
     return Promise.all([Promise.all(jobs), lj]).then(function (res) {
@@ -19230,7 +19272,7 @@ var HRMAP = (function () {
     var det = el.querySelector('.regmap-detail'), dark = false;
     try { dark = (s.base === 'vis' || (f.meso && mesoProd(s) === '02')) && currentLat && ASTRO.sunPosition(f.at, f.meso ? f.meso.sec.lat : +currentLat, f.meso ? f.meso.sec.lon : +currentLon).trueElev < -2; } catch (e) { dark = false; }
     det.textContent = dark && f.meso ? 'The sun is down over this sector, so the visible picture is dark. Infrared and water vapor work at night.' : dark ? 'The sun is down at ' + (((document.getElementById('locName') || {}).textContent || 'this location').split(',')[0]) + ', so the visible image is dark. Infrared works at night.' :
-      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? ' Echoes under 10 dBZ are hidden, and wind farms are taken off; Weak echoes shows the radar as it is.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : f.meso ? (s.fast ? ', a minute apart.' : ', 2 minutes apart.') + mesoNote(s, f) : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
+      b[2] + ', frame ' + (s.idx + 1) + ' of ' + s.frames.length + (st1 ? (s.long && s.thin ? ', every ' + (s.fast ? 'few scans' : 'other scan') + ' of the radar\u2019s last two hours.' : ', one per radar scan.') + (s.base === 'site' && !s.weak ? (coldCut(s) ? ' It is cold enough for snow here, so echoes down to \u22125 dBZ are drawn (down to 10 in warmer air)' : ' Echoes under 10 dBZ are hidden') + ', and wind farms are taken off; Weak echoes shows the radar as it is.' : '') + (b[7] ? ' ' + b[7] + (b[5] ? ' Decoded on this device from the radar\u2019s own Level III file (NOAA archive on AWS).' : '') : '') : s.base === 'radar' ? (s.own ? (s.thin ? ', every ' + (s.fast ? 'few frames' : 'other frame') + ' of the mosaic' : ', each a frame of the mosaic') + ', ' + clock(s.frames[0].at).replace(/^\S+ /, '') + ' to now.' : s.fast ? ', 5 minutes apart.' : ', 10 minutes apart.') : f.meso ? (s.fast ? ', a minute apart.' : ', 2 minutes apart.') + mesoNote(s, f) : (s.fast ? ', 5 minutes apart.' : ', 15 minutes apart.') + (starOf(b) ? starNote(s, f) : '')) +
       (!s.ltg || dark ? '' : f.live ? ' Each white bolt is a flash reported in the minutes named in the title box; read its place as good to a few miles. In a busy storm the newest 500 flashes fill the request, so the span is shorter. Lightning data: WarPulse Lightning API.' :
         ' Bolts mark lightning picked up by the ground networks during the 15 minutes named in the title box, a period that ends roughly 10 to 25 minutes before now. A bigger bolt means more strikes.' + (s.liveErr ? ' Live flashes did not load (' + s.liveErr + ').' : '')) +
       (s.ltg && !dark && st1 ? ' This is one radar’s picture, so lightning is drawn only within ' + SITE_REACH_MI + ' miles of it; the Radar view shows it everywhere.' : '') + cellsNote(k) + (proOn(s) ? proNote(s) : '');
@@ -19401,7 +19443,7 @@ var HRMAP = (function () {
       if (!L || !L.n || !L.px) return nws();
       var k = L.n / 500;
       for (var q = 0; q < 151; q++) { var c = 5 + q / 2, x = Math.max(0, Math.min(L.n - 1, Math.round(k * 5 * (c + 25)))); tbl[q * 3] = L.px[x * 4]; tbl[q * 3 + 1] = L.px[x * 4 + 1]; tbl[q * 3 + 2] = L.px[x * 4 + 2]; }
-      return { rgb: tbl, cut: s.weak ? 5 : Math.max(5, L.cut / k / 5 - 25), key: true };
+      return { rgb: tbl, cut: s.weak || coldCut(s) ? 5 : Math.max(5, L.cut / k / 5 - 25), key: true };
     }, function () { return nws(); });
   }
   function futPaint(cv, F, V, P) {   // -> pixels drawn of each type [rain, snow, freezing rain, sleet]
@@ -19615,7 +19657,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { coldCheck: coldCheck, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -20040,7 +20082,7 @@ function renderServerKeys(c) {
               ['Wisconsin 511', 'WI511_KEY', c.wi511ServerKey, '', 'Road cameras on Webcams, from the Wisconsin Department of Transportation (511wi.gov)'],
               ['YouTube', 'YOUTUBE_API_KEY', c.youtubeServerKey, '', 'Live-streamed cameras on Webcams: every live camera on each YouTube channel, not only the first page of its Live tab (YouTube Data API v3)'],
               ['Lightning', 'LIGHTNING_KEY', c.lightningServerKey, '', 'Live lightning flashes on the radar, from the WarPulse Lightning API (lightningapi.dev). Without it the radar shows the free 15-minute lightning grid'],
-              ['Radar over you', 'RADAR_TILES_KEY', c.radarServerKey, '', 'The radar line on Current: what is over the loaded spot and how it changed in the last 15 minutes, from the WarPulse radar service (lightningapi.dev). One lookup is one radar tile; lookups stop before the month\u2019s free tiles run out']];
+              ['Radar over you', 'RADAR_TILES_KEY', c.radarServerKey, '', (function () { var d = typeof RADAROV !== 'undefined' && RADAROV._state().data; return d && d.monthly ? 'Used ' + d.used + ' of ' + Number(d.monthly).toLocaleString('en-US') + ' lookups this month. ' : ''; })() + 'The radar line on Current: what is over the loaded spot and how it changed in the last 15 minutes, from the WarPulse radar service (lightningapi.dev). One lookup is one radar tile; lookups stop before the month\u2019s free tiles run out']];
   ul.innerHTML = rows.map(function (r) {
     var on = !!r[2], local = !on && !!r[3];
     return '<li class="keyrow"><div><b>' + esc(r[0]) + '</b><span class="keyrow-st ' + (on ? 'on' : local ? 'warn' : 'off') + '">' + (on ? 'On' : local ? 'On, from this browser' : 'Off') + '</span></div>' +
@@ -21342,6 +21384,7 @@ var NOWX = (function () {
   /* v3.157.0: words that sit mid-sentence: "by midnight", "Monday night", "tonight" (the hour labels and period names are capitalised for headings) */
   function midLc(x) { return x === 'Midnight' || x === 'Noon' ? x.toLowerCase() : x; }
   function midName(n) { n = String(n || ''); return /^(Today|Tonight|Overnight|This |Late )/.test(n) ? n.toLowerCase() : n.replace(/ Night$/, ' night').replace(/ Afternoon$/, ' afternoon'); }
+  function periodWhen(n) { n = midName(n); return /^(today|tonight|overnight|this |late )/.test(n) ? n : 'on ' + n; }   // "tonight", "on Wednesday night", "on Christmas Day"
   function nextPrecip() {
     var hp = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods ? _hourlyPeriods : null, now = Date.now();
     if (hp) {
@@ -21360,6 +21403,12 @@ var NOWX = (function () {
       var q = fp[j], w = q.probabilityOfPrecipitation && q.probabilityOfPrecipitation.value;
       if (w != null && w >= 30) return 'Next ' + (/snow/i.test(q.shortForecast) ? 'snow' : 'rain') + ': ' + midName(q.name) + ', ' + w + '% chance';
     }
+    /* v3.191.0: nothing at 30% is not "no rain or snow". On 24 December 2026 this line said so at Oconomowoc with snow falling, 17% for the night
+       and 15% on Wednesday night. A chance the Weather Service words (15% and up, or named in the period's own forecast) is said as the small chance it is. */
+    for (var j2 = 0; j2 < fp.length; j2++) {
+      var q2 = fp[j2], w2 = q2.probabilityOfPrecipitation && q2.probabilityOfPrecipitation.value, sf = String(q2.shortForecast || ''), named = /rain|snow|shower|drizzle|sleet|flurr|thunder|freezing|ice pellets/i.test(sf);
+      if ((w2 != null && w2 >= 15) || (named && !(w2 != null && w2 < 5))) return (w2 != null && w2 >= 25 ? 'Chance of ' : 'Slight chance of ') + (/snow|flurr/i.test(sf) ? (/rain/i.test(sf) ? 'rain or snow' : 'snow') : named ? 'rain' : +q2.temperature <= 34 ? 'snow' : 'rain') + ' ' + periodWhen(q2.name) + (w2 != null ? ', ' + w2 + '%' : '');
+    }
     return fp.length ? 'No rain or snow in the seven-day forecast' : '';
   }
   /* v3.78.0: one line for the next six hours, worked out from what the page already has: rain and snow timing from the
@@ -21371,7 +21420,7 @@ var NOWX = (function () {
     var o = typeof _nowObs !== 'undefined' ? _nowObs : null, x = o && o.x; if (!o || !x || !x.obsT || now - x.obsT > 75 * 60000 || x.obsT - now > 10 * 60000) return '';
     var d = String(o.desc || '').replace(/\b(thunderstorms?|showers?|rain|snow|fog) in vicinity\b/ig, ' ').replace(/\s+/g, ' ').trim();
     if (!/rain|drizzle|snow|sleet|ice pellets|thunderstorm|shower|hail/i.test(d)) return '';
-    return d.replace(/\s+and\s+(fog\/mist|fog|mist|haze|breezy|windy|smoke)\b.*$/i, '').replace(/\s+(fog\/mist|fog|mist|haze)$/i, '').trim().toLowerCase();
+    return d.replace(/\s+and\s+(fog\/mist|fog|mist|haze|breezy|windy|smoke)\b.*$/i, '').replace(/[\s,]+(fog\/mist|fog|mist|haze|smoke|breezy|windy)\b.*$/i, '').replace(/[\s,;]+$/, '').trim().toLowerCase();   // v3.191.0: the METAR's list, "Rain, Mist", left its comma behind
   }
   function next6Parts() {   // v3.170.0: the pieces, for the panel; next6() joins them as before for Terminal TV
     var hp = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods ? _hourlyPeriods : null, now = Date.now(); if (!hp || !hp.length) return [];
@@ -21382,7 +21431,15 @@ var NOWX = (function () {
     /* v3.177.0: what the station reports falling comes first. At Oconomowoc at 5:35 PM on 23 December 2026 this line read "Rain from about
        7:15 PM" under a report of light drizzle with a 92% chance for the hour: the HRRR's first wet quarter hour was still ahead. */
     var fall = fallingNow(now), cap1 = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); }, nws = function () { return 'NWS has a ' + pop.v + '% chance ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime)))); };
-    if (hx && hx.wet) parts.push(fall && !hx.now ? cap1(fall) + ' now; ' + hx.text : cap1(hx.text));
+    /* v3.191.0: (a) the same thing falling now and again within the hour is one spell ("Rain now, until about 11:30 AM Fri", not "Rain now; rain
+       from about 11:15 PM"); (b) "then dry" has to hold: at Watertown, NY on 24 December 2026 it said dry from 4:45 AM under a warning for lake-effect
+       snow, with the Weather Service at 90% for 7 AM and more snow at 6 in the same HRRR run. */
+    if (hx && hx.wet && hx.ends && / then dry$/.test(hx.text)) {
+      var after = hp.filter(function (p) { var t = Date.parse(p.startTime); return t + HOUR > hx.ends && t < hx.ends + 4 * HOUR; }).reduce(function (m, p) { var v = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return v != null && v > m ? v : m; }, 0);
+      if (after >= 50) hx = Object.assign({}, hx, { text: hx.text.replace(/, then dry$/, ', then on and off') });
+    }
+    if (hx && hx.wet && fall && !hx.now && hx.starts && hx.starts - now <= HOUR && hx.k && fall.indexOf(hx.k) >= 0) parts.push(cap1(fall) + ' now, ' + (hx.ends ? 'until about ' + hx.endsText : 'through the period') + (hx.turn || ''));
+    else if (hx && hx.wet) parts.push(fall && !hx.now ? cap1(fall) + ' now; ' + hx.text : cap1(hx.text));
     else if (hx && fall) parts.push(cap1(fall) + ' now' + (hx.trace ? '; the HRRR has it ' + hx.text : ', which the HRRR does not show') + (pop.v >= 40 ? '; ' + nws() : ''));
     else if (hx) parts.push((hx.trace ? cap1(hx.text) : 'Dry') + (pop.v >= 40 ? (hx.trace ? '' : ' in the HRRR') + '; ' + nws() : ''));
     else if (pop.v >= 30) { var chance = (/snow|flurr/i.test(pop.p.shortForecast) ? (/rain/i.test(pop.p.shortForecast) ? 'Rain or snow' : 'Snow') : 'Rain') + ' chance up to ' + pop.v + '% ' + (Date.parse(pop.p.startTime) <= now ? 'this hour' : 'by ' + midLc(hourLabel(Date.parse(pop.p.startTime))));   // at 1:35 PM the likeliest hour can be the one under way
@@ -21605,7 +21662,7 @@ var NOWX = (function () {
       el.innerHTML = '<p class="nw-muted">The forecast discussion did not load (' + esc(e.message) + '). <button type="button" class="nw-link" onclick="switchSection(\'afd\')">Open Discussion</button></p>';
     }
   }
-  return { obs: obs, draw: draw, status: status, reset: reset, noHourly: function () { S.noHr = true; status(); }, setAlerts: setAlerts, afd: afd, _turns: turns, next6: function () { return next6(); }, nextPrecip: function () { return nextPrecip(); }, rows: function () { return S.rows; }, _falling: fallingNow };   // next6, nextPrecip: v3.142.0, for Terminal TV; rows: v3.177.0, the station's reports, for its trend
+  return { falling: function () { return fallingNow(Date.now()); }, nextPrecip_: nextPrecip, obs: obs, draw: draw, status: status, reset: reset, noHourly: function () { S.noHr = true; status(); }, setAlerts: setAlerts, afd: afd, _turns: turns, next6: function () { return next6(); }, nextPrecip: function () { return nextPrecip(); }, rows: function () { return S.rows; }, _falling: fallingNow };   // next6, nextPrecip: v3.142.0, for Terminal TV; rows: v3.177.0, the station's reports, for its trend
 })();
 
 var OBSUI = (function () {
@@ -21660,7 +21717,11 @@ var OBSUI = (function () {
     var d = (now.barometricPressure.value - best.v) / 3386.39, hrs = Math.round(best.dt / 60);
     return Math.abs(d) < 0.02 ? 'Steady over ' + hrs + ' h' : (d > 0 ? 'Rising ' : 'Falling ') + Math.abs(d).toFixed(2) + ' in ' + hrs + ' h';
   }
-  function dewWord(d) { return d < 50 ? 'dry air' : d < 60 ? 'comfortable' : d < 65 ? 'a little humid' : d < 70 ? 'humid' : 'oppressive'; }
+  /* v3.191.0: how muggy a dew point feels is a question for a warm day. At 34 degrees and 92% humidity in snow this said "Dry air". */
+  function dewWord(d, t, rh) {
+    if (t != null && isFinite(t) && t < 60 && rh != null) return rh >= 90 ? 'air nearly saturated' : rh >= 70 ? 'damp air' : rh >= 40 ? (d < 20 ? 'dry, cold air' : 'fairly dry air') : 'very dry air';
+    return d < 50 ? 'dry air' : d < 60 ? 'comfortable' : d < 65 ? 'a little humid' : d < 70 ? 'humid' : 'oppressive';
+  }
   var DIRW = { N: 'North', E: 'East', S: 'South', W: 'West' };
   function dirWord(c) {   // 'S' -> 'South', 'NW' -> 'Northwest', 'SSW' -> 'South-southwest'
     c = String(c || ''); if (!c) return '';
@@ -21729,7 +21790,7 @@ var OBSUI = (function () {
     var rows = o.rows || [], calm = o.windMph === 0, R = [];
     var cell = function (label, value, art, sub, cls) { R.push('<div' + (cls ? ' class="' + cls + '"' : '') + '><dt>' + label + '</dt><dd class="v">' + value + '</dd>' + (art ? '<dd class="g">' + art + '</dd>' : '') + (sub ? '<dd class="s">' + esc(sub) + '</dd>' : '') + '</div>'); };
     if (o.windMph !== null) cell('Wind', calm ? 'Calm' : o.windMph + '<small> mph</small>', windDial(o.windDir, calm), calm ? '' : [dirWord(o.compass), o.gustMph !== null && o.gustMph > o.windMph ? 'gusts ' + o.gustMph : 'no gusts'].filter(Boolean).join(', '), 'wind');
-    if (o.dewF !== null) cell('Dew point', o.dewF + '°', bar((o.dewF - 10) / 65, 'dot'), cap(dewWord(o.dewF)));
+    if (o.dewF !== null) cell('Dew point', o.dewF + '°', bar((o.dewF - 10) / 65, 'dot'), cap(dewWord(o.dewF, o.tempF, o.humidity)));
     if (o.humidity !== null) cell('Humidity', o.humidity + '<small>%</small>', bar(o.humidity / 100), 'Relative humidity');
     if (o.pressureInHg !== null) cell('Pressure', o.pressureInHg + '<small> in</small>', presLine(o.rows24 || rows), presTrend(rows));
     if (o.visMi !== null) cell('Visibility', (+o.visMi >= 10 ? '10+' : o.visMi) + '<small> mi</small>', bar(+o.visMi / 10), +o.visMi >= 10 ? 'Unrestricted' : +o.visMi >= 3 ? 'Reduced' : +o.visMi >= 1 ? 'Poor' : 'Very poor');
@@ -21802,7 +21863,7 @@ var OBSUI = (function () {
     });
     el.innerHTML = h; markNow();
   }
-  return { hero: hero, rtma: rtma, week: week, tcol: tcol, log: log, reset: reset, wetRow: wetRow, cap: cap, _sky: skyKind };
+  return { hero: hero, rtma: rtma, week: week, tcol: tcol, log: log, reset: reset, wetRow: wetRow, cap: cap, _sky: skyKind, _dew: dewWord };
 })();
 function renderWeekStrip(periods) { OBSUI.week(periods); }
 
@@ -23779,19 +23840,28 @@ var RADAROV = (function () {
   var cur = { key: '', at: 0, data: null, state: 'idle', err: '' }, seq = 0;
   function inUS(la, lo) { return la >= 24 && la <= 50 && lo >= -125 && lo <= -66.5; }
   function frameT(f) { var m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(f || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : NaN; }
-  function band(dbz, cold) {   // words for a reflectivity; with freezing air the same echo means more, so the steps sit lower
+  /* v3.191.0: kind is what the station reports falling. On 24 December 2026 the row said "likely not reaching the ground" of 10 dBZ over
+     Oconomowoc with light snow at the station, and "Light rain overhead" at Watertown, NY under a report of light snow. */
+  function kindOf(fall) {
+    var f = String(fall || '');
+    if (!f) return ''; if (/freezing/.test(f)) return 'freezing rain'; if (/sleet|ice pellets/.test(f)) return 'sleet';
+    if (/snow|flurr/.test(f)) return /rain|drizzle/.test(f) ? 'rain and snow' : 'snow';
+    return /rain|drizzle|shower|thunder/.test(f) ? 'rain' : '';
+  }
+  function band(dbz, cold, kind) {   // words for a reflectivity; with freezing air the same echo means more, so the steps sit lower
     if (dbz == null) return null;
-    var k = cold ? 'precipitation' : 'rain';
-    if (dbz < 15) return { lvl: 0, text: 'Faint echoes overhead', note: 'likely not reaching the ground' };
+    var k = kind || (cold ? 'precipitation' : 'rain');
+    if (dbz < 15) return kind ? { lvl: 0, text: 'Light ' + k + ' overhead', note: 'a faint echo' } :
+      { lvl: 0, text: 'Faint echoes overhead', note: cold ? 'flurries may be reaching the ground' : 'likely not reaching the ground' };
     if (dbz < (cold ? 25 : 30)) return { lvl: 1, text: 'Light ' + k + ' overhead' };
     if (dbz < (cold ? 35 : 40)) return { lvl: 2, text: 'Moderate ' + k + ' overhead' };
     if (cold || dbz < 50) return { lvl: 3, text: 'Heavy ' + k + ' overhead' };
     return { lvl: 4, text: 'Very heavy rain overhead', note: 'hail possible' };
   }
-  function say(points, cold, now) {   // -> { head, bits[], lvl, age }
+  function say(points, cold, now, kind) {   // -> { head, bits[], lvl, age }
     var P = (points || []).map(function (p) { return { t: frameT(p.f), dbz: typeof p.dbz === 'number' ? p.dbz : null }; }).filter(function (p) { return isFinite(p.t); });
     if (!P.length) return null;
-    var last = P[P.length - 1], span = Math.max(2, Math.round((last.t - P[0].t) / 60000)), age = Math.round(((now || Date.now()) - last.t) / 60000), bits = [], b = band(last.dbz, cold), head, lvl = -1;
+    var last = P[P.length - 1], span = Math.max(2, Math.round((last.t - P[0].t) / 60000)), age = Math.round(((now || Date.now()) - last.t) / 60000), bits = [], b = band(last.dbz, cold, kind), head, lvl = -1;
     var mean = function (a) { return a.reduce(function (s, p) { return s + (p.dbz || 0); }, 0) / Math.max(1, a.length); }, k = Math.min(3, Math.floor(P.length / 2));
     if (b) {
       head = b.text; lvl = b.lvl; bits.push(Math.round(last.dbz) + ' dBZ'); if (b.note) bits.push(b.note);
@@ -23810,14 +23880,12 @@ var RADAROV = (function () {
     if (cur.state === 'off') { el.innerHTML = ''; return; }
     var row = function (head, more, bars, wet) { return OBSUI.wetRow('Radar', head, more, bars, wet); };   // v3.170.0
     if (!cur.data) { el.innerHTML = cur.state === 'busy' ? row('', 'Reading the radar over this spot…') : cur.err ? row('', esc(cur.err)) : ''; return; }
-    var temp = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods && _hourlyPeriods[0] ? +_hourlyPeriods[0].temperature : NaN, s = say(cur.data.points, isFinite(temp) && temp <= 34);
+    var s = say(cur.data.points, coldAir(), 0, typeof NOWX !== 'undefined' && NOWX.falling ? kindOf(NOWX.falling()) : '');
     if (!s) { el.innerHTML = row('', 'The radar sent no frames for this spot.'); return; }
     var bars = s.P.slice(-12).map(function (p) { var h = p.dbz == null ? 2 : Math.max(3, Math.min(16, Math.round(p.dbz / 60 * 16))); return '<i style="height:' + h + 'px"' + (p.dbz == null ? ' class="dry"' : '') + '></i>'; }).join('');
-    var use = cur.data.monthly ? cur.data.used + ' of ' + Number(cur.data.monthly).toLocaleString('en-US') + ' free lookups used this month' : '';
     var more = OBSUI.cap(s.bits.join(', ')) + ', at ' + fmtLocTime(new Date(s.t)) + '.';
-    el.innerHTML = row(esc(s.head), esc(more) + (s.age > 20 ? ' <span class="rov-old">Radar frame is ' + s.age + ' min old.</span>' : '') + (cur.err ? ' <span class="rov-old">' + esc(cur.err) + '</span>' : '') +
-        (cur.data.monthly ? ' <span class="rov-use">Lookup ' + cur.data.used + ' of ' + Number(cur.data.monthly).toLocaleString('en-US') + '.</span>' : ''),
-      { bars: bars, from: Math.max(2, Math.round((s.t - s.P.slice(-12)[0].t) / 60000)) + ' min ago', to: 'Now', say: 'Radar strength over this spot, oldest to newest', tip: 'Last ' + s.P.slice(-12).length + ' radar frames, oldest to newest' + (use ? '. ' + use : '') }, s.lvl >= 2);
+    el.innerHTML = row(esc(s.head), esc(more) + (s.age > 20 ? ' <span class="rov-old">Radar frame is ' + s.age + ' min old.</span>' : '') + (cur.err ? ' <span class="rov-old">' + esc(cur.err) + '</span>' : ''),
+      { bars: bars, from: Math.max(2, Math.round((s.t - s.P.slice(-12)[0].t) / 60000)) + ' min ago', to: 'Now', say: 'Radar strength over this spot, oldest to newest', tip: 'Last ' + s.P.slice(-12).length + ' radar frames, oldest to newest' }, s.lvl >= 2 || !!(kindOf(typeof NOWX !== 'undefined' && NOWX.falling ? NOWX.falling() : '') && s.lvl >= 0));
   }
   function load(lat, lon, force) {
     lat = +lat; lon = +lon;
@@ -23835,7 +23903,7 @@ var RADAROV = (function () {
       .then(function () { if (my === seq && cur.key === key) { cur.state = 'idle'; render(); } });
   }
   function refresh(force) { if (typeof currentLat !== 'undefined' && currentLat != null) load(currentLat, currentLon, force); }
-  return { load: load, refresh: refresh, _say: say, _state: function () { return cur; } };
+  return { load: load, refresh: refresh, render: render, _say: say, _kind: kindOf, _state: function () { return cur; } };
 })();
 
 /* NEXTPX (v3.77.0): when rain or snow starts and stops at the loaded spot, on Current under the radar line. The HRRR's
@@ -24102,11 +24170,12 @@ var NEXTPX = (function () {
     var got = read(F), S = got.spells.filter(soon), T = got.traces.filter(soon);
     if (!S.length) return T.length ? { wet: false, trace: true, text: 'mostly dry, ' + traceSay(T, F) } : { wet: false, text: '' };
     var s = S[0], ch = changes(s.run), nowWet = s.a === 0, past = F[s.b].t > end, last = s.b === F.length - 1, k = ch.first === 'precipitation' ? 'rain or snow' : ch.first;
-    var t = nowWet ? k + (past || last ? ' through the period' : ' until about ' + at(F[s.b].t + Q) + (S[1] ? ', more about ' + at(F[S[1].a].t) : ', then dry'))
+    var more = got.spells.filter(function (x) { return x.a > s.b && F[x.a].t - F[s.b].t <= 4 * 36e5; })[0];   // v3.191.0: the next spell even when it starts just past the six hours
+    var t = nowWet ? k + (past || last ? ' through the period' : ' until about ' + at(F[s.b].t + Q) + (more ? ', more about ' + at(F[more.a].t) : ', then dry'))
                    : k + ' from about ' + at(F[s.a].t) + (last ? '' : ' to ' + at(F[s.b].t + Q));
     ch.list = ch.list.filter(function (c) { return c.t <= end; });
-    if (ch.list.length) t += ', turning to ' + ch.list[0].k + ' about ' + at(ch.list[0].t);
-    return { wet: true, text: t, now: nowWet };   // now: v3.177.0, the first wet spell is under way
+    var turn = ch.list.length ? ', turning to ' + ch.list[0].k + ' about ' + at(ch.list[0].t) : ''; t += turn;
+    return { wet: true, text: t, now: nowWet, k: k, turn: turn, starts: F[s.a].t, ends: last ? 0 : F[s.b].t + Q, endsText: last ? '' : at(F[s.b].t + Q) };   // now: v3.177.0, the first wet spell is under way; the rest v3.191.0
   }
   return { load: load, refresh: refresh, next6: next6, _say: say, _frames: frames, _state: function () { return cur; } };
 })();
@@ -24428,13 +24497,14 @@ var LAKEFX = (function () {
         '<td>' + (c ? f(c.ts) + ' / ' + f(c.t850) : '–') + '</td><td>' + (c ? Math.round(c.dT) + ' °C' : '–') + '</td><td>' + (c ? ft(c.depth) : '–') + '</td><td>' + (c && c.rh850 != null ? Math.round(c.rh850) + '%' : '–') + '</td><td>' + (o.shear != null ? Math.round(o.shear) + '°' : '–') + '</td>' +
         '<td><span class="lfx ' + TONE[o.r] + '">' + WORD[o.r] + '</span></td></tr>';
     }).join('');
-    el.innerHTML = '<p class="lfx-head">' + head + '</p>' +
+    var was = el.querySelector('details'), quiet = !best;   // v3.191.0: with no setup at any hour the fifteen rows of "None" fold away; they took a quarter of the page
+    el.innerHTML = '<p class="lfx-head">' + head + '</p>' + (quiet ? '<details class="lfx-more"' + (was && was.open ? ' open' : '') + '><summary>Every 3 hours, and how it is worked out</summary>' : '') +
       '<div class="lfx-wrap"><table class="kv-table lfx-table"><thead><tr><th>Time</th><th>850 mb wind</th><th>Over water</th><th>Lake / 850 mb</th><th>Difference</th><th>Cloud depth</th><th>850 mb humidity</th><th>Turning</th><th>Setup</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<p class="source-note">HRRR' + (cur.d.run ? ', newest run ' + esc(fmtIssued(cur.d.run)) : '') + ', every 3 hours. The line from ' + place + ' is traced upwind across the Great Lakes for the distance over water; the lake temperature, the 850 mb temperature and the cloud depth (how high a parcel warmed by the lake rises) are read at the middle of that stretch. ' +
-      'A difference of 13 °C or more starts lake effect; more water, deeper clouds and little turning of the wind with height (925 to 700 mb) strengthen it, and dry air at 850 mb (under 50% humidity) shuts it off. This says whether the setup is there, not how much will fall; ice on the lake shuts it down (Maps → Great Lakes ice).</p>';
+      'A difference of 13 °C or more starts lake effect; more water, deeper clouds and little turning of the wind with height (925 to 700 mb) strengthen it, and dry air at 850 mb (under 50% humidity) shuts it off. This says whether the setup is there, not how much will fall; ice on the lake shuts it down (Maps → Great Lakes ice).</p>' + (quiet ? '</details>' : '');
   }
   function refresh(force) { if (typeof currentLat !== 'undefined' && currentLat != null) load(currentLat, currentLon, force); }
-  return { load: load, refresh: refresh, _state: function () { return cur; }, _fetch: fetchOf, _lakes: lakes, _column: column };
+  return { load: load, refresh: refresh, _state: function () { return cur; }, _fetch: fetchOf, _lakes: lakes, _column: column, _draw: function (d) { cur.d = d; cur.state = 'idle'; render(); } };
 })();
 
 /* KALV (v3.55.0): the Kalshi screen laid out the way wethr.net lays out its own market page. Three cards across the top

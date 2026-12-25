@@ -4,6 +4,7 @@
    - /p/gs/...       GribStream POST proxy (keeps the token off third parties)
    - /api/nws/...    read-only fallback for Terminal TV's NWS weather requests
    - /api/normals    1991-2020 normals + records, computed once per point and cached
+   - /api/records    a date's record high and low at the nearest long-running station (v3.191.0)
    - /api/cams       Windy Webcams API v3 near a point (key stays a worker secret)
    - /api/wicams     Wisconsin 511 road cameras near a point (key stays a worker secret)
    - /api/wiroads    Wisconsin 511 winter road conditions in a box (same key)
@@ -15,7 +16,7 @@
    - /api/health     liveness for uptime checks
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.190.0';
+const VERSION = '3.191.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1562,6 +1563,69 @@ async function cams(request, env) {
   return json({ radiusKm: r, searchedKm: ring, more: ring < r || active.length > webcams.length || total > raw.length, webcams }, 200, noStore);
 }
 
+/* v3.191.0: a day's record high and low at the nearest long-running station, from NOAA's archive through ACIS (Applied Climate Information
+   System, no key). lat, lon, md=MM-DD.
+   The station: the nearest within 25 miles that has reported this season and began by 1985, with 40 years of the date on file; the three
+   nearest are tried in turn. ACIS's own joined records for the big cities (ThreadEx) are among them.
+   The day: most small stations are read at 7 AM, and the high read then is the afternoon before's. ACIS gives the hour of each reading, so
+   a high read from 1 AM to noon is filed under the day before, and the date's highs are taken from its own evening and midnight readings and
+   the next morning's. A low read in the morning is that morning's, so lows stay where they are. */
+const REC_MI = 25, REC_YEARS = 40;
+async function acis(path, body) {
+  const r = await fetch('https://data.rcc-acis.org/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error('ACIS answered ' + r.status);
+  const j = await r.json(); if (!j || j.error) throw new Error('ACIS: ' + String(j && j.error || 'no answer').slice(0, 80));
+  return j;
+}
+function recBest(day, next, sign) {   // day, next: [[date, [value, hour]], ...] for the date and the date after; sign 1 for highs, -1 for lows (next is not used)
+  const all = [];
+  const num = (v) => { const n = parseFloat(v); return /^-?\d/.test(String(v)) && Number.isFinite(n) && n > -90 && n < 140 ? n : null; };
+  for (const [d, c] of day) { const v = num(c && c[0]), h = +(c && c[1]); if (v != null && !(sign > 0 && h >= 1 && h <= 12)) all.push([v, +d.slice(0, 4)]); }
+  if (sign > 0) for (const [d, c] of next) { const v = num(c && c[0]), h = +(c && c[1]); if (v != null && h >= 1 && h <= 12) all.push([v, +d.slice(0, 4)]); }
+  if (!all.length) return null;
+  const top = all.reduce((m, x) => (m == null || sign * x[0] > sign * m ? x[0] : m), null);
+  return { v: Math.round(top), years: [...new Set(all.filter((x) => x[0] === top).map((x) => x[1]))].sort((a, b) => b - a).slice(0, 3), n: new Set(all.map((x) => x[1])).size };
+}
+async function records(request, ctx) {
+  const u = new URL(request.url), lat = Number(u.searchParams.get('lat') || NaN), lon = Number(u.searchParams.get('lon') || NaN), md = u.searchParams.get('md') || '';
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 75 || Math.abs(lon) > 180 || !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(md)) return json({ error: 'lat, lon and md=MM-DD required' }, 400);
+  if (md === '02-29') return json({ error: 'No station record is kept here for 29 February.' }, 404, { 'Cache-Control': 'public, max-age=3600' });
+  const la = lat.toFixed(2), lo = lon.toFixed(2), cache = caches.default, key = new Request(`https://cache.nws-terminal/records/v1/${la}/${lo}/${md}`), hit = await cache.match(key);
+  if (hit) return hit;
+  const dLa = REC_MI / 69, dLo = REC_MI / (69 * Math.max(0.2, Math.cos(lat * Math.PI / 180))), year = new Date().getUTCFullYear();
+  const meta = await acis('StnMeta', { bbox: [lon - dLo, lat - dLa, lon + dLo, lat + dLa].map((x) => x.toFixed(3)).join(','), elems: 'maxt,mint', meta: 'name,sids,valid_daterange,ll' });
+  const since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
+  const long = (s) => s.sids && s.sids.length && (s.valid_daterange || []).length === 2 && s.valid_daterange.every((r) => r && r[0] && r[0] < '1985' && r[1] >= since);
+  const near = (meta.meta || []).filter((s) => s.ll && (long(s) || s.sids.some((x) => / 5$/.test(x))))
+    .map((s) => ({ s, mi: Math.hypot((s.ll[1] - lat) * 69, (s.ll[0] - lon) * 69 * Math.cos(lat * Math.PI / 180)) })).filter((x) => x.mi <= REC_MI).sort((a, b) => a.mi - b.mi);
+  // a station in the town itself comes first; failing one within 3 miles, or when it is the city's own airport, the city's official joined record
+  let list = near.filter((x) => long(x.s)).slice(0, 3);
+  if (!list.length || list[0].mi > 3 || list[0].s.sids.some((q) => /^[KP][A-Z]{3} 5$/.test(q))) {
+    const air = near.map((x) => ({ mi: x.mi, id: (x.s.sids.map((q) => /^([A-Z]{3}) 3$/.exec(q)).filter(Boolean)[0] || [])[1], icao: x.s.sids.some((q) => /^[KP][A-Z]{3} 5$/.test(q)) })).filter((x) => x.id && x.icao).slice(0, 6);
+    if (air.length) {
+      const t = await acis('StnMeta', { sids: air.map((x) => x.id + 'thr 9').join(','), elems: 'maxt,mint', meta: 'name,sids,valid_daterange' }).catch(() => null);
+      const th = ((t && t.meta) || []).filter(long).map((s) => ({ s, thr: true, mi: (air.filter((x) => s.sids.some((q) => q.indexOf(x.id + 'thr') === 0))[0] || { mi: 99 }).mi })).filter((x) => x.mi <= REC_MI).sort((a, b) => a.mi - b.mi);
+      list = th.slice(0, 1).concat(list).slice(0, 3);
+    }
+  }
+  const nx = new Date(Date.UTC(2001, +md.slice(0, 2) - 1, +md.slice(3) + 1)).toISOString().slice(5, 10);
+  for (const { s, mi, thr } of list) {
+    const sid = s.sids[0], first = +s.valid_daterange[0][0].slice(0, 4), E = [{ name: 'maxt', interval: [1, 0, 0], add: 't' }, { name: 'mint', interval: [1, 0, 0], add: 't' }];
+    const ask = (d) => acis('StnData', { sid, sdate: Math.max(1870, first) + '-' + d, edate: (year) + '-' + d, elems: E, meta: 'name' });
+    const [a, b] = await Promise.all([ask(md), ask(nx)]);
+    // this year's own reading of the date is not yet a record of it
+    const past = (j, k) => (j.data || []).map((r) => [r[0], r[k]]).filter((r) => +r[0].slice(0, 4) < year);
+    const high = recBest(past(a, 1), past(b, 1).map((r) => (md === '12-31' ? [String(+r[0].slice(0, 4) - 1) + r[0].slice(4), r[1]] : r)), 1), low = recBest(past(a, 2), [], -1);
+    if (!high || !low || high.n < REC_YEARS || low.n < REC_YEARS) continue;
+    const name = String(s.name || '').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Wwtp|Wfo|Ap|Ne|Nw|Se|Sw|Ssw|Sse|Nnw|Nne|Ene|Ese|Wnw|Wsw|[A-Z]{2}thr)\b/g, (c) => c.toUpperCase()).replace(/ AP$/, ' Airport');
+    const out = json({ v: 1, station: name, sid, mi: Math.round(mi * 10) / 10, joined: !!thr, first, n: Math.min(high.n, low.n), md, high: { v: high.v, years: high.years }, low: { v: low.v, years: low.years }, source: 'NOAA station archive through RCC ACIS' }, 200, { 'Cache-Control': 'public, max-age=43200, s-maxage=86400' });
+    ctx.waitUntil(cache.put(key, out.clone()));
+    return out;
+  }
+  const none = json({ error: 'No station within ' + REC_MI + ' miles has ' + REC_YEARS + ' years of this date.' }, 404, { 'Cache-Control': 'public, max-age=86400' });
+  ctx.waitUntil(cache.put(key, none.clone())); return none;
+}
+
 const NORMALS_TTL = 7 * 86400;
 async function normals(request, ctx) {
   const u = new URL(request.url);
@@ -2076,6 +2140,10 @@ export default {
     if (path === '/api/normals') {
       try { return await normals(request, ctx); }
       catch (err) { return json({ error: err.message }, 502, { 'Cache-Control': 'no-store' }); }
+    }
+    if (path === '/api/records') {   // v3.191.0
+      try { return await records(request, ctx); }
+      catch (err) { return json({ error: 'The station archive did not answer.' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/cams') {
       try { return await cams(request, env); }

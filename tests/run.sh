@@ -73,6 +73,7 @@ case "$MODE" in
     step "Map navigation, Terminal TV and beam angles (no network)" node "$ROOT/tests/check_app_cases.cjs" "$SITE"
     step "Phone notifications: one run of the timer (no network)" node "$ROOT/tests/check_push.cjs" "$SITE"
     serve "$SITE"
+    step "The Now page and the Radar screen agree with the weather they describe; the day's station records (made-up weather)" env NWST_SITE="$SITE" node "$ROOT/tests/check_now.cjs" "$BASE"
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"

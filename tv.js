@@ -4264,7 +4264,7 @@ var TVM = (function () {
     if (sd && sd.sunrise && sd.sunset) { var m = Math.round((+sd.sunset - +sd.sunrise) / MIN); sun.push(['Daylight', Math.floor(m / 60) + ' h ' + (m % 60) + ' min', '']); }
     st.innerHTML = '<div class="tv-alm"><div class="tv-alm-col">' + rows.map(function (x) { return fact(x[0], x[1], x[2]); }).join('') + '</div>' +
       '<div class="tv-alm-col sun">' + sun.map(function (x) { return fact(x[0], x[1], x[2]); }).join('') + '</div></div>' +
-      (cn && cn.firstYear ? stamp('Normals and records for this spot from ERA5 reanalysis (Open-Meteo), ' + cn.firstYear + ' to ' + (cn.lastYear || 'now') + '. Official station records can differ.') : '');
+      (cn && cn.recStation ? stamp('Records: ' + cn.recStation.name + ' weather station, since ' + cn.recStation.first + ' (NOAA). Normals: this spot, 1991 to 2020, from ERA5 reanalysis') : cn && cn.firstYear ? stamp('Normals and records for this spot from ERA5 reanalysis (Open-Meteo), ' + cn.firstYear + ' to ' + (cn.lastYear || 'now') + '. Official station records can differ.') : '');
   }
 
   /* ---- Across the country: radar, fronts and the events the US map lists ---- */

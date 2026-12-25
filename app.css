@@ -3018,7 +3018,10 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
   .nav-badge { right: calc(50% - 22px); top: 0; }
   .content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .topbar { padding: calc(8px + env(safe-area-inset-top)) 16px 8px; }
-  .place-btn .place-name { font-size: 19px; }
+  .place-btn .place-name { font-size: clamp(14px, 4.15vw, 16.5px); line-height: 1.16; white-space: normal; text-align: left; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }   /* v3.191.0: the whole name, on two lines when it needs them. It was cut to "Ocono..." */
+  .topbar { gap: 8px; }
+  .place-btn { flex: 1 1 auto; gap: 4px; padding-right: 0; }
+  .place-btn svg { width: 18px; height: 18px; }
   .clock { display: none; }
   #chatFab.ask-btn { width: 44px; padding: 0; justify-content: center; }
   #chatFab.ask-btn span { display: none; }
@@ -3029,14 +3032,14 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
   .ps-actions .ps-act:last-child { grid-column: 1 / -1; }
 }
 .phone-only { display: none !important; }
-@media (max-width: 720px) { .phone-only { display: grid !important; place-items: center; } .topbar-actions { gap: 6px; } .topbar-actions .btn-icon { width: 40px; height: 40px; } #favToggle { width: 40px; } }
+@media (max-width: 720px) { .phone-only { display: grid !important; place-items: center; } .topbar-actions { gap: 4px; } .topbar-actions .btn-icon { width: 36px; height: 44px; } #favToggle { width: 36px; } }
 #resultsEl[data-sec="forecast"] .loc-head { display: none; }
 .loc-head { border-bottom: 0; padding-bottom: 0; }
 .topbar .loc-actions { display: flex; align-items: center; gap: 10px; margin: 0; }
 .topbar .loc-actions .btn { height: 44px; border-radius: 10px; }
 .topbar .loc-actions .rf-t { display: none; }
 .topbar .fresh { font-size: 14px; color: var(--text-3); }
-@media (max-width: 720px) { .topbar .fresh { display: none; } .topbar .loc-actions .btn { width: 40px; height: 40px; padding: 0; } }
+@media (max-width: 720px) { .topbar .fresh { display: none; } .topbar .loc-actions { gap: 4px; } .topbar .loc-actions .btn { width: 36px; height: 44px; padding: 0; } .topbar #chatFab.ask-btn { width: 38px; height: 44px; } }
 .ps-searchrow .search { order: 0; flex: 1 1 auto; }
 
 
@@ -4085,3 +4088,12 @@ html.stv-open { overflow: hidden; }
 
 /* v3.174.0: while the severe portal's files come (severe.js, severe.css, the map library), the first time it is opened */
 html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: #0A111C; color: #B9C5D5; font: 600 16px var(--font-ui); }
+
+/* ══════════════════════════════════════════════════════════════════
+   v3.191.0 — the lake-effect panel folds its table when there is nothing in it
+   ══════════════════════════════════════════════════════════════════ */
+.lfx-more > summary { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ac); list-style: none; }
+.lfx-more > summary::-webkit-details-marker { display: none; }
+.lfx-more > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.lfx-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+@media (max-width: 374px) { .topbar { padding-left: 10px; padding-right: 10px; } .topbar-actions .btn-icon, #favToggle, .topbar .loc-actions .btn, .topbar #chatFab.ask-btn { width: 34px; } }
