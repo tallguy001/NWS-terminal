@@ -56,8 +56,9 @@ async function page(browser, base, w, h) {
       const lake = N(mk([[0, 22, 'snow'], [28, 40, 'snow']]), now), once = N(mk([[0, 18, 'snow']]), now), far = N(mk([[0, 10, 'snow'], [40, 50, 'snow']]), now), soon = N(mk([[2, 50, 'rain']]), now), o = {};
       o.lake = lake.text; o.far = far.text;
       wx({ obs: 'Light Snow, Mist', T: 34, hr: () => [88, 'Snow'] }); o.warned = n6(once); wx({ obs: 'Light Snow', T: 34, hr: i => [i < 5 ? 80 : 5, 'Snow'] }); o.over = n6(once);
-      wx({ obs: 'Rain, Mist', T: 60, hr: () => [100, 'Rain'] }); o.fall = NOWX.falling(); o.boston = n6(soon); return o; });
+      wx({ obs: 'Rain, Mist', T: 60, hr: () => [100, 'Rain'] }); o.fall = NOWX.falling(); o.boston = n6(soon); o.fog = ['Snow, Freezing Fog', 'Light Snow and Freezing Fog', 'Freezing Fog', 'Freezing Rain, Mist'].map(d => { wx({ obs: d, T: 23 }); return [NOWX.falling(), RADAROV._kind(NOWX.falling())]; }); return o; });
     assert.match(r.lake, /^snow until about [^,]+, more about [^,]+$/, r.lake); assert.match(r.far, /, then dry$/, 'a spell seven hours on is not "more"'); assert.match(r.warned, /^Snow until about [^,]+, then on and off$/, r.warned); assert.match(r.over, /^Snow until about [^,]+, then dry$/, r.over);
+    assert.deepEqual(r.fog, [['snow', 'snow'], ['light snow', 'snow'], ['', ''], ['freezing rain', 'freezing rain']], 'freezing fog is fog, not freezing rain');
     assert.equal(r.fall, 'rain'); assert.match(r.boston, /^Rain now, until about [^,]+$/, r.boston); ok('"Then dry" holds, and one spell of rain is said once', r.lake + ' | ' + r.boston);
 
     r = await p.evaluate(() => {

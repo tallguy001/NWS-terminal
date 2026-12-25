@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.192.0">
+<link rel="stylesheet" href="/app.css?v=3.193.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -264,6 +264,9 @@
 
     <!-- FORECAST SECTION -->
     <div id="section-forecast" class="section-panel">
+      <!-- v3.193.0: storm mode. Empty and hidden on a quiet day -->
+      <section class="section nw-panel storm-now hidden" id="stormNow" aria-live="polite" aria-label="The storm"></section>
+
       <!-- v3.170.0: the station's report on the sky over it, beside what comes next -->
       <section class="section nw-cur" aria-labelledby="nwCurH">
         <h2 class="sr-only" id="nwCurH">Current conditions</h2>
@@ -2143,6 +2146,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.192.0" defer></script>
+<script src="/app.js?v=3.193.0" defer></script>
 </body>
 </html>

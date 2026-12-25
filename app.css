@@ -2426,7 +2426,7 @@ td { padding: 10px var(--s3); }
 :root[data-theme="light"] .mg-cur-band { fill: rgba(16, 24, 40, .07); }
 :root[data-theme="light"] { --pink-ink: #BE185D; }
 :root[data-theme="light"] .topbar { background: rgba(243, 245, 249, .88); }
-:root[data-theme="light"] .btn { color: #FFFFFF; }
+:root[data-theme="light"] .btn { color: #FFFFFF; } :root[data-theme="light"] .btn-ghost { color: var(--text-1); }   /* v3.193.0: white on white until now, wherever a plain button stood outside the top bar */
 :root[data-theme="light"] .leaflet-control-attribution { background: rgba(255, 255, 255, .8) !important; }
 /* Maps keep their dark ground in both modes, so radar and colour scales read the same: everything laid over a map keeps the dark tokens. */
 :root[data-theme="light"] .regmap-stage, :root[data-theme="light"] .map-pop {
@@ -4117,3 +4117,32 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .openon { margin-bottom: var(--s4); }
 .ld-open { margin: 10px 0 0; font-size: 15px; color: var(--text-3); }
 .ld-open .btn-link { min-height: 44px; padding: 0; font-size: 15px; }
+
+/* ══════════════════════════════════════════════════════════════════
+   v3.193.0 — storm mode: the storm at the head of the Now page. The amount is the one large thing; the facts are a plain list; the
+   bars are the storm hour by hour, coloured by what falls. The edge takes the colour of the alert, when there is one.
+   ══════════════════════════════════════════════════════════════════ */
+.storm-now { --sn-e: var(--ac); border-left: 4px solid var(--sn-e); padding: 20px 24px 18px; }
+.storm-now.t-warn { --sn-e: var(--neg); } .storm-now.t-adv { --sn-e: var(--warn-c); } .storm-now.t-watch { --sn-e: var(--warn-c); }
+.sn-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 12px 36px; align-items: end; }
+.sn-top > .sn-l:last-child { grid-column: 1 / -1; }
+.sn-k { margin: 0 0 2px; font-size: 15px; font-weight: 650; color: var(--sn-e); } .sn-k span { font-weight: 500; color: var(--text-2); }
+.sn-h { margin: 0; font-size: 32px; font-weight: 650; letter-spacing: -.022em; line-height: 1.16; color: var(--text-1); text-wrap: balance; }
+.sn-facts { margin: 14px 0 0; display: grid; gap: 5px; }
+.sn-facts > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.sn-facts dt { font-size: 14px; color: var(--text-3); } .sn-facts dd { margin: 0; font-size: 16px; font-weight: 550; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.sn-bars { min-width: 0; }
+.sn-row { height: 116px; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--nw-g1); }
+.sn-row i { flex: 1 1 0; min-width: 2px; border-radius: 3px 3px 0 0; background: var(--nw-rain); } .sn-row i.none { background: none; }
+.sn-row i.k-snow { background: #BFD8F5; } .sn-row i.k-mix { background: #A78BEA; } .sn-row i.k-ice { background: #E879B2; } .sn-row i.k-thunder { background: #F2B33D; }
+:root[data-theme="light"] .sn-row i.k-snow { background: #7FA9DA; } :root[data-theme="light"] .sn-row i.k-mix { background: #7D5BD0; } :root[data-theme="light"] .sn-row i.k-ice { background: #C73B84; } :root[data-theme="light"] .sn-row i.k-thunder { background: #C98A00; }
+.sn-axis { position: relative; height: 20px; margin-top: 4px; } .sn-axis u { position: absolute; font-size: 12px; line-height: 1.3; color: var(--text-3); text-decoration: none; white-space: nowrap; }
+.sn-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 0; font-size: 13px; color: var(--text-2); } .sn-key span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--nw-rain); }
+.sn-key .k-snow::before { background: #BFD8F5; } .sn-key .k-mix::before { background: #A78BEA; } .sn-key .k-ice::before { background: #E879B2; } .sn-key .k-thunder::before { background: #F2B33D; }
+.sn-more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--nw-edge); } .sn-more h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; color: var(--text-1); }
+.sn-more p { margin: 0 0 3px; font-size: 15px; line-height: 1.5; color: var(--text-2); max-width: 82ch; } .sn-more .sn-ch { color: var(--text-1); font-weight: 550; }
+.sn-off { margin: 14px 0 0; padding: 0; border: 0; } .sn-off p { margin: 0 0 4px; font-size: 15px; line-height: 1.55; color: var(--text-2); max-width: 82ch; } .sn-off .nw-link { min-height: 32px; font-size: 15px; }
+.sn-go { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .sn-go .btn { min-height: 44px; padding: 0 16px; }
+.sn-src { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+@media (max-width: 860px) { .sn-top { grid-template-columns: minmax(0, 1fr); } .sn-row { height: 84px; } }
+@media (max-width: 720px) { .has-storm #alertsContainer .nw-al-h { display: none; } .storm-now { padding: 16px 16px 14px; } .sn-h { font-size: 27px; } .sn-facts > div { grid-template-columns: 78px minmax(0, 1fr); } .sn-go { display: grid; grid-template-columns: 1fr 1fr; } }
