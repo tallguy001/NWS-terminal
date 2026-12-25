@@ -227,7 +227,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   });
 
   // v3.198.0: 30 Wisconsin cameras, with the titles their channels carried on 25 Dec 2026 (Steel Highway's list holds only its first page and its Wisconsin cameras).
-  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111]])
+  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111], ['livecams-nyfl-2026-12-25.json', 'New York and Florida (v3.200.0)', ['NY', 'FL'], 116]])
   await check('on their channels’ real titles of 25 Dec 2026 each new camera in ' + name + ' finds its own stream, and losing any one stream lets no other camera take a stream', () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')); let n = 0; const wrong = [];
     for (const [k, C] of Object.entries(LIVE_CHANNELS)) {
@@ -257,7 +257,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
       for (const st of [...new Set(LIVECAMS.map((c) => c.st))]) { const d = await get('st=' + st); must(n <= 50, st + ' took ' + n + ' requests'); must(d.cams.every((c) => c.live === true), st + ': a live camera was not found live'); }
       for (const [la, lo] of [[43.1117, -88.4993], [42.36, -71.06], [40.71, -74.01], [28.5, -81.4]]) { await get(`lat=${la}&lon=${lo}&r=350`); must(n <= 50, la + ', ' + lo + ' took ' + n + ' requests'); }
       // v3.199.0: every stream in a state restarted under a new id at once (they do move: 14 of Boston and Maine Live's 17 in three weeks)
-      const was = moved; moved = '*'; for (const st of ['MA', 'NH', 'VT']) { const d = await get('st=' + st); must(n <= 50, st + ', every stream moved, took ' + n + ' requests'); must(d.cams.length && d.cams.every((c) => c.live !== false), st + ': a camera not yet checked was called off the air'); } moved = was;
+      const was = moved; moved = '*'; for (const st of ['MA', 'NH', 'VT', 'NY', 'FL']) { const d = await get('st=' + st); must(n <= 50, st + ', every stream moved, took ' + n + ' requests'); must(d.cams.length && d.cams.every((c) => c.live !== false), st + ': a camera not yet checked was called off the air'); } moved = was;
       moved = 'manm-harbor'; const d = await get('st=WI'), c = d.cams.find((x) => x.id === moved);
       must(c.live === true && c.vid === 'MOVEDSTREAM', 'a stream restarted under a new id was not found: ' + JSON.stringify(c));
       return 'at most ' + worst[0] + ' (' + worst[1] + ')';
