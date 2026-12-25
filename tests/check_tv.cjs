@@ -53,7 +53,7 @@ async function checkTV(reduced) {
     const text = h.textContent;
     assert(text && getComputedStyle(h).visibility==='visible' && +getComputedStyle(h).opacity===1 &&
       rect(h).width>10 && rect(h).height>10 && rect(h).top>=-1 && h.scrollWidth<=h.clientWidth+1, name+' visible title');
-    assert(rect(bar).bottom<=rect(stage).top+1 && rect(bar).right<=rect(q('.tv-ctl')).left, name+' header space');
+    assert(rect(bar).bottom<=rect(stage).top+1 && rect(bar).right<=rect(q('.tv-bug')).left, name+' header space');   // v3.190.0: the title's block ends where the clock's begins (the controls used to stand there)
     if(credit) assert(rect(credit).bottom<=rect(stage).bottom+1 && rect(credit).top>=rect(stage).top, name+' source fits');
     const lower=q('.tv-crawl.hidden')?q('.tv-tick'):q('.tv-crawl');
     assert(rect(stage).bottom<=rect(lower).top+1,name+' strip clearance');

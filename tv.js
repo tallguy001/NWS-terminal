@@ -422,7 +422,7 @@ var TVM = (function () {
     c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(5) + ')';
     if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail());
     modesRow((tall ? 474 : 500) * k / CHANNELS.length < 41);
-    fitHead(); fitStory();
+    fitHead(); fitStory(); fitCtl();
   }
   /* v3.182.0: five channels where each button can be a finger's width. On a phone there is room for three: My Weather, National, and a
      third that is Storm, Chase or Cameras, whichever is on (Storm otherwise); tapped while it is on, it steps to the next of the three. */
@@ -434,7 +434,25 @@ var TVM = (function () {
     var h = list.map(function (c) { return '<button type="button" data-tv="channel" data-program-choice="' + c[0] + '"' + (few && c[0] === third ? ' data-rove="1"' : '') + '>' + c[1] + '</button>'; }).join('');
     if (el._h !== h) { el._h = h; el.innerHTML = h; el.classList.toggle('few', !!few); markMode(); }
   }
-  function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; c.classList.add('on'); VOICE.status(); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); }, 5000); }
+  function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; VOICE.status(); fitCtl(); c.classList.add('on'); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); }, 5000); }
+  /* v3.190.0: controls a finger can press. Ten buttons in four rows had come to 17 px high on an iPad and 8 on a phone held upright.
+     The controls now take the place of the title for as long as they are up (the clock and the channel buttons beside them stay in view and
+     in reach, and nothing below the header is covered): two rows of five. Where that would leave a button under 40 px high or its words
+     under 14 px (a phone either way up, an iPad held upright), they are a sheet under the header instead, with buttons 46 px high:
+     five to a row, three on a narrow phone. The sizes are worked out here from the frame's scale and given to tv.css as --ctl-per,
+     --ctl-row and --ctl-f. */
+  function fitCtl() {
+    var root = $('tvEl'), c = q('#tvEl .tv-ctl'), box = q('#tvEl .tv-c'), slab = q('#tvEl .tv-slab'), top = q('#tvEl .tv-top'); if (!root || !c || !box || !top) return;
+    var k = box.getBoundingClientRect().width / (box.offsetWidth || W) || 1, n = c.querySelectorAll('button:not(.hidden)').length || 1, gap = 8, pad = 8;
+    var plan = function (w, h, per) { var rows = Math.ceil(n / per), bw = (w - 2 * pad - (per - 1) * gap) / per, row = h == null ? Math.max(60, 46 / k) : (h - 2 * pad - (rows - 1) * gap) / rows; return { per: per, row: row, w: w, f: Math.max(20, Math.min(17 / k, bw / 8.2, row * 0.42)) }; };
+    var head = slab && slab.offsetWidth > 400 && !root.classList.contains('tornado') ? plan(slab.offsetWidth, slab.offsetHeight - 8, 5) : null, sheet = !head || head.row * k < 40 || head.f * k < 14, m, left, y;
+    if (sheet) { var wide = box.offsetWidth - 2 * (root.classList.contains('upright') ? 27 : 44), says = q('#tvEl .tv-says'), sh = says && says.textContent ? says.offsetHeight + 8 : 0;
+      m = plan(wide, null, wide * k < 520 ? 3 : 5); left = (box.offsetWidth - wide) / 2; y = top.offsetHeight + 8 + sh; }
+    else { m = head; left = slab.offsetLeft; y = 4; }
+    root.classList.toggle('ctl-sheet', sheet);
+    c.style.left = left + 'px'; c.style.top = y + 'px'; c.style.width = m.w + 'px';
+    c.style.setProperty('--ctl-per', m.per); c.style.setProperty('--ctl-row', m.row.toFixed(1) + 'px'); c.style.setProperty('--ctl-f', m.f.toFixed(1) + 'px');
+  }
   function leave() {   // v3.148.0: back to the app. Changing only the address's #part does not load a page, and the app ignores it while TV is on, so the new address is loaded afresh
     var u = location.pathname + (place() ? '#loc=' + encodeURIComponent((typeof _lastLoc !== 'undefined' && _lastLoc) || place()) : '');
     try { history.pushState(null, '', u); } catch (e) { location.href = u; return; }   // pushed, so Back returns to TV

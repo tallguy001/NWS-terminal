@@ -95,8 +95,10 @@ async function studio(browser, base) {
       const bad=await page.evaluate(()=>{
         const q=s=>document.querySelector('#tvEl '+s),rect=s=>q(s).getBoundingClientRect(),bad=[];
         const stage=rect('.tv-main');
-        if(rect('.tv-title').bottom>stage.top+1 || rect('.tv-ctl').bottom>=rect('.tv-modes').top+1 ||
-          rect('.tv-slab').right>rect('.tv-ctl').left || stage.bottom>rect('.tv-tick').top+1) bad.push('frame');
+        /* v3.190.0: the controls stand over the title or under the header, never over the channel buttons or the clock */
+        const over=(a,b)=>a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1;
+        if(rect('.tv-title').bottom>stage.top+1 || over(rect('.tv-ctl'),rect('.tv-modes')) || over(rect('.tv-ctl'),rect('.tv-bug')) ||
+          rect('.tv-slab').right>rect('.tv-bug').left || stage.bottom>rect('.tv-tick').top+1) bad.push('frame');
         const sel='.tv-story,.tv-open-pt,.tv-now-next,.tv-hours-list,.tv-hr,.tv-duo section,.tv-day,.tv-stage .tv-stamp,.md-facts,.tl-facts';
         for(const el of q('.tv-stage').querySelectorAll(sel)) {
           const b=el.getBoundingClientRect();
