@@ -4146,3 +4146,11 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .sn-src { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
 @media (max-width: 860px) { .sn-top { grid-template-columns: minmax(0, 1fr); } .sn-row { height: 84px; } }
 @media (max-width: 720px) { .has-storm #alertsContainer .nw-al-h { display: none; } .storm-now { padding: 16px 16px 14px; } .sn-h { font-size: 27px; } .sn-facts > div { grid-template-columns: 78px minmax(0, 1fr); } .sn-go { display: grid; grid-template-columns: 1fr 1fr; } }
+/* v3.196.0: a device's own limits and quiet hours, in Settings */
+.push-h { margin: var(--s4) 0 var(--s2); font-size: var(--fs-sm); font-weight: 650; color: var(--text-1); }
+.push-lim { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: 8px 4px; border-bottom: 1px solid var(--border-subtle); }
+.push-lim label { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .push-lim b { font-size: var(--fs-sm); color: var(--text-1); font-weight: 600; } .push-lim small { font-size: var(--fs-micro); color: var(--text-3); line-height: 1.45; }
+.push-lim select, .push-quiet select { flex: 0 0 auto; min-height: 44px; padding: 0 10px; background: var(--bg-base); border: 1px solid var(--border-default); border-radius: var(--r-sm); color: var(--text-1); font: inherit; font-size: 16px; }
+.push-lim input[type=checkbox] { flex: 0 0 auto; width: 22px; height: 22px; accent-color: var(--ac); }
+.push-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 4px; font-size: var(--fs-sm); color: var(--text-2); }
+.push-home { margin-top: var(--s4); }

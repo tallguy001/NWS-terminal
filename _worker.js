@@ -18,7 +18,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.195.0';
+const VERSION = '3.196.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1868,6 +1868,8 @@ async function errRoute(path, request, env) {
      subs   every device: endpoint, its two keys, places, which alerts, time zone
      sent   what each device has been sent (alert ids, SPC level per day, last rain notice per place), written only on a send
      beat   when the timer last ran, written at most every 30 minutes
+   v3.196.0: quiet hours, a device's own limits at home (gusts, wind chill, lightning), and "the forecast changed" at home. The last two read the
+   Weather Service's forecast grid for the place once an hour, at the end of a run, when every warning has gone out.
    Pages Functions have no timer of their own, hence the cron Worker.
    v3.172.0: one run now lasts 80 seconds. After its checks it looks again every 20: at the storm-based warnings on the weather
    wire (IEM's list, one request for every place), and a minute in at the NWS feed once more. A tornado warning over a place is
@@ -1957,6 +1959,8 @@ async function cacheLock(name, seconds) {   // true when this call holds the loc
   await cache.put(key, new Response('1', { headers: { 'Cache-Control': 'public, max-age=' + seconds } }));
   return true;
 }
+async function cacheNote(name, seconds) { const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null; if (cache) await cache.put(new Request('https://cache.nws-terminal/push-note/' + name), new Response('1', { headers: { 'Cache-Control': 'public, max-age=' + seconds } })); }
+async function cacheHas(name) { const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null; return !!(cache && await cache.match(new Request('https://cache.nws-terminal/push-note/' + name))); }
 const placeKey = (p) => (+p.la).toFixed(2) + ',' + (+p.lo).toFixed(2);
 const placeUrl = (origin, p, s) => origin + '/#loc=' + encodeURIComponent(p.n) + (s ? '&s=' + s : '');
 
@@ -2024,6 +2028,41 @@ function pxStart(rows, now) {   // -> { t, kind, peak, run } when the model star
 }
 const pxRate = (r) => (r >= 0.3 ? 'heavy' : r >= 0.1 ? 'moderate' : 'light');
 
+/* ---- quiet hours and a device's own limits (v3.196.0) ---- */
+function localParts(ms, tz) { let s; try { s = new Date(ms).toLocaleString('en-CA', { timeZone: tz || 'America/Chicago', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { s = new Date(ms).toISOString().slice(0, 16).replace('T', ', '); } const m = /(\d{4}-\d\d-\d\d)\D+(\d\d):(\d\d)/.exec(s); return m ? { day: m[1], h: +m[2] % 24, m: +m[3] } : { day: '', h: 12, m: 0 }; }
+function isQuiet(s, now) { const q = s && s.quiet; if (!q || q[0] === q[1]) return false; const h = localParts(now, s.tz).h; return q[0] < q[1] ? h >= q[0] && h < q[1] : h >= q[0] || h < q[1]; }
+/* What comes through all the same: the warnings that wake people. Anything held is not marked as sent, so if it is still in effect when the quiet hours end it goes out then. */
+function isLoud(p) { const t = alertTag(p).split('|'); return /^(Tornado Warning|Extreme Wind Warning|Tsunami Warning)$/.test(p.event || '') || t[2] === 'DESTRUCTIVE' || t[3] === 'CATASTROPHIC'; }
+const DIR16 = ['north', 'north-northeast', 'northeast', 'east-northeast', 'east', 'east-southeast', 'southeast', 'south-southeast', 'south', 'south-southwest', 'southwest', 'west-southwest', 'west', 'west-northwest', 'northwest', 'north-northwest'];
+function milesTo(la, lo, a, o) { const R = Math.PI / 180, x = (o - lo) * R * Math.cos((la + a) / 2 * R), y = (a - la) * R; return { mi: Math.hypot(x, y) * 3958.8, dir: DIR16[Math.round(((Math.atan2(x, y) / R + 360) % 360) / 22.5) % 16] }; }
+/* One layer of the forecast grid, cut out of the text: the whole of it is 190 KB, and only a few lists are wanted -> [[from, to, value]] */
+function gridLayer(text, name) {
+  const i = text.indexOf('"' + name + '":'); if (i < 0) return []; const a = text.indexOf('[', text.indexOf('"values"', i)), b = text.indexOf(']', a); if (a < 0 || b < 0) return [];
+  let L; try { L = JSON.parse(text.slice(a, b + 1)); } catch (e) { return []; }
+  return L.map((v) => { const m = /^(.+)\/P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(v.validTime || ''), t = m ? Date.parse(m[1]) : NaN; return m && isFinite(t) && v.value != null ? [t, t + ((+m[2] || 0) * 24 + (+m[3] || 0) + (+m[4] || 0) / 60) * 3600e3, +v.value] : null; }).filter(Boolean);
+}
+/* The place's next three days in four numbers each (high, low by the morning it falls on, best chance of rain or snow, snow in inches), and the day's worst gust and wind chill */
+function gridRead(text, tz, now) {
+  const n0 = localParts(now, tz), off = Date.parse(n0.day + 'T' + String(n0.h).padStart(2, '0') + ':' + String(n0.m).padStart(2, '0') + ':00Z') - Math.floor(now / 60e3) * 60e3;   // the zone's offset, worked out once: asking the clock for every hour cost 60 ms
+  const f = (c) => Math.round(c * 9 / 5 + 32), day = (t) => new Date(t + off).toISOString().slice(0, 10), D = {}, want = [0, 1, 2].map((n) => day(now + n * 864e5)), g = (d) => D[d] || (D[d] = [null, null, 0, 0]);
+  for (const v of gridLayer(text, 'maxTemperature')) { const d = day(v[0] + (v[1] - v[0]) / 2); if (want.includes(d)) g(d)[0] = f(v[2]); }
+  for (const v of gridLayer(text, 'minTemperature')) { const d = day(v[1] - 3600e3); if (want.includes(d)) g(d)[1] = f(v[2]); }
+  for (const v of gridLayer(text, 'probabilityOfPrecipitation')) for (let t = Math.max(v[0], now); t < v[1]; t += 3600e3) { const d = day(t); if (want.includes(d)) g(d)[2] = Math.max(g(d)[2], v[2]); }
+  for (const v of gridLayer(text, 'snowfallAmount')) for (let t = v[0], h = (v[1] - v[0]) / 3600e3; t < v[1]; t += 3600e3) { const d = day(t); if (want.includes(d)) g(d)[3] += v[2] / 25.4 / h; }
+  for (const d of Object.keys(D)) D[d][3] = Math.round(D[d][3] * 10) / 10;
+  const peak = (name, k, low) => gridLayer(text, name).filter((v) => v[1] > now && v[0] < now + 864e5).reduce((m, v) => (m && (low ? m.v <= k(v[2]) : m.v >= k(v[2])) ? m : { v: k(v[2]), t: Math.max(v[0], now) }), null);
+  return { days: D, gust: peak('windGust', (x) => Math.round(x * 0.621371)), chill: peak('windChill', f, true), thunder: gridLayer(text, 'probabilityOfThunder').some((v) => v[1] > now && v[0] < now + 75 * 60e3 && v[2] >= 5) };
+}
+/* What a person would call a changed forecast: 8 degrees, rain or snow now likely that was not (or off that was on), two inches of snow either way */
+function gridChange(was, is, first, hour) {   // -> words, or ''
+  const out = [], snow = (x) => (x < 0.1 ? 'none' : x < 1 ? 'under an inch' : 'about ' + (x < 3 ? Math.round(x * 2) / 2 : Math.round(x)) + ' in'), ds = is[3] - was[3];
+  if (Math.abs(ds) >= 2 || (is[3] >= 1 && was[3] < 0.3) || (was[3] >= 1 && is[3] < 0.3)) out.push('snow ' + snow(is[3]) + ', was ' + snow(was[3]));
+  else if ((is[2] >= 60 && was[2] <= 30) || (was[2] >= 60 && is[2] <= 30 && !(first && hour >= 12))) out.push('chance of rain or snow ' + is[2] + '%, was ' + was[2] + '%');
+  if (is[0] != null && was[0] != null && Math.abs(is[0] - was[0]) >= 8 && !(first && hour >= 13)) out.push('high ' + is[0] + '\u00b0, was ' + was[0] + '\u00b0');
+  if (is[1] != null && was[1] != null && Math.abs(is[1] - was[1]) >= 8 && !first) out.push('low ' + is[1] + '\u00b0, was ' + was[1] + '\u00b0');
+  return out.join('; ');
+}
+
 async function pushTick(env, origin, force) {
   if (!env.PUSH) return { ok: false, error: 'No PUSH storage bound.' };
   if (!force && !(await cacheLock('tick', 100))) return { ok: true, skipped: 'ran less than 100 seconds ago' };
@@ -2040,6 +2079,8 @@ async function pushTick(env, origin, force) {
   out.places = Object.keys(P).length;
   const queue = [];   // [id, message]
   const st = (id) => sent[id] || (sent[id] = { a: {}, s: {}, r: {} });
+  const hush = {}; for (const id of ids) hush[id] = isQuiet(subs[id], now);   // v3.196.0
+  const homeOf = (id) => (subs[id].places || []).find((p) => p.home) || null, lim = (id) => subs[id].lim || {};
 
   // 1. NWS alerts, every run (and again a minute in)
   const wantA = ids.some((id) => subs[id].on && (subs[id].on.warn || subs[id].on.watch));
@@ -2057,6 +2098,7 @@ async function pushTick(env, origin, force) {
         const list = P[placeKey(p)].alerts; if (!list) continue;
         for (const a of list) {
           const pr = a.properties, aid = pr.id || a.id, g = alertGroup(pr.event || ''); if (!aid || !g || !on[g]) continue;
+          if (hush[id] && !isLoud(pr)) continue;   // held, and not marked: still in effect in the morning, it goes out then
           const end = Date.parse(pr.ends || pr.expires || ''), tag = alertTag(pr), key = aid + '@' + placeKey(p), v = vtecKey(pr), vk = v && 'v:' + v + '@' + placeKey(p), byWire = vk && me.a[vk];
           if (vk && (!byWire || escalated(byWire.g, tag))) { me.a[vk] = { x: isFinite(end) ? end : now + 6 * 3600e3, g: tag }; dirtySent = true; }
           if (me.a[key]) continue;
@@ -2073,13 +2115,15 @@ async function pushTick(env, origin, force) {
   };
   if (wantA) { await feedPass(); out.checks.push('alerts'); }
   // the warnings only the wire has yet: one request, tried against every place
+  const A = {};
   const wirePass = async () => {
-    const W = await wireNew(now), A = {};
+    const W = await wireNew(now);
     for (const id of ids) {
       const s = subs[id], me = st(id); if (!s || !s.on || !s.on.warn) continue;
       for (const p of s.places || []) for (const w of W) {
         const vk = 'v:' + w.v + '@' + placeKey(p); if (me.a[vk] || !inShape(+p.lo, +p.la, w.g)) continue;
         const a = A[w.pid] || (A[w.pid] = await wireAlert(w)); if (a.test) continue;   // a test on the wire is not a warning
+        if (hush[id] && !isLoud(a.properties)) continue;
         me.a[vk] = { x: w.end, g: alertTag(a.properties) }; dirtySent = true; out.wire = (out.wire || 0) + 1;
         queue.push([id, { title: w.event + ' \u00b7 ' + p.n, body: alertText(a, s.tz, now), tag: 'a:' + w.event + ':' + placeKey(p), renotify: true, urgent: true, sticky: /Tornado|Extreme Wind/.test(w.event),
                           url: placeUrl(origin, p, 'alerts'), ttl: Math.max(600, Math.min(86400, Math.round((w.end - now) / 1000))) }]);
@@ -2095,6 +2139,7 @@ async function pushTick(env, origin, force) {
     const H = {};
     await Promise.all(homes.map(async ([, p]) => { const k = placeKey(p); if (H[k]) return; H[k] = {}; try { const r = await Promise.all([spcAt(p, 1), spcAt(p, 9)]); H[k] = { d1: r[0], d2: r[1] }; } catch (e) { H[k] = { err: true }; } }));
     for (const [id, p] of homes) {
+      if (hush[id]) continue;
       const h = H[placeKey(p)], me = st(id), tz = subs[id].tz;
       for (const [dd, a] of [[1, h.d1], [2, h.d2]]) {
         if (!a || +a.dn < 4 || !SPC_LEVEL[+a.dn]) continue;
@@ -2128,6 +2173,7 @@ async function pushTick(env, origin, force) {
       } catch (e) { out.rainErr = String(e.message || e).slice(0, 80); }
     }
     for (const id of rainers) {
+      if (hush[id]) continue;
       const me = st(id), tz = subs[id].tz;
       for (const p of subs[id].places || []) {
         const k = placeKey(p), x = R[k] && R[k].start; if (!x) continue;
@@ -2137,6 +2183,27 @@ async function pushTick(env, origin, force) {
         queue.push([id, { title: k2 + ' starting about ' + pushClock(x.t, tz).replace(/ [A-Z]{2,5}$/, '') + ' · ' + p.n,
                           body: pxRate(x.peak).charAt(0).toUpperCase() + pxRate(x.peak).slice(1) + ' at first, by the HRRR ' + pushClock(x.run, tz).replace(/:00/, '') + ' run. Radar shows none there yet.',
                           tag: 'rain:' + k, renotify: true, url: placeUrl(origin, p, 'forecast'), ttl: 1800 }]);
+      }
+    }
+  }
+
+  // 4. lightning near home, about every four minutes, and only while thunder is in the hour's forecast (the note is left by the forecast reading below)
+  const bolts = ids.filter((id) => lim(id).ltg && homeOf(id) && !hush[id]);
+  if (bolts.length && env.LIGHTNING_KEY) {
+    const Z = {}; for (const id of bolts) { const k = placeKey(homeOf(id)); if (!Z[k]) Z[k] = { p: homeOf(id), r: 0, on: await cacheHas('thunder-' + k) }; Z[k].r = Math.max(Z[k].r, lim(id).ltg); }
+    if (Object.values(Z).some((z) => z.on) && (force || await cacheLock('bolts', 200))) {
+      out.checks.push('lightning');
+      await Promise.all(Object.values(Z).filter((z) => z.on).map(async (z) => {
+        try {
+          const la = +z.p.la, lo = +z.p.lo, dy = z.r / 69, dx = dy / Math.cos(la * Math.PI / 180), q = (x) => x.toFixed(1);
+          const r = await fetch('https://api.lightningapi.dev/v1/flashes?since_minutes=10&min_lat=' + q(Math.floor((la - dy) * 10) / 10) + '&max_lat=' + q(Math.ceil((la + dy) * 10) / 10) + '&min_lon=' + q(Math.floor((lo - dx) * 10) / 10) + '&max_lon=' + q(Math.ceil((lo + dx) * 10) / 10), { headers: { 'X-API-Key': env.LIGHTNING_KEY, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+          if (!r.ok) throw new Error('HTTP ' + r.status); z.L = flashList(await r.json()).map((f) => ({ t: f.t, ...milesTo(la, lo, f.la, f.lo) })).sort((a, b) => a.mi - b.mi);
+        } catch (e) { out.boltErr = String(e.message || e).slice(0, 60); }
+      }));
+      for (const id of bolts) {
+        const p = homeOf(id), k = placeKey(p), n = Z[k].L && Z[k].L[0], me = st(id), l = me.l || (me.l = {}); if (!n || n.mi > lim(id).ltg) continue;
+        const fresh = now - (l['t:' + k] || 0) > 3600e3; if (fresh || now - l['t:' + k] > 900e3) { l['t:' + k] = now; dirtySent = true; }   // told once, and not again until an hour has passed with none this near
+        if (fresh) queue.push([id, { title: 'Lightning ' + Math.max(1, Math.round(n.mi)) + ' mi away \u00b7 ' + p.n, body: 'The nearest flash in the last ten minutes was to the ' + n.dir + ', at ' + pushClock(n.t, subs[id].tz) + '. Your limit is ' + lim(id).ltg + ' miles.', tag: 'bolt:' + k, renotify: true, urgent: true, url: placeUrl(origin, p, 'radar'), ttl: 900 }]);
       }
     }
   }
@@ -2159,6 +2226,7 @@ async function pushTick(env, origin, force) {
     if (!subs[id]) { delete sent[id]; dirtySent = true; continue; }
     const me = sent[id];
     for (const k of Object.keys(me.a || {})) if (me.a[k].x < now - 3600e3) { delete me.a[k]; dirtySent = true; }
+    for (const k of Object.keys(me.l || {})) if ((+me.l[k] || (me.l[k] && me.l[k].x) || 0) < now - 2 * 864e5) { delete me.l[k]; dirtySent = true; }
     for (const k of Object.keys(me.s || {})) if (Date.parse(k.slice(0, 10)) < now - 3 * 864e5) { delete me.s[k]; dirtySent = true; }
   }
   const save = async () => {
@@ -2176,7 +2244,37 @@ async function pushTick(env, origin, force) {
     if (dirtySubs || dirtySent) await save();
     out.looks = (out.looks || 0) + 1;
   }
+  // 5. the forecast at home, once an hour and last of all: a device's own limits, what has changed since it was last told, and whether thunder is near enough to watch for lightning
+  const minders = ids.filter((id) => subs[id] && homeOf(id) && (subs[id].on.chg || lim(id).gust || lim(id).chill != null || lim(id).ltg));
+  if (minders.length && (force || await cacheLock('grid', 3300))) {
+    out.checks.push('forecast'); now = Date.now(); const G = {}, H1 = { headers: { 'User-Agent': UA, Accept: 'application/geo+json' } };
+    for (const id of minders) {
+      const p = homeOf(id), k = placeKey(p), s = subs[id], me = st(id), l = me.l || (me.l = {}), c = me.f && me.f.k === k ? me.f : (me.f = { k, g: '', z: '', d: {} });
+      try {
+        if (!c.g) { const r = await fetch('https://api.weather.gov/points/' + (+p.la).toFixed(4) + ',' + (+p.lo).toFixed(4), { ...H1, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) }); if (!r.ok) throw new Error('points HTTP ' + r.status); const q = (await r.json()).properties || {}; if (!/^https:\/\/api\.weather\.gov\/gridpoints\/[A-Z]{3}\/\d+,\d+$/.test(q.forecastGridData || '')) throw new Error('no grid'); c.g = q.forecastGridData; c.z = q.timeZone || s.tz; dirtySent = true; }
+        if (!G[k]) { const r = await fetch(c.g, { ...H1, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) }); if (!r.ok) throw new Error('grid HTTP ' + r.status); G[k] = gridRead(await r.text(), c.z, now); if (G[k].thunder) await cacheNote('thunder-' + k, 4200); }
+      } catch (e) { out.gridErr = String(e.message || e).slice(0, 60); continue; }
+      const g = G[k]; if (isQuiet(s, now)) continue;
+      const over = (key, x, yes, worse, title, body) => { if (!x || !yes(x.v)) return; const was = l[key]; if (was && was.x > now && !worse(x.v, was.v)) return; l[key] = { v: x.v, x: x.t + 18 * 3600e3 }; dirtySent = true; queue.push([id, { title: title + ' \u00b7 ' + p.n, body, tag: key, renotify: true, url: placeUrl(origin, p, 'forecast'), ttl: 6 * 3600 }]); };
+      const at = (t) => (t <= now + 1800e3 ? 'now' : 'about ' + pushClock(t, c.z, !sameDay(t, now, c.z)).replace(/:00/, '').replace(/ [A-Z]{2,5}$/, ''));
+      if (lim(id).gust) over('g:' + k, g.gust, (v) => v >= lim(id).gust, (v, w) => v >= w + 10, 'Gusts to ' + (g.gust && g.gust.v) + ' mph', g.gust && 'The forecast has the strongest ' + at(g.gust.t) + '. Your limit is ' + lim(id).gust + ' mph.');
+      if (lim(id).chill != null) over('c:' + k, g.chill, (v) => v <= lim(id).chill, (v, w) => v <= w - 10, 'Wind chill down to ' + (g.chill && g.chill.v) + '\u00b0', g.chill && 'The forecast has the coldest ' + at(g.chill.t) + '. Your limit is ' + lim(id).chill + '\u00b0.');
+      const today = localParts(now, c.z), said = [];
+      for (const d of Object.keys(c.d)) if (d < today.day) { delete c.d[d]; dirtySent = true; }
+      for (const d of Object.keys(g.days).sort()) {
+        if (!c.d[d]) { c.d[d] = g.days[d]; dirtySent = true; continue; }
+        const w = s.on.chg ? gridChange(c.d[d], g.days[d], d === today.day, today.h) : ''; if (!w) continue;
+        said.push((d === today.day ? 'Today' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })) + ': ' + w + '.'); c.d[d] = g.days[d]; dirtySent = true;
+      }
+      if (said.length) queue.push([id, { title: 'The forecast changed \u00b7 ' + p.n, body: said.join(' '), tag: 'chg:' + k, renotify: true, url: placeUrl(origin, p, 'forecast'), ttl: 6 * 3600 }]);
+    }
+    if (queue.length) await flush();
+    if (dirtySubs || dirtySent) await save();
+  }
   return out;
+}
+function flashList(j) {   // the lightning service's answer, as the page reads it (liveRead in app.js); its times are UTC, '2026-11-15 04:38:39.227135'
+  return ((j && j.flashes) || []).map((f) => { let t = String(f.flash_timestamp_utc || '').trim().replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1'); if (!/(Z|[+-]\d\d:?\d\d)$/i.test(t)) t += 'Z'; return { la: +f.lat, lo: +f.lon, t: Date.parse(t) }; }).filter((f) => isFinite(f.la) && isFinite(f.lo) && isFinite(f.t));
 }
 
 function cleanPlaces(list) {
@@ -2191,6 +2289,10 @@ function cleanPlaces(list) {
   if (out.filter((p) => p.home).length > 1) { let f = false; for (const p of out) { if (p.home && f) p.home = false; if (p.home) f = true; } }
   return out;
 }
+function cleanLimits(b) {   // v3.196.0: numbers in range or nothing
+  const l = (b && b.lim) || {}, n = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : null), q = b && b.quiet;
+  return { lim: { gust: n(l.gust, 20, 100) || 0, chill: n(l.chill, -70, 32), ltg: n(l.ltg, 5, 50) || 0 }, quiet: Array.isArray(q) && n(q[0], 0, 23) != null && n(q[1], 0, 23) != null && Math.round(q[0]) !== Math.round(q[1]) ? [Math.round(q[0]), Math.round(q[1])] : null };
+}
 async function pushRoute(path, request, env) {
   const NS = { 'Cache-Control': 'no-store' }, origin = new URL(request.url).origin;
   if (path === '/push/tick') {
@@ -2203,7 +2305,7 @@ async function pushRoute(path, request, env) {
     if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
     if (!env.PUSH) return json({ ready: false, why: 'storage' }, 200, NS);
     const [v, beat] = await Promise.all([vapidKeys(env), env.PUSH.get('beat', 'json')]);
-    return json({ ready: true, key: v.pub, beat: beat && beat.at || null, rain: !!env.GS_TOKEN }, 200, NS);
+    return json({ ready: true, key: v.pub, beat: beat && beat.at || null, rain: !!env.GS_TOKEN, ltg: !!env.LIGHTNING_KEY }, 200, NS);
   }
   const bad = await keyGuard(request, env); if (bad) return bad;
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405, NS);
@@ -2219,7 +2321,7 @@ async function pushRoute(path, request, env) {
     if (!/^[A-Za-z0-9_-]{80,100}$/.test(k.p256dh || '') || !/^[A-Za-z0-9_-]{16,32}$/.test(k.auth || '')) return json({ error: 'Missing subscription keys.' }, 400, NS);
     if (!subs[id] && Object.keys(subs).length >= PUSH_MAX_SUBS) return json({ error: 'Too many devices.' }, 429, NS);
     const on = b.on || {}, tz = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(b.tz || '') ? b.tz : 'America/Chicago';
-    subs[id] = { ep, k: { p256dh: k.p256dh, auth: k.auth }, places: cleanPlaces(b.places), on: { warn: !!on.warn, watch: !!on.watch, spc: !!on.spc, rain: !!on.rain }, tz, at: new Date().toISOString() };
+    subs[id] = { ep, k: { p256dh: k.p256dh, auth: k.auth }, places: cleanPlaces(b.places), on: { warn: !!on.warn, watch: !!on.watch, spc: !!on.spc, rain: !!on.rain, chg: !!on.chg }, ...cleanLimits(b), tz, at: new Date().toISOString() };
     await env.PUSH.put('subs', JSON.stringify(subs));
     return json({ ok: true, id, places: subs[id].places.length }, 200, NS);
   }

@@ -7683,7 +7683,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.195.0';
+var APP_VERSION = '3.196.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -24204,8 +24204,14 @@ var PUSHUI = (function () {
   var TYPES = [['warn', 'Warnings', 'Tornado, severe thunderstorm, flash flood, winter storm and every other warning'],
                ['watch', 'Watches and advisories', 'Tornado and severe thunderstorm watches, winter weather and wind advisories, and the rest'],
                ['spc', 'Storm risk at home', 'SPC Slight risk or higher on Day 1 or 2, and each upgrade'],
-               ['rain', 'Rain or snow starting', 'About 30 minutes ahead, from the HRRR, when radar shows none yet. At most once in 3 hours per place']];
-  function cfg() { var c = {}; try { c = JSON.parse(lsGet('push_cfg', '{}')) || {}; } catch (e) { c = {}; } if (!c.on) c.on = { warn: true, watch: true, spc: true, rain: true }; return c; }
+               ['rain', 'Rain or snow starting', 'About 30 minutes ahead, from the HRRR, when radar shows none yet. At most once in 3 hours per place'],
+               ['chg', 'The forecast changed', 'Home only, today and the next two days: a high or low that moves 8° or more, rain or snow newly likely or newly off, or 2 inches more or less snow. Checked once an hour']];
+  /* v3.196.0: a device's own limits at home, and its quiet hours. Off until chosen. */
+  var LIMS = [['gust', 'Wind gusts', [[0, 'Off'], [30, '30 mph'], [35, '35 mph'], [40, '40 mph'], [45, '45 mph'], [50, '50 mph'], [60, '60 mph']], 'When the next 24 hours of the forecast reach it'],
+              ['chill', 'Wind chill', [['', 'Off'], [10, '10°'], [0, '0°'], [-10, '−10°'], [-20, '−20°'], [-30, '−30°']], 'When the next 24 hours of the forecast fall to it'],
+              ['ltg', 'Lightning near home', [[0, 'Off'], [10, 'Within 10 miles'], [15, 'Within 15 miles'], [20, 'Within 20 miles'], [30, 'Within 30 miles']], 'Looked for every four minutes while thunder is in the forecast. A satellite places a flash to within a few miles']];
+  function hourWord(h) { return h === 0 ? 'Midnight' : h === 12 ? 'Noon' : (h % 12) + (h < 12 ? ' AM' : ' PM'); }
+  function cfg() { var c = {}; try { c = JSON.parse(lsGet('push_cfg', '{}')) || {}; } catch (e) { c = {}; } if (!c.on) c.on = { warn: true, watch: true, spc: true, rain: true }; if (!c.lim) c.lim = { gust: 0, chill: null, ltg: 0 }; if (!Array.isArray(c.quiet)) c.quiet = null; return c; }
   function save(c) { lsSet('push_cfg', JSON.stringify(c)); }
   function can() { return location.protocol === 'https:' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
   function apple() { return /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
@@ -24238,7 +24244,7 @@ var PUSHUI = (function () {
     });
     return chain.then(function () { return out; });
   }
-  function sig(c, places) { return JSON.stringify([c.on, places.map(function (p) { return p.n + (p.home ? '*' : ''); })]); }
+  function sig(c, places) { return JSON.stringify([c.on, c.lim, c.quiet, places.map(function (p) { return p.n + (p.home ? '*' : ''); })]); }
   function srv(force) {
     if (!force && S.srv && Date.now() - S.srvAt < 120000) return Promise.resolve(S.srv);
     return fetch('/push/key', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); })
@@ -24262,7 +24268,7 @@ var PUSHUI = (function () {
     return resolve(c).then(function (places) {
       if (!places.length) throw new Error('Save a place first: alerts cover home and your saved places.');
       var tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { tz = ''; }
-      return post('/push/sub', { sub: sub.toJSON(), places: places, on: c.on, tz: tz }).then(function (j) {
+      return post('/push/sub', { sub: sub.toJSON(), places: places, on: c.on, lim: c.lim, quiet: c.quiet, tz: tz }).then(function (j) {
         c = cfg(); c.enabled = true; c.sig = sig(c, places); c.at = Date.now(); c.n = j.places; save(c); S.sub = sub; return j;
       });
     });
@@ -24323,11 +24329,18 @@ var PUSHUI = (function () {
       var dis = t[0] === 'rain' && s && s.ready && s.rain === false;
       return '<label class="push-type"><input type="checkbox" data-push-on="' + t[0] + '"' + (c.on[t[0]] && !dis ? ' checked' : '') + (dis ? ' disabled' : '') + '><span><b>' + esc(t[1]) + '</b><small>' + esc(dis ? 'Needs the GribStream key on the server' : t[2]) + '</small></span></label>';
     }).join('') + '</div>');
+    var opts = function (L, v) { return L.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(v == null ? '' : v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }, hours = Array.from({ length: 24 }, function (_, h) { return [h, hourWord(h)]; }), q = c.quiet;
+    rows.push('<h4 class="push-h">Your own limits, at home</h4><div class="push-lims">' + LIMS.map(function (t) {
+      var dis = t[0] === 'ltg' && s && s.ready && s.ltg === false;
+      return '<div class="push-lim"><label for="pushLim-' + t[0] + '"><b>' + esc(t[1]) + '</b><small>' + esc(dis ? 'Needs the lightning key on the server' : t[3]) + '</small></label><select id="pushLim-' + t[0] + '" data-push-lim="' + t[0] + '"' + (dis ? ' disabled' : '') + '>' + opts(t[2], c.lim[t[0]]) + '</select></div>';
+    }).join('') + '</div>');
+    rows.push('<h4 class="push-h">Quiet hours</h4><div class="push-lim"><label for="pushQuiet"><b>Hold alerts overnight</b><small>Tornado and extreme wind warnings, flash flood emergencies and destructive thunderstorms still come through. Anything still in effect when the quiet hours end is sent then.</small></label><input type="checkbox" id="pushQuiet"' + (q ? ' checked' : '') + '></div>' +
+      (q ? '<div class="push-quiet"><label for="pushQ0">From</label><select id="pushQ0" data-push-q="0">' + opts(hours, q[0]) + '</select><label for="pushQ1">to</label><select id="pushQ1" data-push-q="1">' + opts(hours, q[1]) + '</select></div>' + (q[0] === q[1] ? '<div class="field-hint push-msg bad">Choose two different hours, or quiet hours do nothing.</div>' : '') : ''));
     var f = favs();
     rows.push('<div class="push-home"><label for="pushHome">Home</label><select id="pushHome"' + (f.length ? '' : ' disabled') + '>' +
       (f.length ? f.map(function (x) { return '<option' + (x === h ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') : '<option>' + esc(h || 'Save a place first') + '</option>') + '</select></div>');
     rows.push('<div class="field-hint">Covers ' + (list.length ? esc(list.length === 1 ? list[0] : list[0] + ' and ' + (list.length - 1) + ' saved place' + (list.length === 2 ? '' : 's')) : 'no places yet') +
-      '. Storm risk is for home only. Saved places beyond 15 are left out.</div>');
+      '. Storm risk, a changed forecast and your own limits are for home only. Saved places beyond 15 are left out.</div>');
     rows.push('<div class="field-row">' + (on ? '<button class="btn" data-push="test" type="button">Send a test</button><button class="btn btn-ghost" data-push="off" type="button">Turn off</button>'
                                                : '<button class="btn" data-push="on" type="button"' + (!can() || (apple() && !installed()) || (s && !s.ready) ? ' disabled' : '') + '>Turn on</button>') + '</div>');
     if (S.msg) rows.push('<div class="field-hint push-msg' + (S.bad ? ' bad' : '') + '">' + esc(S.msg) + '</div>');
@@ -24345,6 +24358,9 @@ var PUSHUI = (function () {
       var t = e.target, c = cfg();
       if (t.hasAttribute('data-push-on')) { c.on[t.getAttribute('data-push-on')] = t.checked; save(c); touch(); }
       else if (t.id === 'pushHome') { c.home = t.value; save(c); render(); touch(); }
+      else if (t.hasAttribute('data-push-lim')) { c.lim[t.getAttribute('data-push-lim')] = t.value === '' ? null : +t.value; save(c); touch(); }
+      else if (t.id === 'pushQuiet') { c.quiet = t.checked ? [22, 7] : null; save(c); render(); touch(); var b = document.getElementById('pushQuiet'); if (b) b.focus(); }
+      else if (t.hasAttribute('data-push-q')) { c.quiet = c.quiet || [22, 7]; c.quiet[+t.getAttribute('data-push-q')] = +t.value; save(c); var id = t.id; render(); touch(); var e2 = document.getElementById(id); if (e2) e2.focus(); }
     });
   }
   function open() { wire(); render(); if (can()) srv(false).then(render, function (e) { S.msg = 'Could not reach the server for alerts: ' + String(e && e.message || e); S.bad = true; render(); }); }
