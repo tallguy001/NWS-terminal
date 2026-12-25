@@ -18,7 +18,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.194.0';
+const VERSION = '3.195.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -229,6 +229,7 @@ async function unlock(request, env) {
   return json({ ok: true }, 200, { 'Cache-Control': 'no-store',
     'Set-Cookie': 'nwst_k=' + (await sha256hex('nwst:' + env.APP_PASSCODE)) + '; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict' });
 }
+const ASK_TOOLS = ['place_weather', 'radar_next_90_minutes', 'model_compare', 'sounding', 'forecast_discussion'];   // ASKT's names in app.js
 async function chat(request, env) {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   if (!env.ANTHROPIC_API_KEY) return json({ error: { message: 'No Anthropic key on the server. Add the ANTHROPIC_API_KEY secret in Cloudflare.' } }, 401, { 'Cache-Control': 'no-store' });
@@ -244,7 +245,11 @@ async function chat(request, env) {
   if (b.output_config && typeof b.output_config === 'object') out.output_config = { effort: String(b.output_config.effort || 'medium') };
   if (Array.isArray(b.tools)) {
     const t = b.tools.filter((x) => x && x.name === 'web_search' && /^web_search_\d{8}$/.test(String(x.type)))[0];
-    if (t) out.tools = [Object.assign({}, t, { max_uses: Math.min(3, Math.max(1, Math.round(Number(t.max_uses)) || 3)) })];
+    // v3.195.0: the app's own lookups, which the page itself carries out. Their names are fixed here and their descriptions short; anything else is left out
+    out.tools = b.tools.filter((x) => x && ASK_TOOLS.includes(x.name) && typeof x.description === 'string' && x.input_schema && x.input_schema.type === 'object' && JSON.stringify(x).length < 2500)
+      .slice(0, ASK_TOOLS.length).map((x) => ({ name: x.name, description: x.description, input_schema: x.input_schema }));
+    if (t) out.tools.push(Object.assign({}, t, { max_uses: Math.min(3, Math.max(1, Math.round(Number(t.max_uses)) || 3)) }));
+    if (!out.tools.length) delete out.tools;
   }
   const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: out.stream ? undefined : AbortSignal.timeout(150000),
     headers: { 'Content-Type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify(out) });

@@ -4229,6 +4229,9 @@ async function sendChatMessage() {
     'For climate, compare current conditions to normals and records. ' +
     'Format key numbers with <b> tags. ' +
     'The context gives the open tab first, then data from other tabs of the app. Use both. ' +
+    'You can also look things up with the app\'s own tools, for any US place: the National Weather Service forecast, alerts and station report; the radar\'s next 90 minutes; seven models side by side; a balloon or model sounding; the forecast discussion. ' +
+    'Use them when the context does not hold the answer (another place, another hour or day, another model, or data that has aged); never for what is already there. Ask for everything you need at once. ' +
+    'Give the time and source of what you looked up. If a lookup fails, say so and do not fill the gap. The official forecast is the National Weather Service\'s; say plainly when a number is one model\'s. ' +
     (webOn ? 'You can search the web. Search only when the app data cannot answer: news, events elsewhere, products the app does not carry. ' +
              'Do not search for what is already in the context. Prefer official sources such as weather.gov, spc.noaa.gov, wpc.ncep.noaa.gov and nhc.noaa.gov.'
            : 'You cannot search the web. If a question needs outside or newer information, say so and mention the Web search switch under the chat.');
@@ -4239,18 +4242,19 @@ async function sendChatMessage() {
   var trimmedHistory = chatHistory.slice(-12);
   while (trimmedHistory.length && trimmedHistory[0].role !== 'user') trimmedHistory.shift();
   trimmedHistory = trimmedHistory.map(function (m, i) { var q = i < trimmedHistory.length - 1 && m.role === 'user' && typeof m.content === 'string' ? m.content.indexOf('\n\nUSER QUESTION: ') : -1;
-    return q > 0 && m.content.indexOf('Screen context:') === 0 ? { role: 'user', content: m.content.slice(q + 2) } : m; });
+    return q > 0 && m.content.indexOf('SCREEN CONTEXT:') === 0 ? { role: 'user', content: m.content.slice(q + 2) } : m; });
 
   try {
     var sendHist = trimmedHistory, picNote = '';
     if (shots.length && trimmedHistory.length) { var lastM = trimmedHistory[trimmedHistory.length - 1]; sendHist = trimmedHistory.slice(0, -1).concat([{ role: 'user', content: shots.concat([{ type: 'text', text: lastM.content }]) }]); }
     var onQ = function (q) { thinkDiv.textContent = 'Searching the web: ' + q.slice(0, 60); }, out;
+    var onL = function (l) { if (gen !== chatGen) return; var n = document.createElement('p'); n.className = 'chat-note'; n.textContent = 'Looking up ' + l + '…'; if (thinkDiv.classList.contains('chat-thinking')) thinkDiv.textContent = n.textContent; else thinkDiv.appendChild(n); };   // v3.195.0
     var onT = function (t) { if (!t) return; thinkDiv.classList.remove('chat-thinking'); thinkDiv.innerHTML = chatFormat(t); var cm = document.getElementById('chatMessages'); if (cm.scrollHeight - cm.scrollTop - cm.clientHeight < 160) cm.scrollTop = cm.scrollHeight; };
-    try { out = await chatCall(key, systemPrompt, sendHist, webOn, onQ, onT); }
+    try { out = await chatCall(key, systemPrompt, sendHist, webOn, onQ, onT, onL); }
     catch (e1) {   // a picture the service could not take (too large, or a link it could not open): answer from the text
       if (!shots.length || !/HTTP (400|413)/.test(String(e1 && e1.message))) throw e1;
       thinkDiv.classList.add('chat-thinking'); thinkDiv.textContent = 'Analyzing weather data...';
-      out = await chatCall(key, systemPrompt, trimmedHistory, webOn, onQ, onT); picNote = 'The pictures of the screen were not accepted, so this answer uses the text and numbers only.';
+      out = await chatCall(key, systemPrompt, trimmedHistory, webOn, onQ, onT, onL); picNote = 'The pictures of the screen were not accepted, so this answer uses the text and numbers only.';
     }
     if (gen !== chatGen) return;   // New conversation was pressed while this one was out: drop it
     if (picNote) out.note = out.note ? out.note + ' ' + picNote : picNote;
@@ -7679,7 +7683,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.194.0';
+var APP_VERSION = '3.195.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -15624,7 +15628,7 @@ var REGMAP = (function () {
   function sndClose() {
     var m = sndEl('sndModal'); if (!m || !m.classList.contains('open')) return;
     m.classList.remove('open'); SQ.seq++; sndEl('sndModalBody').innerHTML = ''; SQ.shownP = null; document.body.classList.remove('snd-open');
-    var ci = document.getElementById('chatInput'); if (ci) ci.placeholder = 'Ask about this location\u2019s weather\u2026';
+    var ci = document.getElementById('chatInput'); if (ci) ci.placeholder = 'Ask about the weather here or anywhere in the US\u2026';
     var op = SQ.opener; SQ.opener = null; SQ.o = null;
     if (op && op.isConnected && op.focus) op.focus();
   }
@@ -15773,6 +15777,14 @@ var REGMAP = (function () {
       SQ.rt.map(function (t, i) { return chip(raobWhen(t), i === SQ.ri, 'data-rt="' + i + '"'); }).join('') + '</div></div>' +
       (gsAvailable() ? '<div class="regmap-row"><span class="regmap-glabel">Compare</span><button type="button" class="cpc-nav-btn" data-rmodel="1">Model sounding here, next hour</button></div>' : '');
   }
+  /* v3.195.0: a sounding for the assistant, at any place: the newest balloon within 250 miles, or a model's from Bufkit. All free. -> { row, site, mi } */
+  function sndFor(src, la, lo, t) {
+    if (src !== 'balloon') return bkGet('bk' + src, t, { lat: la, lon: lo }).then(function (r) { if (!r) throw new Error('NODATA'); return { row: r, site: r._nat.stn, mi: haversine(la, lo, r._nat.lat, r._nat.lon) }; }).catch(function (e) { throw e && e.message === 'NODATA' ? new Error('That model has no sounding near there for that hour.') : e; });
+    return raobSites().then(function (S) {
+      var near = S.map(function (s) { return { s: s, mi: haversine(la, lo, s.lat, s.lon) }; }).sort(function (a, b) { return a.mi - b.mi; }).slice(0, 2).filter(function (x) { return x.mi <= 250; }), T = raobTimes().slice(0, 3), L = []; T.forEach(function (tt) { near.forEach(function (x) { L.push([x, tt]); }); });
+      return (function next(i) { if (i >= L.length) throw new Error('No weather balloon near there has reported in the last day.'); return raobFetch(L[i][0].s.id, L[i][1]).then(function (r) { return { row: r, site: L[i][0].s.name + ' (' + L[i][0].s.id + ')', mi: L[i][0].mi }; }, function () { return next(i + 1); }); })(0);
+    });
+  }
   function raobLoad() {
     var body = sndEl('sndModalBody'), run = sndEl('sndModalRun'), o = SQ.o; if (!body || !o) return;
     var my = ++SQ.seq, t = SQ.rt[SQ.ri]; SQ.shownP = null;
@@ -15911,7 +15923,7 @@ var REGMAP = (function () {
       box._sndP = x.P; box._sndLabel = SPM[sm.m].label + ' sounding for ' + (o.alt || o.id || '') + (isFinite(init) ? ', ' + String(new Date(init).getUTCHours()).padStart(2, '0') + 'z run' : '') + (isFinite(valid) ? ', valid ' + hrDay(valid) : '');
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
-  return { _alertColor: alertColorOf, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
+  return { _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
            _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
@@ -19784,6 +19796,7 @@ async function chatCall(key, system, messages, web, onSearch) {
 function chatSources(o) {
   var h = '';
   if (o.note) h += '<p class="chat-note">' + esc(o.note) + '</p>';
+  if (o.looked && o.looked.length) h += '<p class="chat-note">Looked up ' + o.looked.map(function (q) { return esc(q); }).join('; ') + '</p>';   // v3.195.0
   if (o.queries.length) h += '<p class="chat-note">Searched the web for: ' + o.queries.map(function (q) { return esc(q.slice(0, 80)); }).join('; ') + '</p>';
   if (o.cites.length) h += '<div class="chat-sources"><b>Sources</b><ol>' + o.cites.slice(0, 8).map(function (c) {
     return '<li><a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.title.slice(0, 90)) + '</a></li>'; }).join('') + '</ol></div>';
@@ -21354,6 +21367,135 @@ var SCREEN = (function () {
 function gatherScreenContext() { return SCREEN.text(); }
 
 /* ══════════════════════════════════════════════════════════════════
+   ASKT (v3.195.0): the assistant looks things up for itself.
+   Until now Ask saw what was on the screen and in the tabs already opened, and nothing else: "Will it rain in Madison at six?" or "What did
+   this morning's balloon show?" could not be answered unless the reader went there first. It now has five of the app's own lookups, and
+   reads them for any place in the country:
+     place_weather            alerts, the station's report, the NWS days and hours
+     radar_next_90_minutes    NOWCAST: what the radar's motion brings, five minutes at a time
+     model_compare            seven models' days, and hours when asked
+     sounding                 a weather balloon, or a model's sounding, with its indices
+     forecast_discussion      the local office's own discussion
+   The model asks, this code fetches (from the same sources the screens use; none of the five spends GribStream credits), and the answer goes
+   back as text with its times and its source. Six lookups to a question at most. The Worker passes on these five names and no others.
+   ══════════════════════════════════════════════════════════════════ */
+var ASKT = (function () {
+  var H = 36e5, MAX = 6, PLACE = { type: 'string', description: 'A US town and state ("Madison, WI"), ZIP code, airport code or "lat, lon". Leave out for the place open in the app.' };
+  var TOOLS = [
+    { name: 'place_weather', description: 'The weather at any US place from the National Weather Service: active alerts, the nearest station\'s latest report, the 7-day forecast by day and night, and the hourly forecast. Use it for another place, or for hours and days that are not in the context.',
+      input_schema: { type: 'object', properties: { place: PLACE, hours: { type: 'integer', description: 'How many hours of the hourly forecast to return, 1 to 120. Default 24.' }, from_hour: { type: 'integer', description: 'How many hours from now the hourly list starts. Default 0.' } } } },
+    { name: 'radar_next_90_minutes', description: 'What the weather radar shows over a US place now, and what its motion brings over the next 90 minutes, as the chance of echo every 10 minutes, with the speed and direction of the storms. Use it for "is it raining", "when will it start", "when will it stop".',
+      input_schema: { type: 'object', properties: { place: PLACE } } },
+    { name: 'model_compare', description: 'Seven weather models side by side for a US place (NBM, GFS, ECMWF, GEM, ICON, UKMO, HRRR): each day\'s high, low, liquid and snow, or hour by hour. Use it for how far apart the models are, which is wettest or coldest, and for days 8 to 15.',
+      input_schema: { type: 'object', properties: { place: PLACE, detail: { type: 'string', enum: ['daily', 'hourly'], description: 'Default daily.' }, from_hour: { type: 'integer', description: 'For hourly: hours from now to start at. Default 0.' }, hours: { type: 'integer', description: 'For hourly: how many hours, at most 48. Default 24.' } } } },
+    { name: 'sounding', description: 'The temperature, dew point and wind up through the atmosphere, with the instability, shear, freezing level and precipitation-type numbers worked out from it: the newest weather balloon near a US place, or a model\'s sounding for an hour ahead.',
+      input_schema: { type: 'object', properties: { place: PLACE, source: { type: 'string', enum: ['balloon', 'hrrr', 'rap', 'rrfs', 'gfs'], description: 'balloon is observed, twice a day. hrrr reaches 18 to 48 hours, rap 21 to 51, rrfs 84, gfs 180. Default hrrr.' }, hours_ahead: { type: 'integer', description: 'For a model: hours from now. Default 0.' } } } },
+    { name: 'forecast_discussion', description: 'The latest Area Forecast Discussion from the National Weather Service office that covers a US place: the forecasters\' own reasoning, confidence and timing.',
+      input_schema: { type: 'object', properties: { place: PLACE } } }
+  ];
+  function num(v, lo, hi, d) { v = Math.round(+v); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; }
+  function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n) + '\n[cut off here]' : s; }
+  function fmt(t, tz, o) { o = Object.assign({ timeZone: tz || undefined }, o || { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); try { return new Date(t).toLocaleString('en-US', o); } catch (e) { return new Date(t).toISOString(); } }
+  function F(c) { return c == null ? null : Math.round(c * 9 / 5 + 32); }
+  var pts = {};
+  function where(p) {   // -> { la, lo, name, tz, office, daily, hourly, stations }
+    p = String(p == null ? '' : p).trim(); var here = !p || /^(here|home|this place|current( location)?)$/i.test(p);
+    if (here && !(typeof currentLat !== 'undefined' && currentLat)) return Promise.reject(new Error('No place is open in the app. Name one.'));
+    if (p.length > 80) return Promise.reject(new Error('That is not a place name.'));
+    return (here ? Promise.resolve({ lat: currentLat, lon: currentLon }) : geocode(p)).then(function (g) {
+      if (!g) throw new Error('Place not found: ' + p); var la = +(+g.lat).toFixed(4), lo = +(+g.lon).toFixed(4), k = la + ',' + lo; if (pts[k]) return pts[k];
+      return nws('https://api.weather.gov/points/' + la + ',' + lo).then(function (j) {
+        var q = j.properties || {}, r = q.relativeLocation && q.relativeLocation.properties || {}, near = r.city ? r.city + ', ' + r.state : '';
+        return pts[k] = { la: la, lo: lo, name: here ? (typeof _lastLoc !== 'undefined' && _lastLoc || near) : p, near: near, tz: q.timeZone, office: q.cwa || q.gridId, daily: q.forecast, hourly: q.forecastHourly, stations: q.observationStations };
+      }, function (e) { if (/ 404$/.test(e.message)) throw new Error(p + ' is outside the area the National Weather Service forecasts for.'); throw e; });
+    });
+  }
+  function head(w, what) { return what + ' for ' + w.name + (w.near && w.near !== w.name ? ' (weather.gov calls the spot ' + w.near + ')' : '') + ', ' + w.la + ', ' + w.lo + '. Times are local there (' + w.tz + '); it is now ' + fmt(Date.now(), w.tz) + '.\n'; }
+  function report(w) {   // the nearest station that has a report under two hours old
+    return nws(w.stations).then(function (j) {
+      var L = (j.features || []).slice(0, 4), i = 0;
+      return (function next() {
+        var s = L[i++]; if (!s) return null; var id = s.properties.stationIdentifier, c = s.geometry && s.geometry.coordinates;
+        return nws('https://api.weather.gov/stations/' + id + '/observations/latest').then(function (o) {
+          var q = o.properties || {}, t = Date.parse(q.timestamp), v = function (k) { return q[k] && q[k].value != null ? q[k].value : null; }; if (!isFinite(t) || Date.now() - t > 2 * H || v('temperature') == null) return next();
+          return { id: id, name: s.properties.name, t: t, f: F(v('temperature')), td: F(v('dewpoint')), wind: v('windSpeed') == null ? null : Math.round(v('windSpeed') * 0.621371), dir: v('windDirection'), gust: v('windGust') == null ? null : Math.round(v('windGust') * 0.621371), vis: v('visibility') == null ? null : +(v('visibility') / 1609.34).toFixed(1), desc: q.textDescription || '', mi: c ? Math.round(haversine(w.la, w.lo, c[1], c[0])) : null };
+        }, next);
+      })();
+    });
+  }
+  function reportText(o, tz) { return o ? 'Latest report, ' + o.name + ' (' + o.id + (o.mi != null ? ', ' + o.mi + ' mi away' : '') + ') at ' + fmt(o.t, tz) + ': ' + o.f + '°F' + (o.td != null ? ', dew point ' + o.td + '°F' : '') + (o.wind != null ? ', wind ' + (o.wind ? (o.dir != null ? 'from ' + o.dir + '° ' : '') + 'at ' + o.wind + ' mph' : 'calm') : '') + (o.gust ? ', gusting ' + o.gust : '') + (o.vis != null ? ', visibility ' + o.vis + ' mi' : '') + (o.desc ? ', ' + o.desc : '') + '.' : 'No station near there has sent a report in the last two hours.'; }
+  var miss = function (what) { return function (e) { return { _err: what + ' could not be read (' + String(e && e.message || e).slice(0, 80) + ').' }; }; };
+  var RUN = {
+    place_weather: function (a) {
+      return where(a.place).then(function (w) {
+        var n = num(a.hours, 1, 120, 24), f0 = num(a.from_hour, 0, 150, 0);
+        return Promise.all([nws('https://api.weather.gov/alerts/active?point=' + w.la + ',' + w.lo).catch(miss('The alerts')), report(w).catch(miss('The station report')), nws(w.daily).catch(miss('The daily forecast')), nws(w.hourly).catch(miss('The hourly forecast'))]).then(function (r) {
+          var out = head(w, 'National Weather Service') + '\nALERTS: ';
+          if (r[0]._err) out += r[0]._err; else { var A = (r[0].features || []).map(function (x) { return x.properties || {}; }); out += A.length ? A.slice(0, 8).map(function (x) { return '\n- ' + x.event + ', ' + (x.ends || x.expires ? 'until ' + fmt(Date.parse(x.ends || x.expires), w.tz) : 'no end given') + (x.headline ? '. ' + x.headline : '') + '\n  ' + clip(String(x.description || '').replace(/\s+/g, ' '), 700); }).join('') : 'none in effect.'; }
+          out += '\n\n' + (r[1] && r[1]._err ? r[1]._err : reportText(r[1], w.tz));
+          if (r[2]._err) out += '\n\n' + r[2]._err; else { var P = r[2].properties; out += '\n\nFORECAST BY DAY AND NIGHT (updated ' + fmt(Date.parse(P.updateTime), w.tz) + '):\n' + P.periods.map(function (p) { var pop = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return p.name + ': ' + (p.isDaytime ? 'high ' : 'low ') + p.temperature + '°F, chance of precipitation ' + (pop == null ? 'not given' : pop + '%') + ', wind ' + p.windDirection + ' ' + p.windSpeed + '. ' + p.detailedForecast; }).join('\n'); }
+          if (r[3]._err) out += '\n\n' + r[3]._err; else { var hs = r[3].properties.periods.filter(function (p) { return Date.parse(p.endTime) > Date.now(); }).slice(f0, f0 + n); out += '\n\nHOUR BY HOUR (time | temperature °F | chance of precipitation | wind | sky):\n' + (hs.length ? hs.map(function (p) { var pop = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value; return fmt(Date.parse(p.startTime), w.tz, { weekday: 'short', hour: 'numeric' }) + ' | ' + p.temperature + ' | ' + (pop == null ? '-' : pop + '%') + ' | ' + p.windDirection + ' ' + p.windSpeed + ' | ' + p.shortForecast; }).join('\n') : 'The hourly forecast does not reach that far.'); }
+          return clip(out, 16000);
+        });
+      });
+    },
+    radar_next_90_minutes: function (a) {
+      return where(a.place).then(function (w) {
+        return Promise.all([NOWCAST.at(w.la, w.lo), report(w).catch(function () { return null; })]).then(function (r) {
+          var D = r[0], o = r[1], wetRe = /rain|drizzle|snow|sleet|ice pellets|thunderstorm|shower|hail/i, dry = !!(o && Date.now() - o.t < 40 * 6e4 && !wetRe.test(o.desc)), cold = o ? o.f <= 36 : false, L = NOWCAST.steps(Date.now(), D, { cold: cold, fall: !!(o && wetRe.test(o.desc)), dry: dry });
+          var out = head(w, 'NOAA\'s radar mosaic, read by the app') + 'Newest picture: ' + fmt(D.t0, w.tz) + '.\n' + reportText(o, w.tz) + '\n';
+          if (D.none) return out + 'No echo within about 140 miles: nothing will reach the place in the next 90 minutes unless it forms on the spot.';
+          if (D.m) { var k = 37.282, u = D.m.u * 2 * k, v = D.m.v * 2 * k, sp = Math.round(Math.hypot(u, v)), brg = (Math.atan2(-u, v) * 180 / Math.PI + 360) % 360; out += 'Echoes nearby are moving ' + (sp < 5 ? 'very little' : 'from the ' + ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(brg / 45) % 8] + ' at about ' + sp + ' mph') + '.\n'; }
+          if (!L) return out + 'The app gives no radar timing here just now: ' + (o && wetRe.test(o.desc) ? 'the station reports something falling that the radar does not see (it forms below the beam).' : 'the echoes cannot be followed.') + ' Use the hourly forecast.';
+          return out + 'Chance of echo strong enough to reach the ground there, from the echoes\' own motion (time | chance | strength where there is echo):\n' + L.filter(function (x) { return x.min % 10 === 0 && x.t > Date.now() - 5 * 6e4; }).map(function (x) { return fmt(x.t, w.tz, { hour: 'numeric', minute: '2-digit' }) + ' | ' + Math.round(x.p * 100) + '% | ' + (x.z == null || x.p < 0.05 ? '-' : Math.round(x.z) + ' dBZ'); }).join('\n') +
+            '\nThis carries what is on the radar now; storms that form or die on the way are not in it. It is best in the first hour.';
+        });
+      });
+    },
+    model_compare: function (a) {
+      return where(a.place).then(function (w) {
+        return MODX.at(w.la, w.lo).then(function (M) {   // [{ name, what, rows: [{ t, T, P, S }] }]
+          var out = head(w, 'Seven models') + 'From Open-Meteo, each model\'s newest run there. Liquid in inches; snow in inches at 10 to 1. These are model output, not the official forecast.\n';
+          M = M.filter(function (m) { return m.rows.length; }); if (!M.length) throw new Error('The models did not answer.');
+          if (a.detail === 'hourly') {
+            var f = num(a.from_hour, 0, 360, 0), n = num(a.hours, 1, 48, 24), t0 = Math.floor(Date.now() / H) * H + f * H, T = []; for (var i = 0; i < n; i++) T.push(t0 + i * H); var by = M.map(function (m) { var o = {}; m.rows.forEach(function (r) { o[r.t] = r; }); return o; });
+            return clip(out + '\ntime | ' + M.map(function (m) { return m.name + ' °F, liquid in the hour ending then'; }).join(' | ') + '\n' + T.map(function (t) { return fmt(t, w.tz, { weekday: 'short', hour: 'numeric' }) + ' | ' + by.map(function (b) { var r = b[t]; return r ? Math.round(r.T) + ', ' + (r.P == null ? '-' : r.P.toFixed(2)) : '-'; }).join(' | '); }).join('\n'), 14000);
+          }
+          var day = function (t) { return fmt(t, w.tz, { weekday: 'short', month: 'short', day: 'numeric' }); }, keys = [], seen = {}, D = M.map(function (m) { var o = {}; m.rows.forEach(function (r, i) { var k = day(r.t); if (!seen[k]) { seen[k] = 1; keys.push([k, r.t]); } var x = o[k] || (o[k] = { hi: -999, lo: 999, p: 0, s: 0, n: 0 }); x.hi = Math.max(x.hi, r.T); x.lo = Math.min(x.lo, r.T); x.n++; if (i && r.P != null) { var y = o[day(r.t - H / 2)] || x; y.p += r.P; y.s += r.S || 0; } }); return o; });
+          keys.sort(function (p, q) { return p[1] - q[1]; });
+          return clip(out + 'Each day, midnight to midnight; today is only what is left of it.\n\nday | model: high/low °F, liquid, snow\n' + keys.map(function (k) { return k[0] + ' | ' + M.map(function (m, i) { var x = D[i][k[0]]; return x && (x.n >= 20 || k === keys[0]) ? m.name + ' ' + Math.round(x.hi) + '/' + Math.round(x.lo) + ', ' + x.p.toFixed(2) + (x.s >= 0.1 ? ', snow ' + x.s.toFixed(1) : '') : ''; }).filter(Boolean).join(' | '); }).filter(function (l) { return /\| \S/.test(l); }).join('\n'), 14000);
+        });
+      });
+    },
+    sounding: function (a) {
+      return where(a.place).then(function (w) {
+        var src = ['balloon', 'hrrr', 'rap', 'rrfs', 'gfs'].indexOf(a.source) >= 0 ? a.source : 'hrrr', t = Date.now() + num(a.hours_ahead, 0, 180, 0) * H;
+        return REGMAP.sounding(src, w.la, w.lo, t).then(function (r) {   // { row, site, mi }
+          var x = SND.parts(r.row); if (!x) throw new Error('That sounding came back incomplete.'); var tb = document.createElement('div'); tb.innerHTML = x.tables.replace(/<\/(tr|div|h\d|p|li)>/g, '\n</$1>').replace(/<\/(td|th|dt)>/g, ' </$1>');
+          var init = Date.parse(r.row.forecasted_at), valid = Date.parse(r.row.forecasted_time);
+          return clip(head(w, src === 'balloon' ? 'Observed weather-balloon sounding' : src.toUpperCase() + ' model sounding (Bufkit)') + 'Taken at ' + r.site + ', ' + Math.round(r.mi) + ' mi from the place. ' + (src === 'balloon' ? 'Launched for ' : 'Run of ' + fmt(init, w.tz) + ', valid ') + fmt(valid, w.tz) + '.\n' + SND.profileText(x.P, { innerText: tb.textContent }), 15000);
+        });
+      });
+    },
+    forecast_discussion: function (a) {
+      return where(a.place).then(function (w) {
+        return nws('https://api.weather.gov/products/types/AFD/locations/' + w.office).then(function (j) { var p = (j['@graph'] || [])[0]; if (!p) throw new Error('No discussion is listed for the ' + w.office + ' office.'); return nws('https://api.weather.gov/products/' + p.id); }).then(function (p) {
+          return clip(head(w, 'Area Forecast Discussion from NWS ' + w.office) + 'Issued ' + fmt(Date.parse(p.issuanceTime), w.tz) + '.\n\n' + String(p.productText || '').replace(/\n{3,}/g, '\n\n'), 16000);
+        });
+      });
+    }
+  };
+  var DO = { place_weather: 'the forecast', radar_next_90_minutes: 'the radar', model_compare: 'the models', sounding: 'a sounding', forecast_discussion: 'the forecast discussion' };
+  function label(name, a) { if (!DO[name]) return ''; var p = a && typeof a.place === 'string' && a.place.trim() ? a.place.trim().slice(0, 50) : typeof _lastLoc !== 'undefined' && _lastLoc || 'here'; return (name === 'sounding' ? (a && a.source === 'balloon' ? 'the weather balloon' : 'the ' + String(a && a.source || 'hrrr').slice(0, 5).toUpperCase() + ' sounding') : DO[name]) + ' for ' + p; }
+  function run(use) {   // one request of the model's -> its tool_result; a lookup that fails is said, never invented
+    var a = use.input && typeof use.input === 'object' ? use.input : {}, T, f = Object.prototype.hasOwnProperty.call(RUN, use.name) ? RUN[use.name] : null;
+    return Promise.race([f ? Promise.resolve().then(function () { return f(a); }) : Promise.reject(new Error('There is no such lookup.')), new Promise(function (_, no) { T = setTimeout(function () { no(new Error('It took over 40 seconds.')); }, 40000); })])
+      .then(function (t) { clearTimeout(T); return { type: 'tool_result', tool_use_id: use.id, content: String(t) }; }, function (e) { clearTimeout(T); return { type: 'tool_result', tool_use_id: use.id, is_error: true, content: 'The lookup failed: ' + String(e && e.message || e).slice(0, 200) }; });
+  }
+  return { TOOLS: TOOLS, MAX: MAX, run: run, label: label, _RUN: RUN, _where: where };
+})();
+
+/* ══════════════════════════════════════════════════════════════════
    ASSISTANT, STREAMED (v3.19.0)
    The reply used to arrive in one piece after a silent wait, and any limit on that wait
    (20 s by mistake, then 170 s) could cut a long answer off. The reply is now streamed:
@@ -21377,6 +21519,8 @@ async function chatStreamOnce(key, body, onText, onSearch) {
         if (d.type === 'text_delta') { b.text += d.text || ''; shown += d.text || ''; if (onText) onText(shown); }
         else if (d.type === 'citations_delta' && d.citation) { (b.citations = b.citations || []).push(d.citation); }
         else if (d.type === 'input_json_delta') partial[ev.index] += d.partial_json || '';
+        else if (d.type === 'thinking_delta') b.thinking = (b.thinking || '') + (d.thinking || '');   // v3.195.0: handed back whole with a lookup's answer, as the service asks
+        else if (d.type === 'signature_delta') b.signature = (b.signature || '') + (d.signature || '');
       }
       else if (ev.type === 'content_block_stop') { var s = blocks[ev.index]; if (s && partial[ev.index]) { try { s.input = JSON.parse(partial[ev.index]); } catch (e) {} if (s.type === 'server_tool_use' && s.input && s.input.query && onSearch) onSearch(String(s.input.query)); } }
       else if (ev.type === 'message_delta') { if (ev.delta && ev.delta.stop_reason) out.stop_reason = ev.delta.stop_reason; }
@@ -21397,15 +21541,17 @@ async function chatStreamOnce(key, body, onText, onSearch) {
     return out;
   } finally { clearTimeout(idle); }
 }
-async function chatCall(key, system, messages, web, onSearch, onText) {
-  var msgs = messages.slice(), text = '', cites = [], queries = [], data = null, note = '';
-  for (var round = 0; round < 4; round++) {
-    var body = { model: CHAT_MODEL, max_tokens: web ? 8000 : 4096, output_config: { effort: 'medium' }, system: system, messages: msgs, stream: true };
+async function chatCall(key, system, messages, web, onSearch, onText, onLook) {   // onLook (v3.195.0): the caller lets the assistant use the app's own lookups (ASKT)
+  var msgs = messages.slice(), text = '', cites = [], queries = [], looked = [], data = null, note = '', own = !!onLook, used = 0;
+  for (var round = 0; round < 9; round++) {
+    var body = { model: CHAT_MODEL, max_tokens: web || own ? 8000 : 4096, output_config: { effort: 'medium' }, system: system, messages: msgs, stream: true }, tools = own ? ASKT.TOOLS.slice() : [];
     if (web) { var loc = { type: 'approximate', country: 'US' }; if (locTimezone) loc.timezone = locTimezone;
-      body.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'], user_location: loc }]; }
+      tools.push({ type: 'web_search_20260318', name: 'web_search', max_uses: 3, allowed_callers: ['direct'], user_location: loc }); }
+    if (tools.length) body.tools = tools;
     var before = text;
     try { data = await chatStreamOnce(key, body, function (t) { if (onText) onText(before + t); }, function (q) { queries.push(q); if (onSearch) onSearch(q); }); }
     catch (e) {
+      if (own && e.status === 400 && /tool|input_schema/i.test(e.body || '') && !/web.?search|allowed_callers/i.test(e.body || '')) { own = false; round--; msgs = messages.slice(); text = ''; note = 'The app’s own lookups were not accepted just now, so this answer uses what is on screen.'; continue; }
       if (web && e.status === 400 && /web.?search|tool|allowed_callers/i.test(e.body || '')) { web = false; round--; note = 'Web search was not accepted for this API key or model, so this answer uses the app data only.'; continue; }
       throw e;
     }
@@ -21414,10 +21560,16 @@ async function chatCall(key, system, messages, web, onSearch, onText) {
         (c.citations || []).forEach(function (ci) { if (ci.url && /^https:\/\//.test(ci.url) && !cites.some(function (x) { return x.url === ci.url; })) cites.push({ url: ci.url, title: String(ci.title || ci.url) }); }); }
       else if (c.type === 'server_tool_use' && c.input && c.input.query && queries.indexOf(String(c.input.query)) < 0) { queries.push(String(c.input.query)); if (onSearch) onSearch(String(c.input.query)); }
     });
-    if (data.stop_reason !== 'pause_turn') break;
-    msgs = msgs.concat([{ role: 'assistant', content: data.content }]);
+    var said = (data.content || []).filter(function (c) { return c.type !== 'text' || c.text; });
+    if (data.stop_reason === 'pause_turn') { msgs = msgs.concat([{ role: 'assistant', content: said }]); continue; }
+    var asks = own && data.stop_reason === 'tool_use' ? said.filter(function (c) { return c.type === 'tool_use'; }) : []; if (!asks.length) break;
+    var res = await Promise.all(asks.map(function (u) {
+      if (++used > ASKT.MAX) return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: 'No more lookups for this question. Answer from what you have, and say what is missing.' };
+      var l = ASKT.label(u.name, u.input); if (l && looked.indexOf(l) < 0) looked.push(l); if (l) onLook(l); return ASKT.run(u);
+    }));
+    msgs = msgs.concat([{ role: 'assistant', content: said }, { role: 'user', content: res }]); if (text && !/\s$/.test(text)) text += '\n\n';
   }
-  return { data: data || {}, text: text, cites: cites, queries: queries, note: note };
+  return { data: data || {}, text: text, cites: cites, queries: queries, looked: looked, note: note };
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -23806,7 +23958,9 @@ var MODX = (function () {
       var l = $(x[0]), c = $(x[1]); if (l) { l.textContent = x[2]; l.style.color = ''; l.classList.remove('hidden'); } if (c) c.classList.add('hidden');
     });
   }
-  return { compare: cmpShow, ensemble: ensShow, cmpData: cmpFetch, ensData: ensFetch, zRun: zRun, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
+  /* v3.195.0: the seven models at any place, for the assistant, all from Open-Meteo (free) */
+  function anyAt(la, lo) { return omAsk(la, lo, CMP.map(function (m) { return m[0]; })).then(function (o) { return CMP.map(function (m) { return { name: m[1], what: m[4], rows: o[m[0]] || [] }; }); }); }
+  return { compare: cmpShow, ensemble: ensShow, at: anyAt, cmpData: cmpFetch, ensData: ensFetch, zRun: zRun, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
 })();
 
 var GSRUNS = (function () {
@@ -24295,7 +24449,15 @@ var NOWCAST = (function () {
     la = +la; lo = +lo; if (!isFinite(la) || !isFinite(lo) || !inUS(la, lo) || typeof NATRAD === 'undefined') { seq++; cur = { key: '', at: 0, state: 'off', d: null }; return Promise.resolve(); }
     var key = la.toFixed(3) + ',' + lo.toFixed(3); if (cur.key !== key) { cur = { key: key, at: 0, state: 'idle', d: null }; pics = {}; }
     if (cur.state === 'busy' || (!force && Date.now() - cur.at < 270000)) return Promise.resolve();
-    var my = ++seq, T, t0, had = pics; cur.state = 'busy';
+    var my = ++seq, had = pics; cur.state = 'busy';
+    return get(la, lo, force).then(function (d) {
+      if (my !== seq || cur.key !== key) return; cur.d = d; cur.at = Date.now(); cur.state = 'idle'; Object.keys(had).forEach(function (k) { if (+k.split('|')[1] < d.t0 - 75 * MIN) delete had[k]; });
+      if (typeof NEXTPX !== 'undefined') NEXTPX.redraw(); if (typeof NOWX !== 'undefined') NOWX.status();
+    }, function () { if (my === seq && cur.key === key) { cur.state = 'idle'; cur.at = Date.now() - 210000; } });   // asked again in a minute; meanwhile the model alone, as before
+  }
+  function at(la, lo) { la = +la; lo = +lo; return inUS(la, lo) ? get(la, lo, false) : Promise.reject(new Error('The radar mosaic does not reach that place.')); }   // v3.195.0: any place, for the assistant
+  function get(la, lo, force) {   // the pictures round a place and the motion in them
+    var T, t0;
     return NATRAD.times(force).then(function (L) {
       T = L; t0 = L[L.length - 1]; if (Date.now() - t0 > NATRAD.MAX_AGE) throw new Error('old'); return picture(la, lo, t0);
     }).then(function (z0) {
@@ -24303,10 +24465,7 @@ var NOWCAST = (function () {
       var near = function (min) { var w = t0 - min * MIN, b = null; T.forEach(function (t) { if (b == null || Math.abs(t - w) < Math.abs(b - w)) b = t; }); return Math.abs(b - w) <= 3 * MIN ? b : null; }, a = [near(10), near(20), near(60)];
       if (!a[0] || !a[1]) throw new Error('no older pictures');
       return Promise.all([picture(la, lo, a[1]), picture(la, lo, a[0]), a[2] ? picture(la, lo, a[2]).catch(function () { return null; }) : null]).then(function (z) { return rows(pair(z[0], z[1], z0)).then(function (m) { return { t0: t0, z0: z0, z10: z[1], z20: z[0], z60: z[2], m: m }; }); });
-    }).then(function (d) {
-      if (my !== seq || cur.key !== key) return; cur.d = d; cur.at = Date.now(); cur.state = 'idle'; Object.keys(had).forEach(function (k) { if (+k.split('|')[1] < d.t0 - 75 * MIN) delete had[k]; });
-      if (typeof NEXTPX !== 'undefined') NEXTPX.redraw(); if (typeof NOWX !== 'undefined') NOWX.status();
-    }, function () { if (my === seq && cur.key === key) { cur.state = 'idle'; cur.at = Date.now() - 210000; } });   // asked again in a minute; meanwhile the model alone, as before
+    });
   }
   function refresh(force) { if (typeof currentLat !== 'undefined' && currentLat != null) load(currentLat, currentLon, force); }
   setInterval(function () {   // while the Now page is being looked at: a new picture every five minutes, and the words kept to the minute
@@ -24343,7 +24502,7 @@ var NOWCAST = (function () {
     var j = out.indexOf(last) + 1; if (last && !last.wet && out[j] && out[j].wet) out[j] = Object.assign({}, out[j], { edge: true });   // the model has it wet where the radar's word ends: some time after that, not at it
     return out;
   }
-  return { motion: motion, ahead: ahead, stay: stay, load: load, refresh: refresh, lay: lay, steps: steps, _read: read, _state: function () { return cur; }, _rate: rate, _flow: flow, _set: function (o) { if (o.R0 != null) R0 = o.R0; if (o.RK != null) RK = o.RK; if (o.SIG != null) SIG = o.SIG; if (o.PW != null) PW = o.PW; }, N: N, CELL: CELL };
+  return { motion: motion, ahead: ahead, stay: stay, load: load, at: at, refresh: refresh, lay: lay, steps: steps, _read: read, _state: function () { return cur; }, _rate: rate, _flow: flow, _set: function (o) { if (o.R0 != null) R0 = o.R0; if (o.RK != null) RK = o.RK; if (o.SIG != null) SIG = o.SIG; if (o.PW != null) PW = o.PW; }, N: N, CELL: CELL };
 })();
 var NEXTPX = (function () {
   var cur = { key: '', at: 0, d: null, state: 'idle', err: '' }, seq = 0, Q = 15 * 60000;

@@ -76,6 +76,7 @@ case "$MODE" in
     step "Wisconet: the station list and its checks (no network)" node "$ROOT/tests/check_wisconet.cjs" "$SITE"
     serve "$SITE"
     step "The Now page and the Radar screen agree with the weather they describe; the day's station records (made-up weather)" env NWST_SITE="$SITE" node "$ROOT/tests/check_now.cjs" "$BASE"
+    step "Ask's own lookups, and what the Worker passes on (made-up model and sources)" node "$ROOT/tests/check_ask.cjs" "$BASE" "$SITE"
     step "The radar's next 90 minutes: made-up storms, four real days, the words (no network)" node "$ROOT/tests/check_nowcast.cjs" "$BASE"
     step "Storm mode: the storm at the head of the Now page (made-up storms)" node "$ROOT/tests/check_storm.cjs" "$BASE"
     step "What the app opens on, the folded duplicates, the page's own error reporter" node "$ROOT/tests/check_open.cjs" "$BASE"

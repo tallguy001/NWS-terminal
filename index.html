@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.194.0">
+<link rel="stylesheet" href="/app.css?v=3.195.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -2109,7 +2109,7 @@
   <div id="chatOptsRow2" class="chat-opts-row"><label><input type="checkbox" id="chatWebToggle"> Web search</label><span>about 1 cent per search, billed to your API key</span></div>
   <div id="chatInputRow">
     <label for="chatInput" class="sr-only">Message the assistant</label>
-    <input type="text" id="chatInput" placeholder="Ask about this location's weather…" autocomplete="off">
+    <input type="text" id="chatInput" placeholder="Ask about the weather here or anywhere in the US…" autocomplete="off">
     <button id="chatSendBtn">Send</button>
   </div>
 </div>
@@ -2146,6 +2146,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.194.0" defer></script>
+<script src="/app.js?v=3.195.0" defer></script>
 </body>
 </html>
