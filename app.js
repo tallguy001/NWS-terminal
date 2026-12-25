@@ -7688,7 +7688,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.200.0';
+var APP_VERSION = '3.201.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10134,7 +10134,7 @@ var CAMS = (function () {
       (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
         'No current still comes with these streams (YouTube offers only a picture the channel chose, often months old), so tap one to see it live.</div>' : '');
   }
-  /* One camera's card. x: { c, d, b }; d (miles) and b (bearing) are left out in Live cams by state, which has no origin (v3.140.0). */
+  /* One camera's card. x: { c, d, b }; d (miles) and b (bearing) are null and '' in a state far from the loaded place on Live cams by state (v3.201.0). */
   function distTxt(x) { return x.d == null ? '' : x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b; }
   function cardOf(x) {
       var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img, stamp = x.stamp != null ? x.stamp : Math.floor(dataAt / 60000);
@@ -10521,7 +10521,9 @@ var CAMS = (function () {
      Every camera the app carries that plays live video, wherever the loaded place is, one state at a time: the YouTube streams
      (/api/livecams?st=: the Worker reads only that state's channels), the stations' Weather Vision cameras and SkylineWebcams (fixed
      lists here; SkylineWebcams' picture opens its live stream on its own site). Road cameras and stills stay on Webcams. The state list
-     comes from /api/livecams?index=1, which reads nothing from YouTube; a state's streams are read when it is opened. */
+     comes from /api/livecams?index=1, which reads nothing from YouTube; a state's streams are read when it is opened.
+     v3.201.0: the loaded place's state, and any state with a camera within ST_NEAR miles of it, lists its cameras nearest first with the
+     distance on each card; the others stay by town, A to Z. A line over the cards says which. Going to a place opens its state. */
   var ST_NAMES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia',
     FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland',
     MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey',
@@ -10529,6 +10531,7 @@ var CAMS = (function () {
     SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
     PR: 'Puerto Rico', VI: 'U.S. Virgin Islands', GU: 'Guam' };
   var stIndex = null, stIndexErr = '', stIndexAt = 0, stIndexBusy = false, stData = {}, stOpen = {}, stLiveOnly = lsGet('nws_livecams_now', '0') === '1', stFirst = true;
+  var ST_NEAR = 100, stCame = '', stAuto = '';   // v3.201.0: stCame: the state last arrived in; stAuto: the one open because of that, not by the reader's hand
   function stOf(c) { var m = /,\s*([A-Z]{2})$/.exec(c.town || ''); return m && ST_NAMES[m[1]] ? m[1] : ''; }
   function stHere() {   // the loaded place's state, from its NWS point
     var p = typeof _nwsPoints !== 'undefined' && _nwsPoints, r = p && p.relativeLocation && p.relativeLocation.properties;
@@ -10547,10 +10550,29 @@ var CAMS = (function () {
       return ta < tb ? -1 : ta > tb ? 1 : (a.title || '').localeCompare(b.title || '');
     });
   }
+  /* v3.201.0: a state's cameras as its list shows them: [{ c, d, b }], d in miles and b the bearing from the loaded place, or null and '' by town */
+  function stOrder(st, list) {
+    var by = stSorted(list || []), la = +currentLat, lo = +currentLon;
+    var plain = by.map(function (c) { return { c: c, d: null, b: '' }; });
+    if (!la || !lo || !by.length) return plain;
+    var xs = by.map(function (c) { return { c: c, d: haversine(la, lo, c.lat, c.lon), b: degToCompass(bearing(la, lo, c.lat, c.lon)) }; });
+    if (st !== stHere() && !xs.some(function (x) { return x.d <= ST_NEAR; })) return plain;
+    return xs.sort(function (a, b) { return a.d - b.d; });   // sort keeps the order by town and title among cameras at one spot
+  }
+  function stPlace() { var ln = document.getElementById('locName'); return ((ln && ln.textContent) || '').split(',')[0].trim() || 'the loaded place'; }
+  function stArrive() {   // v3.201.0: the loaded place's state opens; the one that opened itself for the place before closes, unless the reader has since used it
+    var n = stCounts(), here = stHere();
+    if (here && here !== stCame) {
+      if (n[here] || stIndex) stCame = here;   // with the YouTube list unread, a state missing here may still have cameras: look again next time
+      if (stAuto && stAuto !== here) { stOpen[stAuto] = false; stAuto = ''; }
+      if (n[here]) { if (!stOpen[here]) stAuto = here; stOpen[here] = true; stFirst = false; }
+    }
+    if (stFirst) { stFirst = false; var last = lsGet('nws_livecams_st', ''); if (n[last]) { stOpen[last] = true; stAuto = last; } }   // nothing here: the one opened last time
+  }
   function stLiveNow(c) { return isLive(c) ? c.live === true : true; }   // a station's or SkylineWebcams' camera has no on-air check: counted as on
   function stLoad(force) {
     var el = stBox(); if (!el) return;
-    if (!force && stIndex && Date.now() - stIndexAt < REFRESH_MS) { stRender(); Object.keys(stOpen).forEach(function (k) { if (stOpen[k]) stLoadOne(k, false); }); return; }
+    if (!force && stIndex && Date.now() - stIndexAt < REFRESH_MS) { stArrive(); stRender(); Object.keys(stOpen).forEach(function (k) { if (stOpen[k]) stLoadOne(k, false); }); return; }
     if (stIndexBusy) return;
     stIndexBusy = true;
     if (!stIndex) el.innerHTML = '<div class="card state-load">Listing live cameras\u2026</div>';
@@ -10561,11 +10583,7 @@ var CAMS = (function () {
       stIndexErr = offlineOr('The YouTube cameras could not be listed (' + ((e && e.message) || 'network error') + '); the stations\u2019 cameras and SkylineWebcams are below.');
     }).then(function () {
       stIndexBusy = false; stIndexAt = Date.now();
-      if (stFirst) {   // the first visit opens the loaded place's state, or the one opened last time
-        stFirst = false;
-        var n = stCounts(), here = stHere(), last = lsGet('nws_livecams_st', '');
-        var k = n[here] ? here : n[last] ? last : ''; if (k) stOpen[k] = true;
-      }
+      stArrive();
       if (force) stData = {};
       stRender();
       Object.keys(stOpen).forEach(function (k) { if (stOpen[k]) stLoadOne(k, force); });
@@ -10624,10 +10642,11 @@ var CAMS = (function () {
     var body = document.getElementById('lst-body-' + st), cnt = document.querySelector('[data-stc="' + st + '"]'); if (!body) return;
     var d = stData[st];
     if (!d || (!d.list && d.busy)) { body.innerHTML = '<div class="card state-load">Checking which of ' + esc(ST_NAMES[st]) + '\u2019s cameras are streaming\u2026</div>'; return; }
-    var all = stSorted(d.list || []), now = all.filter(stLiveNow), list = stLiveOnly ? now : all, stamp = Math.floor(d.at / 60000);
+    var all = stOrder(st, d.list), now = all.filter(function (x) { return stLiveNow(x.c); }), xs = stLiveOnly ? now : all, stamp = Math.floor(d.at / 60000);
     if (cnt) cnt.textContent = all.length + (all.length === 1 ? ' camera' : ' cameras') + ' \u00B7 ' + now.length + ' streaming';
-    var xs = list.map(function (c) { return { c: c, d: null, b: '', stamp: stamp }; });
+    xs.forEach(function (x) { x.stamp = stamp; });
     body.innerHTML = (d.err ? '<div class="source-note cams-miss">' + esc(d.err) + '</div>' : '') +
+      (xs.length > 1 ? '<div class="lst-order">' + (xs[0].d != null ? 'Nearest to ' + esc(stPlace()) + ' first' : 'By town, A to Z') + '</div>' : '') +
       (xs.length ? '<div class="cams-grid">' + xs.map(cardOf).join('') + '</div><div class="lst-credits">' + creditsOf(xs) + '</div>'
                  : '<div class="card empty-key">None of ' + esc(ST_NAMES[st]) + '\u2019s cameras is streaming right now. <button type="button" class="btn-link" data-lnow="0">Show every camera</button></div>') +
       (d.busy ? '<div class="source-note">Checking again\u2026</div>' : '') +
@@ -10637,6 +10656,7 @@ var CAMS = (function () {
   function stToggle(st, show) {
     var on = show === undefined ? !stOpen[st] : show;
     stOpen[st] = on; if (on) lsSet('nws_livecams_st', st);
+    if (st === stAuto) stAuto = '';   // the reader's own choice from here on
     var sec = document.getElementById('lst-' + st), b = sec && sec.querySelector('.lst-toggle'), body = document.getElementById('lst-body-' + st);
     if (sec) sec.classList.toggle('is-open', on);
     if (b) b.setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -10647,9 +10667,10 @@ var CAMS = (function () {
     var open = Object.keys(stOpen).filter(function (k) { return stOpen[k] && stData[k] && stData[k].list; });
     if (!open.length) return 'Live cams by state: no state is open.';
     return 'Live cams by state, open: ' + open.map(function (k) {
-      var l = stSorted(stData[k].list);
-      return ST_NAMES[k] + ' (' + l.length + ' cameras, ' + l.filter(stLiveNow).length + ' streaming): ' + l.slice(0, 15).map(function (c) {
-        return c.title + (c.town ? ', ' + c.town : '') + (isLive(c) ? (c.live === true ? ' [live on YouTube]' : c.live === false ? ' [not streaming now]' : ' [YouTube, not confirmed]') : isWv(c) ? ' [station camera]' : ' [SkylineWebcams]');
+      var l = stOrder(k, stData[k].list), near = l.length && l[0].d != null;
+      return ST_NAMES[k] + ' (' + l.length + ' cameras, ' + l.filter(function (x) { return stLiveNow(x.c); }).length + ' streaming' + (near ? '; nearest first' : '') + '): ' + l.slice(0, 15).map(function (x) {
+        var c = x.c;
+        return c.title + (c.town ? ', ' + c.town : '') + (near ? ', ' + distTxt(x) : '') + (isLive(c) ? (c.live === true ? ' [live on YouTube]' : c.live === false ? ' [not streaming now]' : ' [YouTube, not confirmed]') : isWv(c) ? ' [station camera]' : ' [SkylineWebcams]');
       }).join('; ');
     }).join(' | ');
   }

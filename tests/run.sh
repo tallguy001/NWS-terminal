@@ -82,6 +82,7 @@ case "$MODE" in
     step "The radar's next 90 minutes: made-up storms, four real days, the words (no network)" node "$ROOT/tests/check_nowcast.cjs" "$BASE"
     step "Storm mode: the storm at the head of the Now page (made-up storms)" node "$ROOT/tests/check_storm.cjs" "$BASE"
     step "What the app opens on, the folded duplicates, the page's own error reporter" node "$ROOT/tests/check_open.cjs" "$BASE"
+    step "Live cams by state: nearest first, and a new place opens its own state (no network)" node "$ROOT/tests/check_livecams_page.cjs" "$BASE" "$SITE"
     step "Map frames, desktop width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
