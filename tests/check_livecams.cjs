@@ -81,8 +81,9 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
     must(cam(d, 'ec-kc').live === true, 'Kansas City came back live=' + cam(d, 'ec-kc').live);
     must(calls.search === 0, 'YouTube’s search was used (' + calls.search + ' calls, 100 units each)');
-    must(calls.videos === 1 && calls.ids.length === PAST.length && PAST.every((k) => calls.ids.includes(LIVECAMS.find((c) => c.key === k).vid)), 'expected one videos.list call for the ' + PAST.length + ' cameras past page one: ' + JSON.stringify(calls));
-    return 'one call, ' + calls.ids.length + ' ids, 1 unit';
+    const past = calls.ids.slice(-PAST.length);   // v3.198.0: first one call for the cameras asked for, then, as its titles are not theirs here, the channel is read and one more call for those past page one
+    must(calls.videos === 2 && PAST.every((k) => past.includes(LIVECAMS.find((c) => c.key === k).vid)), 'expected the batched check, then one videos.list call for the ' + PAST.length + ' cameras past page one: ' + JSON.stringify(calls));
+    return 'two calls, ' + calls.ids.length + ' ids, 2 units';
   });
 
   await check('a camera past the first page that the Data API says is not live is called off the air', async () => {
@@ -106,11 +107,11 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     must(!text.includes(KEY), 'the key is in the answer');
   });
 
-  await check('a whole first page needs no Data API call, and a camera missing from it is off the air', async () => {
+  await check('a whole first page needs no Data API call of its own, and a camera missing from it is off the air', async () => {
     reset(); ecPage(true, [{ vid: 'ENDEDstream', title: 'EarthCam Live: an ended stream', live: false }]); api.live = new Set([kc.vid]);
     const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
     must(cam(d, 'ec-kc').live === false, 'Kansas City came back live=' + cam(d, 'ec-kc').live);
-    must(calls.videos + calls.search === 0, 'the Data API was called for a whole page: ' + JSON.stringify(calls));
+    must(calls.videos <= 1 && calls.search === 0, 'the Data API was called for a whole page, beyond the one batched check: ' + JSON.stringify(calls));
   });
 
   await check('a scheduled stream at the top of the Live tab does not make page one the whole list (the v3.138.0 fault: Boston and Maine Live’s Boston cameras called off the air)', async () => {
@@ -118,7 +119,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     pages[EC.id] = page([{ vid: 'UPCOMING001', title: 'EarthCam Live: a stream scheduled days ago', live: false, upcoming: true }].concat(pageOne), true);
     const { d } = await ask(kc.lat, kc.lon, 5, { YOUTUBE_API_KEY: KEY });
     must(cam(d, 'ec-kc').live === true, 'Kansas City, past page one and live, came back live=' + cam(d, 'ec-kc').live);
-    must(calls.videos === 1, 'the Data API was not asked about the cameras past page one: ' + JSON.stringify(calls));
+    must(calls.videos === 2, 'the Data API was not asked about the cameras past page one: ' + JSON.stringify(calls));
     reset(); pages[EC.id] = page([{ vid: 'UPCOMING001', title: 'EarthCam Live: a stream scheduled days ago', live: false, upcoming: true }].concat(pageOne), true);
     const k = await ask(kc.lat, kc.lon, 5, {});
     must(cam(k.d, 'ec-kc').live === null, 'without the key, Kansas City came back live=' + cam(k.d, 'ec-kc').live + ', not "not checked"');
@@ -223,6 +224,42 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
       must(none.status === 200 && none.d.total === 0 && none.d.cams.length === 0, 'a state with no cameras answered ' + JSON.stringify(none.d));
       return Object.keys(want).length + ' states';
     } finally { globalThis.fetch = realFetch; }
+  });
+
+  // v3.198.0: 30 Wisconsin cameras, with the titles their channels carried on 25 Dec 2026 (Steel Highway's list holds only its first page and its Wisconsin cameras).
+  const WI = JSON.parse(fs.readFileSync(path.join(__dirname, 'livecams-wi-2026-12-25.json'), 'utf8'));
+  await check('on their channels’ real titles of 25 Dec 2026 each new Wisconsin camera finds its own stream, and losing any one stream lets no other camera take a stream', () => {
+    let n = 0; const wrong = [];
+    for (const [k, C] of Object.entries(LIVE_CHANNELS)) {
+      const list = (WI[C.id] || []).map((s) => ({ ...s, live: true })), cams = LIVECAMS.filter((c) => c.ch === k && c.st === 'WI' && list.some((s) => s.vid === c.vid));
+      for (const c of cams) {
+        const s = livePick(list, c); if (!s || s.vid !== c.vid) wrong.push(c.key + ' took ' + (s ? s.title : 'nothing')); else n++;
+        const t = livePick(list.filter((x) => x.vid !== c.vid), c); if (t) wrong.push(c.key + ' with its stream gone took ' + t.title);
+      }
+    }
+    must(!wrong.length, wrong.slice(0, 6).join('; ')); must(n >= 30, 'only ' + n + ' cameras were tried');
+    return n + ' cameras';
+  });
+
+  await check('a cold answer stays inside Cloudflare’s 50 requests, cache reads and writes included, in every state and around home (v3.198.0: Wisconsin’s 20 channels would have taken up to 80)', async () => {
+    const realFetch = globalThis.fetch, realCaches = globalThis.caches; let n = 0, worst = [0, ''], moved = null;
+    globalThis.caches = { default: { match: async () => { n++; return undefined; }, put: async () => { n++; } } };
+    globalThis.fetch = async (u) => {
+      n++; u = String(u);
+      const titleOf = (c) => (c.match ? c.match.split('|')[0] : c.town) + ' ' + c.tag + ' live';
+      const m = /youtube\.com\/channel\/([\w-]+)\/streams/.exec(u);
+      if (m) return new Response(page(LIVECAMS.filter((c) => LIVE_CHANNELS[c.ch].id === m[1]).map((c) => ({ vid: moved === c.key ? 'MOVEDSTREAM' : c.vid, title: titleOf(c), live: true })), true), { status: 200 });
+      const ids = new URL(u).searchParams.get('id').split(','); must(ids.length <= 50, ids.length + ' ids in one Data API call');
+      return new Response(JSON.stringify({ items: LIVECAMS.filter((c) => ids.includes(c.vid) && c.key !== moved).map((c) => ({ id: c.vid, snippet: { title: titleOf(c), liveBroadcastContent: 'live' } })) }));
+    };
+    const get = async (q) => { reset(); n = 0; const res = await W.default.fetch(new Request('https://nws.test/api/livecams?' + q, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), { YOUTUBE_API_KEY: KEY }, { waitUntil: (p) => p }); const d = await res.json(); if (n > worst[0]) worst = [n, q]; return d; };
+    try {
+      for (const st of [...new Set(LIVECAMS.map((c) => c.st))]) { const d = await get('st=' + st); must(n <= 50, st + ' took ' + n + ' requests'); must(d.cams.every((c) => c.live === true), st + ': a live camera was not found live'); }
+      for (const [la, lo] of [[43.1117, -88.4993], [42.36, -71.06], [40.71, -74.01], [28.5, -81.4]]) { await get(`lat=${la}&lon=${lo}&r=350`); must(n <= 50, la + ', ' + lo + ' took ' + n + ' requests'); }
+      moved = 'manm-harbor'; const d = await get('st=WI'), c = d.cams.find((x) => x.id === moved);
+      must(c.live === true && c.vid === 'MOVEDSTREAM', 'a stream restarted under a new id was not found: ' + JSON.stringify(c));
+      return 'at most ' + worst[0] + ' (' + worst[1] + ')';
+    } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
   });
 
   await check('AviationWX airport cameras: each listed camera keeps its airport, position and an api.aviationwx.org still; other hosts and maintenance airports are dropped (v3.107.0)', () => {

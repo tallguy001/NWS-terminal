@@ -18,7 +18,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.197.0';
+const VERSION = '3.198.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -700,7 +700,8 @@ async function dotcams(request, env, ctx) {
    Channels that stream cameras around the clock: Tavern League of Railfans (railcams at venues in Wisconsin and Illinois),
    Hampton Beach - Official (two cameras on Hampton Beach, NH), Boston and Maine Live (cameras across New England) and, from v3.103.0,
    51 city cameras in 27 metro areas from 26 more channels, from v3.104.0 55 more from 33 more channels, from v3.105.0 49 more
-   of Boston and Maine Live's, from v3.106.0 40 more from 19 more channels, and from v3.107.0 Salisbury Beach's two. A stream's video id changes whenever it is restarted
+   of Boston and Maine Live's, from v3.106.0 40 more from 19 more channels, from v3.107.0 Salisbury Beach's two, and from v3.198.0
+   30 more in Wisconsin from 9 more channels and three carried before. A stream's video id changes whenever it is restarted
    (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
    channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
    YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
@@ -794,6 +795,16 @@ const LIVE_CHANNELS = {
   shr: { id: 'UCJId-kbfsO5K4kU9cKE_TqA', name: 'Steel Highway Railcams', url: 'https://www.youtube.com/channel/UCJId-kbfsO5K4kU9cKE_TqA', about: 'Springfield railcams', kind: 'railcam' },   // v3.106.0
   bll: { id: 'UCuPitbTiTln7xvauj_DP-Bg', name: 'Branson Lake Lodge', url: 'https://www.youtube.com/channel/UCuPitbTiTln7xvauj_DP-Bg', about: 'a Table Rock Lake camera', kind: 'cam' },   // v3.106.0
   sbp: { id: 'UC1sRvHkvcwUkVipMpCv2mjQ', name: 'Salisbury Beach Pavilion Cameras', url: 'https://www.youtube.com/channel/UC1sRvHkvcwUkVipMpCv2mjQ', about: 'Salisbury Beach cameras', kind: 'cam', also: true },   // v3.107.0
+  // v3.198.0: more of Wisconsin, found through SeeTheView.com's directory and read here from each operator's own channel
+  wifl: { id: 'UCi10dXWs-pdQ9aIbtH5vAWA', name: 'Michael Street', url: 'https://www.youtube.com/channel/UCi10dXWs-pdQ9aIbtH5vAWA', about: 'Washington Island ferry and Gills Rock cameras', kind: 'cam' },
+  edgew: { id: 'UCSq-wlHOJuQDdREUIEvQH2w', name: 'Edgewater Resort', url: 'https://www.youtube.com/channel/UCSq-wlHOJuQDdREUIEvQH2w', about: 'a camera on Eagle Harbor, Ephraim', kind: 'cam' },
+  ywks: { id: 'UCf7TNK_AXl40unj4aRY4K6Q', name: 'Yacht Works', url: 'https://www.youtube.com/channel/UCf7TNK_AXl40unj4aRY4K6Q', about: 'a marina camera', kind: 'cam' },
+  manm: { id: 'UC2oMNweAfeRUdh4iKV8ms2g', name: 'Manitowoc Marina', url: 'https://www.youtube.com/channel/UC2oMNweAfeRUdh4iKV8ms2g', about: 'a marina camera', kind: 'cam' },
+  calp: { id: 'UCjA8FIcqFtzA39Pr15jMRHg', name: 'Calumet County Parks Department', url: 'https://www.youtube.com/channel/UCjA8FIcqFtzA39Pr15jMRHg', about: 'Lake Winnebago cameras', kind: 'cam' },
+  bcpk: { id: 'UCogZxGoCauBYc1AmDL3Vw8A', name: 'Brown County Parks', url: 'https://www.youtube.com/channel/UCogZxGoCauBYc1AmDL3Vw8A', about: 'park cameras', kind: 'cam' },
+  trks: { id: 'UCvchmSxNOFCgrEECXeZx3rg', name: 'Trackside Trail Cam', url: 'https://www.youtube.com/channel/UCvchmSxNOFCgrEECXeZx3rg', about: 'a snowmobile trail camera', kind: 'cam' },
+  grdl: { id: 'UCNmyncaMP2S_BqeW-FuDL2w', name: 'Village of Greendale', url: 'https://www.youtube.com/channel/UCNmyncaMP2S_BqeW-FuDL2w', about: 'the village’s camera', kind: 'cam' },
+  etrr: { id: 'UCwqp51x_k5vb4X9KILJG1BA', name: 'East Troy Railroad Museum', url: 'https://www.youtube.com/channel/UCwqp51x_k5vb4X9KILJG1BA', about: 'a depot platform camera', kind: 'cam' },
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
@@ -1068,6 +1079,41 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   // v3.107.0: Salisbury Beach, MA (the pavilion's two cameras, south and north), at the pavilion on Broadway (OpenStreetMap, 2 Dec 2026).
   { key: 'sbp-south', ch: 'sbp', venue: 'Salisbury Beach Pavilion', title: 'Salisbury Beach, looking south', match: 'Camera South', tag: 'Camera South', town: 'Salisbury Beach', st: 'MA', lat: 42.84247, lon: -70.81656, vid: 'by7PwZvV_CU' },
   { key: 'sbp-north', ch: 'sbp', venue: 'Salisbury Beach Pavilion', title: 'Salisbury Beach, looking north', match: 'Camera North', tag: 'Camera North', town: 'Salisbury Beach', st: 'MA', lat: 42.84247, lon: -70.81656, vid: '870YJO-cr_w' },
+  /* v3.198.0: Wisconsin, 30 more. Titles, channels and embedding read from YouTube, and each picture seen, on 25 December 2026.
+     SeeTheView's own positions are not used (its Milwaukee RiverWalk is 39 miles north of Milwaukee): each is the venue's, from
+     OpenStreetMap or the Census geocoder (Yacht Works: its marina listing); Junction City's is the village's Main Street. Left out:
+     nest boxes, feeders, second copies of the Mitchell Airport camera and of Ephraim's Water Street Inn (carried from SkylineWebcams), two that send a black picture (Pikes Bay, Kewaunee) and one
+     that does not allow embedding (Stevens Point). */
+  { key: 'shr-slinger', ch: 'shr', venue: 'Slinger Depot Museum', title: 'Slinger railcam, Depot Museum', match: 'Slinger', tag: 'Slinger Depot', town: 'Slinger', st: 'WI', lat: 43.33080, lon: -88.28995, vid: 'NDeeYpmuGmI' },
+  { key: 'shr-trempealeau', ch: 'shr', venue: 'Trempealeau Hotel', title: 'Mississippi River at the Trempealeau Hotel', match: 'Trempealeau', tag: 'Trempealeau Hotel', town: 'Trempealeau', st: 'WI', lat: 44.00462, lon: -91.44244, vid: 'oTkZxcvOXHQ' },
+  { key: 'shr-columbus', ch: 'shr', venue: 'Julie’s Java House', title: 'Columbus railcam, Julie’s Java House', match: 'Columbus, WI', tag: 'Java House', town: 'Columbus', st: 'WI', lat: 43.34082, lon: -89.01176, vid: 'Z8FSWpaaPC4' },
+  { key: 'shr-burlington', ch: 'shr', venue: 'Doug’s Auto Service', title: 'Burlington railcam, Doug’s Auto Service', match: 'Burlington, WI', tag: 'Auto Service', town: 'Burlington', st: 'WI', lat: 42.68148, lon: -88.27847, vid: 'c_s61o7j7Kk' },
+  { key: 'shr-neenah', ch: 'shr', venue: 'Neenah Yard', title: 'Neenah railcam, Neenah Yard', match: 'Neenah, WI', tag: 'Neenah Live Railcam', town: 'Neenah', st: 'WI', lat: 44.17568, lon: -88.47103, vid: 'aLGC-TnEj6c' },
+  { key: 'shr-waupaca', ch: 'shr', venue: 'Nelson’s Strike Zone', title: 'Waupaca railcam, Nelson’s Strike Zone', match: 'Waupaca, WI', tag: 'Strike Zone', town: 'Waupaca', st: 'WI', lat: 44.36105, lon: -89.07717, vid: 'FxPL5cbUGD4' },
+  { key: 'shr-waupacaair', ch: 'shr', venue: 'Waupaca Municipal Airport', title: 'Waupaca Airport', match: 'Waupaca, Wisconsin', tag: 'Waupaca Airport', town: 'Waupaca', st: 'WI', lat: 44.33534, lon: -89.01887, vid: 'L80yh_XM7bc' },
+  { key: 'shr-junction', ch: 'shr', venue: 'Brian & Wendy’s Hiawatha', title: 'Junction City railcam', match: 'Junction City, WI', tag: 'Hiawatha', town: 'Junction City', st: 'WI', lat: 44.59151, lon: -89.77242, vid: '1ECOB_BQ734' },
+  { key: 'shr-prescottw', ch: 'shr', venue: 'Scab’s Place', title: 'St. Croix River lift bridge, Prescott', match: 'Prescott, WI', tag: 'West Train Cam', town: 'Prescott', st: 'WI', lat: 44.74843, lon: -92.80193, vid: 'D30YZmjkP14' },
+  { key: 'shr-prescotte', ch: 'shr', venue: 'Scab’s Place', title: 'Prescott railcam, east view', match: 'Prescott, WI', tag: 'Train East Cam', town: 'Prescott', st: 'WI', lat: 44.74843, lon: -92.80193, vid: '2uxnWJSZajo' },
+  { key: 'shr-alma', ch: 'shr', venue: 'Alma City Hall', title: 'Mississippi River at Alma', match: 'Alma, WI', tag: 'City of Alma', town: 'Alma', st: 'WI', lat: 44.32492, lon: -91.91782, vid: 'vio6cp536gQ' },
+  { key: 'shr-rgncpkc', ch: 'shr', venue: 'Riverside & Great Northern Railway', title: 'Wisconsin Dells railcam, CPKC main line', match: 'Wisconsin Dells', tag: 'Railcam (CPKC)', town: 'Wisconsin Dells', st: 'WI', lat: 43.64199, lon: -89.79086, vid: 'qTxZZ8suziM' },
+  { key: 'shr-rgn', ch: 'shr', venue: 'Riverside & Great Northern Railway', title: 'Riverside & Great Northern station grounds', match: 'Wisconsin Dells', tag: 'Narrow Gauge', town: 'Wisconsin Dells', st: 'WI', lat: 43.64199, lon: -89.79086, vid: '8v69iuim8JQ' },
+  { key: 'vrf-waupaca', ch: 'vrf', venue: 'Waupaca Depot', title: 'Waupaca railcam, historic depot', match: 'Waupaca, Wisconsin', tag: 'Waupaca, Wisconsin', town: 'Waupaca', st: 'WI', lat: 44.36235, lon: -89.07785, vid: 'KFu4LVTJ4Xk' },
+  { key: 'dhc-fairlawn', ch: 'dhc', venue: 'Fairlawn Mansion', title: 'Superior Bay and the SS Meteor from Fairlawn', match: 'Fairlawn Cam', tag: 'Fairlawn Cam', town: 'Superior', st: 'WI', lat: 46.71791, lon: -92.06294, vid: 'lXxV3gkhaBA' },
+  { key: 'dhc-connors', ch: 'dhc', venue: 'AMI Consulting Engineers', title: 'Blatnik Bridge from Connors Point', match: 'Connors Point', tag: 'AMI (Connors Point)', town: 'Superior', st: 'WI', lat: 46.74489, lon: -92.09574, vid: '_L0u39B732I' },
+  { key: 'wifl-gillsrock', ch: 'wifl', venue: 'Shoreline Resort', title: 'Gills Rock harbor', match: 'Gills Rock', tag: 'Gills Rock', town: 'Gills Rock', st: 'WI', lat: 45.29139, lon: -87.02284, vid: 'aznpm4poXp4' },
+  { key: 'wifl-island', ch: 'wifl', venue: 'Washington Island Ferry Line', title: 'Washington Island ferry harbor', match: 'Washington Island', tag: 'Washington Island Ferry', town: 'Washington Island', st: 'WI', lat: 45.33870, lon: -86.93836, vid: 'UmiLYeh8-r8' },
+  { key: 'wifl-north1', ch: 'wifl', venue: 'Northport Pier', title: 'Northport ferry pier, toward Death’s Door', match: 'Northport Pier', tag: 'Dock Camera (#1)', town: 'Northport', st: 'WI', lat: 45.29045, lon: -86.97767, vid: 'Zot8ShPuuKg' },
+  { key: 'wifl-north2', ch: 'wifl', venue: 'Northport Pier', title: 'Northport ferry pier, toward shore', match: 'Northport Pier', tag: 'Dock Camera (#2)', town: 'Northport', st: 'WI', lat: 45.29103, lon: -86.97664, vid: 'TXQcLxneF5A' },
+  { key: 'edgew-ephraim', ch: 'edgew', venue: 'Edgewater Resort', title: 'Eagle Harbor from the Edgewater Resort', match: 'Edgewater Resort', tag: 'Edgewater Resort', town: 'Ephraim', st: 'WI', lat: 45.15578, lon: -87.17112, vid: 'yUZ01qLCNfo' },
+  { key: 'ywks-sisterbay', ch: 'ywks', venue: 'Yacht Works', title: 'Sister Bay, Yacht Works marina', match: 'Sister Bay', tag: 'Webcam Sister Bay', town: 'Sister Bay', st: 'WI', lat: 45.20271, lon: -87.12000, vid: '3YPItCN3tpU' },
+  { key: 'manm-harbor', ch: 'manm', venue: 'Manitowoc Marina', title: 'Manitowoc Marina', match: 'Manitowoc Marina', tag: 'Harbor Cam', town: 'Manitowoc', st: 'WI', lat: 44.09751, lon: -87.65049, vid: 'lty-_xS_xWA' },
+  { key: 'calp-harbor', ch: 'calp', venue: 'Calumet County Park', title: 'Lake Winnebago, Calumet County Park harbor', match: 'Parks Harbor', tag: 'Parks Harbor', town: 'Stockbridge', st: 'WI', lat: 44.10914, lon: -88.32328, vid: 'BT_ZingeCb8' },
+  { key: 'calp-brothertown', ch: 'calp', venue: 'Brothertown Harbor', title: 'Lake Winnebago, Brothertown Harbor', match: 'Brothertown', tag: 'Brothertown Boat Harbor', town: 'Brothertown', st: 'WI', lat: 43.96724, lon: -88.32033, vid: 'E9Bf8cavp3U' },
+  { key: 'bcpk-bayshore', ch: 'bcpk', venue: 'Bay Shore Park', title: 'Green Bay shore, Bay Shore Park boat launch', match: 'Bay Shore Park', tag: 'Boat Launch', town: 'New Franken', st: 'WI', lat: 44.63586, lon: -87.79718, vid: 'wfGEsNQYAeE' },
+  { key: 'bcpk-reforest', ch: 'bcpk', venue: 'Brown County Reforestation Camp', title: 'Reforestation Camp ski trail', match: 'Reforestation Camp', tag: 'Ski Trail', town: 'Suamico', st: 'WI', lat: 44.66688, lon: -88.08035, vid: '7e907u5Bug8' },
+  { key: 'trks-eagleriver', ch: 'trks', venue: 'Track Side', title: 'Eagle River snowmobile trail', match: 'Trackside Trail', tag: 'Trackside Trail', town: 'Eagle River', st: 'WI', lat: 45.93767, lon: -89.25767, vid: 'd1KPGm1aWWE' },
+  { key: 'grdl-broad', ch: 'grdl', venue: 'Broad Street', title: 'Broad Street, Greendale', match: 'Broad Street', tag: 'Broad Street Live', town: 'Greendale', st: 'WI', lat: 42.94075, lon: -87.99657, vid: 'ADsY4BQWZOU' },
+  { key: 'etrr-depot', ch: 'etrr', venue: 'East Troy Railroad Museum', title: 'East Troy depot platform', match: 'East Troy', tag: 'Platform Cam', town: 'East Troy', st: 'WI', lat: 42.78866, lon: -88.40457, vid: '_VsK4S98pj4' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
@@ -1188,7 +1234,7 @@ async function livecams(request, env, ctx) {
   if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
   const u = new URL(request.url), lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
   /* v3.140.0: Live cams by state. ?index=1 counts the cameras in each state from this list alone (no YouTube read); ?st=WI answers
-     every camera in one state, reading only the channels that have one there (Florida's 12 channels are the most). */
+     every camera in one state, reading only the channels that have one there (Wisconsin's 20 channels are the most; see liveOwn). */
   if (u.searchParams.get('index')) {
     const states = {}; for (const c of LIVECAMS) states[c.st] = (states[c.st] || 0) + 1;
     return json({ total: LIVECAMS.length, states }, 200, NS);
@@ -1204,19 +1250,43 @@ async function livecams(request, env, ctx) {
   const near = LIVECAMS.map((c) => ({ c, d: km(c.lat, c.lon) })).filter((x) => x.d <= r).sort((a, b) => a.d - b.d);
   return liveAnswer(near, { radiusKm: r }, ctx, env, NS);
 }
+/* v3.198.0: the cameras still live under their own last-known stream ids, asked of YouTube together (videos.list, 50 a call), so their
+   channels' pages need no reading. Cloudflare's free plan allows 50 requests for one answer, cache reads and writes included, and a
+   channel can take four (cache, page, Data API, cache): Florida's 12 channels came to 48, and Wisconsin has 20 from this release. A
+   camera counts here only when the stream's title is still its own; any other camera's channel is read as before. Channels that cover
+   one area (also) are always read, for the new streams on them. With no key, or when the Data API fails, every channel is read. */
+async function liveOwn(cams, env) {   // -> { key: { vid, title, live, at } }
+  const own = {}, now = Date.now(), ask = [];
+  for (const c of cams) {
+    const m = liveMem['own:' + c.key];
+    if (m && now - m.at < LIVE_KEEP_MS) own[c.key] = m; else ask.push(c);
+  }
+  if (!env || !env.YOUTUBE_API_KEY) return own;
+  for (let i = 0; i < ask.length; i += 50) {
+    const part = ask.slice(i, i + 50), id = (c) => liveMem['seen:' + c.key] || c.vid;
+    let j; try { j = await ytApi('videos', { part: 'snippet', id: part.map(id).join(',') }, env); } catch { return own; }
+    for (const it of j.items || []) {
+      const c = it && it.snippet && it.snippet.liveBroadcastContent === 'live' && part.find((x) => id(x) === it.id); if (!c) continue;
+      const x = { vid: it.id, title: String(it.snippet.title || ''), live: true, at: now };
+      if (livePick([x], c)) own[c.key] = liveMem['own:' + c.key] = x;
+    }
+  }
+  return own;
+}
 /* The cameras given, each with the stream it is on now, and the unplaced streams on their one-area channels (v3.140.0: shared by
    the nearby answer and the by-state answer). */
 async function liveAnswer(near, head, ctx, env, NS) {
   if (!near.length) return json(Object.assign({}, head, { total: 0, cams: [] }), 200, NS);
   const read = {}, notes = [];
-  await Promise.all([...new Set(near.map((x) => x.c.ch))].map(async (ch) => {
+  const own = await liveOwn(near.map((x) => x.c).filter((c) => !LIVE_CHANNELS[c.ch].also), env);   // v3.198.0
+  await Promise.all([...new Set(near.filter((x) => !own[x.c.key]).map((x) => x.c.ch))].map(async (ch) => {
     try { read[ch] = await liveList(ch, ctx, env); }
     catch (err) { read[ch] = null; notes.push('YouTube could not be read (' + String(err && err.message || 'no answer').slice(0, 80) + '), so these are the streams last known to the app and may have moved.'); }
   }));
   for (const ch in read) if (read[ch] && read[ch].kept) notes.push('YouTube could not be read just now; the streams are as of ' + Math.max(1, Math.round((Date.now() - read[ch].at) / 60000)) + ' minutes ago.');
   for (const ch in read) if (read[ch] && read[ch].apiErr && near.some((x) => x.c.ch === ch)) notes.push(LIVE_CHANNELS[ch].name + '\u2019s full list of live streams could not be read (' + read[ch].apiErr + '), so cameras past the first page of its Live tab are unconfirmed.');
   const cams = near.map(({ c }) => {
-    const R = read[c.ch], C = LIVE_CHANNELS[c.ch], s = R ? liveFind(R.streams, c) : null;
+    const R = own[c.key] ? { at: own[c.key].at, whole: true } : read[c.ch], C = LIVE_CHANNELS[c.ch], s = own[c.key] || (R ? liveFind(R.streams, c) : null);
     if (s) liveMem['seen:' + c.key] = s.vid;
     const unlisted = !!R && !s && R.whole === false;   // not on the first page of a longer list: neither live nor off the air is known
     return { id: c.key, title: c.title || c.venue + ' ' + C.kind, venue: c.venue, town: c.town + ', ' + c.st, lat: c.lat, lon: c.lon,
