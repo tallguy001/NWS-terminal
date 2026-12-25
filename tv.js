@@ -1409,6 +1409,12 @@ var TVM = (function () {
      warmth or cold well off normal, a big swing), and failing all that, the next period in plain words. A storm one to three
      days off gets one line under the headline; one further off is left to The week ahead. */
   /* v3.158.0: the thread. Segments that showed a picture and said nothing now say what it means here, tied to the story where they can */
+  /* v3.189.1: what the station reports falling, in its own words without the fog or the wind ("light snow"), or '' when nothing is, when it is
+     only nearby, or when the report is old. Thunder has its own rule in story(). */
+  function falling() { var d = skyNow(); if (!d || /vicinity|nearby|distant|thunder/.test(d) || !/snow|rain|drizzle|sleet|ice pellets|shower|flurr/.test(d)) return '';
+    return d.replace(/\s*(?:and\s+)?(?:fog\/mist|freezing fog|fog|mist|haze|smoke|breezy|windy)\b/g, '').replace(/\s+/g, ' ').trim(); }
+  /* a daytime period whose high is behind it: the sun is down (the evening, by dayPart), or the period ends within 90 minutes */
+  function dayDone(p) { var part = dayPart(), end = Date.parse(p.endTime); return part === 'This evening' || part === 'Tonight' || (isFinite(end) && end - Date.now() < 90 * MIN); }
   function skyNow() { var o = typeof _nowObs !== 'undefined' ? _nowObs : null, x = o && o.x; return o && o.desc && !(x && x.obsT && Date.now() - x.obsT > 90 * MIN) ? String(o.desc).toLowerCase() : ''; }
   function nextWetLine() {   // "the next rain comes Tuesday morning"
     var e = event();
@@ -1723,12 +1729,19 @@ var TVM = (function () {
       else { h = 'Snow on the way: ' + amt1 + ' in the next 24 hours'; note = sw + '.'; }
     }
     else if (c && c.wc <= 0) h = 'Bitter cold: wind chills near ' + c.wc + '\u00B0 ' + (c.t <= now ? 'now' : 'by ' + evWhen(c.t));
-    else if (wetSoon(12) && nextPrecip()) h = nextPrecip();
+    else if (wetSoon(12) && nextPrecip()) { h = nextPrecip();
+      /* v3.189.1: a chance for this hour is not the headline while it is falling. At 5:56 PM on 24 December 2026 the opening said "Snow
+         chance 47% this hour" with light snow at the station. What the station reports leads, and the forecast's chance goes under it. */
+      var fallNow = falling(), chanceNow = /^(Rain or snow|Rain|Snow) chance (\d+)% this hour$/.exec(h);
+      if (fallNow && chanceNow && !al) { h = cap(fallNow) + ' now'; note = 'The forecast has a ' + chanceNow[2] + '% chance of ' + chanceNow[1].toLowerCase() + ' this hour.'; } }
     else { var ql = quietLine(fp); if (ql) { h = ql.h; note = ql.n; S.topic = /frost/i.test(ql.h) ? 'frost' : /freeze/i.test(ql.h) ? 'freeze' : /fog/i.test(ql.h) ? 'fog' : /windy/i.test(ql.h) ? 'wind' : 'temp'; }
       else if (fp[0]) h = DESK.wx(fp[0].shortForecast) + ' ' + pname(fp[0]) + (fp[0].isDaytime ? ', high ' : ', low ') + tF(fp[0]) + '\u00B0'; }
     if (evLive && tier === 'soon' && !al && !cr) note = 'Coming up: ' + evWord(ev).toLowerCase() + ' ' + partSpan(ev.a, ev.b, 'into') + (evAmtHead(ev) ? ', ' + evAmtHead(ev) : '') + (ev.phase === 'outlook' ? ' in an early forecast' : '') + '.';
     if (!al && !note && !/32\u00B0|freez/i.test(h)) { var fzN = frozeSince(); if (fzN && fzN.wet) note = frozeLine(fzN); }   // v3.180.0: said under a headline that has no line of its own; a "Coming up" line keeps its place (the ticker's one line carries the freeze then)
     var cn = typeof climateNormals !== 'undefined' ? climateNormals : null, day = fp.slice(0, 2).filter(function (p) { return p.isDaytime; })[0];
+    /* v3.189.1: once the day is all but over its high is behind it, and the note speaks of the next day's. At 4:54 PM on 24 December 2026,
+       half an hour after sunset, the opening still said "This afternoon's high of 23° is 5° below the normal 28°". */
+    if (day && day === fp[0] && dayDone(day)) day = fp.slice(1, 4).filter(function (p) { return p.isDaytime; })[0] || null;
     if (!note && cn && cn.avgHigh != null && day) { var dif = tF(day) - cn.avgHigh; if (Math.abs(dif) >= 3) note = cap(pname(day)) + '\u2019s high of ' + tF(day) + '\u00B0 is ' + Math.abs(dif) + '\u00B0 ' + (dif > 0 ? 'above' : 'below') + ' the normal ' + cn.avgHigh + '\u00B0.'; }
     var pts = fp.slice(0, 3).map(function (p) {
       var pp = pop(p); return { ic: typeof wxColor === 'function' ? wxColor(p.shortForecast, !p.isDaytime, pp) : '', k: p.name, t: tF(p), hi: p.isDaytime,
@@ -6016,6 +6029,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

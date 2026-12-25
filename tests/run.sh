@@ -51,11 +51,15 @@ serve() {   # serve <site folder> -> sets BASE to its address
   echo "the test server did not start: see $OUT/server-$port.log"; cat "$OUT/server-$port.log"; exit 2
 }
 version_of() { sed -n "s/.*var APP_VERSION = '\([^']*\)'.*/\1/p" "$1/app.js" | head -1; }
-live_version() {   # the live site must be running the version in this checkout
-  local want got; want="$(version_of "$SITE")"
-  got="$(curl -s -m 30 "$1/api/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-  echo "  this checkout is $want; $1 reports ${got:-nothing}"
-  [ -n "$got" ] && [ "$want" = "$got" ]
+live_version() {   # the live site must be running the version in this checkout, and steadily: for some seconds after a push a server can still hold the release before
+  local want got same=0 looks=0; want="$(version_of "$SITE")"
+  while [ "$looks" -lt 30 ]; do   # three looks in a row, four seconds apart; two minutes at most
+    got="$(curl -s -m 30 "$1/api/health?look=$looks" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"; looks=$((looks + 1))
+    if [ -n "$got" ] && [ "$want" = "$got" ]; then same=$((same + 1)); [ "$same" -ge 3 ] && break; else same=0; fi
+    sleep 4
+  done
+  echo "  this checkout is $want; $1 reports ${got:-nothing} ($same looks in a row, $looks in all)"
+  [ "$same" -ge 3 ]
 }
 
 case "$MODE" in quick|full|compare|live) preflight ;; esac

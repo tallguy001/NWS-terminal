@@ -359,8 +359,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
         btn.hidden = false; btn.click(); await wait(80); out.n++;
         const a = (e.go || '').split(':'); let ok = false, got = '';
         if (e.layer) { ok = _currentSection === 'regional' && REGMAP._st.layer === e.layer; got = _currentSection + '/' + REGMAP._st.layer; }
-        else if (a[0] === 'hr' && a[1] === 'future') { for (let w = 0; w < 30; w++) { const s = HRMAP._state('radar'); if (_currentSection === 'radar' && (s.wantFut || s.ftimer)) break; await wait(100); }   // v3.154.0: it starts once the radar has loaded (a live run once looked too early)
-          const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && !!(s.wantFut || s.ftimer); got = _currentSection; }
+        else if (a[0] === 'hr' && a[1] === 'future') { let seen = false; for (let w = 0; w < 30 && !seen; w++) { const s = HRMAP._state('radar'); seen = _currentSection === 'radar' && !!(s.wantFut || s.ftimer); if (!seen) await wait(100); }   // v3.154.0: it starts once the radar has loaded (a live run once looked too early)
+          /* v3.189.1: and it stays on. A late answer for the 1-minute satellite, chosen a moment earlier in this walk, drew the radar again
+             and stopped it: about two live runs in five, by how long that answer took. Seen starting was not enough to catch it. */
+          if (seen) await wait(1500); const s = HRMAP._state('radar'); ok = seen && _currentSection === 'radar' && !!(s.wantFut || s.ftimer); got = _currentSection + (seen ? ', Future radar started and was stopped' : ', Future radar not started') + ' (base ' + s.base + ')'; }
         else if (a[0] === 'hr') { const s = HRMAP._state('radar'); ok = _currentSection === 'radar' && s.base === a[1] && (a[2] !== 'ltg' || s.ltg); got = _currentSection + '/' + s.base; }
         else if (a[0] === 'ol') { const s = OLMAP._state(a[1]); ok = _currentSection === a[1] && OLMAP._products[a[1]][s.g][1][s.p].id === a[2]; got = _currentSection + '/' + OLMAP._products[a[1]][s.g][1][s.p].id; }
         else if (a[0] === 'ua') { ok = _currentSection === 'upper' && UAMAP._S.lev === a[1]; got = _currentSection + '/' + UAMAP._S.lev; }
@@ -383,6 +385,35 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (F.noButton.length) fail('Find a map is on every map screen', 'no button on: ' + F.noButton.join(', ')); else ok('Find a map is on every map screen');
     if (F.missing.length) fail('Every map is in the finder', 'missing: ' + F.missing.slice(0, 8).join('; ')); else ok('Every map is in the finder', F.n + ' entries');
     if (F.wrong.length) fail('Each finder choice opens its map', F.wrong.length + ' wrong: ' + F.wrong.slice(0, 4).join('; ')); else ok('Each finder choice opens its map', F.n + ' choices tried');
+    /* v3.189.1: the 1-minute satellite waits for its sectors. With that answer held back two seconds and another map chosen in the
+       meantime, the late answer must not undo the choice. Moved on to the radar and Future radar: the radar keeps its frame and Future
+       radar keeps playing (it was framed on a satellite sector and stopped). Future radar over the 1-minute picture itself: the sector
+       is framed and Future radar still plays. */
+    {
+      const hold = r => setTimeout(() => r.continue().catch(() => {}), 2000);
+      await page.route('**/api/meso*', hold);
+      const L = await page.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms)), P = () => document.getElementById('mfPanel'), pickMap = go => { MAPFIND.open(); const b = P().querySelector('.pick-opt[data-go="' + go + '"]'); if (!b) { MAPFIND.close(); return false; } b.hidden = false; b.click(); return true; };
+        const settle = async () => { await wait(300); for (let w = 0; w < 100 && document.querySelector('#hrMap-radar .hr-stage.is-loading'); w++) await wait(100); };
+        const fresh = async () => { if (!pickMap('hr:site')) return false; await settle(); const rf = document.querySelector('#hrMap-radar [data-refresh]'); if (rf) { rf.click(); await settle(); } return true; };   // Refresh forgets the sectors, so they are asked for again
+        const s = HRMAP._state('radar'), frame = () => [s.base, s.view, Math.round(s.half), (s.off || []).map(Math.round).join(',')].join(' / '), started = async () => { for (let w = 0; w < 40; w++) { if (s.wantFut || s.ftimer) return true; await wait(100); } return false; };
+        const stopFut = () => { const b = document.querySelector('#hrMap-radar [data-fplay]'); if (s.ftimer && b) b.click(); }, out = {};
+        if (!await fresh()) return { skip: 'no radar in the finder' };
+        if (!pickMap('hr:meso')) return { skip: 'no 1-minute satellite in the finder' }; await wait(60); pickMap('hr:site'); await wait(60);
+        if (!pickMap('hr:future')) return { skip: 'no Future radar in the finder' };
+        out.started = await started(); await wait(600); out.before = frame(); out.drawn = s.seq; await wait(3200);   // the held answer comes in here
+        out.playing = !!s.ftimer && s.fut > 0; out.after = frame(); out.redrawn = s.seq - out.drawn; stopFut();
+        await fresh(); pickMap('hr:meso'); await wait(60); pickMap('hr:future'); out.started2 = await started(); await wait(4200);
+        out.playing2 = !!(s.ftimer || s.wantFut) && s.base === 'meso'; out.base2 = s.base; stopFut(); pickMap('hr:site'); await settle(); return out;
+      });
+      await page.unroute('**/api/meso*', hold);
+      const name = 'A late answer for the 1-minute satellite does not undo the next choice';
+      if (L.skip) skip(name, L.skip);
+      else if (!L.started || !L.started2) fail(name, 'Future radar did not start (' + L.before + ')');
+      else if (!L.playing || L.before !== L.after) fail(name, (L.playing ? '' : 'Future radar was stopped; ') + 'the radar was drawn again ' + L.redrawn + ' time(s) and its frame went from ' + L.before + ' to ' + L.after);
+      else if (!L.playing2) fail(name, 'over the 1-minute picture Future radar was stopped (' + L.base2 + ')');
+      else ok(name, 'Future radar kept playing on ' + L.after + ', and over the 1-minute picture');
+    }
     const S = F.search, bad = [];
     if (S.deepWhenEmpty) bad.push(S.deepWhenEmpty + ' search-only entries shown with the box empty');
     if (S.tornado.indexOf('Day 1 tornado probability') < 0 || S.tornado.indexOf('Storm chances') < 0) bad.push('"tornado" found ' + S.tornado.join(', '));

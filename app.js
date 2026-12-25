@@ -7646,7 +7646,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.189.0';
+var APP_VERSION = '3.189.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17572,7 +17572,12 @@ var HRMAP = (function () {
   }
   function mesoGo(k, id) {   // choosing 1-minute, or a sector: the sector is framed
     var s = state(k); s.base = 'meso'; if (id) s.msec = id;
-    mesoInfo().then(function (I) { var sec = mesoPick(s, I); if (sec) { s.msec = sec.id; mesoFit(k, sec); } show(k); }, function () { show(k); });
+    /* v3.189.1: the sectors can take a second or two to arrive, and by then another picture may have been chosen. The answer then framed
+       the radar on a satellite sector and drew it again, which also stopped Future radar if that was what had been chosen. An answer
+       that comes after the choice has moved on is let go; one that comes while Future radar plays over the 1-minute picture frames the
+       sector and leaves Future radar playing. */
+    var late = function (I) { if (s.base !== 'meso') return; var sec = I && mesoPick(s, I); if (sec) { s.msec = sec.id; mesoFit(k, sec); } if (s.fut || s.ftimer) s.wantFut = true; show(k); };
+    mesoInfo().then(late, function () { late(null); });
   }
   /* NOAA draws county lines (dashed), state lines, coasts and a latitude and longitude grid into the 1-minute pictures, a
      pixel wide at every size: white in true colour, infrared and Sandwich, with the grid dark blue in infrared and the lines

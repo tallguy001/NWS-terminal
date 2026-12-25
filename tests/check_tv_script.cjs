@@ -147,8 +147,28 @@ async function scenes(base) {
     r = await run(17.6, COOL, `{obs:{tempF:50,desc:'Thunderstorm',age:120},blocks:{}}`); assert.equal(r.h, plain, 'a report two hours old is not "now"');
     S = await clean('24 December, the four mended lines', ['open']);
 
+    /* 5. v3.189.1, two more lines of 24 December, seen on the live site that evening.
+       4:54 PM, half an hour after sunset: "This afternoon's high of 23° is 5° below the normal 28°". Once the day is done the note is
+       about the next day's high; at 1 PM it is still about today's. */
+    await periods([['Mostly Cloudy', 5, 23], ['Mostly Cloudy', 10, 15], ['Mostly Sunny', 0, 33], ['Mostly Cloudy', 5, 29]]);
+    const DRY = `(h,i)=>({T:22,pop:5,sf:'Mostly Cloudy',dir:'W',w:8})`, withNormal = () => p.evaluate(() => { window.climateNormals = { avgHigh: 28, avgLow: 13 }; const s = TVM._story(); window.climateNormals = null; return { h: s.h, note: s.note, part: TVM._dayPart(), day: window.forecastPeriods[0].name, next: window.forecastPeriods[2].name }; });
+    await run(37, DRY, `{obs:{tempF:22,desc:'Mostly Cloudy'},blocks:{}}`); let n = await withNormal();
+    assert.equal(n.part, 'This afternoon'); assert.equal(n.note, n.day + '\u2019s high of 23° is 5° below the normal 28°.', 'at 1 PM the note is about today: ' + n.note);
+    await run(40.9, DRY, `{obs:{tempF:22,desc:'Mostly Cloudy'},blocks:{}}`); n = await withNormal();
+    assert.equal(n.part, 'This evening', 'the sun has been down half an hour'); assert.equal(n.note, n.next + '\u2019s high of 33° is 5° above the normal 28°.', 'after sunset the note is about the next day: ' + n.note); assert.doesNotMatch(n.h + ' ' + n.note, new RegExp(n.day + '\u2019s high'));
+    /* 5:56 PM: "Snow chance 47% this hour" with light snow at the station. What is falling leads; the chance goes under it. With an
+       overcast sky the chance is the headline as before, and a shower only in the vicinity changes nothing. */
+    const CHANCE = `(h,i)=>({T:21,pop:i<2?47:i<5?38:10,sf:i<5?'Chance Snow Showers':'Mostly Cloudy',dir:'W',w:18})`;
+    await periods([['Scattered Snow Showers', 47, 23], ['Scattered Snow Showers', 38, 15], ['Mostly Sunny', 0, 33], ['Mostly Cloudy', 5, 29]]);
+    r = await run(41.9, CHANCE, `{obs:{tempF:21,desc:'Overcast'},blocks:{}}`); assert.equal(r.h, 'Snow chance 47% this hour', 'nothing falling: the chance leads');
+    r = await run(41.9, CHANCE, `{obs:{tempF:21,desc:'Light Snow'},blocks:{}}`); assert.equal(r.h, 'Light snow now'); assert.equal(r.note, 'The forecast has a 47% chance of snow this hour.');
+    r = await run(41.9, CHANCE, `{obs:{tempF:21,desc:'Light Snow Fog/Mist'},blocks:{}}`); assert.equal(r.h, 'Light snow now', 'the fog is not part of what is falling');
+    r = await run(41.9, CHANCE, `{obs:{tempF:21,desc:'Showers in Vicinity'},blocks:{}}`); assert.equal(r.h, 'Snow chance 47% this hour', 'a shower nearby is not falling here');
+    r = await run(41.9, CHANCE, `{obs:{tempF:21,desc:'Light Snow',age:120},blocks:{}}`); assert.equal(r.h, 'Snow chance 47% this hour', 'a report two hours old is not "now"');
+    S = await clean('24 December, the evening\'s two lines', ['open']);
+
     assert.deepEqual(said, [], 'the desk logged a fault on air'); assert.deepEqual(errors, []);
-    console.log('PASS My Weather with the script desk: the morning of 24 December as it should have read, a dusting with and without the cold, three inches, the evening before, and four lines mended in v3.187.1; every line of ' + 12 + ' screens through the check');
+    console.log('PASS My Weather with the script desk: the morning of 24 December as it should have read, a dusting with and without the cold, three inches, the evening before, four lines mended in v3.187.1 and two in v3.189.1; every line of ' + 13 + ' screens through the check');
   } finally { await p.close(); await browser.close(); }
 }
 
