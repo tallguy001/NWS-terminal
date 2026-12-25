@@ -94,10 +94,12 @@ async function national(browser,base) {
     v=await air('nat-reports-A','.nat-reports'); assert.equal(v.h,'Reports so far'); assert.equal(v.lead,'64 reports in the last 24 hours: 33 snow, 20 wind and 4 ice'); assert.equal(v.rows.length,6);
     assert.match(v.rows[0],/^14\.3 ?\|? ?in \| Winterset \| Madison County, IA \| Heavy snow \| 2 h ago$/); assert.match(v.rows[3],/\| Wind gust \| Semi blown over on Interstate 90/,'a report\u2019s kind is said in words, not "Non-tstm wnd gst"');
     // the camera screen: two cameras in one town name the town once (on 23 December 2026 it said "Buffalo, NY and Buffalo, NY")
-    await p.evaluate(()=>{ CAMS.tvLive=async()=>[{c:{src:'yt',vid:'aaaaaaaaaaa',title:'Buffalo from the roof',town:'Buffalo, NY',lat:43,lon:-92,channel:'BTPM'}},{c:{src:'yt',vid:'bbbbbbbbbbb',title:'Theatre District',town:'Buffalo, NY',lat:43,lon:-92,channel:'WIVB'}}]; });
-    v=await air('nat-cam-A','.tv-cams'); assert.equal(v.h,'Live from the storm'); assert.equal(v.lead,'Buffalo, NY'); assert.equal(await p.locator('#tvEl .tv-stage .tv-cam').count(),2);
-    await p.evaluate(()=>{ const was=CAMS.tvLive; CAMS.tvLive=async()=>(await was()).map((x,i)=>i?{c:{...x.c,town:'Rochester, NY'}}:x); });
-    v=await air('nat-cam-A','.tv-cams'); assert.equal(v.lead,'Buffalo, NY and Rochester, NY');
+    // v3.203.0: one at a time over the whole screen (tests/check_tv_air.cjs has the rest), from the cameras the Storm Zone says have the storm in front of them
+    await p.evaluate(()=>{ const c=(vid,title,town,channel)=>({c:{src:'yt',id:vid,vid,title,town,lat:43,lon:-92,channel},ev:'Lake Effect Snow Warning',end:Date.now()+36e5*9,ob:{tf:30,wx:'SN',cover:'OVC',mph:31,gust:51,t:Date.now()}});
+      window.CAM2=[c('aaaaaaaaaaa','Buffalo from the roof','Buffalo, NY','BTPM'),c('bbbbbbbbbbb','Theatre District','Buffalo, NY','WIVB')]; STORMZ.tv.cams=async()=>CAM2; TVM._nat._N.cam={}; TVM._S.preps={}; });
+    v=await air('nat-cam-A','.tv-cam1'); assert.equal(v.h,'Live from the storm'); assert.equal(v.lead,'Buffalo, NY'); assert.equal(await p.locator('#tvEl .tv-stage iframe').count(),1);
+    await p.evaluate(()=>{ CAM2=CAM2.map((x,i)=>i?{...x,c:{...x.c,town:'Rochester, NY'}}:x); TVM._nat._N.cam={}; TVM._nat._N.camRot=0; TVM._S.preps={}; });
+    v=await air('nat-cam-A','.tv-cam1'); assert.equal(v.lead,'Buffalo, NY and Rochester, NY');
     // a screen with nothing to show steps aside
     assert.deepEqual(await p.evaluate(`(()=>{ nat([['A','One town','winter',4]],{cities:{A:[]},reports:{A:{rows:[],counts:{},total:0}}}); return [natShow('nat-cities-A'),natShow('nat-reports-A'),natShow('nat-map-Z')]; })()`),[false,false,false]);
 

@@ -7688,7 +7688,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.202.0';
+var APP_VERSION = '3.203.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -9630,7 +9630,7 @@ var HOURLY = (function () {
     };
   })();
   function wkIcon(text, night, pop) {
-    var f = String(text || '').toLowerCase(), wet = /rain|shower|drizzle/.test(f);
+    var f = String(text || '').toLowerCase(), wet = /rain|shower|drizzle/.test(f.replace(/((?:rain|sleet|ice|drizzle)[^,;]*\b)?snow showers?/g, function (m, r) { return r ? m : 'snow'; }));   // v3.203.0: "snow showers" is snow alone; "rain and snow showers" is both
     if (/thunder|tstm/.test(f)) return WKI.tstorm;
     if (/sleet|freez|ice|wintry|mix/.test(f)) return WKI.mix;
     if (/snow|blizzard|flurr/.test(f)) return wet ? WKI.mix : WKI.snow;
@@ -10490,6 +10490,14 @@ var CAMS = (function () {
   /* v3.150.0, for Terminal TV: the live cameras near a place, nearest first, whatever radius the app's Webcams screen is set to:
      YouTube cameras streaming now (/api/livecams) and the stations' Weather Vision cameras. Kept 15 minutes. Road cameras are
      stills and not live, so they are not here. */
+  var tvStateC = {};
+  function tvState(ab) {   // v3.203.0: the same for a whole state, for a camera inside a storm (STORMZ.tv.cams)
+    var k = tvStateC[ab]; if (k && Date.now() - k.at < 15 * 60000) return k.p;
+    var yt = Promise.race([netFetch('/api/livecams?st=' + ab, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { cams: [] }; }).then(function (j) { return liveCams(j).filter(function (c) { return c.live !== false; }); }, function () { return []; }),
+      new Promise(function (res) { setTimeout(function () { res([]); }, 12000); })]);
+    var p = yt.then(function (ys) { return ys.concat(HLS ? WVCAMS.filter(function (c) { return new RegExp(',\\s*' + ab + '$').test(c.town || ''); }) : []); });
+    k = tvStateC[ab] = { at: Date.now(), p: p }; p.then(function (v) { if (!v.length) k.at = 0; }); return p;
+  }
   var tvLiveC = { key: '', at: 0, p: null };
   function tvLive(la, lo, km) {
     var key = la.toFixed(3) + ',' + lo.toFixed(3) + ',' + km;
@@ -10942,7 +10950,7 @@ var CAMS = (function () {
       return c.title + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
-  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, tvLive: tvLive, _data: function () { return data; },   // _data: v3.142.0, Terminal TV's camera tour
+  return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, tvLive: tvLive, tvState: tvState, _data: function () { return data; },   // _data: v3.142.0, Terminal TV's camera tour
            loadStates: stLoad, ensureStates: function () { stLoad(false); }, describeStates: stDescribe, openCam: function (c) { if (c) openRoad(c); }, hls: HLS, roadVideo: roadVideo };
 })();
 
@@ -25489,7 +25497,8 @@ var STORMZ = (function () {
   var API = 'https://api.weather.gov', IEM = 'https://mesonet.agron.iastate.edu', AWC = 'https://aviationweather.gov/api/data/metar';
   var SFC = 'https://www.wpc.ncep.noaa.gov/discussions/codsus_hr';
   var RADAR = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
-  var LINK_KM = 150, MIN_SCORE = 25, MIN_WARN = 3;
+  var LINK_KM = 150, TIDE_KM = 100, MIN_SCORE = 25, MIN_WARN = 3;
+  var TIDE = /^(Coastal Flood|Lakeshore Flood|High Surf) /;   // v3.203.0: alerts for the water at the shore, which can be in force under a clear sky (a storm surge is the storm's own)
   var TTL = { alerts: 13000, sfc: 20 * MIN, scc: 15 * MIN, radar: 5 * MIN, lsr: 10 * MIN, obs: 10 * MIN, trend: 15 * MIN, fc: 30 * MIN, hist: 30 * MIN, chart: 60 * MIN, faa: 5 * MIN, tideSt: 24 * 60 * MIN, gauge: 10 * MIN, riv: 15 * MIN, mds: 13000, afd: 30 * MIN, ov: 30 * MIN };
 
   /* event -> [weight, family, colour]. Colours follow the NWS map where it has one. */
@@ -25504,7 +25513,7 @@ var STORMZ = (function () {
     'Hurricane Warning': [5, 'tropical', '#DC143C'], 'Tropical Storm Warning': [4, 'tropical', '#B22222'], 'Hurricane Watch': [3, 'tropical', '#FF00FF'], 'Tropical Storm Watch': [2, 'tropical', '#F08080']
   };
   var MARINE = { 'Hurricane Force Wind Warning': 1, 'Storm Warning': 1, 'Gale Warning': 1, 'Hazardous Seas Warning': 1, 'Heavy Freezing Spray Warning': 1, 'Special Marine Warning': 1 };
-  var FAM = { winter: ['Winter storm', '#FF69B4'], wind: ['Wind storm', '#DAA520'], coastal: ['Coastal storm', '#2CC6D6'], flood: ['Flooding rain', '#2FD34F'], severe: ['Severe storms', '#FFA500'], tropical: ['Tropical storm', '#E5484D'] };
+  var FAM = { winter: ['Winter storm', '#FF69B4'], wind: ['Wind storm', '#DAA520'], coastal: ['Coastal storm', '#2CC6D6'], flood: ['Flooding', '#2FD34F'], severe: ['Severe storms', '#FFA500'], tropical: ['Tropical storm', '#E5484D'] };
   var FAMW = { winter: 'Snow and ice', wind: 'Wind', coastal: 'Coastal flooding', flood: 'Flooding', severe: 'Severe storms', tropical: 'Tropical' };
   var FIPS = { '01':'AL','02':'AK','04':'AZ','05':'AR','06':'CA','08':'CO','09':'CT','10':'DE','11':'DC','12':'FL','13':'GA','15':'HI','16':'ID','17':'IL','18':'IN','19':'IA','20':'KS','21':'KY','22':'LA','23':'ME','24':'MD','25':'MA','26':'MI','27':'MN','28':'MS','29':'MO','30':'MT','31':'NE','32':'NV','33':'NH','34':'NJ','35':'NM','36':'NY','37':'NC','38':'ND','39':'OH','40':'OK','41':'OR','42':'PA','44':'RI','45':'SC','46':'SD','47':'TN','48':'TX','49':'UT','50':'VT','51':'VA','53':'WA','54':'WV','55':'WI','56':'WY','60':'AS','66':'GU','69':'MP','72':'PR','78':'VI' };
   var ST = { AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',DC:'District of Columbia',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming',PR:'Puerto Rico',VI:'Virgin Islands',GU:'Guam',AS:'American Samoa',MP:'Northern Mariana Islands' };
@@ -25616,11 +25625,30 @@ var STORMZ = (function () {
       if (!center && /^At \d{3,4} (AM|PM) [A-Z]{3,4}\.{3}/.test(p)) { center = p.replace(/\.{3}/, ', '); return; }
       fcst.push(p);
     });
-    var states = {}, body = lines.join('\n');
-    var up = body.toUpperCase();
-    Object.keys(ST).forEach(function (ab) { if (up.indexOf(ST[ab].toUpperCase()) >= 0) states[ab] = 1; });
-    Object.keys(REGION).forEach(function (r) { if (up.indexOf(r) >= 0) REGION[r].split(' ').forEach(function (ab) { states[ab] = 1; }); });
-    return { awips: awips || 'SCC', title: title, num: num, at: at, lead: lead, center: center, text: fcst, tables: tables, states: states };
+    /* v3.203.0: the states a summary is about, read from its prose and the state headings of its tables. Until then any mention anywhere counted:
+       on 25 December 2026 "taper off from the southwest to northeast" was read as the Southwest, and the town of Washington, North Carolina
+       as the state, so a storm leaving New England gave its name, "Significant Pre-Christmas Winter Storm", to an alert area in California.
+       A compass word is a region only where WPC writes it as one, with a capital inside a sentence. */
+    var states = {}, prose = paras.join('\n').replace(/\bWashington,? D\.?C\.?/gi, 'District of Columbia');
+    tables.forEach(function (t) { t.rows.forEach(function (r) { Object.keys(ST).forEach(function (ab) { if (ST[ab].toUpperCase() === r.st) states[ab] = 1; }); }); });
+    var words = prose.replace(/\bWest(ern)? Virginia\b/gi, function (m, e) { return e ? m : 'WVA'; }); if (/WVA/.test(words)) states.WV = 1;
+    Object.keys(ST).forEach(function (ab) { if (new RegExp('\\b' + ST[ab] + '\\b', 'i').test(words)) states[ab] = 1; });
+    Object.keys(REGION).forEach(function (r) {
+      var side = /^(NORTH|SOUTH)(EAST|WEST)$/.test(r), re = side ? new RegExp('\\b' + r.charAt(0) + r.slice(1).toLowerCase() + '\\b') : new RegExp('\\b' + r.replace(/-/g, '[- ]') + '\\b', 'i');
+      if (re.test(words)) REGION[r].split(' ').forEach(function (ab) { states[ab] = 1; });
+    });
+    return { awips: awips || 'SCC', title: title, num: num, at: at, lead: lead, center: center, text: fcst, tables: tables, states: states, last: /\b(last|final) storm summary\b/i.test(prose.replace(/\s+/g, ' ')) };
+  }
+  /* v3.203.0: a summary's title names a storm only while WPC is still writing about it, and not once the day in the title has come
+     ("Pre-Christmas" on Christmas Day). Its totals and its text stay on the storm either way. */
+  function titleGood(s, now) {
+    var d = new Date(now || Date.now()), m = d.getMonth() + 1, n = d.getDate(), t = String(s.title), past = function (mm, dd) { return m === mm && n >= dd || (mm === 12 && m === 1); };
+    if (s.last) return false;
+    if (/\bpre-? ?christmas|christmas eve/i.test(t)) return !past(12, 25);
+    if (/\bchristmas\b/i.test(t)) return !past(12, 27);
+    if (/\bpre-? ?new year/i.test(t)) return !(m === 1);
+    if (/\bpre-? ?thanksgiving/i.test(t)) { var f = new Date(d.getFullYear(), 10, 1).getDay(), th = 1 + (4 - f + 7) % 7 + 21; return !(m === 12 || (m === 11 && n >= th)); }
+    return true;
   }
   function loadRadar() { return radarLatest(RADAR, function (u) { return getJ(u); }); }
 
@@ -25895,11 +25923,18 @@ var STORMZ = (function () {
   function placeText(la, lo) { var c = bigCityNear(la, lo, 100); if (!c) return la.toFixed(1) + ', ' + lo.toFixed(1); return c.mi < 15 ? 'near ' + c.name + ', ' + c.st : R(c.mi / 5) * 5 + ' miles ' + c.dir + ' of ' + c.name + ', ' + c.st; }
 
   /* ---------- finding storms ---------- */
+  /* v3.203.0: what kind of storm it is, in words. "Flooding", not "Flooding rain": most flood warnings in winter are for rivers, and outlast the rain. */
+  function whatOf(st) {
+    var L = st.counties.length ? Object.keys(st.ev) : [];
+    if (st.kind === 'coastal' && L.every(function (e) { return TIDE.test(e); })) return L.some(function (e) { return /Flood/.test(e); }) ? 'Coastal flooding' : 'High surf';
+    if (st.kind === 'winter') { var lake = 0, all = 0; L.forEach(function (e) { if (HZ[e] && HZ[e][1] === 'winter') { var w = HZ[e][0] * st.ev[e].n; all += w; if (/^Lake Effect/.test(e)) lake += w; } }); if (lake > all * 0.6) return 'Lake-effect snow'; }
+    return FAM[st.kind][0];
+  }
   function detect() {
     var alerts = S.d.alerts || [], cty = S.cty, byC = {};
     alerts.forEach(function (a) {
       if (a.marine) return;
-      a.fips.forEach(function (f) { var c = cty[f]; if (!c) return; var r = byC[f] || (byC[f] = { f: f, w: 0, al: [], fam: {} }); if (a.w > r.w) r.w = a.w; r.al.push(a); r.fam[a.fam] = (r.fam[a.fam] || 0) + a.w; });
+      a.fips.forEach(function (f) { var c = cty[f]; if (!c) return; var r = byC[f] || (byC[f] = { f: f, w: 0, al: [], fam: {}, sky: false }); if (a.w > r.w) r.w = a.w; r.al.push(a); r.fam[a.fam] = (r.fam[a.fam] || 0) + a.w; if (!TIDE.test(a.ev)) r.sky = true; });
     });
     var ids = Object.keys(byC), par = {}, find = function (i) { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
     ids.forEach(function (i) { par[i] = i; });
@@ -25908,17 +25943,29 @@ var STORMZ = (function () {
     ids.forEach(function (i) {
       var c = cty[i], gx = Math.floor(c.lo / CS), gy = Math.floor(c.la / CS);
       for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) (cell[(gx + dx) + ',' + (gy + dy)] || []).forEach(function (j) {
-        if (j <= i) return; var d = cty[j]; if (km(c.la, c.lo, d.la, d.lo) < LINK_KM) { var a = find(i), b = find(j); if (a !== b) par[a] = b; }
+        if (j <= i || byC[i].sky !== byC[j].sky) return; var d = cty[j]; if (km(c.la, c.lo, d.la, d.lo) < LINK_KM) { var a = find(i), b = find(j); if (a !== b) par[a] = b; }
       });
     });
-    var groups = {}; ids.forEach(function (i) { var r = find(i); (groups[r] || (groups[r] = [])).push(i); });
+    /* v3.203.0: high tides and surf are not a storm of their own weather. A county whose only alerts are for them joins a storm when a county with
+       the storm's rain, snow or wind is close by, and never carries the storm along the coast: on 25 December 2026 a chain of tide alerts ran from
+       the snow in the Sierra to San Diego, sunny and 65, and put it "in the storm". The rest of the coast is a group of its own. */
+    ids.forEach(function (i) {
+      if (byC[i].sky) return; var c = cty[i], gx = Math.floor(c.lo / CS), gy = Math.floor(c.la / CS), bd = TIDE_KM, bj = '';
+      for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) (cell[(gx + dx) + ',' + (gy + dy)] || []).forEach(function (j) { if (!byC[j].sky) return; var x = km(c.la, c.lo, cty[j].la, cty[j].lo); if (x < bd) { bd = x; bj = j; } });
+      byC[i].join = bj;
+    });
+    var tideOf = {}; ids.forEach(function (i) { if (!byC[i].sky) tideOf[i] = byC[i].join ? find(byC[i].join) : 't' + find(i); });
+    var groups = {}; ids.forEach(function (i) { var r = tideOf[i] || find(i); (groups[r] || (groups[r] = [])).push(i); });
     var storms = [], minor = [];
     Object.keys(groups).forEach(function (g) {
-      var list = groups[g], st = { counties: list, cset: {}, alerts: [], ev: {}, fam: {}, score: 0, warn: 0, watch: 0, adv: 0, states: {}, b: [180, 90, -180, -90], sw: 0, la: 0, lo: 0, senders: {}, marine: {}, wfo: {} };
+      var list = groups[g], st = { counties: list, cset: {}, alerts: [], ev: {}, fam: {}, score: 0, hard: 0, warn: 0, watch: 0, adv: 0, states: {}, b: [180, 90, -180, -90], sw: 0, la: 0, lo: 0, senders: {}, marine: {}, wfo: {} };
       var aseen = {};
       list.forEach(function (f) {
         var r = byC[f], c = cty[f]; st.cset[f] = 1; st.score += r.w; st.states[c.st] = (st.states[c.st] || 0) + 1;
-        if (r.w >= 3) st.warn++; else if (r.w === 2) st.watch++; else st.adv++;
+        if (r.w >= 3) st.hard++;
+        /* v3.203.0: counted by what is in force, not by its weight here: a flood warning weighs as much as a watch, and a storm with flood warnings in
+           65 counties said "6 counties under warnings" beside them */
+        var ks = {}; r.al.forEach(function (a) { ks[kind(a.ev)] = 1; }); if (ks.warn) st.warn++; else if (ks.watch) st.watch++; else st.adv++;
         st.la += c.la * r.w; st.lo += c.lo * r.w; st.sw += r.w;
         var b = c.sh.b; if (b[0] < st.b[0]) st.b[0] = b[0]; if (b[1] < st.b[1]) st.b[1] = b[1]; if (b[2] > st.b[2]) st.b[2] = b[2]; if (b[3] > st.b[3]) st.b[3] = b[3];
         Object.keys(r.fam).forEach(function (k) { st.fam[k] = (st.fam[k] || 0) + r.fam[k]; });
@@ -25931,12 +25978,17 @@ var STORMZ = (function () {
         });
       });
       st.la /= st.sw; st.lo /= st.sw;
-      (st.score >= MIN_SCORE && st.warn >= MIN_WARN ? storms : minor).push(st);
+      (st.score >= MIN_SCORE && st.hard >= MIN_WARN ? storms : minor).push(st);
     });
     /* marine warnings from the same offices ride along with the storm */
     alerts.forEach(function (a) { if (!a.marine) return; var best = null; storms.forEach(function (st) { if (st.senders[a.sender] && (!best || st.score > best.score)) best = st; }); if (best) best.marine[a.ev] = (best.marine[a.ev] || 0) + 1; });
     var scc = (S.d.scc || []).slice(), sfc = S.d.sfc;
     storms.sort(function (a, b) { return b.score - a.score; });
+    /* the WPC summary for each storm: the pair with the most counties in common first, and only where the summary's states hold at least half of
+       the storm (v3.203.0; until then a quarter, or ten counties, was enough, and the largest storm chose first whatever the summary was about) */
+    var pairs = []; storms.forEach(function (st, i) { scc.forEach(function (s, k) { var n = 0; Object.keys(s.states).forEach(function (ab) { n += st.states[ab] || 0; }); if (n >= st.counties.length * 0.5) pairs.push([n, i, k]); }); });
+    var used = {}; pairs.sort(function (a, b) { return b[0] - a[0]; }).forEach(function (p) { if (storms[p[1]].scc || used[p[2]]) return; storms[p[1]].scc = scc[p[2]]; used[p[2]] = 1; });
+    scc = scc.filter(function (s, k) { return !used[k]; });
     storms.forEach(function (st) {
       var fam = Object.keys(st.fam).sort(function (a, b) { return st.fam[b] - st.fam[a]; }), tot = 0; fam.forEach(function (k) { tot += st.fam[k]; });
       var share = function (k) { return (st.fam[k] || 0) / tot; };
@@ -25946,10 +25998,8 @@ var STORMZ = (function () {
       if (!top.length) top = sts.slice(0, 2);
       st.stList = sts; var nm = top.map(function (s) { return ST[s] || s; }); st.region = sts.length > top.length ? nm.join(', ') + ' and ' + plural(sts.length - top.length, 'more state') : listText(nm);
       st.evOrder = Object.keys(st.ev).sort(function (a, b) { return (HZ[b][0] - HZ[a][0]) || (st.ev[b].n - st.ev[a].n); });
-      /* the WPC summary that names the most of this storm's counties */
-      var bestS = null, bestN = 0; scc.forEach(function (s) { var n = 0; Object.keys(s.states).forEach(function (ab) { n += st.states[ab] || 0; }); if (n > bestN) { bestN = n; bestS = s; } });
-      if (bestS && bestN >= Math.min(10, st.counties.length * 0.25)) { st.scc = bestS; scc.splice(scc.indexOf(bestS), 1); }
-      st.name = st.scc ? st.scc.title : FAM[st.kind][0] + ', ' + top.map(function (s) { return ST[s] || s; }).slice(0, 2).join(' and ');
+      st.what = whatOf(st);
+      st.name = st.scc && titleGood(st.scc) ? st.scc.title : st.what + ', ' + top.map(function (s) { return ST[s] || s; }).slice(0, 2).join(' and ');
       st.key = st.scc ? st.scc.awips : st.kind + '-' + sts.slice(0, 2).join('-');
     });
     /* each low on WPC's analysis goes to at most one storm: the one with a county nearest to it, within 500 km (1,100 km for a coastal
@@ -26397,14 +26447,14 @@ var STORMZ = (function () {
     var mar = Object.keys(st.marine).sort(function (a, b) { return st.marine[b] - st.marine[a]; });
     return '<button type="button" class="card sz-card" data-storm="' + esc(st.key) + '" style="--sz:' + FAM[st.kind][1] + '">' +
       '<span class="sz-card-h"><span class="sz-num">' + (i + 1) + '</span><span class="sz-card-t">' + esc(st.name) + '</span></span>' +
-      '<span class="sz-card-sub">' + esc(FAM[st.kind][0]) + ' · ' + esc(st.region) + '</span>' +
+      '<span class="sz-card-sub">' + esc(st.what) + ' · ' + esc(st.region) + '</span>' +
       '<span class="sz-chips">' + chipsFor(st, 4) + '</span>' +
       '<span class="sz-card-facts">' +
         '<span><b>' + st.warn + '</b> counties under warnings</span>' + (st.watch ? '<span><b>' + st.watch + '</b> under watches</span>' : '') + '<span><b>' + st.adv + '</b> under advisories</span>' +
         (st.low ? '<span>' + esc(lowText(st)) + (st.track && motionText(st.track) ? ', ' + esc(motionText(st.track)) : '') + '</span>' : '') +
         (mar.length ? '<span>Offshore: ' + mar.slice(0, 2).map(function (m) { return st.marine[m] + ' ' + esc(m.replace(/ Warning$/, '').toLowerCase()) + (st.marine[m] === 1 ? ' warning' : ' warnings'); }).join(', ') + '</span>' : '') +
       '</span>' +
-      (st.scc ? '<span class="sz-card-wpc">WPC storm summary #' + esc(st.scc.num) + ' · ' + esc(tf(st.scc.at, true)) + '</span>' : '') +
+      (st.scc ? '<span class="sz-card-wpc">WPC storm summary #' + esc(st.scc.num) + (st.scc.last ? ', the last' : '') + ' · ' + esc(tf(st.scc.at, true)) + '</span>' : '') +
       (st.favs.length ? '<span class="sz-card-fav">★ ' + st.favs.map(function (f) { return esc(f.name) + (f.top ? ': ' + esc(f.top.ev) : ''); }).join(' · ') + '</span>' : '') +
       '</button>';
   }
@@ -26440,7 +26490,7 @@ var STORMZ = (function () {
     if (!Z.cities || Z.citiesAt !== S.alRev) { Z.cities = cities(st); Z.citiesAt = S.alRev; }
     setHtml('szAge', esc(ageText()));
     setHtml('szErr', errs());
-    setHtml('szSub', esc(FAM[st.kind][0]) + ' · ' + esc(st.region) + ' · ' + plural(st.counties.length, 'county', 'counties') + ' under alerts' + (st.favs.length ? '<div class="sz-card-fav">★ Your places: ' + st.favs.map(function (f) { return '<button type="button" class="btn-link" data-q="' + esc(f.q) + '">' + esc(f.name) + '</button>' + (f.top ? ' (' + esc(f.top.ev) + ')' : ''); }).join(' · ') + '</div>' : ''));
+    setHtml('szSub', esc(st.what) + ' · ' + esc(st.region) + ' · ' + plural(st.counties.length, 'county', 'counties') + ' under alerts' + (st.favs.length ? '<div class="sz-card-fav">★ Your places: ' + st.favs.map(function (f) { return '<button type="button" class="btn-link" data-q="' + esc(f.q) + '">' + esc(f.name) + '</button>' + (f.top ? ' (' + esc(f.top.ev) + ')' : ''); }).join(' · ') + '</div>' : ''));
     setHtml('szTiles', tilesHtml(st, Z));
     setHtml('szKey', st.evOrder.map(function (ev) { return '<span><i class="usn-sw" style="background:' + colOf(ev) + '"></i>' + esc(ev) + '</span>'; }).join('') + (S.lay.lsr && Z.d.lsr ? LSRK.filter(function (k) { return Z.d.lsr.some(function (r) { return r.k === k; }); }).map(function (k) { return '<span><i class="sz-dot" style="background:' + k[3] + '">' + k[2] + '</i>' + k[4] + ' report</span>'; }).join('') : '') + (S.lay.cams && Z.cams ? '<span><i class="sz-camk' + (Z.cams.list.some(function (c) { return c.vonly; }) ? '' : '') + '"></i>Road camera' + (Z.cams.list.length ? ' · ' + Z.cams.list.length.toLocaleString('en-US') + ' under the alerts' + (Z.cams.list.length > 300 ? ', one dot per spot' : '') : ': none under the alerts') + '</span>' + (Z.cams.list.some(function (c) { return c.vonly; }) ? '<span><i class="sz-camk is-vo"></i>Video only</span>' : '') + (Z.cams.hidden ? '<span class="dim">' + Z.cams.hidden + ' video-only cameras left off: this browser cannot play them</span>' : '') + (Z.cams.notes.length ? '<span class="dim">' + esc(Z.cams.notes.join(' ')) + '</span>' : '') : ''));
     setHtml('szWhen', whenHtml(st));
@@ -26541,8 +26591,8 @@ var STORMZ = (function () {
   function wpcHtml(st) {
     var s = st.scc;
     if (!s) return '<div class="state-empty">WPC is not writing storm summaries for this storm' + (S.err.scc ? ' (or the summaries did not load)' : '') + '. It issues them for storms with major impacts across several states.</div>';
-    var h = '<div class="sz-wpc-h">Storm summary #' + esc(s.num) + ' · issued ' + esc(tf(s.at, true)) + ' (' + esc(ago(s.at)) + ')</div>';
-    if (Date.now() - s.at > 9 * HOUR) h += '<div class="sz-err">This summary is ' + esc(ago(s.at).replace(' ago', '')) + ' old; WPC usually issues them every 6 hours while a storm lasts.</div>';
+    var h = '<div class="sz-wpc-h">Storm summary #' + esc(s.num) + ' · issued ' + esc(tf(s.at, true)) + ' (' + esc(ago(s.at)) + ')' + (s.last ? ' · the last one for this storm' : '') + '</div>';
+    if (!s.last && Date.now() - s.at > 9 * HOUR) h += '<div class="sz-err">This summary is ' + esc(ago(s.at).replace(' ago', '')) + ' old; WPC usually issues them every 6 hours while a storm lasts.</div>';
     if (s.lead) h += '<p class="sz-wpc-lead">' + esc(s.lead) + '</p>';
     if (s.center) h += '<p>' + esc(s.center) + '</p>';
     s.text.slice(0, 8).forEach(function (p) { h += '<p>' + esc(p) + '</p>'; });
@@ -26798,7 +26848,8 @@ var STORMZ = (function () {
   }
   function tvZone(st, n) {   // what one storm's screens need: its reports, the airports in it, and the forecast for its n largest cities under an alert
     var Z = zone(st), jobs; Z.cities = cities(st);
-    Z.tvCities = Z.cities.slice().sort(function (a, b) { return ((b.al[0] && b.al[0].w) || 0) - ((a.al[0] && a.al[0].w) || 0) || b.pop - a.pop; });
+    var own = function (c) { var w = 0; c.al.forEach(function (a) { if (!TIDE.test(a.ev) && a.w > w) w = a.w; }); return w; };   // v3.203.0: a city in the storm's own weather before one under a tide or surf alert
+    Z.tvCities = Z.cities.slice().sort(function (a, b) { return own(b) - own(a) || ((b.al[0] && b.al[0].w) || 0) - ((a.al[0] && a.al[0].w) || 0) || b.pop - a.pop; });
     jobs = [need('lsr', TTL.lsr, function () { return loadLsr(st); }, false, Z), need('obs', TTL.obs, function () { return loadObs(st); }, false, Z)];
     Z.tvCities.slice(0, n == null ? 5 : n).forEach(function (c) {
       var k = c.la.toFixed(3) + ',' + c.lo.toFixed(3), f = Z.fc[k]; if (f && (f.busy || Date.now() - f.at < TTL.fc)) return;
@@ -26834,6 +26885,45 @@ var STORMZ = (function () {
       return { name: c.name, st: c.st, la: c.la, lo: c.lo, alert: a ? { ev: a.ev, col: colOf(a.ev), end: a.end || null, warn: kind(a.ev) === 'warn' } : null, more: Math.max(0, c.al.length - 1),
                ob: ob ? { tf: ob.tf != null ? R(ob.tf) : null, wx: ob.wx || '', cover: ob.cover || '', mph: ob.kt != null ? R(ob.kt * 1.15078) : null, gust: ob.gust ? R(ob.gust * 1.15078) : null, t: ob.t } : null,
                imp: f && f.v && f.v.imp ? f.v.imp : null, loading: !!(f && f.busy) };
+    });
+  }
+  /* v3.203.0, for Terminal TV: live cameras with the storm's weather in front of them now. A camera counts when one of the storm's alerts for rain, snow,
+     ice, wind or thunder is in force where it stands (not one still to come, nor one for the tide or surf), and the nearest airport, within 25 miles, reports
+     something falling or a gust of 35 mph in its last 90 minutes. Until then any camera inside the storm's box would do, nearest its largest
+     city first: on 25 December 2026 that was San Diego's harbor, in sun, as "Live from the storm". The states with the most such airports are asked first. */
+  var FALLING = /SN|SG|PL|FZ|GR|GS|UP|RA|DZ|TS|SQ|IC/;
+  function skyAlert(st, la, lo) {
+    var f = countyAt(st, lo, la), r = f && S.byC[f], now = Date.now(), b = null; if (!r) return null;
+    r.al.forEach(function (a) { if (TIDE.test(a.ev) || (a.on && a.on > now) || (a.end && a.end < now) || (a.poly && !inPoly(a.poly, lo, la))) return; if (!b || a.w > b.w) b = a; });
+    return b;
+  }
+  function showy(o) {   // how much there is to see, from an airport's report: 0 for nothing
+    var w = String(o.wx || '').replace(/VC\w+/g, ''), g = Math.max(o.gust || 0, o.pk || 0) * 1.15078, n = 0;
+    if (FALLING.test(w)) n = /TS|FZ|\+/.test(w) ? 5 : /-/.test(w) ? 2 : 4;
+    return (/BLSN/.test(w) ? n + 2 : n) + (g >= 50 ? 3 : g >= 35 ? 2 : 0);
+  }
+  function tvCams(st, n) {
+    n = n || 4; if (typeof CAMS === 'undefined' || !CAMS.tvState) return Promise.resolve([]);
+    var Z = zone(st); return Promise.resolve(need('obs', TTL.obs, function () { return loadObs(st); }, false, Z)).catch(function () {}).then(function () {
+      var fresh = Date.now() - 90 * MIN, obs = (Z.d.obs || []).filter(function (o) { return o.t > fresh && o.id !== 'KMWN'; }), by = {};
+      obs.forEach(function (o) { var v = showy(o), f = v && skyAlert(st, o.la, o.lo) ? countyAt(st, o.lo, o.la) : null, c = f && S.cty[f]; if (c) by[c.st] = (by[c.st] || 0) + v; });
+      var order = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 4), out = [];
+      var step = function (i) {
+        if (i >= order.length || out.length >= n * 2) return out;
+        return CAMS.tvState(order[i]).then(function (L) {
+          L.forEach(function (c) {
+            var a = skyAlert(st, c.lat, c.lon), ob = null, bd = 25; if (!a) return;
+            obs.forEach(function (o) { var d = miles(c.lat, c.lon, o.la, o.lo); if (d < bd) { bd = d; ob = o; } });
+            var v = ob ? showy(ob) : 0; if (!v) return;
+            out.push({ c: c, ev: a.ev, end: a.end || null, s: a.w * 2 + v, ob: { name: ob.name, tf: ob.tf != null ? R(ob.tf) : null, wx: ob.wx, cover: ob.cover, mph: ob.kt != null ? R(ob.kt * 1.15078) : null, gust: Math.max(ob.gust || 0, ob.pk || 0) ? R(Math.max(ob.gust || 0, ob.pk || 0) * 1.15078) : null, t: ob.t } });
+          });
+          return step(i + 1);
+        });
+      };
+      return Promise.resolve(step(0)).then(function (L) {   // the best first, and a second camera in a town only after every town has had one
+        var seen = {}; L.sort(function (a, b) { return b.s - a.s; }).forEach(function (x) { var t = x.c.town || x.c.title; seen[t] = (seen[t] || 0) + 1; x.k = seen[t]; });
+        return L.sort(function (a, b) { return a.k - b.k || b.s - a.s; }).slice(0, n);
+      });
     });
   }
   function tvReports(st, n) {   // the measured reports of the last 24 hours that say most about this kind of storm, the largest first, one a town
@@ -26883,7 +26973,7 @@ var STORMZ = (function () {
       return { at: F ? F.at : null, air: air, roads: roads, err: F ? '' : (S.err.faa || 'no answer') };
     });
   }
-  return { events: events, tv: { storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  return { events: events, tv: { storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.

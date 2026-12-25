@@ -177,6 +177,7 @@
 .bl-new { margin: 0; font: 700 30px/1 var(--tv-cond); color: var(--acc); }
 .bl-body { margin: 6px 0 0; font: 400 30px/1.42 var(--tv-ui); color: var(--tv-t1); max-width: 62ch; }
 .bl.nomap .bl-body { font-size: 36px; }
+.bl .bl-what { margin:0 0 6px; } .bl.nomap .bl-what { font:600 54px/1.16 var(--tv-cond); color:#fff; max-width:none; } .bl.nomap .bl-txt { gap:24px; } .bl.nomap .tv-p { font-size:32px; line-height:1.32; }   /* v3.203.0 */
 .bl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .bl-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 20px; padding-bottom: 10px; border-bottom: 1px solid var(--tv-line); }
 .bl-list b { font: 600 32px/1.1 var(--tv-cond); }
@@ -1322,6 +1323,9 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .nat-here-row span { font:600 38px/1 var(--tv-cond); color:#bcd3ea; white-space:nowrap; } .nat-here-row.in span { color:#ff9d9d; }
 .nat-here-row i { font:500 26px/1.15 var(--tv-ui); font-style:normal; color:#e6f0fb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .nat-here .tv-stamp { margin-top:16px; }
+/* v3.203.0: with no saved places it is one line, and it stood small in the middle of an empty screen */
+.nat-here.one .nat-here-row { grid-template-columns:minmax(0,1fr); gap:22px; padding:30px 8px 34px; } .nat-here.one .nat-here-row b { font-size:104px; } .nat-here.one .nat-here-row b small { font-size:30px; margin-left:22px; }
+.nat-here.one .nat-here-row span { font-size:72px; text-align:left; } .nat-here.one .nat-here-row i { font-size:40px; white-space:normal; grid-column:auto; } .nat-here.one .tv-stamp { font-size:21px; }
 .tv.upright .nat-here-row { grid-template-columns:minmax(0,1fr) 210px; } .tv.upright .nat-here-row i { grid-column:1/-1; } .tv.upright .nat-here-row b { font-size:38px; } .tv.upright .nat-here-row span { font-size:32px; text-align:right; }
 .nat-trav { height:100%; display:grid; grid-template-columns:1.15fr 1fr; gap:50px; padding:16px 30px 0; align-content:center; }
 .nat-trav h3 { margin:0 0 10px; font:600 25px/1 var(--tv-cond); letter-spacing:.07em; text-transform:uppercase; color:var(--tv-gold); }
@@ -1373,6 +1377,11 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .mq:where(:not(.tornado)) .tv-modes { gap:5px; }
 .mq:where(:not(.tornado)) .tv-modes button { background:var(--mq-blue); color:#fff; border-bottom:0; font-weight:700; transform:skewX(-14deg); }
 .mq:where(:not(.tornado)) .tv-modes button[aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
+/* v3.203.0: "Coming up" stood 4 px into the blue "Why now" strip under it, which cut the tails off its letters */
+.mq:where(:not(.tornado)):where(:not(.upright)) .tv-next { top:9px; }
+/* v3.203.0: the same on every channel. Each channel's own colours for its lit button (above, from before this look) outweighed the line before this one,
+   so National, Chase and Cameras were pale letters on gold and Storm a dark button among the blue. */
+.tv.mq[data-program]:where(:not(.tornado)) .tv-modes button[aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
 .mq:where(:not(.tornado)) .tv-tick { background:var(--mq-navy); border-top-color:var(--mq-blue); }
 .mq:where(:not(.tornado)) .tv-tick-k { font-style:italic; font-weight:800; letter-spacing:.05em; clip-path:polygon(0 0,100% 0,calc(100% - 26px) 100%,0 100%); }   /* the slant is cut from its right edge, so the key keeps its box and the line beside it its place */
 .mq:where(:not(.tornado)) .tv-moment { background:none; border-left:0; box-shadow:none; padding-left:12px; filter:drop-shadow(0 10px 22px #0009); }
@@ -1393,6 +1402,9 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 /* v3.187.0, either look: on the opening the news bar lay over the Today card's forecast line (seen on the live site, 24 December 2026).
    There it goes to the right under the header, over the scene, where no words are. */
 .tv[data-seg="open"] .tv-moment { left:auto; right:44px; bottom:auto; top:232px; max-width:700px; }
+/* v3.203.0: with an alert crawl on, the crawl's own rule (bottom, further down) came on top of this one's top, and the bar was stretched between the two: a blue
+   slab over half the opening with its words off the screen's edge (seen on an iPad, 25 December 2026). Here the bar is held by its top alone. */
+.tv.mq.has-crawl[data-seg="open"]:not(.upright) .tv-moment, .tv.mq[data-seg="open"]:not(.upright) .tv-moment { top:232px; bottom:auto; }
 /* portrait: the title keeps its capitals and small letters (in capitals it did not fit beside the radar), and the news bar clears the taller header */
 .mq.upright:where(:not(.tornado)) .tv-h { text-transform:none; letter-spacing:.004em; }
 .tv.upright[data-seg="open"] .tv-moment { top:270px; right:27px; left:auto; bottom:auto; max-width:640px; }
@@ -1549,3 +1561,51 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .mq:where(:not(.tornado)) .tv-ctl [data-tv="detail"][aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
 .mq:where(:not(.tornado)) .tv-ctl [data-tv="leave"] { background:none; box-shadow:inset 0 0 0 3px var(--mq-gold); color:var(--mq-gold); }
 .mq:where(:not(.tornado)) .tv-ctl button:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
+
+/* ════ v3.203.0: a camera over the whole screen (CAMTV in tv.js) ════
+   The picture runs from the top edge to the ticker and from side to side. A 16:9 picture on a 4:3 iPad loses about a fifth of its width to fill it; on a phone held
+   upright it would lose two thirds, so there it is widened by a third at most and the header stays. The header gives way to the station's mark, the clock and
+   the temperature; a tap brings all of it back with the controls. */
+.tv-cam1 { position:absolute; inset:0; overflow:hidden; background:#020712; container-type:size; }
+.tv-cam1 .cam-f { position:absolute; left:50%; top:50%; width:max(100cqw, min(177.78cqh, 135cqw)); aspect-ratio:16 / 9; transform:translate(-50%,-50%); opacity:0; }
+.tv-cam1 .cam-f.on { opacity:1; z-index:1; }
+.tv-cam1 .cam-f.off { z-index:2; transition:opacity .7s ease; }
+.tv-cam1 iframe { position:absolute; inset:0; width:100%; height:100%; border:0; pointer-events:none; }
+.cam-slate { position:absolute; inset:0; z-index:2; display:grid; align-content:center; justify-items:center; gap:16px; text-align:center; background:linear-gradient(160deg,#0A1A3F,#06112B); transition:opacity .5s ease; }
+.cam-slate b { font:italic 800 76px/1 var(--tv-cond); text-transform:uppercase; color:#fff; } .cam-slate span { font:500 34px/1.2 var(--tv-ui); color:#C7D3EA; } .cam-slate .tv-live { margin:0; font-size:30px; }
+.tv-cam1.live .cam-slate { opacity:0; }
+.cam-cap { position:absolute; z-index:3; left:44px; bottom:34px; max-width:1500px; opacity:0; }
+.cam-cap.in { opacity:1; animation:cam-cap .5s .35s both cubic-bezier(.2,.8,.2,1); }
+@keyframes cam-cap { from { opacity:0; transform:translateX(-46px); } to { opacity:1; transform:none; } }
+.cam-cap p { margin:0; }
+.cam-t { display:flex; align-items:stretch; width:max-content; max-width:100%; }
+.cam-t .tv-live { flex:none; display:flex; align-items:center; margin:0; padding:0 20px; border-radius:0; font-size:30px; }
+.cam-t b { padding:12px 34px 13px 24px; background:#0f2e4f; color:#fff; font:700 46px/1.05 var(--tv-cond); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cam-w { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 24px; width:max-content; max-width:100%; box-sizing:border-box; padding:11px 28px 13px 24px; background:#06112Be6; }
+.cam-w:empty { display:none; }
+.cam-w span { font:500 27px/1.25 var(--tv-ui); color:#fff; } .cam-w b { font:600 30px/1.2 var(--tv-cond); color:var(--tv-gold); letter-spacing:.01em; }
+.cam-by { position:absolute; z-index:3; right:44px; bottom:30px; margin:0; max-width:420px; padding:5px 12px 6px; background:#06112Ba6; font:400 19px/1.3 var(--tv-ui); color:#dbe6f3; text-align:right; } .cam-by:empty { display:none; }
+.mq:where(:not(.tornado)) .cam-t .tv-live, .mq:where(:not(.tornado)) .cam-t b { transform:skewX(-14deg); }
+.mq:where(:not(.tornado)) .cam-t b { background:var(--mq-blue); text-transform:uppercase; font-style:italic; font-weight:800; letter-spacing:.012em; }
+.mq:where(:not(.tornado)) .cam-t { margin-left:10px; } .mq:where(:not(.tornado)) .cam-w { margin-left:0; }
+.tv.camfull:not(.upright) .tv-main[data-l], .tv.camfull.has-crawl:not(.upright) .tv-main[data-l] { top:0; left:0; right:0; padding:0; border:0; background:#020712; backdrop-filter:none; -webkit-backdrop-filter:none; }
+.tv.camfull.upright .tv-main[data-l] { padding:0; background:#020712; }
+.tv.camfull .tv-stage { position:absolute; inset:0; }
+.tv.camfull:not(.upright):not(.ctl-up) .tv-top { background:linear-gradient(180deg,#030a1ab8,#030a1a59 55%,#030a1a00); border-bottom:0; }
+.tv.camfull:not(.upright):not(.ctl-up) :is(.tv-bug-t,.tv-place,.tv-brand,.tv-network) { text-shadow:0 1px 3px #000, 0 2px 12px #000; }
+.tv.camfull .tv-network b { text-shadow:none; }
+.tv.camfull:not(.upright):not(.ctl-up) .tv-top::after { display:none; }
+.tv.camfull:not(.upright):not(.ctl-up) :is(.tv-title,.tv-acts,.tv-why,.wx-monitor,.tv-slab-bar,.tv-modes) { opacity:0; pointer-events:none; }
+.tv.camfull:not(.upright):not(.ctl-up) .tv-next { text-shadow:0 2px 8px #000; }
+.tv.camfull:not(.upright) .tv-moment { left:44px; right:auto; top:150px; bottom:auto; }
+.tv.camfull.upright .tv-moment { top:270px; bottom:auto; }
+.tv.upright .cam-cap { left:27px; right:27px; bottom:70px; max-width:none; } .tv.upright .cam-t b { font-size:42px; } .tv.upright .cam-by { right:27px; bottom:20px; max-width:none; }
+@media (prefers-reduced-motion: reduce) { .cam-cap.in { animation:none; } .tv-cam1 .cam-f.off, .cam-slate { transition:none; } }
+
+/* v3.203.0: opened from the Home Screen, an iPad draws the page 32 points taller than the height it reports, and those points showed as a dark band under the
+   ticker (seen in a picture from the owner's iPad, 25 December 2026). The page behind the picture takes the colour of the strip above it, so the strip runs to the glass's edge. */
+html:has(> body > .tv), body:has(> .tv) { background:#06112B; }
+html:has(> body > .tv.warning-feed), body:has(> .tv.warning-feed) { background:#F5B83D; }
+html:has(> body > .tv.warning-feed .tv-crawl.hot), body:has(> .tv.warning-feed .tv-crawl.hot) { background:#C8202B; }
+html:has(> body > .tv.tor-near .tv-crawl), body:has(> .tv.tor-near .tv-crawl) { background:#7d4b05; }
+html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }

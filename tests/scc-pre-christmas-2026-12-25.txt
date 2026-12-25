@@ -1,0 +1,281 @@
+
+000
+ACUS42 KWBC 251533
+SCCNS2
+
+Storm Summary Number 5 for Significant Pre-Christmas Winter Storm
+NWS Weather Prediction Center College Park MD
+1000 AM EST Fri Dec 25 2026
+
+... Significant multi-hazard storm gradually exiting the Northeast
+today... 
+
+Flood Warnings are in effect for portions of New England.
+
+Flood Watches are in effect for New England.
+
+Flood Advisories are in effect for eastern Maine.
+
+Lake Effect Snow Warnings are in effect across western New York.
+
+Winter Weather Advisories are in effect for western New York.
+
+For a detailed graphical depiction of the latest watches, warnings
+and advisories, please see www.weather.gov
+
+At 900 AM EST...The 7AM EST surface analysis depicts a 996 mb low
+(29.41 Hg) over southern Maine as it continues to move northward,
+bringing heavy precipitation and leaving colder temperatures in
+its wake. Current radar depicts showers continuing across eastern
+New England, with snow on the backside of the low. 
+
+...Selected preliminary Storm Total Snowfall in inches from 1000
+AM EST Tue Dec 22 through 900 AM EST Fri Dec 25...
+
+...MICHIGAN...
+ROCKFORD 1 NW                        10.9                    
+CEDAR SPRINGS                        10.6                    
+EAST GRAND RAPIDS 1 SW                9.0                    
+BYRON CENTER 3 N                      8.5                    
+CUTLERVILLE 1 NE                      8.0                    
+BELOMNT                               7.0                    
+HOWARD CITY                           6.5                    
+ADA                                   6.0                    
+SPARTA                                5.5                    
+CROTON HEIGHTS 2 N                    5.0                    
+GRAND RAPIDS 1 NW                     5.0                    
+
+...NEW YORK...
+WILLIAMSVILLE 1 NW                    5.5                    
+KENMORE                               4.2                    
+BINGHAMPTON                           3.6                    
+LOCKE 1 SW                            3.5                    
+HILTON 2 NW                           3.0                    
+KNOXBORO                              3.0                    
+
+...Selected preliminary Storm Total Rainfall in inches from 1000
+AM EST Tue Dec 22 through 900 AM EST Fri Dec 25...
+
+...CONNECTICUT...
+COLCHESTER 0.6 ENE                   6.93                    
+NORWICH 2.5 NNE                      6.55                    
+COLUMBIA 2.6 S                       6.33                    
+HIGGANUM 0.7 N                       6.08                    
+BETHEL 0.5 E                         5.80                    
+CHESTER AIRPORT                      5.50                    
+WILLIMANTIC 3.8 SW                   5.50                    
+
+...MAINE...
+UNION 2.1 NNE                        5.74                    
+NORTHPORT 0.7 NE                     5.47                    
+WALDOBORO 1.5 NNE                    5.39                    
+BELFAST 3.9 NNE                      5.30                    
+SOMERSET 2.3 NNE                     5.19                    
+BUCKSPORT 3.3 NNW                    4.96                    
+
+...MASSACHUSETTS...
+PLYMOUTH MUNICIPAL AIRPORT           5.19                    
+SOMERSET 2.3 NNE                     5.19                    
+NEW BEDFORD 4.3 N                    5.09                    
+DIGHTON 3.3 NNW                      4.93                    
+
+...NEW YORK...
+WADING RIVER 0.3 N                   6.23                    
+SOUTH SALEM 0.8 N                    5.98                    
+STONY POINT 0.7 NW                   5.83                    
+NELSONVILLE 0.3 S                    5.11                    
+OLMSTEDVILLE 6 NE                    3.67                    
+TICONDEROGA 2 N                      3.42                    
+JAMESPORT 0.6 SSW                    3.38                    
+LAGUARDIA AIRPORT                    3.15                    
+
+...Selected preliminary Peak Wind gusts in miles per hour earlier
+in the event...
+
+...MASSACHUSETTS...
+BLOCK ISLAND 2 SE                      75                    
+WELLFLEET 3 E                          71                    
+DUXBURY 2 NE                           68                    
+BLISS CORNER 2 NE                      67                    
+MIDDLETON 1 W                          67                    
+MATTAPOISETT 3 SE                      66                    
+
+...MICHIGAN...
+ROOSEEVELT PARK 4 NW                   60                    
+JAMESTOWN 2 S                          58                    
+SAUGATUCK 2 N                          57                    
+GRAND HAVEN 2 W                        56                    
+JACKSON 2 NW                           56                    
+NUNICA 6 S                             55                    
+LITTLE POINT SABLE 1 S                 54                    
+LUDINGTIN 8 NW                         53                    
+HOLLAND 2 S                            48                    
+DETROIT METRO AIRPORT                  47                    
+
+...MINNESOTA...
+DULUTH AERIAL LIFT BRIDGE              54                    
+GRAND MARAIS 1 S                       54                    
+CHISOLM-HIBBING AIRPORT                46                    
+MERRIFIELD 5 SE                        45                    
+SILVER BAY 1 SE                        45                    
+NORTHOME 1 E                           41                    
+MOOSE LAKE 2 SW                        39                    
+SUPERIOR 2 E                           39                    
+EAST GULL LAKE 1 S                     38                    
+GRAND RAPIDS 1 SE                      38                    
+MCGREGOR 1 NW                          37                    
+NISSWA 1 N                             36                    
+TOFTE 1 SW                             36                    
+HINCKLEY 4 SW                          33                    
+
+...NEW YORK...
+ITHACA TOMPKINS AIRPORT                60                    
+TOWNSEND 1 SE                          58                    
+OWASCO 2 NE                            57                    
+SCIPIO CENTER 2 S                      57                    
+APULIA 2 NW                            55                    
+DRYDEN 2 NE                            54                    
+HARFORD 1 NW                           53                    
+HARTSVILLE 3 S                         52                    
+MAYS MILLS 1 S                         52                    
+NWS BINGHAMTON                         48                    
+
+...WISCONSIN...
+HERBSTER 4 NE                          44                    
+SUPERIOR 2 N                           42                    
+PORT WING 1 N                          40                    
+SAND BAY 13 NE                         40                    
+ALPHA 8 N                              38                    
+
+...Selected preliminary Storm Total Snowfall in inches where the
+event has ended...
+
+...MINNESOTA...
+ELY 6 S                              16.9                    
+ST. CROIX FALLS 1 W                  12.0                    
+SHAFER                               10.8                    
+CIRCLE PINES                         10.0                    
+EAGAN 1 NE                           10.0                    
+FOREST LAKE                          10.0                    
+CLEAR LAKE 2 SW                       9.5                    
+ROBBINSDALE                           9.3                    
+ALMELUND 1 N                          9.0                    
+CAMBRIDGE                             9.0                    
+SHOREVIEW                             9.0                    
+HILLMAN                               8.6                    
+HAMMOND 3 NW                          8.5                    
+ROSEVILLE 1 E                         8.5                    
+MINNEAPOLIS 1 SW                      8.0                    
+
+...SOUTH DAKOTA...
+STORM LAKE COOP                       4.9                    
+MILFORD 1 SE                          2.7                    
+PRIMGHAR                              2.3                    
+LAKE PARK                             2.2                    
+SPIRIT LAKE 1 W                       2.1                    
+CHEROKEE 1 NE                         2.0                    
+MARSHALL 1 N                          1.5                    
+SLAYTON 1 SW                          1.5                    
+COTTONWOOD 5 S                        1.4                    
+
+...WISCONSIN...
+LUCK 1 W                             12.0                    
+MONTANA 5 NE                          7.0                    
+ALMA                                  5.3                    
+MEDFORD 1 NE                          3.0                    
+OSSEO 2 S                             3.0                    
+STANLEY 2 SE                          3.0                    
+WESTBORO                              3.0                    
+BLACK RIVER FALLS 1 SW                2.0                    
+
+...Selected preliminary Storm Total Rainfall in inches where the
+event has ended...
+
+...DELAWARE...
+FRANKFORD 6.2 E                      5.87                    
+BRIDGEVILLE 2.6 W                    5.52                    
+SELBYVILLE 7.1 E                     4.94                    
+SOUTH BETHANY                        4.06                    
+DAGSBORO 7.1 ENE                     3.93                    
+GEORGETOWN-DELAWARE COASTAL AIRPORT  3.70                    
+
+...MARYLAND...
+OCEAN PINES 1.2 SSW                  5.07                    
+PARSONBURG 2.7 S                     4.87                    
+BERLIN 3.9 SE                        3.63                    
+QUANTICO 2 WSW                       3.26                    
+HURLOCK 1.9 SW                       3.02                    
+BISHOPVILLE 3.1 E                    2.91                    
+
+...NEW HAMPSHIRE...
+JACKSON 3.7 NW                       5.60                    
+PROSPECT 1.1 SSW                     5.24                    
+WALLINGFORD CENTER 3.3 NNW           5.11                    
+ALBANY 2.8 SW                        4.09                    
+WALPOLE 5.3 SE                       4.08                    
+
+...NEW JERSEY...
+MONROE TWP 1.8 SE                    4.78                    
+STAFFORD TWP 2.1 NW                  4.52                    
+MEDFORD LAKES 0.6 W                  4.45                    
+LITTLE EGG HARBOR 1.9 WSW            4.32                    
+FRANKLIN TWP 2.7 W                   4.31                    
+MONTCLAIR 1.7 NNE                    4.29                    
+WINSLOW TWP 5.7 SSE                  4.21                    
+JERSEY CITY 1.1 NE                   3.10                    
+
+...NORTH CAROLINA...
+WILMINGTON 2.8 SE                   12.04                    
+HAMPSTEAD 1.3 ESE                   10.63                    
+MOREHEAD CITY 6.0 WNW               10.43                    
+BOLIVIA 7.6 SW                       9.18                    
+BAYSHORE 0.7 NE                      9.05                    
+SNEADS FERRY 1.2 SSW                 8.67                    
+SUNSET BEACH 2.5 NE                  7.22                    
+JACKSONVILLE 5.4 WSW                 7.14                    
+HOLDEN BEACH 2 N                     6.67                    
+WASHINGTON 1 N                       6.05                    
+
+...PENNSYLVANIA...
+VALLEY VIEW 0.5 W                    5.75                    
+PLYMOUTH MUNICIPAL AIRPORT           5.19                    
+FAIRFIELD 1.0 NNE                    4.97                    
+BIGLERVILLE 3.0 WSW                  4.40                    
+POTTSVILLE 0.6 NNE                   4.30                    
+SUMMIT HILL 1.5 W                    4.23                    
+
+...VERMONT...
+STRAFFORD 3 SE                       3.78                    
+BRUNSWICK SPRINGS 4 NW               3.72                    
+DANBY FOUR CORNERS 2 S               3.72                    
+QUECHEE 1 SW                         3.65                    
+ORWELL 1 NW                          3.54                    
+WAITSFIELD 6 S                       3.42                    
+SHOREHAM 2 SW                        3.35                    
+RICKER STATE PARK 2 S                2.98                    
+
+...VIRGINIA...
+SUFFOLK 15.0 NE                      6.15                    
+METOMPKIN 0.9 SE                     5.35                    
+PORTSMOUTH 5.1 WNW                   5.22                    
+CHESAPEAKE 1.8 NE                    4.70                    
+VIRGINIA BEACH 9.1 NNW               4.43                    
+WILLIAMSBURG 1.3 SSW                 4.24                    
+NEWPORT NEWS 5.8 NE                  3.95                    
+HAMPTON 1.8 NNW                      3.90                    
+
+
+Precipitation will gradually taper off from the southwest to
+northeast today as the frontal boundary moves offshore. Colder air
+arriving in the wake of the system will support sharply falling
+temperatures and areas of snowfall before the precipitation ends.
+Lake-effect snow will persist downwind of the Lower Great Lakes.
+
+This will be the last Storm Summary issued by the Weather
+Prediction Center for this event. Please refer to your local
+National Weather service office for additional information.
+
+Lang
+$$
+
+

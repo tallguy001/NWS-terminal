@@ -1126,7 +1126,9 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       watch('almanac', () => setTimeout(() => watch('temps', () => setTimeout(() => watch('snow', () => res(seen.join(', '))), 9000)), 3000));   // v3.158.0: the surface map is a picture of its own now; the snow map shares the Weather maps' picture
     }));
     if (flow === 'almanac:wipe, temps:wipe, snow:none') ok('Terminal TV: wipes between blocks, not inside one', flow); else fail('Terminal TV: wipes between blocks, not inside one', flow);
-    const cam = await seg('cams', () => { const c = document.querySelector('#tvEl .tv-cams'), m = document.querySelector('#tvEl .tv-msg'); if (m) return 'none'; if (!c) return false;
+    const cam = await seg('cams', () => { const c = document.querySelector('#tvEl .tv-cams'), m = document.querySelector('#tvEl .tv-msg'), one = document.querySelector('#tvEl .tv-cam1'); if (m) return 'none';
+      if (one) { const f = one.querySelector('iframe'); return 'live, one at a time: ' + (f ? new URL(f.src).hostname : 'no player') + (one.classList.contains('live') ? ', ' + one.querySelector('.cam-by').textContent : ''); }   // v3.203.0
+      if (!c) return false;
       const who = [...c.querySelectorAll('figcaption i')].map(i => i.textContent); return (c.classList.contains('live') ? 'live: ' : 'stills: ') + who.join(', '); }, 45000);
     if (cam === 'none') skip('Terminal TV: cameras live, never road cameras', 'no camera near the place');
     else if (cam && !/WisDOT|DOT|511/.test(cam)) ok('Terminal TV: cameras live, never road cameras', cam); else fail('Terminal TV: cameras live, never road cameras', String(cam));
