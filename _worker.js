@@ -18,7 +18,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.198.0';
+const VERSION = '3.199.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -701,7 +701,8 @@ async function dotcams(request, env, ctx) {
    Hampton Beach - Official (two cameras on Hampton Beach, NH), Boston and Maine Live (cameras across New England) and, from v3.103.0,
    51 city cameras in 27 metro areas from 26 more channels, from v3.104.0 55 more from 33 more channels, from v3.105.0 49 more
    of Boston and Maine Live's, from v3.106.0 40 more from 19 more channels, from v3.107.0 Salisbury Beach's two, and from v3.198.0
-   30 more in Wisconsin from 9 more channels and three carried before. A stream's video id changes whenever it is restarted
+   30 more in Wisconsin from 9 more channels and three carried before, and from v3.199.0 112 more in New England
+   from 52 more channels. A stream's video id changes whenever it is restarted
    (Oconomowoc moved from InA2ZnPdCz0 to 5O7Q-ksTiP4 in late 2026), so the ids below are only a fallback: this route reads each
    channel's Live tab, a public page that needs no key, at most once in fifteen minutes, and gives each camera the stream
    YouTube marks LIVE whose title names the camera's town, preferring one that names its venue (tag) and never taking one
@@ -805,6 +806,59 @@ const LIVE_CHANNELS = {
   trks: { id: 'UCvchmSxNOFCgrEECXeZx3rg', name: 'Trackside Trail Cam', url: 'https://www.youtube.com/channel/UCvchmSxNOFCgrEECXeZx3rg', about: 'a snowmobile trail camera', kind: 'cam' },
   grdl: { id: 'UCNmyncaMP2S_BqeW-FuDL2w', name: 'Village of Greendale', url: 'https://www.youtube.com/channel/UCNmyncaMP2S_BqeW-FuDL2w', about: 'the village’s camera', kind: 'cam' },
   etrr: { id: 'UCwqp51x_k5vb4X9KILJG1BA', name: 'East Troy Railroad Museum', url: 'https://www.youtube.com/channel/UCwqp51x_k5vb4X9KILJG1BA', about: 'a depot platform camera', kind: 'cam' },
+  // v3.199.0: New England, found through SeeTheView.com's directory and read from each operator's own channel
+  mma: { id: 'UCiKd90Y9P2dH3QR_AecBYaA', name: 'Massachusetts Maritime Academy', url: 'https://www.youtube.com/channel/UCiKd90Y9P2dH3QR_AecBYaA', about: 'a Cape Cod Canal camera', kind: 'cam' },
+  gomv: { id: 'UCGfre1YJATN850wNq-jzgEw', name: 'GoMV.com', url: 'https://www.youtube.com/channel/UCGfre1YJATN850wNq-jzgEw', about: 'Martha’s Vineyard and Woods Hole cameras', kind: 'cam' },
+  tpa: { id: 'UC7SuJuqGTzT1s0R5gtNum2w', name: 'Third Polar Arch', url: 'https://www.youtube.com/channel/UC7SuJuqGTzT1s0R5gtNum2w', about: 'a camera over Boston Common', kind: 'cam' },
+  motb: { id: 'UC3b3L3SaUWNr5f38zzrxyNA', name: 'Mission on the Bay', url: 'https://www.youtube.com/channel/UC3b3L3SaUWNr5f38zzrxyNA', about: 'a Swampscott camera', kind: 'cam' },
+  nbpt: { id: 'UCvB8asb1Wbc-Mur7oIZ3TxA', name: 'Newburyport.com', url: 'https://www.youtube.com/channel/UCvB8asb1Wbc-Mur7oIZ3TxA', about: 'Newburyport and Plum Island cameras', kind: 'cam' },
+  dfww: { id: 'UCBSHxOqblGfqOM-HlHHeUTQ', name: 'Dolphin Fleet Whale Watch', url: 'https://www.youtube.com/channel/UCBSHxOqblGfqOM-HlHHeUTQ', about: 'a Provincetown pier camera', kind: 'cam' },
+  fshr: { id: 'UCjFOQEQim_JbQt7pjSZ_FzA', name: 'Fisher Nantucket', url: 'https://www.youtube.com/channel/UCjFOQEQim_JbQt7pjSZ_FzA', about: 'downtown Nantucket cameras', kind: 'cam' },
+  stss: { id: 'UC0rJhAKP1lwheT7-1ScnFOg', name: 'Sea Tow South Shore', url: 'https://www.youtube.com/channel/UC0rJhAKP1lwheT7-1ScnFOg', about: 'a Green Harbor camera', kind: 'cam' },
+  jyc: { id: 'UCdEfImN2pVE1bfdiC1Dy0hw', name: 'Jubilee Yacht Club', url: 'https://www.youtube.com/channel/UCdEfImN2pVE1bfdiC1Dy0hw', about: 'Beverly Harbor cameras', kind: 'cam' },
+  ohss: { id: 'UC63DzolfFVwuHFrM_w2ULTw', name: 'Ocean House Surf & Skate', url: 'https://www.youtube.com/channel/UC63DzolfFVwuHFrM_w2ULTw', about: 'a Nahant Beach surf camera', kind: 'cam' },
+  sonic: { id: 'UCeH7H3WhT7J7VHmdEMGbYTw', name: 'sonictrout', url: 'https://www.youtube.com/channel/UCeH7H3WhT7J7VHmdEMGbYTw', about: 'a Cahoon Hollow Beach camera', kind: 'cam' },
+  winst: { id: 'UCOuon1wAskHRf0z-MiU3auw', name: 'Winstead Inn and Beach Resort', url: 'https://www.youtube.com/channel/UCOuon1wAskHRf0z-MiU3auw', about: 'a Harwich beach camera', kind: 'cam' },
+  witch: { id: 'UC9VDHKvbqFXWMwdUfQd9l2w', name: 'Salem, Ma - The Witch City', url: 'https://www.youtube.com/channel/UC9VDHKvbqFXWMwdUfQd9l2w', about: 'a downtown Salem camera', kind: 'cam' },
+  cfp: { id: 'UCOEhuDuNnPYdYAhFHjgqllw', name: 'Town of Chatham', url: 'https://www.youtube.com/channel/UCOEhuDuNnPYdYAhFHjgqllw', about: 'a fish pier camera', kind: 'cam' },
+  wbtv: { id: 'UCHFvwz9nuv_nRPjzN5u4e3w', name: 'Westborough TV', url: 'https://www.youtube.com/channel/UCHFvwz9nuv_nRPjzN5u4e3w', about: 'a downtown Westborough camera', kind: 'cam' },
+  fatv: { id: 'UCEZ7PO6RObVv2kTT1D6zibQ', name: 'Fitchburg Access TV', url: 'https://www.youtube.com/channel/UCEZ7PO6RObVv2kTT1D6zibQ', about: 'a downtown Fitchburg camera', kind: 'cam' },
+  rsl: { id: 'UC7jnOYmUBKhtHOhg5keoZRw', name: 'Railside Live', url: 'https://www.youtube.com/channel/UC7jnOYmUBKhtHOhg5keoZRw', about: 'railcams', kind: 'railcam' },
+  star: { id: 'UCJeo7rxqzDHRYyYqfm-tOZg', name: 'Star Island Corporation', url: 'https://www.youtube.com/channel/UCJeo7rxqzDHRYyYqfm-tOZg', about: 'an Isles of Shoals camera', kind: 'cam' },
+  loon: { id: 'UCGtdI1KTGu-p1g1fOaMS7nQ', name: 'Loon Mountain Resort', url: 'https://www.youtube.com/channel/UCGtdI1KTGu-p1g1fOaMS7nQ', about: 'ski-area cameras', kind: 'cam' },
+  mwobs: { id: 'UCq-cqqXchflIRPLsf_n3wlg', name: 'Mount Washington Observatory', url: 'https://www.youtube.com/channel/UCq-cqqXchflIRPLsf_n3wlg', about: 'Mount Washington and White Mountains cameras', kind: 'cam' },
+  dart: { id: 'UCXOxm77Xc6PlqPe13WyxYxw', name: 'Dartmouth College', url: 'https://www.youtube.com/channel/UCXOxm77Xc6PlqPe13WyxYxw', about: 'campus cameras', kind: 'cam' },
+  ypi: { id: 'UC-gNcwQ6K6vyJjwqG-2zhNw', name: 'Yankee Publishing', url: 'https://www.youtube.com/channel/UC-gNcwQ6K6vyJjwqG-2zhNw', about: 'a Dublin, NH camera', kind: 'cam' },
+  wbre: { id: 'UC3DCb0LxBCMkMHbu9f6P4sQ', name: 'Wolfeboro Bay Real Estate', url: 'https://www.youtube.com/channel/UC3DCb0LxBCMkMHbu9f6P4sQ', about: 'a downtown Wolfeboro camera', kind: 'cam' },
+  winni: { id: 'UCzyk9oZTEzpFgS50jN-voRw', name: 'Winnisquam Marine', url: 'https://www.youtube.com/channel/UCzyk9oZTEzpFgS50jN-voRw', about: 'Lakes Region cameras', kind: 'cam' },
+  sharx: { id: 'UCy7ycbTd1HFIFtM66u4A0lA', name: 'Sharx Security', url: 'https://www.youtube.com/channel/UCy7ycbTd1HFIFtM66u4A0lA', about: 'a Derry traffic circle camera', kind: 'cam' },
+  rdc: { id: 'UCsxou1s_G1UR0mMkHrkm_Hg', name: 'Rockywold Deephaven Camps', url: 'https://www.youtube.com/channel/UCsxou1s_G1UR0mMkHrkm_Hg', about: 'a Squam Lake camera', kind: 'cam' },
+  highc: { id: 'UCzOpKQXAdFutgfbRHEVIdiA', name: 'TheHighCabin', url: 'https://www.youtube.com/channel/UCzOpKQXAdFutgfbRHEVIdiA', about: 'a Lake Winnipesaukee camera', kind: 'cam' },
+  khie: { id: 'UCnBf22VdFOtL3dD44Ls4jHg', name: 'Nhlife', url: 'https://www.youtube.com/channel/UCnBf22VdFOtL3dD44Ls4jHg', about: 'an airport camera', kind: 'cam' },
+  blueb: { id: 'UCEN8Phmf9eHMShtcX6nAzEg', name: 'Bluebird Self Storage', url: 'https://www.youtube.com/channel/UCEN8Phmf9eHMShtcX6nAzEg', about: 'roadside cameras', kind: 'cam' },
+  slmnh: { id: 'UCfaKeWDWyKNUbvH2eZ2sZUA', name: 'Town of Salem, NH', url: 'https://www.youtube.com/channel/UCfaKeWDWyKNUbvH2eZ2sZUA', about: 'the town’s traffic cameras', kind: 'cam' },
+  sugrl: { id: 'UCNWXkj9xILCTHfn7dwbdkgg', name: 'Sugarloaf', url: 'https://www.youtube.com/channel/UCNWXkj9xILCTHfn7dwbdkgg', about: 'ski-area cameras', kind: 'cam' },
+  higg: { id: 'UCZ63kVFT7hf1K-Mx82MxFnQ', name: 'Higgins Beach Properties', url: 'https://www.youtube.com/channel/UCZ63kVFT7hf1K-Mx82MxFnQ', about: 'a Higgins Beach camera', kind: 'cam' },
+  mwpf: { id: 'UCALmdjIUxpKqyUTxg5QOSMQ', name: 'Marginal Way Preservation Fund', url: 'https://www.youtube.com/channel/UCALmdjIUxpKqyUTxg5QOSMQ', about: 'an Ogunquit shore camera', kind: 'cam' },
+  rkpt: { id: 'UCBBhX1w0RYyd2tqxNNl_O4g', name: 'Town of Rockport, Maine', url: 'https://www.youtube.com/channel/UCBBhX1w0RYyd2tqxNNl_O4g', about: 'a harbor camera', kind: 'cam' },
+  ells: { id: 'UCAoSufogSQbl5N5AtUIid4Q', name: 'City of Ellsworth, Maine', url: 'https://www.youtube.com/channel/UCAoSufogSQbl5N5AtUIid4Q', about: 'the city’s cameras', kind: 'cam' },
+  abel: { id: 'UCgKZLRv6-2iPbILfeOwrxAw', name: 'Abellona Inn', url: 'https://www.youtube.com/channel/UCgKZLRv6-2iPbILfeOwrxAw', about: 'an Old Orchard Beach camera', kind: 'cam' },
+  flmth: { id: 'UCHeGX1GVbkUOB-KSASNDvQw', name: 'Town of Falmouth, Maine', url: 'https://www.youtube.com/channel/UCHeGX1GVbkUOB-KSASNDvQw', about: 'a Casco Bay weather camera', kind: 'cam' },
+  bwhrf: { id: 'UCo-_DEaY6mb6vYspHgmqgXw', name: 'OneConnect', url: 'https://www.youtube.com/channel/UCo-_DEaY6mb6vYspHgmqgXw', about: 'Brown’s Wharf cameras, Boothbay Harbor', kind: 'cam' },
+  eust: { id: 'UCXsq3UMxZfFSnlVDvBlFltA', name: 'EustisME.com', url: 'https://www.youtube.com/channel/UCXsq3UMxZfFSnlVDvBlFltA', about: 'Eustis and Stratton cameras', kind: 'cam' },
+  wcax: { id: 'UCn7285bO_vEziJ9brPtkFMA', name: 'WCAX Channel 3 News', url: 'https://www.youtube.com/channel/UCn7285bO_vEziJ9brPtkFMA', about: 'SkyWatch 3 cameras across Vermont', kind: 'cam' },
+  strtn: { id: 'UCyfwtHcdx3e3Ia4Fuv72BQA', name: 'Stratton Mountain', url: 'https://www.youtube.com/channel/UCyfwtHcdx3e3Ia4Fuv72BQA', about: 'ski-area cameras', kind: 'cam' },
+  boltn: { id: 'UCt4OsVKOxvyMKxqlAzXDgkg', name: 'Bolton Valley', url: 'https://www.youtube.com/channel/UCt4OsVKOxvyMKxqlAzXDgkg', about: 'ski-area cameras', kind: 'cam' },
+  midd: { id: 'UCUaG2a8xRbkmFF0a6fLEh1Q', name: 'Middlebury College', url: 'https://www.youtube.com/channel/UCUaG2a8xRbkmFF0a6fLEh1Q', about: 'Snow Bowl and Rikert cameras', kind: 'cam' },
+  bayhv: { id: 'UCmbY7c4YtCVUDzzM-ySizsw', name: 'Bay Harbor Marina', url: 'https://www.youtube.com/channel/UCmbY7c4YtCVUDzzM-ySizsw', about: 'a Malletts Bay camera', kind: 'cam' },
+  chmar: { id: 'UC9uLh_yOzgtsoOEUUeYmzcA', name: 'Champlain Marina', url: 'https://www.youtube.com/channel/UC9uLh_yOzgtsoOEUUeYmzcA', about: 'a Malletts Bay camera', kind: 'cam' },
+  smug: { id: 'UCrAloHbA_PX8bZsMDPfqawA', name: 'Smugglers’ Notch Resort', url: 'https://www.youtube.com/channel/UCrAloHbA_PX8bZsMDPfqawA', about: 'a ski-area camera', kind: 'cam' },
+  mrglen: { id: 'UC__gz-lrAjVFlfXlzxQo8tQ', name: 'Mad River Glen', url: 'https://www.youtube.com/channel/UC__gz-lrAjVFlfXlzxQo8tQ', about: 'ski-area cameras', kind: 'cam' },
+  sbush: { id: 'UC7qxHJr8ExfFJHrAMILPTzw', name: 'Sugarbush Resort', url: 'https://www.youtube.com/channel/UC7qxHJr8ExfFJHrAMILPTzw', about: 'ski-area cameras', kind: 'cam' },
+  xcmed: { id: 'UCHUwZr9Ii9RkPtOdb3ijUIg', name: 'XC Media Design', url: 'https://www.youtube.com/channel/UCHUwZr9Ii9RkPtOdb3ijUIg', about: 'a downtown Westerly camera', kind: 'cam' },
+  ssail: { id: 'UCzjR7slpURQjzqxPP5FVowQ', name: 'Sightsailing', url: 'https://www.youtube.com/channel/UCzjR7slpURQjzqxPP5FVowQ', about: 'a Newport harbor camera', kind: 'cam' },
+  sundn: { id: 'UCSutMQhcQ50aVHAiNp9AkTw', name: 'Ski Sundown', url: 'https://www.youtube.com/channel/UCSutMQhcQ50aVHAiNp9AkTw', about: 'a ski-area camera', kind: 'cam' },
+  quinn: { id: 'UC51FYxRBp6vOW6Q03sVLa4A', name: 'Quinnipiac University', url: 'https://www.youtube.com/channel/UC51FYxRBp6vOW6Q03sVLa4A', about: 'campus cameras', kind: 'cam' },
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4' },
@@ -1114,6 +1168,123 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'trks-eagleriver', ch: 'trks', venue: 'Track Side', title: 'Eagle River snowmobile trail', match: 'Trackside Trail', tag: 'Trackside Trail', town: 'Eagle River', st: 'WI', lat: 45.93767, lon: -89.25767, vid: 'd1KPGm1aWWE' },
   { key: 'grdl-broad', ch: 'grdl', venue: 'Broad Street', title: 'Broad Street, Greendale', match: 'Broad Street', tag: 'Broad Street Live', town: 'Greendale', st: 'WI', lat: 42.94075, lon: -87.99657, vid: 'ADsY4BQWZOU' },
   { key: 'etrr-depot', ch: 'etrr', venue: 'East Troy Railroad Museum', title: 'East Troy depot platform', match: 'East Troy', tag: 'Platform Cam', town: 'East Troy', st: 'WI', lat: 42.78866, lon: -88.40457, vid: '_VsK4S98pj4' },
+  /* v3.199.0: New England, 112 more, found and checked the same way on 25 December 2026. Positions are the venue's, from OpenStreetMap
+     or the Census geocoder; for the interstate cameras, Bob Copeland's (Littleton) and TheHighCabin's (Gilford) they are the town's,
+     as no address is published. Railcams and street cameras are taken only where a town has no better view. Left out: ones that would not play
+     that day (Castine, Wood Island, Hartford, Falmouth Heights, Mad River Glen mid-station), two with no signal (Katama, Menemsha
+     Beach), four that do not allow embedding, and cameras carried already under Boston and Maine Live. */
+  { key: 'mma-canal', ch: 'mma', venue: 'Massachusetts Maritime Academy', title: 'Cape Cod Canal and the railroad bridge', match: 'Cape Cod Canal', tag: 'Cape Cod Canal', town: 'Buzzards Bay', st: 'MA', lat: 41.74034, lon: -70.62416, vid: '_OeFhA2XqqA' },
+  { key: 'gomv-vhocean', ch: 'gomv', venue: 'Vineyard Haven Harbor', title: 'Vineyard Haven Harbor', match: 'Ocean View', tag: 'Vineyard Ocean View', town: 'Vineyard Haven', st: 'MA', lat: 41.45728, lon: -70.60243, vid: 'Y0BRntF3178' },
+  { key: 'gomv-vhferry', ch: 'gomv', venue: 'Vineyard Haven ferry dock', title: 'Vineyard Haven ferry dock', match: 'Vineyard Ferry', tag: 'Vineyard Ferry', town: 'Vineyard Haven', st: 'MA', lat: 41.45535, lon: -70.60105, vid: 'bdjXsDufCQY' },
+  { key: 'gomv-oakbluffs', ch: 'gomv', venue: 'Circuit Avenue', title: 'Circuit Avenue, Oak Bluffs', match: 'Oak Bluffs', tag: 'Oak Bluffs Circuit', town: 'Oak Bluffs', st: 'MA', lat: 41.45326, lon: -70.56088, vid: 'UEKbeFKVUEg' },
+  { key: 'gomv-edgartown', ch: 'gomv', venue: 'Edgartown Harbor', title: 'Edgartown Harbor and the lighthouse', match: 'Edgartown Harbor & Lighthouse', tag: 'Edgartown Harbor & Lighthouse', town: 'Edgartown', st: 'MA', lat: 41.39088, lon: -70.50306, vid: 'FoAvYeGRjU4' },
+  { key: 'gomv-menemsha', ch: 'gomv', venue: 'Menemsha Harbor', title: 'Menemsha Harbor fishing dock', match: 'Menemsha Harbor', tag: 'Menemsha Harbor Fishing', town: 'Chilmark', st: 'MA', lat: 41.35178, lon: -70.76420, vid: 'MAuXQgZsq3Y' },
+  { key: 'gomv-woodshole', ch: 'gomv', venue: 'Woods Hole ferry terminal', title: 'Woods Hole harbor and the Vineyard ferry', match: 'Woods Hole Harbor', tag: 'Woods Hole Harbor', town: 'Woods Hole', st: 'MA', lat: 41.52295, lon: -70.66957, vid: '5-ClAzUV2UA' },
+  { key: 'tpa-common', ch: 'tpa', venue: 'Boston Common', title: 'Boston Common and the skyline', match: 'Boston Common', tag: 'Boston Common', town: 'Boston', st: 'MA', lat: 42.35504, lon: -71.06607, vid: 'wPCrbAjyl6U' },
+  { key: 'motb-swampscott', ch: 'motb', venue: 'Mission on the Bay', title: 'Nahant Bay and the Boston skyline from Swampscott', match: 'Mission on the Bay', tag: 'Mission on the Bay', town: 'Swampscott', st: 'MA', lat: 42.46781, lon: -70.91719, vid: 'qiwULE-3wL4' },
+  { key: 'nbpt-pisouth', ch: 'nbpt', venue: 'Plum Island Beach', title: 'Plum Island beach, looking south', match: 'Plum Island Beach', tag: 'Plum Island Beach South', town: 'Newbury', st: 'MA', lat: 42.75904, lon: -70.79696, vid: 'ZPbgf9jLD4E' },
+  { key: 'nbpt-pipoint', ch: 'nbpt', venue: 'Plum Island Point', title: 'Plum Island Point', match: 'Plum Island Point', tag: 'Plum Island Point', town: 'Newburyport', st: 'MA', lat: 42.81712, lon: -70.81903, vid: 'pB_QZmfKZd0' },
+  { key: 'nbpt-mouth', ch: 'nbpt', venue: 'Plum Island Point', title: 'Mouth of the Merrimack', match: 'Mouth of the Merrimack', tag: 'Mouth of the Merrimack', town: 'Newburyport', st: 'MA', lat: 42.81512, lon: -70.81899, vid: 'L1eldowVJ1Y' },
+  { key: 'nbpt-river', ch: 'nbpt', venue: 'Newburyport waterfront', title: 'Merrimack River at Newburyport', match: 'Merrimack River', tag: 'Merrimack River Live', town: 'Newburyport', st: 'MA', lat: 42.81238, lon: -70.87024, vid: 'dHq4oTSyiVg' },
+  { key: 'nbpt-light', ch: 'nbpt', venue: 'Rear Range Light', title: 'Newburyport harbor and range light', match: 'Newburyport Lighthouse', tag: 'Boat Traffic', town: 'Newburyport', st: 'MA', lat: 42.81125, lon: -70.86607, vid: 'ZQWFvFkjoJs' },
+  { key: 'nbpt-boats', ch: 'nbpt', venue: 'Newburyport riverfront', title: 'Newburyport riverfront', match: 'Riverfront Boating', tag: 'Riverfront Boating', town: 'Newburyport', st: 'MA', lat: 42.81199, lon: -70.87272, vid: 'IMUXzqo75Sk' },
+  { key: 'dfww-ptown', ch: 'dfww', venue: 'MacMillan Pier', title: 'Provincetown Harbor, MacMillan Pier', match: 'Provincetown', tag: 'Whale Watch Pier', town: 'Provincetown', st: 'MA', lat: 42.04929, lon: -70.18165, vid: 'Yy-Eo5NMkVE' },
+  { key: 'fshr-lower', ch: 'fshr', venue: 'Main Street', title: 'Lower Main Street, Nantucket', match: 'Lower Main Street', tag: 'Lower Main Street', town: 'Nantucket', st: 'MA', lat: 41.28235, lon: -70.10134, vid: 'sp-FHZY95QM' },
+  { key: 'stss-green', ch: 'stss', venue: 'Green Harbor', title: 'Green Harbor, Marshfield', match: 'Harborcam', tag: 'Harborcam', town: 'Marshfield', st: 'MA', lat: 42.08485, lon: -70.65108, vid: 'qjgslTtqcOk' },
+  { key: 'jyc-south', ch: 'jyc', venue: 'Jubilee Yacht Club', title: 'Beverly Harbor, yacht club dock', match: 'Dockside South', tag: 'Dockside South', town: 'Beverly', st: 'MA', lat: 42.53978, lon: -70.87898, vid: '5Vf5cSVHtQA' },
+  { key: 'jyc-se', ch: 'jyc', venue: 'Jubilee Yacht Club', title: 'Beverly Harbor, looking southeast', match: 'Webcam South East', tag: 'Webcam South East', town: 'Beverly', st: 'MA', lat: 42.53978, lon: -70.87898, vid: 'DI9laE9ufAM' },
+  { key: 'ohss-nahant', ch: 'ohss', venue: 'Nahant Beach', title: 'Nahant Beach surf', match: 'Nahant, MA', tag: 'Nahant, MA', town: 'Nahant', st: 'MA', lat: 42.44564, lon: -70.93848, vid: 'KziwCV7db9s' },
+  { key: 'sonic-wellfleet', ch: 'sonic', venue: 'Wellfleet Beachcomber', title: 'Cahoon Hollow Beach, Wellfleet', match: 'Live Camera Axis M1145', tag: 'Live Camera Axis M1145', town: 'Wellfleet', st: 'MA', lat: 41.94359, lon: -69.98680, vid: '_3LjfzI7EIM' },
+  { key: 'winst-harwich', ch: 'winst', venue: 'Winstead Beach Resort', title: 'Nantucket Sound at Harwich Port', match: 'Winstead Inn Beach', tag: 'Winstead Inn Beach', town: 'Harwich Port', st: 'MA', lat: 41.66501, lon: -70.07282, vid: 'REpNAzupM9Y' },
+  { key: 'witch-essex', ch: 'witch', venue: 'Essex Street', title: 'Essex Street, Salem', match: 'Salem, MA', tag: 'Essex Street', town: 'Salem', st: 'MA', lat: 42.52181, lon: -70.89288, vid: 'KKKIEtYowNk' },
+  { key: 'cfp-pier', ch: 'cfp', venue: 'Chatham Fish Pier', title: 'Chatham Fish Pier', match: 'Fish Pier Live Stream', tag: 'Fish Pier Live Stream', town: 'Chatham', st: 'MA', lat: 41.68822, lon: -69.95125, vid: 'KfELrHrocmQ' },
+  { key: 'wbtv-rotary', ch: 'wbtv', venue: 'Westborough rotary', title: 'Downtown Westborough', match: 'Westborough TV Rotary', tag: 'Westborough TV Rotary', town: 'Westborough', st: 'MA', lat: 42.26839, lon: -71.61373, vid: 'v3cuH_7swWQ' },
+  { key: 'fatv-downtown', ch: 'fatv', venue: 'First Parish Church', title: 'Upper Common, Fitchburg', match: 'Downtown Fitchburg', tag: 'Downtown Fitchburg', town: 'Fitchburg', st: 'MA', lat: 42.58711, lon: -71.80595, vid: 'liNviF0C_Bc' },
+  { key: 'rsl-worcester', ch: 'rsl', venue: 'Union Station', title: 'Worcester railcam, Union Station', match: 'Worcester, MA', tag: 'Worcester, MA', town: 'Worcester', st: 'MA', lat: 42.26039, lon: -71.79483, vid: 'wAdG49iCyfI' },
+  { key: 'rsl-ayer', ch: 'rsl', venue: 'Ayer station', title: 'Ayer railcam', match: 'Ayer, MA', tag: 'Ayer, MA', town: 'Ayer', st: 'MA', lat: 42.55984, lon: -71.58985, vid: 'mwZwcV0Enm4' },
+  { key: 'vrf-springfield', ch: 'vrf', venue: 'Union Station', title: 'Springfield railcam, Union Station', match: 'Springfield, Massachusetts', tag: 'Springfield, Massachusetts', town: 'Springfield', st: 'MA', lat: 42.10654, lon: -72.59376, vid: '8U0M_mionOs' },
+  { key: 'star-sunset', ch: 'star', venue: 'Star Island', title: 'Isles of Shoals from Star Island', match: 'Star Island', tag: 'Star Island Sunset', town: 'Star Island', st: 'NH', lat: 42.97585, lon: -70.61270, vid: '_-D6YQjAtAM' },
+  { key: 'loon-octagon', ch: 'loon', venue: 'Octagon Lodge', title: 'Loon Mountain, Octagon base', match: 'Octagon Base Area', tag: 'Octagon Base Area', town: 'Lincoln', st: 'NH', lat: 44.05654, lon: -71.62947, vid: '2CvA9SJAEYM' },
+  { key: 'loon-kanc8', ch: 'loon', venue: 'Kancamagus 8', title: 'Loon Mountain, Kancamagus 8 summit', match: 'Kancamagus 8', tag: 'Kancamagus 8 Summit', town: 'Lincoln', st: 'NH', lat: 44.05013, lon: -71.63299, vid: '1ulgeNTlFJc' },
+  { key: 'loon-peak', ch: 'loon', venue: 'Loon Peak', title: 'Loon Peak', match: 'Loon Peak', tag: 'Loon Peak', town: 'Lincoln', st: 'NH', lat: 44.03487, lon: -71.62069, vid: 'qaKsuZF9ZT8' },
+  { key: 'loon-camp3', ch: 'loon', venue: 'Camp III', title: 'Loon Mountain, Camp III', match: 'Camp III', tag: 'Camp III', town: 'Lincoln', st: 'NH', lat: 44.04700, lon: -71.62232, vid: 'Hlu86D572fM' },
+  { key: 'mwobs-tower', ch: 'mwobs', venue: 'Mount Washington Observatory', title: 'Mount Washington summit, tower', match: 'Observatory Tower', tag: 'Observatory Tower Cam', town: 'Mount Washington', st: 'NH', lat: 44.27084, lon: -71.30346, vid: 'qFuFV3qrVho' },
+  { key: 'mwobs-deck', ch: 'mwobs', venue: 'Mount Washington Observatory', title: 'Mount Washington summit, observation deck', match: 'Observation Deck', tag: 'Observation Deck Cam', town: 'Mount Washington', st: 'NH', lat: 44.27084, lon: -71.30346, vid: 'XLP41GH-amE' },
+  { key: 'mwobs-grill', ch: 'mwobs', venue: 'Mount Washington Observatory', title: 'Mount Washington summit buildings', match: 'Observatory Grill', tag: 'Observatory Grill', town: 'Mount Washington', st: 'NH', lat: 44.27084, lon: -71.30346, vid: 'J3S_x_PfKk8' },
+  { key: 'mwobs-north', ch: 'mwobs', venue: 'Mount Washington Observatory', title: 'Mount Washington summit, looking north', match: 'Observatory North View', tag: 'Observatory North View', town: 'Mount Washington', st: 'NH', lat: 44.27084, lon: -71.30346, vid: 'PD9-QyHwK9Q' },
+  { key: 'mwobs-west', ch: 'mwobs', venue: 'Mount Washington Observatory', title: 'Mount Washington summit, looking west', match: 'Observatory West View', tag: 'Observatory West View', town: 'Mount Washington', st: 'NH', lat: 44.27084, lon: -71.30346, vid: 'jJNYgv-jQfw' },
+  { key: 'mwobs-bretton', ch: 'mwobs', venue: 'Omni Mount Washington Resort', title: 'Bretton Woods and the Presidential Range', match: 'Bretton Woods', tag: 'Bretton Woods Ski Area', town: 'Bretton Woods', st: 'NH', lat: 44.25735, lon: -71.43945, vid: 'lszYWqVLg9w' },
+  { key: 'mwobs-cogdown', ch: 'mwobs', venue: 'Waumbek Station', title: 'Mount Washington Cog Railway, down the tracks', match: 'Waumbek Station', tag: 'Waumbek Station Cam (Down', town: 'Mount Washington', st: 'NH', lat: 44.27377, lon: -71.33300, vid: 'EKyk-hS9Pd4' },
+  { key: 'mwobs-cogup', ch: 'mwobs', venue: 'Waumbek Station', title: 'Mount Washington Cog Railway, up the tracks', match: 'Waumbek Station', tag: 'Waumbek Station Cam (Up', town: 'Mount Washington', st: 'NH', lat: 44.27377, lon: -71.33300, vid: '1jiuJY7McAU' },
+  { key: 'mwobs-cranmore', ch: 'mwobs', venue: 'Meister Hut', title: 'Mount Washington Valley from Cranmore', match: 'Cranmore', tag: 'Cranmore Mountain', town: 'North Conway', st: 'NH', lat: 44.05691, lon: -71.09322, vid: 'bt-MB6GF7e8' },
+  { key: 'dart-baker', ch: 'dart', venue: 'Baker Library', title: 'Dartmouth Green from Baker Tower', match: 'Baker Tower', tag: 'Baker Tower', town: 'Hanover', st: 'NH', lat: 43.70528, lon: -72.28868, vid: 'Vz1K8n-WiGw' },
+  { key: 'ypi-dublin', ch: 'ypi', venue: 'Yankee Publishing', title: 'Dublin village', match: 'Dublin, NH', tag: 'Dublin, NH', town: 'Dublin', st: 'NH', lat: 42.90642, lon: -72.06137, vid: 'PJR_aGTEcgs' },
+  { key: 'wbre-wolfeboro', ch: 'wbre', venue: 'Wolfeboro Bay Real Estate', title: 'Downtown Wolfeboro', match: 'Wolfeboro', tag: 'Wolfeboro Real Estate', town: 'Wolfeboro', st: 'NH', lat: 43.58479, lon: -71.21026, vid: '5r8fLrwuqoU' },
+  { key: 'winni-weirs', ch: 'winni', venue: 'Weirs Beach', title: 'Lake Winnipesaukee at Weirs Beach', match: 'Winni Marine Weirs', tag: 'Winni Marine Weirs', town: 'Laconia', st: 'NH', lat: 43.60826, lon: -71.45998, vid: 'IKvxz3QmWaw' },
+  { key: 'winni-paugus', ch: 'winni', venue: 'Winni Marine', title: 'Paugus Bay, Lake Winnipesaukee', match: 'Winni Marine Live', tag: 'Winni Marine Live', town: 'Laconia', st: 'NH', lat: 43.60223, lon: -71.45678, vid: 'ohJeIx8vqZo' },
+  { key: 'winni-winnisquam', ch: 'winni', venue: 'Winnisquam Marine', title: 'Lake Winnisquam', match: 'Winnisquam Marine Gas Dock', tag: 'Winnisquam Marine Gas Dock', town: 'Belmont', st: 'NH', lat: 43.50097, lon: -71.51020, vid: 'SAv-i7SNu9E' },
+  { key: 'winni-ossipee', ch: 'winni', venue: 'Winnisquam Marine of Ossipee', title: 'Center Ossipee, Route 16B', match: 'Winnisquam Marine Ossipee', tag: 'Winnisquam Marine Ossipee', town: 'Ossipee', st: 'NH', lat: 43.77425, lon: -71.16119, vid: 'g1r6SF_yQHQ' },
+  { key: 'sharx-derry', ch: 'sharx', venue: 'Derry traffic circle', title: 'Derry traffic circle', match: 'Derry NH', tag: 'Derry NH', town: 'Derry', st: 'NH', lat: 42.88594, lon: -71.32619, vid: '9XBOVvgc4G4' },
+  { key: 'rdc-squam', ch: 'rdc', venue: 'Rockywold Deephaven Camps', title: 'Squam Lake', match: 'Squam Lake', tag: 'RDC Squam Lake', town: 'Holderness', st: 'NH', lat: 43.77553, lon: -71.54222, vid: 'sipT6Vatl64' },
+  { key: 'highc-winni', ch: 'highc', venue: 'Gilford', title: 'Lake Winnipesaukee from above Gilford', match: 'Lake Winnipesaukee', tag: 'Lake Winnipesaukee Live', town: 'Gilford', st: 'NH', lat: 43.54805, lon: -71.40701, vid: 'LQkCmrOsKVk' },
+  { key: 'khie-whitefield', ch: 'khie', venue: 'Mount Washington Regional Airport', title: 'Whitefield airport and the White Mountains', match: 'Whitefield NH', tag: 'Whitefield NH', town: 'Whitefield', st: 'NH', lat: 44.36682, lon: -71.54874, vid: '71BcLoompSY' },
+  { key: 'bml-copeland', ch: 'bml', venue: 'Bob Copeland’s weather camera', title: 'Franconia Notch from Bob Copeland’s', match: 'Bob Copeland', tag: 'Bob Copeland', town: 'Littleton', st: 'NH', lat: 44.30639, lon: -71.77107, vid: '8TvRhVwTEo4' },
+  { key: 'blueb-londonderry', ch: 'blueb', venue: 'Bluebird Self Storage', title: 'Interstate 93 at Londonderry', match: 'Londonderry NH', tag: 'Londonderry NH', town: 'Londonderry', st: 'NH', lat: 42.86852, lon: -71.34407, vid: 'k_kMnjDraTw' },
+  { key: 'blueb-greenland', ch: 'blueb', venue: 'Bluebird Self Storage', title: 'Interstate 95 at Greenland', match: 'Greenland NH', tag: 'Greenland NH', town: 'Greenland', st: 'NH', lat: 43.03620, lon: -70.83283, vid: 'LsR7g7_Q6Fg' },
+  { key: 'blueb-epping', ch: 'blueb', venue: 'Bluebird Self Storage', title: 'Route 125 at Epping', match: 'Epping NH', tag: 'Epping NH', town: 'Epping', st: 'NH', lat: 43.03876, lon: -71.06621, vid: 'D2tqr5ekXO8' },
+  { key: 'slmnh-main', ch: 'slmnh', venue: 'Route 28 at Main Street', title: 'Route 28 at Main Street, Salem', match: 'Route 28 at Main', tag: 'Route 28 at Main', town: 'Salem', st: 'NH', lat: 42.78133, lon: -71.23960, vid: 'fL2RDy-TsrM' },
+  { key: 'sugrl-beach', ch: 'sugrl', venue: 'Sugarloaf base', title: 'Sugarloaf base, The Beach', match: 'The Beach', tag: 'The Beach', town: 'Carrabassett Valley', st: 'ME', lat: 45.05367, lon: -70.30778, vid: 'j8VVBhJdyqY' },
+  { key: 'sugrl-narrow', ch: 'sugrl', venue: 'Sugarloaf', title: 'Sugarloaf, Narrow Gauge', match: 'Narrow', tag: 'Narrow G', town: 'Carrabassett Valley', st: 'ME', lat: 45.05367, lon: -70.30778, vid: '3INg_0i89WU' },
+  { key: 'sugrl-stake', ch: 'sugrl', venue: 'Sugarloaf', title: 'Sugarloaf snow stake', match: 'Snow Stake', tag: 'Snow Stake', town: 'Carrabassett Valley', st: 'ME', lat: 45.05367, lon: -70.30778, vid: '6fhCC_0q_as' },
+  { key: 'sugrl-skyline', ch: 'sugrl', venue: 'Skyline lift', title: 'Sugarloaf, top of Skyline', match: 'Top of Skyline', tag: 'Top of Skyline', town: 'Carrabassett Valley', st: 'ME', lat: 45.03981, lon: -70.31455, vid: '4yNO6-W-n2A' },
+  { key: 'higg-beach', ch: 'higg', venue: 'Higgins Beach', title: 'Higgins Beach, Scarborough', match: 'Higgins Beach', tag: 'Higgins Beach', town: 'Scarborough', st: 'ME', lat: 43.56129, lon: -70.27288, vid: 'CNjJze-S_R4' },
+  { key: 'mwpf-ogunquit', ch: 'mwpf', venue: 'Marginal Way', title: 'Marginal Way, Ogunquit', match: 'Marginal Way', tag: 'Marginal Way Ogunquit', town: 'Ogunquit', st: 'ME', lat: 43.24380, lon: -70.59011, vid: 'RLIRtD89O7g' },
+  { key: 'rkpt-harbor', ch: 'rkpt', venue: 'Rockport Marine Park', title: 'Rockport Harbor', match: 'Rockport Harbor', tag: 'Rockport Harbor', town: 'Rockport', st: 'ME', lat: 44.18607, lon: -69.07433, vid: 'v9NWddwu8rw' },
+  { key: 'ells-harbor', ch: 'ells', venue: 'Harbor Park', title: 'Ellsworth Harbor Park, Union River', match: 'Harbor Park', tag: 'Harbor Park', town: 'Ellsworth', st: 'ME', lat: 44.53610, lon: -68.42101, vid: 'Xvkhe3T4b30' },
+  { key: 'ells-tower', ch: 'ells', venue: 'North Ellsworth tower', title: 'North Ellsworth tower', match: 'North Ellsworth', tag: 'North Ellsworth Tower', town: 'Ellsworth', st: 'ME', lat: 44.61535, lon: -68.52447, vid: 'sNXf9fjU0EY' },
+  { key: 'ells-branch', ch: 'ells', venue: 'Branch Lake', title: 'Branch Lake, Ellsworth', match: 'Branch Lake', tag: 'Branch Lake Weather', town: 'Ellsworth', st: 'ME', lat: 44.59652, lon: -68.56713, vid: 'fUr1JX4fUV4' },
+  { key: 'ells-cupola', ch: 'ells', venue: 'Ellsworth City Hall', title: 'Downtown Ellsworth from City Hall', match: 'City Hall Cupola', tag: 'City Hall Cupola', town: 'Ellsworth', st: 'ME', lat: 44.54261, lon: -68.42428, vid: 'j7R2NxYpGZ8' },
+  { key: 'abel-oob', ch: 'abel', venue: 'Abellona Inn', title: 'Old Orchard Beach', match: 'Old Orchard', tag: 'Old Orchard Maine', town: 'Old Orchard Beach', st: 'ME', lat: 43.50756, lon: -70.35616, vid: 'HSQpqIWLViI' },
+  { key: 'flmth-landing', ch: 'flmth', venue: 'Falmouth Town Landing', title: 'Casco Bay from Falmouth Town Landing', match: 'Town Landing', tag: 'Town Landing Weather', town: 'Falmouth', st: 'ME', lat: 43.73229, lon: -70.20448, vid: '3NjeXF2dvBM' },
+  { key: 'bwhrf-marina', ch: 'bwhrf', venue: 'Brown’s Wharf', title: 'Boothbay Harbor, Brown’s Wharf', match: 'Marina View', tag: 'Wharf Inn Marina', town: 'Boothbay Harbor', st: 'ME', lat: 43.84471, lon: -69.62582, vid: 'I3a0RBaB4ew' },
+  { key: 'bwhrf-cove', ch: 'bwhrf', venue: 'Brown’s Wharf', title: 'Boothbay Harbor, the cove', match: 'Cove Camera', tag: 'Cove Camera', town: 'Boothbay Harbor', st: 'ME', lat: 43.84471, lon: -69.62582, vid: 'fcN0MHcUN_o' },
+  { key: 'eust-lake', ch: 'eust', venue: 'Flagstaff Landing', title: 'Flagstaff Lake', match: 'Flagstaff Landing', tag: 'Flagstaff Landing', town: 'Eustis', st: 'ME', lat: 45.18599, lon: -70.45948, vid: 'fl6wudmsprU' },
+  { key: 'eust-ridge', ch: 'eust', venue: 'Caldwell Farm', title: 'Eustis Ridge', match: 'Eustis Ridge', tag: 'Eustis Ridge', town: 'Eustis', st: 'ME', lat: 45.18263, lon: -70.51407, vid: '9VNoCV4eq2s' },
+  { key: 'eust-store', ch: 'eust', venue: 'Flagstaff General Store', title: 'Main Street, Stratton village', match: 'Main Street Rt', tag: 'LIVE Cam at Flagstaff', town: 'Stratton', st: 'ME', lat: 45.14017, lon: -70.43907, vid: 'injKQarU6BU' },
+  { key: 'wcax-mansfield', ch: 'wcax', venue: 'Mount Mansfield', title: 'Mount Mansfield', match: 'Mount Mansfield', tag: 'Mount Mansfield', town: 'Underhill', st: 'VT', lat: 44.54395, lon: -72.81431, vid: '55JpgptjSkw' },
+  { key: 'wcax-rutland', ch: 'wcax', venue: 'Rutland', title: 'Rutland', match: 'Rutland, VT', tag: 'Rutland, VT', town: 'Rutland', st: 'VT', lat: 43.60848, lon: -72.97248, vid: '0fJeJeIoaTM' },
+  { key: 'wcax-lyndon', ch: 'wcax', venue: 'Lyndon Institute', title: 'Lyndon Institute', match: 'Lyndon, VT', tag: 'Lyndon Institute', town: 'Lyndon', st: 'VT', lat: 44.53870, lon: -72.01629, vid: 'GWMEipj_Rr0' },
+  { key: 'wcax-newport', ch: 'wcax', venue: 'Goodrich Memorial Library', title: 'Downtown Newport', match: 'Newport, VT', tag: 'Goodrich Memorial', town: 'Newport', st: 'VT', lat: 44.93583, lon: -72.21019, vid: 'c6N5C6Ifxys' },
+  { key: 'wcax-middlebury', ch: 'wcax', venue: 'G. Stone Motors', title: 'Middlebury, toward the Green Mountains', match: 'Middlebury, VT', tag: 'G. Stone Motors', town: 'Middlebury', st: 'VT', lat: 44.00048, lon: -73.14838, vid: 'Jv2qVHojYqY' },
+  { key: 'wcax-quechee', ch: 'wcax', venue: 'VINS Nature Center', title: 'Quechee, VINS Nature Center', match: 'Quechee, VT', tag: 'VINS Nature Center', town: 'Quechee', st: 'VT', lat: 43.64362, lon: -72.41110, vid: 'iEydCtwQy6g' },
+  { key: 'wcax-echo', ch: 'wcax', venue: 'ECHO Leahy Center', title: 'Burlington waterfront sky, ECHO Center', match: 'ECHO Center', tag: 'ECHO Center', town: 'Burlington', st: 'VT', lat: 44.47656, lon: -73.22102, vid: 'JIE0vE51OKU' },
+  { key: 'wcax-studio', ch: 'wcax', venue: 'WCAX studio', title: 'South Burlington, WCAX studio', match: 'South Burlington, VT', tag: 'WCAX Studio', town: 'South Burlington', st: 'VT', lat: 44.45041, lon: -73.20049, vid: 'e7ff5Yvt5Jk' },
+  { key: 'strtn-summit', ch: 'strtn', venue: 'Stratton Mountain', title: 'Stratton Mountain summit', match: 'Summit Cam', tag: 'Summit Cam', town: 'Stratton', st: 'VT', lat: 43.08626, lon: -72.92489, vid: '9E00W9R_Cnc' },
+  { key: 'strtn-mid', ch: 'strtn', venue: 'Mid Mountain Lodge', title: 'Stratton, mid-mountain', match: 'Mid Mountain Cam', tag: 'Mid Mountain Cam', town: 'Stratton', st: 'VT', lat: 43.10570, lon: -72.91088, vid: 'AhcH03HwuH0' },
+  { key: 'strtn-base', ch: 'strtn', venue: 'Stratton Mountain Resort', title: 'Stratton base', match: 'Base Cam', tag: 'Base Cam', town: 'Stratton', st: 'VT', lat: 43.10266, lon: -72.90484, vid: 'H-_sGi4Sbtk' },
+  { key: 'strtn-sun', ch: 'strtn', venue: 'Sun Bowl', title: 'Stratton, Sun Bowl', match: 'Sun Bowl', tag: 'Sun Bowl Base', town: 'Stratton', st: 'VT', lat: 43.10302, lon: -72.89073, vid: 'ATM2utwOLOE' },
+  { key: 'strtn-golf', ch: 'strtn', venue: 'Stratton golf course', title: 'Stratton Mountain from the golf course', match: 'Golf/Mtn', tag: 'Golf/Mtn', town: 'Winhall', st: 'VT', lat: 43.12502, lon: -72.90461, vid: 'SqWPtm63rJc' },
+  { key: 'boltn-base', ch: 'boltn', venue: 'Bolton Valley base', title: 'Bolton Valley base', match: 'Main Base Area', tag: 'Main Base Area', town: 'Bolton', st: 'VT', lat: 44.41759, lon: -72.84158, vid: 'VX9ANOUYO1k' },
+  { key: 'boltn-vista', ch: 'boltn', venue: 'Vista Peak', title: 'Bolton Valley, Vista Peak', match: 'Vista Peak', tag: 'Vista Peak', town: 'Bolton', st: 'VT', lat: 44.42054, lon: -72.82804, vid: 'xWdZHDUHjv8' },
+  { key: 'midd-worth', ch: 'midd', venue: 'Middlebury Snow Bowl', title: 'Middlebury Snow Bowl, Worth Mountain lift', match: 'Worth Mtn', tag: 'Snow Bowl Worth', town: 'Hancock', st: 'VT', lat: 43.93449, lon: -72.95694, vid: 'zittSTsKYNs' },
+  { key: 'midd-rikert', ch: 'midd', venue: 'Rikert Outdoor Center', title: 'Rikert Nordic Center, Bread Loaf', match: 'Rikert Nordic', tag: 'Rikert Nordic', town: 'Ripton', st: 'VT', lat: 43.96849, lon: -72.99051, vid: '8BqjxaC2fzg' },
+  { key: 'bayhv-malletts', ch: 'bayhv', venue: 'Bay Harbor Marina', title: 'Malletts Bay, Bay Harbor Marina', match: 'Bay Harbor Marina', tag: 'Bay Harbor Marina', town: 'Colchester', st: 'VT', lat: 44.54770, lon: -73.21907, vid: 'QAL1w9-zfWU' },
+  { key: 'chmar-malletts', ch: 'chmar', venue: 'Champlain Marina', title: 'Malletts Bay, Champlain Marina', match: 'Champlain Marina', tag: 'Champlain Marina', town: 'Colchester', st: 'VT', lat: 44.55131, lon: -73.23281, vid: 'WYgjhPHIw1k' },
+  { key: 'smug-base', ch: 'smug', venue: 'Smugglers’ Notch base lodge', title: 'Smugglers’ Notch base', match: 'Base Lodge Webcam', tag: 'Base Lodge Webcam', town: 'Jeffersonville', st: 'VT', lat: 44.57270, lon: -72.76765, vid: 'kTgqKDE1Sx8' },
+  { key: 'mrglen-birdcage', ch: 'mrglen', venue: 'Mad River Glen', title: 'Mad River Glen, Birdcage', match: 'Birdcage', tag: 'Mad River Glen Birdcage', town: 'Waitsfield', st: 'VT', lat: 44.19757, lon: -72.92380, vid: 'JViQ_cai7aQ' },
+  { key: 'mrglen-base', ch: 'mrglen', venue: 'Mad River Glen', title: 'Mad River Glen, Single Chair base', match: 'Single Chair Base', tag: 'Single Chair Base', town: 'Waitsfield', st: 'VT', lat: 44.19757, lon: -72.92380, vid: 'wVOqgmbvCrY' },
+  { key: 'sbush-allyns', ch: 'sbush', venue: 'Allyn’s Lodge', title: 'Sugarbush from Allyn’s Lodge', match: 'Lodge Scenic', tag: 'Allyns Lodge', town: 'Warren', st: 'VT', lat: 44.12834, lon: -72.91574, vid: 'dR2pY9L3md8' },
+  { key: 'sbush-heaven', ch: 'sbush', venue: 'Heaven’s Gate', title: 'Sugarbush, Heaven’s Gate', match: 'Gate Scenic', tag: 'Heaven', town: 'Warren', st: 'VT', lat: 44.13254, lon: -72.91367, vid: 'F5m1Ac9ZvKc' },
+  { key: 'sbush-ellen', ch: 'sbush', venue: 'Mount Ellen', title: 'Sugarbush, Mount Ellen base', match: 'Mt Ellen Base', tag: 'Mt Ellen Base', town: 'Fayston', st: 'VT', lat: 44.17822, lon: -72.89402, vid: 'PtDf8UtNe6Q' },
+  { key: 'sbush-gate', ch: 'sbush', venue: 'Gate House Lodge', title: 'Sugarbush, Lincoln Peak village', match: 'Gate House Plaza', tag: 'Gate House Plaza', town: 'Warren', st: 'VT', lat: 44.13592, lon: -72.89569, vid: 'jhCh3dsEv-M' },
+  { key: 'xcmed-westerly', ch: 'xcmed', venue: 'Dixon Square', title: 'Dixon Square, Westerly', match: 'Westerly, RI', tag: 'Downtown Westerly', town: 'Westerly', st: 'RI', lat: 41.37670, lon: -71.82971, vid: '2bFF8HrWKdg' },
+  { key: 'ssail-newport', ch: 'ssail', venue: 'Bannister’s Wharf', title: 'Newport Harbor, Bannister’s Wharf', match: 'Newport, Rhode Island', tag: 'Sightsailing - Newport', town: 'Newport', st: 'RI', lat: 41.48627, lon: -71.31596, vid: 'yvJlIBJ5m1o' },
+  { key: 'vrf-davisville', ch: 'vrf', venue: 'Davisville', title: 'Davisville railcam, Northeast Corridor', match: 'Davisville, Rhode Island', tag: 'Davisville, Rhode Island', town: 'North Kingstown', st: 'RI', lat: 41.61339, lon: -71.47513, vid: '9uAn-VdurrE' },
+  { key: 'rsl-egreenwich', ch: 'rsl', venue: 'East Greenwich', title: 'East Greenwich railcam', match: 'East Greenwich, RI', tag: 'East Greenwich, RI', town: 'East Greenwich', st: 'RI', lat: 41.66038, lon: -71.45589, vid: '13wF7DSSJqg' },
+  { key: 'rsl-newlondon', ch: 'rsl', venue: 'Union Station', title: 'New London waterfront railcam', match: 'New London, CT', tag: 'New London, CT', town: 'New London', st: 'CT', lat: 41.35420, lon: -72.09307, vid: 'c6P0_rRyisE' },
+  { key: 'sundn-hill', ch: 'sundn', venue: 'Ski Sundown', title: 'Ski Sundown', match: 'Ski Sundown', tag: 'Ski Sundown Live', town: 'New Hartford', st: 'CT', lat: 41.88307, lon: -72.94210, vid: '2zVEuh_7rKk' },
+  { key: 'vrf-norwalk', ch: 'vrf', venue: 'SoNo Switch Tower Museum', title: 'South Norwalk railcam, SoNo Tower', match: 'South Norwalk, Connecticut', tag: 'SoNo Tower', town: 'Norwalk', st: 'CT', lat: 41.09917, lon: -73.41847, vid: 'Dv2XxhsWqWY' },
+  { key: 'quinn-north', ch: 'quinn', venue: 'Mount Carmel Campus', title: 'Sleeping Giant from Quinnipiac University', match: 'Quad North', tag: 'Quad North', town: 'Hamden', st: 'CT', lat: 41.41819, lon: -72.89310, vid: 'wfxpziLab8g' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
@@ -1234,7 +1405,7 @@ async function livecams(request, env, ctx) {
   if (!(await unlocked(request, env))) return json({ error: 'Locked. Enter the access code in Settings.' }, 401, NS);
   const u = new URL(request.url), lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
   /* v3.140.0: Live cams by state. ?index=1 counts the cameras in each state from this list alone (no YouTube read); ?st=WI answers
-     every camera in one state, reading only the channels that have one there (Wisconsin's 20 channels are the most; see liveOwn). */
+     every camera in one state, reading only the channels that have one there (Massachusetts's channels are the most; see liveOwn). */
   if (u.searchParams.get('index')) {
     const states = {}; for (const c of LIVECAMS) states[c.st] = (states[c.st] || 0) + 1;
     return json({ total: LIVECAMS.length, states }, 200, NS);
@@ -1255,6 +1426,24 @@ async function livecams(request, env, ctx) {
    channel can take four (cache, page, Data API, cache): Florida's 12 channels came to 48, and Wisconsin has 20 from this release. A
    camera counts here only when the stream's title is still its own; any other camera's channel is read as before. Channels that cover
    one area (also) are always read, for the new streams on them. With no key, or when the Data API fails, every channel is read. */
+/* v3.199.0: the stream ids last seen, kept between visits (one cache read, and one write when something moved), so a camera whose
+   stream has been restarted is asked for by its new id and its channel's page is not read again on every cold start. */
+const LIVE_SEEN = 'https://nws-terminal.internal/livecams-seen/1', LIVE_COLD_MAX = 10;
+async function liveSeenLoad() {
+  if (liveMem.seenRead || typeof caches === 'undefined' || !caches.default) return;
+  liveMem.seenRead = true;
+  try {
+    const hit = await caches.default.match(new Request(LIVE_SEEN)), j = hit ? await hit.json() : null;
+    if (j) for (const c of LIVECAMS) if (/^[\w-]{11}$/.test(j[c.key] || '') && !liveMem['seen:' + c.key]) liveMem['seen:' + c.key] = j[c.key];
+  } catch { /* the ids in this file serve */ }
+}
+function liveSeenSave(ctx) {
+  if (typeof caches === 'undefined' || !caches.default || !ctx || !ctx.waitUntil) return;
+  const o = {}; for (const c of LIVECAMS) { const v = liveMem['seen:' + c.key]; if (v && v !== c.vid) o[c.key] = v; }
+  const t = JSON.stringify(o); if (t === (liveMem.seenText || '{}')) return;
+  liveMem.seenText = t;
+  ctx.waitUntil(caches.default.put(new Request(LIVE_SEEN), new Response(t, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=2592000' } })));
+}
 async function liveOwn(cams, env) {   // -> { key: { vid, title, live, at } }
   const own = {}, now = Date.now(), ask = [];
   for (const c of cams) {
@@ -1278,8 +1467,13 @@ async function liveOwn(cams, env) {   // -> { key: { vid, title, live, at } }
 async function liveAnswer(near, head, ctx, env, NS) {
   if (!near.length) return json(Object.assign({}, head, { total: 0, cams: [] }), 200, NS);
   const read = {}, notes = [];
+  await liveSeenLoad();
   const own = await liveOwn(near.map((x) => x.c).filter((c) => !LIVE_CHANNELS[c.ch].also), env);   // v3.198.0
-  await Promise.all([...new Set(near.filter((x) => !own[x.c.key]).map((x) => x.c.ch))].map(async (ch) => {
+  /* v3.199.0: at most ten channels are read afresh for one answer (40 requests at most), nearest first; the rest keep their
+     last-known stream, marked unchecked, and are read on a later visit, when these ten come from the cache. */
+  let chans = [...new Set(near.filter((x) => !own[x.c.key]).map((x) => x.c.ch))], later = [];
+  if (env && env.YOUTUBE_API_KEY) { let cold = 0; const now = Date.now(); chans = chans.filter((ch) => { if ((liveMem[ch] && now - liveMem[ch].at < LIVE_KEEP_MS) || ++cold <= LIVE_COLD_MAX) return true; later.push(ch); return false; }); }
+  await Promise.all(chans.map(async (ch) => {
     try { read[ch] = await liveList(ch, ctx, env); }
     catch (err) { read[ch] = null; notes.push('YouTube could not be read (' + String(err && err.message || 'no answer').slice(0, 80) + '), so these are the streams last known to the app and may have moved.'); }
   }));
@@ -1293,6 +1487,8 @@ async function liveAnswer(near, head, ctx, env, NS) {
              vid: s ? s.vid : liveMem['seen:' + c.key] || c.vid, live: s ? true : R && !unlisted ? false : null, unlisted, stream: s ? s.title : '',
              checked: R ? new Date(R.at).toISOString() : null, channel: C.name, channelUrl: C.url + '/streams', about: C.about };
   });
+  liveSeenSave(ctx);
+  if (later.length) notes.push('Some cameras have not been checked yet and show the stream last known; Refresh checks more of them.');
   /* v3.105.0: streams live on a channel carried here that match no camera on the list (a new camera, or one with no single place):
      the app shows them as links under the cameras, so a channel's new camera is never silently missing. A new stream tops its
      channel's Live tab, so it is on the page read here; one past the first page is not seen until it is added to LIVECAMS.

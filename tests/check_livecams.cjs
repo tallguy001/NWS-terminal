@@ -135,9 +135,9 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   // v3.105.0: Boston and Maine Live's Live tab as it was on 2 Dec 2026, scrolled to its end (83 live streams, then ended ones). Its
   // Fenway Park camera was live and on no list, so the app did not show it; 49 of the channel's cameras were added.
   const BML = LIVE_CHANNELS.bml, bmlReal = JSON.parse(fs.readFileSync(path.join(__dirname, 'livecams-bml-2026-12-02.json'), 'utf8')).streams;
-  const AFTER_1202 = ['bml-boston-zakim-wide', 'bml-boston-zakim'];   // v3.139.0: cameras whose streams began after this list was read
+  const AFTER_1202 = ['bml-boston-zakim-wide', 'bml-boston-zakim', 'bml-copeland'];   // v3.139.0: cameras whose streams began after this list was read
   const RETIRED = ['exkU6Rjn0vM'];   // v3.139.0: the Museum of Science Green Line view, deleted from YouTube by 7 Dec and its camera retired
-  const NOT_PLACED = ['3PQQIMKVxKU', 'AiNCbGzabVo', 'x_ruIH2UmjQ', 'hZJLS6Fu1JE', 'T7YOHk9wGIg', 'BIno8_T0uKc', 'gzUonydhf7E'];   // montages, abroad, no town
+  const NOT_PLACED = ['3PQQIMKVxKU', 'AiNCbGzabVo', 'x_ruIH2UmjQ', 'hZJLS6Fu1JE', 'BIno8_T0uKc', 'gzUonydhf7E'];   // montages, abroad, no town
 
   await check('on Boston and Maine Live’s real list every camera finds its own stream, and losing any one stream lets no other camera take a stream', () => {
     const cams = LIVECAMS.filter((c) => c.ch === 'bml' && !AFTER_1202.includes(c.key)), find = (s, c) => livePick(s, c) || s.find((x) => x.live && x.vid === c.vid) || null, wrong = [];
@@ -173,7 +173,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
     const un = d.unmatched || [], vids = un.map((u) => u.vid);
     must(vids.includes('NEWcamera01'), 'the new stream is not in unmatched: ' + JSON.stringify(vids));
     must(un.every((u) => u.channel === BML.name && u.channelUrl === BML.url + '/streams'), 'an unmatched stream lacks its channel: ' + JSON.stringify(un[0]));
-    must(NOT_PLACED.every((v) => vids.includes(v)) && vids.length === NOT_PLACED.length + 1, 'unmatched should be the 7 unplaced streams and the new one: ' + JSON.stringify(vids));
+    must(NOT_PLACED.every((v) => vids.includes(v)) && vids.length === NOT_PLACED.length + 1, 'unmatched should be the ' + NOT_PLACED.length + ' unplaced streams and the new one: ' + JSON.stringify(vids));
     must(cam(d, 'bml-fenway').live === false, 'Fenway Park, its stream gone from a whole page, came back live=' + cam(d, 'bml-fenway').live);
   });
 
@@ -227,17 +227,17 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   });
 
   // v3.198.0: 30 Wisconsin cameras, with the titles their channels carried on 25 Dec 2026 (Steel Highway's list holds only its first page and its Wisconsin cameras).
-  const WI = JSON.parse(fs.readFileSync(path.join(__dirname, 'livecams-wi-2026-12-25.json'), 'utf8'));
-  await check('on their channels’ real titles of 25 Dec 2026 each new Wisconsin camera finds its own stream, and losing any one stream lets no other camera take a stream', () => {
-    let n = 0; const wrong = [];
+  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111]])
+  await check('on their channels’ real titles of 25 Dec 2026 each new camera in ' + name + ' finds its own stream, and losing any one stream lets no other camera take a stream', () => {
+    const real = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')); let n = 0; const wrong = [];
     for (const [k, C] of Object.entries(LIVE_CHANNELS)) {
-      const list = (WI[C.id] || []).map((s) => ({ ...s, live: true })), cams = LIVECAMS.filter((c) => c.ch === k && c.st === 'WI' && list.some((s) => s.vid === c.vid));
+      const list = (real[C.id] || []).map((s) => ({ ...s, live: true })), cams = LIVECAMS.filter((c) => c.ch === k && sts.includes(c.st) && list.some((s) => s.vid === c.vid));
       for (const c of cams) {
         const s = livePick(list, c); if (!s || s.vid !== c.vid) wrong.push(c.key + ' took ' + (s ? s.title : 'nothing')); else n++;
         const t = livePick(list.filter((x) => x.vid !== c.vid), c); if (t) wrong.push(c.key + ' with its stream gone took ' + t.title);
       }
     }
-    must(!wrong.length, wrong.slice(0, 6).join('; ')); must(n >= 30, 'only ' + n + ' cameras were tried');
+    must(!wrong.length, wrong.slice(0, 12).join('; ')); must(n >= least, 'only ' + n + ' cameras were tried');
     return n + ' cameras';
   });
 
@@ -248,17 +248,30 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
       n++; u = String(u);
       const titleOf = (c) => (c.match ? c.match.split('|')[0] : c.town) + ' ' + c.tag + ' live';
       const m = /youtube\.com\/channel\/([\w-]+)\/streams/.exec(u);
-      if (m) return new Response(page(LIVECAMS.filter((c) => LIVE_CHANNELS[c.ch].id === m[1]).map((c) => ({ vid: moved === c.key ? 'MOVEDSTREAM' : c.vid, title: titleOf(c), live: true })), true), { status: 200 });
+      if (m) return new Response(page(LIVECAMS.filter((c) => LIVE_CHANNELS[c.ch].id === m[1]).map((c) => ({ vid: moved === c.key ? 'MOVEDSTREAM' : moved === '*' ? 'Z' + c.vid.slice(1) : c.vid, title: titleOf(c), live: true })), true), { status: 200 });
       const ids = new URL(u).searchParams.get('id').split(','); must(ids.length <= 50, ids.length + ' ids in one Data API call');
-      return new Response(JSON.stringify({ items: LIVECAMS.filter((c) => ids.includes(c.vid) && c.key !== moved).map((c) => ({ id: c.vid, snippet: { title: titleOf(c), liveBroadcastContent: 'live' } })) }));
+      return new Response(JSON.stringify({ items: LIVECAMS.filter((c) => ids.includes(c.vid) && c.key !== moved && moved !== '*').map((c) => ({ id: c.vid, snippet: { title: titleOf(c), liveBroadcastContent: 'live' } })) }));
     };
     const get = async (q) => { reset(); n = 0; const res = await W.default.fetch(new Request('https://nws.test/api/livecams?' + q, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), { YOUTUBE_API_KEY: KEY }, { waitUntil: (p) => p }); const d = await res.json(); if (n > worst[0]) worst = [n, q]; return d; };
     try {
       for (const st of [...new Set(LIVECAMS.map((c) => c.st))]) { const d = await get('st=' + st); must(n <= 50, st + ' took ' + n + ' requests'); must(d.cams.every((c) => c.live === true), st + ': a live camera was not found live'); }
       for (const [la, lo] of [[43.1117, -88.4993], [42.36, -71.06], [40.71, -74.01], [28.5, -81.4]]) { await get(`lat=${la}&lon=${lo}&r=350`); must(n <= 50, la + ', ' + lo + ' took ' + n + ' requests'); }
+      // v3.199.0: every stream in a state restarted under a new id at once (they do move: 14 of Boston and Maine Live's 17 in three weeks)
+      const was = moved; moved = '*'; for (const st of ['MA', 'NH', 'VT']) { const d = await get('st=' + st); must(n <= 50, st + ', every stream moved, took ' + n + ' requests'); must(d.cams.length && d.cams.every((c) => c.live !== false), st + ': a camera not yet checked was called off the air'); } moved = was;
       moved = 'manm-harbor'; const d = await get('st=WI'), c = d.cams.find((x) => x.id === moved);
       must(c.live === true && c.vid === 'MOVEDSTREAM', 'a stream restarted under a new id was not found: ' + JSON.stringify(c));
       return 'at most ' + worst[0] + ' (' + worst[1] + ')';
+    } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
+  });
+
+  await check('a stream id once found is remembered for the next cold start, so its channel’s page is not read again (v3.199.0)', async () => {
+    const realFetch = globalThis.fetch, realCaches = globalThis.caches, store = new Map(), seen = []; const c = LIVECAMS.find((x) => x.key === 'manm-harbor'), C = LIVE_CHANNELS[c.ch];
+    globalThis.caches = { default: { match: async (r) => { const h = store.get(r.url); return h && r.url.includes('livecams-seen') ? new Response(h) : undefined; }, put: async (r, res) => { store.set(r.url, await res.text()); } } };
+    globalThis.fetch = async (u) => { u = String(u); seen.push(u); if (u.includes('/streams')) return new Response(page([{ vid: 'NEWSTREAM01', title: 'Manitowoc Marina Harbor Cam', live: true }])); const ids = new URL(u).searchParams.get('id').split(','); return new Response(JSON.stringify({ items: ids.includes('NEWSTREAM01') ? [{ id: 'NEWSTREAM01', snippet: { title: 'Manitowoc Marina Harbor Cam', liveBroadcastContent: 'live' } }] : [] })); };
+    const go = async () => { reset(); seen.length = 0; const waits = []; const res = await W.default.fetch(new Request(`https://nws.test/api/livecams?lat=${c.lat}&lon=${c.lon}&r=1`, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), { YOUTUBE_API_KEY: KEY }, { waitUntil: (p) => { waits.push(p); return p; } }); const d = await res.json(); await Promise.all(waits); return d.cams.find((x) => x.id === c.key); };
+    try {
+      const a = await go(); must(a.live === true && a.vid === 'NEWSTREAM01' && seen.some((u) => u.includes(C.id)), 'the new stream was not found: ' + JSON.stringify(a));
+      const b = await go(); must(b.live === true && b.vid === 'NEWSTREAM01', 'the remembered stream was lost: ' + JSON.stringify(b)); must(!seen.some((u) => u.includes('/streams')), 'the channel page was read again');
     } finally { globalThis.fetch = realFetch; globalThis.caches = realCaches; }
   });
 
