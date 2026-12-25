@@ -48,6 +48,9 @@ The Storm Zone's storms are stood in for by a list. Three storms have to make th
 **Phone notifications** (v3.172.0; no network, a second).
 One run of the notification timer, with the Worker's own code and made-up storage, feeds and clock. A warning that reaches the wire during the run is sent at the next look and once only; one that gets worse is sent once more (until v3.172.0 it never was: the tags were looked for in the wrong place); a place outside the polygon gets nothing; a quiet run writes nothing to storage.
 
+**Wisconet** (the Worker's `/api/wisconet` code run in Node, with UW-Madison's API played by the check; no network, a second).
+The station list asks for 5-minute fields only (one 60-minute field in the list makes UW's API drop every 5-minute one without a word); test stations and stations silent for three hours are left out; a dew point not yet calculated falls back to the previous report; sensor faults (soil at -999, moisture of 7.2, humidity of 140, a dew point above the air) are blanked; one read serves everyone for five minutes; when UW is down the last good list is served, and with none a plain error. Added with the Current → Ground maps in v3.105.0. The test server answers `/api/wisconet` by running the site's own `_worker.js` for it, so the map checks draw the soil maps from live data.
+
 **Every map frame** (the app's own drawing code, run in a real browser against live NOAA data).
 All 50 SPC, WPC and CPC outlook maps, the national frame and the My region frame, and radar and satellite at several zooms, for a set of places chosen because their maps are crowded in the awkward corners. On each frame:
 
@@ -110,7 +113,10 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_tv_national.cjs` | Terminal TV's National channel on made-up storms (see above) |
 | `check_severe.cjs` | The severe portal on the real warnings of the evening of 22 December 2026 (`data/severe-20261222.json.gz`): a storm keeps one number through every warning, a link to a warning in force opens the storm that holds it, two side by side stay two, arrival times, the list and the timeline agree with what was in force, every radar gate is drawn where it is, and the plain map opens without WebGL. The page is held to the site's own security rule, read from `_worker.js` (the test server sends none): in v3.174.0 it had stopped the rotation tracks from drawing. Two of the evening's storms on their own radar sweeps (`data/sweeps-20261222.json.gz`): the marker lies in the storm and moves with it, and the loop shows each sweep with the storm at that sweep's time. |
 | `check_now.cjs` | The Now page and the Radar screen on made-up weather (v3.191.0): the radar line says what the station reports; light snow stays on the Radar screen in cold air; a small chance is said as one; "then dry" holds; the lake-effect table folds when there is nothing in it; the place's whole name on a phone; and the Worker's `/api/records`, a date's records at the town's own station with morning readings filed under the day before |
+| `check_open.cjs` | What the app opens on (the start page or the place chosen), one radar map on the Radar page with the street map and its library waiting for a tap, and the page's own error reporter (v3.192.0) |
+| `check_errors.cjs` | The Worker's error log, `/api/err` and `/api/errors`: what is kept, scrubbed, capped and refused (v3.192.0) |
 | `check_push.cjs` | One run of the phone notifications' timer |
 | `compare.cjs` | What changed between two builds |
 | `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |
-| `server.py` | A local stand-in for the live site, which fetches each piece of NOAA data once and keeps it for the run |
+| `check_wisconet.cjs` | The Wisconet route, offline |
+| `server.py` | A local stand-in for the live site, which fetches each piece of NOAA data once and keeps it for the run (and runs the site's own Worker for `/api/wisconet`) |

@@ -560,25 +560,7 @@ function switchSection(name) {
   if (window.innerWidth <= 720) {
     var sb = document.getElementById('sidebar'); if (sb) sb.classList.remove('open');
   }
-  if (name === 'radar') {
-    loadVendor('leaflet').then(function(){
-    setTimeout(function() {
-      if (!radarMap && currentLat && currentLon) {
-        // First time showing radar — init now that container is visible
-        initRadar(currentLat, currentLon);
-      } else if (radarMap) {
-        radarMap.invalidateSize();
-        // Re-show the current frame to force tile reload
-        if (radarLayers.length > 0) {
-          showRadarFrame(radarIdx);
-        }
-      }
-    }, 150);
-    }).catch(function(e){
-      var rm = document.getElementById('radarMap');
-      if (rm) rm.innerHTML = '<div class="cpc-err">Map library failed to load. Check your connection.</div>';
-    });
-  }
+  if (name === 'radar' && (document.getElementById('radar2') || {}).open) radar2Show();   // v3.192.0
   if (name === 'satellite') {
     setTimeout(function() {
       if (currentLat && currentLon && satFrames.length === 0) {
@@ -1389,6 +1371,26 @@ var _radarGen = 0;
 var IEM_TILES = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/';
 function inConus(lat, lon) { return lat > 23.5 && lat < 50.5 && lon > -126 && lon < -65.5; }
 
+function radar2Show() {   // v3.192.0: the street map on the Radar page, made when its fold is opened
+  loadVendor('leaflet').then(function(){
+  setTimeout(function() {
+    if (!radarMap && currentLat && currentLon) {
+      // First time showing radar — init now that container is visible
+      initRadar(currentLat, currentLon);
+    } else if (radarMap) {
+      radarMap.invalidateSize();
+      // Re-show the current frame to force tile reload
+      if (radarLayers.length > 0) {
+        showRadarFrame(radarIdx);
+      }
+    }
+  }, 150);
+  }).catch(function(e){
+    var rm = document.getElementById('radarMap');
+    if (rm) rm.innerHTML = '<div class="cpc-err">Map library failed to load. Check your connection.</div>';
+  });
+}
+document.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'radar2' && e.target.open) radar2Show(); }, true);
 async function initRadar(lat, lon) {
   try { await loadVendor('leaflet'); } catch (e) { return; }
   var gen = ++_radarGen;
@@ -6177,6 +6179,8 @@ function openDrawer() {
   d.classList.add('open');
   $('drawerScrim').classList.add('open');
   if (typeof PUSHUI !== 'undefined') PUSHUI.open();
+  if (typeof ERRUI !== 'undefined') ERRUI.open();   // v3.192.0
+  if (typeof OPENON !== 'undefined') OPENON.render();
   var f = $('gsTokenInput'); if (f) setTimeout(function () { f.focus(); }, 50);
 }
 function closeDrawer() {
@@ -6911,7 +6915,8 @@ async function fetchRegional(lat, lon) {
     });
 
     if (seq !== _fetchSeq) return;
-    container.innerHTML = regionalTableHTML(observations) + html;
+    var moreOpen = !!container.querySelector('.st-more[open]');   // v3.192.0: the table says where each station stands; the cards said it again under it. They hold the six-hour trends and logs, a tap away
+    container.innerHTML = regionalTableHTML(observations) + '<details class="src-fold st-more"' + (moreOpen ? ' open' : '') + '><summary>Six-hour trends and logs</summary><div class="st-cards">' + html + '</div></details>';
     stampSection('regional', Date.now(), 'Loaded');
 
     // Draw sparklines for stations with temp history
@@ -7669,7 +7674,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.191.0';
+var APP_VERSION = '3.192.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11858,6 +11863,7 @@ var REGMAP = (function () {
       ['Surface analysis', [['pfall', 'Pressure falls', '2 hours'], ['mconv', 'Moisture convergence'], ['thetae', 'Theta-e and wind']]],   // v3.141.0
       ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
       ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['rwis', 'Road sensors', 'State DOTs'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
+      ['Ground', [['soilt', 'Soil temperature', 'Wisconet'], ['soilm', 'Soil moisture', 'Wisconet']]],   // v3.192.0
       ['Storms', [['swath', 'Rotation and hail tracks'], ['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
       ['Sky and visibility', [['vis', 'Visibility']]],
       ['Upper air', [['raob', 'Balloon soundings', 'Observed']]],
@@ -11891,7 +11897,7 @@ var REGMAP = (function () {
   }
   function famPick(f) { var F = FAMS[f], i = st.famLast && st.famLast[f] != null ? +st.famLast[f] : 0; return F.members[i] ? i : 0; }   // the member to open from the menu
   function famGo(f, i) { var m = FAMS[f].members[i]; if (!m) return; used(st.layer); st.layer = m[0]; if (m[2]) Object.keys(m[2]).forEach(function (k) { st[k] = m[2][k]; }); (st.famLast || (st.famLast = {}))[f] = i; used(st.layer); st.back = 0; save(); }
-  var OPT_NAME = { es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
+  var OPT_NAME = { sd: 'Depth', md: 'Depth', es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
   function allLayers(m) { var a = []; MODES.forEach(function (x) { if (!m || x.id === m) x.groups.forEach(function (g) { g[1].forEach(function (p) { a.push(p[0]); }); }); }); return a; }
   function modeOf(layer) { return allLayers('fc').indexOf(layer) >= 0 ? 'fc' : 'now'; }
   function modeDef(m) { return MODES.filter(function (x) { return x.id === m; })[0] || MODES[0]; }
@@ -12025,7 +12031,7 @@ var REGMAP = (function () {
     if (ok) last[modeOf(o.layer)] = o.layer;
     var recent = { now: [], fc: [] }; ['now', 'fc'].forEach(function (m) { if (o.recent && Array.isArray(o.recent[m])) recent[m] = o.recent[m].filter(function (id) { return allLayers(m).indexOf(id) >= 0; }).slice(0, 6); });
     return { last: last, recent: recent, layer: ok ? o.layer : 'temp', range: RANGES.some(function (r) { return r[0] === o.range; }) ? o.range : 120, famLast: o.famLast && typeof o.famLast === 'object' ? o.famLast : {},
-             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6 };
+             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6, sd: '5', md: '5' };
   }
   function save() { st.last[modeOf(st.layer)] = st.layer; lsSet('nws_regmap', JSON.stringify({ layer: st.layer, range: st.range, last: st.last, recent: st.recent, famLast: st.famLast || {}, mm: st.mm })); }
   var R = Math.round;
@@ -13128,6 +13134,53 @@ var REGMAP = (function () {
              sub2: 'the condition WisDOT last reported on each state-maintained segment. Tap a road for its report',
              empty: R0.segs.length ? '' : 'No reported road segments in this view.' };
   }
+  /* ════ Wisconet soil (v3.192.0) ════
+     Current → Ground. Wisconet, the Wisconsin Environmental Mesonet run by UW-Madison: about 80 research stations reporting every
+     5 minutes, with soil temperature and moisture measured under grass. Read through this site's /api/wisconet (one read for everyone,
+     kept 5 minutes). Wisconsin only; elsewhere the map says so, and the shading stops at the state line so no other state is coloured
+     from Wisconsin's numbers. The question it answers in winter: is the ground frozen (new snow sticks at once) or still warm (an early
+     snow melts from below on grass and soil, while pavement can still ice)? */
+  var WN_DEPTH = { '5': ['2 in', 's5', 'm5', '5 cm'], '10': ['4 in', 's10', 'm10', '10 cm'], '20': ['8 in', 's20', null, '20 cm'], '50': ['20 in', 's50', null, '50 cm'] };
+  var RAMP_SM = [[5, [156, 102, 56]], [15, [206, 164, 88]], [25, [132, 188, 104]], [35, [66, 162, 198]], [45, [56, 96, 204]]];
+  function loadWn() {
+    if (D.wn && Date.now() - D.wn.at < (D.wn.list ? 5 : 1) * 6e4) return Promise.resolve();
+    return fetch('/api/wisconet', { headers: { Accept: 'application/json' } }).then(function (r) { return r.json().catch(function () { return { error: r.status === 404 ? 'this site has no Wisconet route yet' : 'HTTP ' + r.status }; }); })
+      .then(function (j) { D.wn = { at: Date.now(), list: j && Array.isArray(j.list) ? j.list : null, err: j && j.error ? String(j.error) : null }; },
+            function (e) { D.wn = { at: Date.now(), list: null, err: (e && e.message) || 'network error' }; });
+  }
+  function wnDetail(s, dk) {
+    var age = R((Date.now() - s.at) / 6e4), f = function (v) { return v == null ? '–' : v.toFixed(1) + '°'; }, pc = function (v) { return v == null ? '–' : R(v * 100) + '%'; };
+    var b = function (k, h) { return k === dk ? '<b>' + h + '</b>' : h; };
+    var wind = s.w == null ? 'Not reported' : s.w < 1 ? 'Calm' : (s.dir != null ? DIRS[R(s.dir / 22.5) % 16] + ' ' : '') + R(s.w) + ' mph' + (s.g != null && s.g > s.w ? ', gusts ' + R(s.g) : '');
+    return head({ alt: s.name + (s.county ? ', ' + s.county + ' Co.' : ''), id: s.id }, 'Wisconet, ' + esc(clock(s.at)) + ' ' + esc(gsLocal(s.at).wd) + (age > 30 ? ' (' + age + ' min old)' : '')) +
+      kv([['Soil, 2 in', b('5', f(s.s5))], ['Soil, 4 in', b('10', f(s.s10))], ['Soil, 8 in', b('20', f(s.s20))], ['Soil, 20 in', b('50', f(s.s50))],
+          ['Moisture, 2 in', pc(s.m5)], ['Moisture, 4 in', pc(s.m10)],
+          s.t != null ? ['Air', s.t.toFixed(1) + '°F'] : null, s.td != null ? ['Dew point', s.td.toFixed(1) + '°'] : null, ['Wind', esc(wind)],
+          s.sol != null ? ['Sunshine', R(Math.max(0, s.sol)) + ' W/m²'] : null]) +
+      '<div class="rg-note">From Wisconet, the Wisconsin Environmental Mesonet at UW–Madison: research stations reporting every 5 minutes, soil measured under grass. Moisture is the liquid water only, so frozen soil reads dry.</div>';
+  }
+  function soilLayer(kind) {
+    var temp = kind === 't', dk = String(temp ? st.sd : st.md), dp = WN_DEPTH[dk] && (temp || WN_DEPTH[dk][2]) ? WN_DEPTH[dk] : WN_DEPTH['5'], key = temp ? dp[1] : dp[2];
+    dk = dp === WN_DEPTH[dk] ? dk : '5';
+    var T = (temp ? 'Soil temperature, ' : 'Soil moisture, ') + dp[0] + ' down', S0 = 'Wisconet, UW–Madison', W0 = D.wn;
+    if (!W0 || !W0.list) return { title: T, pts: refNames(), subText: S0, empty: 'Wisconet did not load' + (W0 && W0.err ? ': ' + W0.err : '.') };
+    var b = frame.bbox, inWI = !(b[2] < -93.0 || b[0] > -86.6 || b[3] < 42.4 || b[1] > 47.4);
+    if (!inWI) return { title: T, pts: refNames(), subText: S0, empty: 'Wisconet’s stations are in Wisconsin only.' };
+    var pj = projector(frame.W, frame.H), pts = [], newest = 0, frozen = 0, inView = 0, lo = null, hi = null;
+    W0.list.forEach(function (s) {
+      var v = s[key]; if (v == null) return;
+      var q = pj(s.lon, s.lat), vis = q[0] >= 0 && q[0] <= frame.W && q[1] >= 0 && q[1] <= frame.H, sv = temp ? v : v * 100;
+      if (vis) { inView++; if (s.at > newest) newest = s.at; if (temp && v <= 32) frozen++; lo = lo == null ? sv : Math.min(lo, sv); hi = hi == null ? sv : Math.max(hi, sv); }
+      pts.push({ o: { id: s.id, city: s.name, alt: s.name + (s.county ? ', ' + s.county + ' Co.' : ''), lat: s.lat, lon: s.lon, tier: 1 }, v: sv, main: String(R(sv)), detail: wnDetail(s, dk) });
+    });
+    var span = inView ? (temp ? R(lo) + '–' + R(hi) + '°' : R(lo) + '–' + R(hi) + '%') : '';
+    return { title: T, pts: pts,
+             subText: S0 + ' · ' + (inView ? inView + ' stations in view, ' + span + (temp ? (frozen ? ', ' + frozen + ' at or below 32°' : ', none frozen') : '') : 'none in view') + (newest ? ' · newest ' + clock(newest) : ''),
+             sub2: temp ? 'degrees F, measured ' + dp[0] + ' (' + dp[3] + ') below grass. At 32° or colder the ground is frozen and new snow sticks at once; well above freezing, an early snow melts from below on grass and soil, while pavement can still ice. Tap a station for its full report'
+                        : 'water as a share of the soil’s volume, ' + dp[0] + ' (' + dp[3] + ') below grass. Soils differ from site to site, so a station is best compared with itself over time; frozen soil reads dry. Tap a station for its full report',
+             field: temp ? { stops: RAMP_T, band: 2, unit: '°', clip: '55' } : { stops: RAMP_SM, band: 5, unit: '%', clip: '55' },
+             empty: inView ? '' : 'No Wisconet station reports in this view.' };
+  }
   function snowGndLayer() {
     var S = SG && SG.st, miss = 'The National Water Model has no snow figures for this area.';
     if (!S || !S.V) return { title: 'Snow on the ground', pts: refNames(), subText: 'National Water Model estimate', empty: miss };
@@ -14174,6 +14227,8 @@ var REGMAP = (function () {
     roads: { label: 'Road conditions', needs: 'roads', build: function () { return roadsLayer(); } },
     rwis: { label: 'Road sensors', needs: 'rwis', build: function () { return rwisLayer(); } },   // v3.119.0
     allobs: { label: 'Every station', needs: 'allobs', build: function () { return allObsLayer(); } },   // v3.127.0
+    soilt: { label: 'Soil temperature', needs: 'wisconet', controls: function () { return ['5', '10', '20', '50'].map(function (k) { return [k, WN_DEPTH[k][0], 'sd']; }); }, build: function () { return soilLayer('t'); } },   // v3.192.0
+    soilm: { label: 'Soil moisture', needs: 'wisconet', controls: function () { return ['5', '10'].map(function (k) { return [k, WN_DEPTH[k][0], 'md']; }); }, build: function () { return soilLayer('m'); } },
     cams: { label: 'Road cameras', needs: 'cams', build: function () { return camsLayer(); } },   // v3.89.0
     feels: { label: 'Feels like', slider: true, build: function () {   // v3.71.0: wind chill when it is cold, heat index when it is hot
       var v = obsLayer('Feels like (wind chill or heat index)', function (o, r) {
@@ -14720,7 +14775,7 @@ var REGMAP = (function () {
       n === 'swath' ? loadSwath(W, H) : n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
       n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
-      n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : Promise.resolve();
+      n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : Promise.resolve();
     return Promise.all([p, back]);
   }
 
@@ -14900,7 +14955,9 @@ var REGMAP = (function () {
       }
       octx.putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(off, 0, 0, W, H);
+      var clipTo = cfg.clip && geo && geo.states ? geo.states.filter(function (g0) { return g0.id === cfg.clip; }) : [];   // v3.192.0: a field held to one state (Wisconet)
+      if (clipTo.length) { try { ctx.save(); ctx.clip(new Path2D(pathFor(clipTo, proj))); ctx.drawImage(off, 0, 0, W, H); } catch (e) { ctx.drawImage(off, 0, 0, W, H); } ctx.restore(); }
+      else ctx.drawImage(off, 0, 0, W, H);
       if (!sea) { ctx.fillStyle = cfg.cat ? 'rgba(8,12,22,0.45)' : 'rgba(8,12,22,' + VEIL + ')'; ctx.fillRect(0, 0, W, H); }   // keeps white numerals readable (30% to v3.89; the numerals now carry a shadow)
     };
     ctx.save(); if (land) ctx.clip(land);
@@ -22734,6 +22791,31 @@ var USNOW = (function () {
            show: show, leave: leave, remember: remember, touch: touch, mini: mini, _state: S, flyTo: flyTo, nearCity: function (la, lo) { return S.base ? nearCity(la, lo) : null; }, base: base, go: go, select: select, setZ: setZ, warnings: warnings, needWarn: needWarn, viewBounds: function () { return S.base ? viewBounds() : null; }, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
 })();
 
+/* OPENON (v3.192.0): what the app opens on, the start page or a place. Kept in this browser as 'nwst_open' (the place's name, or nothing) and
+   read in the head of index.html before anything is drawn. Chosen in Settings, or by one line on the start page once a place is known. */
+var OPENON = (function () {
+  function get() { return lsGet('nwst_open', '') || ''; }
+  function names() {
+    var out = [], seen = {}, add = function (q) { q = String(q || ''); if (!q || /^\s*-?\d+(\.\d+)?\s*,/.test(q) || seen[q.toLowerCase()]) return; seen[q.toLowerCase()] = 1; out.push(q); };
+    add(get()); (typeof favSorted === 'function' ? favSorted() : typeof getFavorites === 'function' ? getFavorites() : []).forEach(add); add(lsGet('nws_last', '')); return out;
+  }
+  function set(q) { if (q) lsSet('nwst_open', q); else { try { localStorage.removeItem('nwst_open'); } catch (e) { /* private mode */ } } render(); line(); }
+  function render() {
+    var s = document.getElementById('openOn'); if (!s) return; var on = get();
+    s.innerHTML = '<option value="">The start page</option>' + names().map(function (q) { return '<option value="' + esc(q) + '"' + (q === on ? ' selected' : '') + '>' + esc(q) + '</option>'; }).join('');
+    if (!s._wired) { s._wired = true; s.addEventListener('change', function () { set(s.value); }); }
+  }
+  function line() {   // the start page: one line under the places
+    var p = document.getElementById('ldOpen'); if (!p) return;
+    var on = get(), first = names()[0]; p.hidden = !first; if (!first) return; p.textContent = '';
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'btn-link';
+    if (on) { p.appendChild(document.createTextNode('The app opens on ' + on + '. ')); b.textContent = 'Open on this page instead'; b.addEventListener('click', function () { set(''); }); }
+    else { b.textContent = 'Always open on ' + first; b.addEventListener('click', function () { set(first); }); }
+    p.appendChild(b);
+  }
+  return { get: get, set: set, names: names, render: render, line: line };
+})();
+
 /* The US map (v3.42.0). It was the opening page until v3.92.0; the start page (LAND, below) is now, and the map has an
    address of its own, #us, which opens it directly and stays in the address bar while it is up.
    Home sits beside the results, not inside them: leaving it for a section shows the place that was last loaded, and
@@ -22967,7 +23049,7 @@ var LAND = (function () {
     // The start page has no address of its own. With keepMap the zone map is about to write its own (#state=..., #zone=...),
     // so the address is left alone: cleared in between, a reload or a share caught in that moment lost the map (v3.162.4)
     if (!opts.keepMap) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ } }
-    setBusy(false); say(''); seed(); places(); word(); storms(nStorms); fit(); if (typeof EVENTS !== 'undefined') EVENTS.show();
+    setBusy(false); say(''); seed(); places(); if (typeof OPENON !== 'undefined') OPENON.line(); word(); storms(nStorms); fit(); if (typeof EVENTS !== 'undefined') EVENTS.show();
     if (typeof ZONEMAP !== 'undefined') { if (opts.keepMap) ZONEMAP.attach(); else ZONEMAP.home(); }   // v3.162.0: the country by forecast zone
     var v = el('ldVer'); if (v && typeof APP_VERSION !== 'undefined') v.textContent = 'Version ' + APP_VERSION;
     window.scrollTo(0, 0);
@@ -23919,6 +24001,44 @@ var RADAROV = (function () {
    every 20 seconds or so from then on (v3.172.0)
    (NWS warnings, watches and advisories; SPC Slight or higher at home on Day 1 or 2; rain or snow starting within about 30
    minutes) and sends what is new. Choices stay in 'push_cfg'; the server keeps only what it needs to send. */
+/* ---- app health (v3.192.0) ----
+   Settings, App health: the script errors this app has reported about itself (index.html holds the reporter). The list comes
+   from the server, so it covers every device; when the server keeps none, the last few seen in this browser are shown. */
+var ERRUI = (function () {
+  var S = { data: null, bad: '', busy: false };
+  var KIND = { error: 'Script error', promise: 'Uncaught promise', load: 'File did not load', caught: 'Handled error' };
+  function when(iso) { var t = Date.parse(iso); if (!isFinite(t)) return ''; var d = new Date(t); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+  function row(r) {
+    var bits = [r.w, r.p ? 'on ' + r.p : '', r.d, r.v ? 'v' + r.v + (r.v0 && r.v0 !== r.v ? ' (since v' + r.v0 + ')' : '') : ''].filter(Boolean).map(esc).join(' · ');
+    return '<li class="errlog-row"><div class="errlog-top"><b>' + esc(KIND[r.k] || 'Error') + '</b><span>' + (r.n > 1 ? esc(r.n) + '× · ' : '') + esc(when(r.last)) + '</span></div>' +
+      '<div class="errlog-msg">' + esc(r.m) + '</div>' + (bits ? '<div class="errlog-meta">' + bits + '</div>' : '') + '</li>';
+  }
+  function render() {
+    var el = document.getElementById('errBox'); if (!el) return;
+    var d = S.data, server = !!(d && d.store), list = server ? (d.list || []) : (window.NWSERR ? NWSERR.local() : []);
+    var head = S.bad ? 'Could not read the error log: ' + esc(S.bad) + '. Showing this browser only.'
+      : !d ? 'Loading…'
+      : !list.length ? 'No script errors reported' + (server ? ', on any device.' : ' in this browser.')
+      : list.length + (list.length === 1 ? ' error' : ' different errors') + ' reported' + (server ? ', all devices, newest first.' : ' in this browser, newest first.');
+    el.innerHTML = '<div class="field-hint">Version ' + esc(APP_VERSION) + '. ' + head + '</div>' +
+      (list.length ? '<ul class="errlog-list">' + list.slice(0, 40).map(row).join('') + '</ul><button type="button" class="btn btn-ghost" id="errClear"' + (S.busy ? ' disabled' : '') + '>Clear the list</button>' : '');
+    var b = document.getElementById('errClear'); if (b) b.addEventListener('click', clear);
+  }
+  function load() {
+    if (location.protocol.indexOf('http') !== 0) { S.data = { store: false }; render(); return Promise.resolve(); }
+    return fetch('/api/errors', { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error || 'HTTP ' + r.status); return j; }); })
+      .then(function (j) { S.data = j; S.bad = ''; render(); }, function (e) { S.data = { store: false }; S.bad = String(e && e.message || e).slice(0, 120); render(); });
+  }
+  function clear() {
+    if (S.busy) return; S.busy = true; render();
+    if (window.NWSERR) NWSERR.clearLocal();
+    var done = function () { S.busy = false; return load(); };
+    if (S.data && S.data.store) fetch('/api/errors', { method: 'DELETE' }).then(done, done); else done();
+  }
+  function open() { render(); if (window.NWSERR) NWSERR.flush(); load(); }
+  return { open: open, render: render, _state: function () { return S; } };
+})();
+
 var PUSHUI = (function () {
   var S = { srv: null, srvAt: 0, sub: null, busy: false, msg: '', bad: false };
   var TYPES = [['warn', 'Warnings', 'Tornado, severe thunderstorm, flash flood, winter storm and every other warning'],

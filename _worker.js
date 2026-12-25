@@ -12,11 +12,13 @@
                      ?st=WI every camera in one state, ?index=1 the count in each state (v3.140.0)
    - /api/avwxcams   AviationWX.org's airport weathercams, read through here because its JSON carries no CORS header (v3.107.0)
    - /api/meso       GOES-19's two 1-minute mesoscale sectors: where each is now and which of STAR's pictures of it there are (v3.141.0)
+   - /api/wisconet   Wisconet (UW-Madison's Wisconsin mesonet): every station's newest 5-minute report, soil included; no key, cached 5 minutes (v3.192.0)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
+   - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.191.0';
+const VERSION = '3.192.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -1459,6 +1461,66 @@ async function wiroads(request, env, ctx) {
   return json({ total: segs.length, segs, at: wrMem ? wrMem.at : 0, fields: wrMem && wrMem.fields ? wrMem.fields : undefined }, 200, NS);
 }
 
+/* ════ Wisconet (v3.192.0) ════
+   The Wisconsin Environmental Mesonet, run by UW-Madison: about 80 research stations, every 5 minutes, with soil temperature and
+   moisture under grass at five depths. Keyless and open, so nothing here is secret; the Worker reads it once for everyone and keeps it
+   five minutes, so the app never sends each viewer to UW's server. Its API's traps, found 2026-12-02 and why this code reads as it does:
+   one call to /api/v2/stations/map gives every station, but only when every field asked for is a 5-minute one (a 60-minute field in the
+   list silently drops the 5-minute ones); a calculated field (dew point) can be null on the newest record, with the previous value
+   alongside; every value carries quality flag "Z" (no QC), so values are range-checked here; test stations carry TEST in their id. */
+const WISCONET = 'https://api.wisconet.wisc.edu/api/v2/stations/map';
+const WN_F = { t: '5min_air_temp_f_avg', td: '5min_dew_point_f_avg', rh: '5min_relative_humidity_pct_avg', w: '5min_wind_speed_mph_avg', dir: '5min_wind_dir_deg_avg',
+  g: '5min_wind_gust_mph_max', sol: '5min_solar_radiation_wm2_avg', s5: '5min_soil_temp_5cm_f_avg', s10: '5min_soil_temp_10cm_f_avg', s20: '5min_soil_temp_20cm_f_avg',
+  s50: '5min_soil_temp_50cm_f_avg', m5: '5min_soil_moisture_5cm_m3m-3_avg', m10: '5min_soil_moisture_10cm_m3m-3_avg' };
+const WN_RANGE = { t: [-60, 120], td: [-80, 90], rh: [0, 100.5], w: [0, 150], dir: [0, 360], g: [0, 200], sol: [-5, 1400], s5: [-40, 110], s10: [-40, 110], s20: [-40, 110], s50: [-40, 110], m5: [0, 0.65], m10: [0, 0.65] };
+const WN_KEEP_MS = 5 * 60000;
+let wnMem = null;
+function wnTrim(raw, now) {
+  const out = [];
+  for (const f of (raw && raw.features) || []) {
+    const p = f && f.properties || {}, c = f && f.geometry && f.geometry.coordinates || [];
+    const id = String(p.station_id || '');
+    if (!/^[A-Z0-9]{3,8}$/.test(id) || /TEST/.test(id) || !Number.isFinite(+c[0]) || !Number.isFinite(+c[1])) continue;
+    const s = { id, name: String(p.station_name || id).slice(0, 40), county: String(p.county || '').replace(/ County$/, '').slice(0, 30), lat: +(+c[1]).toFixed(4), lon: +(+c[0]).toFixed(4), at: 0 };
+    for (const k of Object.keys(WN_F)) {
+      const o = ((p[WN_F[k]] || {}).observations || [])[0] || {};
+      let v = o.value, t = o.timestamp;
+      if (v == null && k === 'td' && o.precedingValue != null) { v = o.precedingValue; t = o.precedingTime; }   // calculated: one record behind
+      v = typeof v === 'number' && Number.isFinite(v) && v >= WN_RANGE[k][0] && v <= WN_RANGE[k][1] ? v : null;
+      s[k] = v == null ? null : +v.toFixed(k[0] === 'm' ? 3 : 1);
+      const ms = t ? Date.parse(t) : NaN; if (Number.isFinite(ms) && ms > s.at) s.at = ms;
+    }
+    if (s.td != null && s.t != null && s.td > s.t + 0.5) s.td = null;   // a dew point above the air temperature is a sensor fault
+    if (!s.at || now - s.at > 3 * 3600000) continue;                    // nothing in three hours: the station is down
+    out.push(s);
+  }
+  return out;
+}
+async function wnList(ctx) {
+  const now = Date.now();
+  if (wnMem && now - wnMem.at < WN_KEEP_MS) return wnMem;
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null, cacheKey = new Request('https://cache.nws-terminal/wisconet/v1');
+  const hit = cache ? await cache.match(cacheKey) : null;
+  if (hit) { try { const j = await hit.json(); if (j && Array.isArray(j.list) && now - j.at < WN_KEEP_MS) { wnMem = j; return j; } } catch { /* read it again below */ } }
+  const q = '?fieldlist=' + encodeURIComponent(Object.values(WN_F).join(','));
+  let res;
+  try { res = await fetch(WISCONET + q, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) }); }
+  catch (err) { if (wnMem) return wnMem; const e = new Error(err && err.name === 'TimeoutError' ? 'Wisconet did not answer in time.' : 'Wisconet did not answer.'); e.status = 504; throw e; }
+  if (!res.ok) { if (wnMem) return wnMem; const e = new Error('Wisconet answered ' + res.status + '.'); e.status = 502; throw e; }
+  let raw = null; try { raw = await res.json(); } catch { raw = null; }
+  const list = wnTrim(raw, now);
+  if (!list.length) { if (wnMem) return wnMem; const e = new Error('Wisconet sent no current station reports.'); e.status = 502; throw e; }
+  wnMem = { at: now, list };
+  if (cache && ctx && ctx.waitUntil) ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(wnMem), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' } })));
+  return wnMem;
+}
+async function wisconet(request, ctx) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, NS);
+  try { const r = await wnList(ctx); return json({ at: r.at, total: r.list.length, list: r.list, src: 'Wisconet, UW-Madison' }, 200, NS); }
+  catch (err) { return json({ error: err && err.message || 'Wisconet is unavailable.' }, err && err.status || 502, NS); }
+}
+
 const WINDY_API = 'https://api.windy.com';
 const httpsOnly = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(u) ? u : '');
 function windyOnly(u) {
@@ -1731,6 +1793,65 @@ function securityHeaders(res, url) {
   }
   if (pathname === '/sw.js') h.set('Service-Worker-Allowed', '/');
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
+/* ---- app error log (v3.192.0) ----
+   The page reports its own script errors (an uncaught exception, a promise nobody caught, app.js or app.css failing to load)
+   to /api/err; /api/errors lists them, newest first, for Settings and for whoever maintains the app. Kept in the PUSH KV
+   namespace under one key, 'errs': { day, w, list: [{ id, k, m, w, p, st, d, v, v0, n, first, last }] }, at most ERR_MAX rows.
+   One row per error (kind + message + file); a repeat adds to its count. To stay far inside the free KV allowance a repeat
+   seen within the hour is not written again, and no more than ERR_DAY_WRITES writes are made in a day.
+   Nothing personal is kept: web addresses lose their query string and long decimals (coordinates) are blanked, here as well
+   as in the page; the place on screen is never sent, only the section name. */
+const ERR_MAX = 40, ERR_DAY_WRITES = 120, ERR_REPEAT_MS = 3600e3;
+const errClean = (v, n) => String(v == null ? '' : v).replace(/(https?:\/\/[^\s)'"?#]+)[?#][^\s)'":]*/g, '$1').replace(/-?\d{1,3}\.\d{3,}/g, '#').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').slice(0, n);
+async function errRoute(path, request, env) {
+  const NS = { 'Cache-Control': 'no-store' };
+  if (path === '/api/errors') {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const no = await keyGuard(request, env); if (no) return no;   // the app's own pages only
+      const e = env.PUSH ? ((await env.PUSH.get('errs', 'json')) || {}) : {};
+      return json({ version: VERSION, store: !!env.PUSH, day: e.day || null, writes: e.w || 0, list: Array.isArray(e.list) ? e.list : [] }, 200, NS);
+    }
+    if (request.method === 'DELETE') {
+      const bad = await keyGuard(request, env); if (bad) return bad;
+      if (env.PUSH) {   // the day's write count carries on, so clearing cannot be used to get round the cap
+        const e = (await env.PUSH.get('errs', 'json')) || {}, today = new Date().toISOString().slice(0, 10);
+        await env.PUSH.put('errs', JSON.stringify({ day: today, w: (e.day === today ? (e.w || 0) : 0) + 1, list: [] }));
+      }
+      return json({ ok: true }, 200, NS);
+    }
+    return json({ error: 'GET or DELETE only' }, 405, NS);
+  }
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405, NS);
+  const bad = await keyGuard(request, env); if (bad) return bad;
+  const raw = await request.text(); if (raw.length > 12288) return json({ error: 'Too large' }, 413, NS);
+  let b; try { b = JSON.parse(raw); } catch (e) { return json({ error: 'Bad JSON' }, 400, NS); }
+  const v = String(b && b.v || ''); if (!/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(v) || !Array.isArray(b.errs)) return json({ error: 'Bad report' }, 400, NS);
+  const dev = /^(ipad|iphone|mac|windows|android|other)$/.test(b.d) ? b.d : 'other', app = b.a ? ' app' : '';
+  const now = Date.now(), today = new Date(now).toISOString().slice(0, 10), inc = [];
+  for (const x of b.errs.slice(0, 10)) {
+    if (!x || typeof x !== 'object') continue;
+    const k = /^(error|promise|load|caught)$/.test(x.k) ? x.k : 'error', m = errClean(x.m, 300).trim(); if (!m) continue;
+    const w = errClean(x.w, 80).replace(/[^\w.:@-]/g, ''), file = w.split(':')[0];
+    inc.push({ id: (await sha256hex(k + '|' + m + '|' + file)).slice(0, 12), k, m, w, p: errClean(x.p, 24).replace(/[^a-z0-9_-]/gi, ''), st: errClean(x.st, 700), n: Math.min(999, Math.max(1, Math.round(Number(x.n)) || 1)) });
+  }
+  if (!inc.length) return json({ ok: true, stored: 0 }, 200, NS);
+  if (!env.PUSH) return json({ ok: true, stored: 0, why: 'storage' }, 200, NS);
+  const e = (await env.PUSH.get('errs', 'json')) || {}; let list = Array.isArray(e.list) ? e.list : [], fresh = 0;
+  const w = e.day === today ? (e.w || 0) : 0;
+  for (const x of inc) {
+    const was = list.find((r) => r.id === x.id);
+    if (was) {
+      if (was.v === v && now - Date.parse(was.last) < ERR_REPEAT_MS) continue;   // the same error again within the hour: not worth a write
+      was.n = Math.min(99999, (was.n || 1) + x.n); was.last = new Date(now).toISOString(); was.v = v; was.w = x.w; was.p = x.p; was.d = dev + app; if (x.st) was.st = x.st; fresh++;
+    } else { list.push(Object.assign(x, { d: dev + app, v, v0: v, first: new Date(now).toISOString(), last: new Date(now).toISOString() })); fresh++; }
+  }
+  if (!fresh) return json({ ok: true, stored: 0, why: 'repeat' }, 200, NS);
+  if (w >= ERR_DAY_WRITES) return json({ ok: true, stored: 0, why: 'cap' }, 200, NS);
+  list.sort((a, c) => Date.parse(c.last) - Date.parse(a.last)); list = list.slice(0, ERR_MAX);
+  await env.PUSH.put('errs', JSON.stringify({ day: today, w: w + 1, list }));
+  return json({ ok: true, stored: fresh }, 200, NS);
 }
 
 /* ---- push alerts (v3.83.0) ----
@@ -2168,6 +2289,7 @@ export default {
       try { return await meso(request, env, ctx); }
       catch (err) { return json({ error: 'The 1-minute satellite sectors are unavailable (' + String(err && err.message || 'no answer').slice(0, 80) + ').' }, err && err.name === 'TimeoutError' ? 504 : 502, { 'Cache-Control': 'no-store' }); }
     }
+    if (path === '/api/wisconet') return wisconet(request, ctx);   // v3.192.0
     if (path === '/api/dotcams') {   // v3.86.0
       try { return await dotcams(request, env, ctx); }
       catch (err) { return json({ error: 'Road cameras are unavailable.' }, 502, { 'Cache-Control': 'no-store' }); }
@@ -2203,6 +2325,10 @@ export default {
     if (path.startsWith('/push/')) {   // v3.83.0
       try { return await pushRoute(path, request, env); }
       catch (err) { return json({ error: 'Push request failed: ' + String(err && err.message || err).slice(0, 120) }, 502, { 'Cache-Control': 'no-store' }); }
+    }
+    if (path === '/api/err' || path === '/api/errors') {   // v3.192.0
+      try { return await errRoute(path, request, env); }
+      catch (err) { return json({ error: 'Error log request failed: ' + String(err && err.message || err).slice(0, 120) }, 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/unlock') return unlock(request, env);
     if (path === '/api/config') {

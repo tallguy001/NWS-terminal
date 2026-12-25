@@ -21,10 +21,75 @@
 <meta name="apple-mobile-web-app-title" content="NWS Terminal">
 <link rel="preconnect" href="https://mesonet.agron.iastate.edu" crossorigin>
 <script>try{if(localStorage.getItem('nwst_theme')==='light')document.documentElement.setAttribute('data-theme','light')}catch(e){}</script>
+<!-- v3.192.0: "Open on" in Settings: the app opens on that place, not on the start page. Only for an address with nothing after it, and only when the app is being opened: the start page itself (the mark at the top left) and a reload of it stay what they are -->
+<script>try{var oo=localStorage.getItem('nwst_open');if(oo&&!location.hash&&!sessionStorage.getItem('nwst_started'))history.replaceState(null,'','#loc='+encodeURIComponent(oo));sessionStorage.setItem('nwst_started','1')}catch(e){}</script>
 <!-- v3.92.0: an address that names no place, no storm and not the US map (#us) opens the start page; marked before first paint so the app shell never flashes -->
 <!-- v3.142.0: #tv is Terminal TV, which takes the whole screen; marked before first paint so neither the app nor the start page flashes -->
 <script>try{if(/^#tv(&|$)/.test(location.hash))document.documentElement.classList.add('tvmode');else if(!/^#(?:.*&)?loc=|^#storms(=|$)|^#us$/.test(location.hash))document.documentElement.classList.add('landing')}catch(e){}</script>
-<link rel="stylesheet" href="/app.css?v=3.191.0">
+<script>
+/* Error reporter (v3.192.0). It sits here, ahead of app.js, so a release whose app.js will not load or will not parse still
+   reports. An uncaught error, a promise nobody caught, or app.js / app.css failing to load is sent to /api/err: the message,
+   file and line, the section on screen, the kind of device and the version. Never the place on screen: web addresses lose
+   their query string and long decimals (coordinates) are blanked. Network failures are not reported; the source status
+   panel already covers those. At most 20 different errors and 6 sends per page load. */
+(function () {
+  var seen = {}, q = [], sends = 0, timer = 0;
+  var NOISE = /^(Failed to fetch|Load failed|NetworkError|Request timed out|The operation was aborted|The user aborted|Fetch is aborted|cancelled|canceled|ResizeObserver loop)/i;
+  function clean(v, n) {
+    var o = ''; try { o = location.origin + '/'; } catch (e) {}
+    return String(v == null ? '' : v).split(o).join('').replace(/(https?:\/\/[^\s)'"?#]+)[?#][^\s)'":]*/g, '$1').replace(/(\.(?:js|css))\?[^\s)'":]*/g, '$1').replace(/-?\d{1,3}\.\d{3,}/g, '#').slice(0, n);
+  }
+  function ver() { try { var s = document.querySelector('script[src^="/app.js"]'); return (/[?&]v=(\d+\.\d+\.\d+)/.exec(s ? s.getAttribute('src') : '') || [])[1] || '0.0.0'; } catch (e) { return '0.0.0'; } }
+  function page() {   // the section on screen, from the app once it is running, else from the address
+    try { if (/^#tv/.test(location.hash)) return 'tv'; if (typeof HOME !== 'undefined' && HOME.on()) return 'home'; if (typeof _currentSection === 'string') return _currentSection; } catch (e) {}
+    try { var h = location.hash; if (!h || h === '#') return 'start'; var m = /[#&]s=([a-z0-9_-]{1,24})/i.exec(h); return m ? m[1] : 'forecast'; } catch (e) { return ''; }
+  }
+  function dev() { var u = navigator.userAgent || ''; return /iPad/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ipad' : /iPhone|iPod/.test(u) ? 'iphone' : /Android/.test(u) ? 'android' : /Mac/.test(u) ? 'mac' : /Windows/.test(u) ? 'windows' : 'other'; }
+  function app() { try { return navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); } catch (e) { return false; } }
+  function local(e) { try { var a = JSON.parse(localStorage.getItem('nwst_errs') || '[]'); a.unshift(e); localStorage.setItem('nwst_errs', JSON.stringify(a.slice(0, 20))); } catch (x) {} }
+  function add(kind, msg, src, line, col, stack) {
+    msg = clean(msg, 300).trim(); if (!msg || NOISE.test(msg)) return;
+    stack = clean(stack, 700);
+    var where = src ? clean(String(src).split('/').pop(), 60) + ':' + (line || 0) + ':' + (col || 0) : '';
+    if (!where && stack) { var f = /([\w.-]+\.js):(\d+):(\d+)/.exec(stack); if (f) where = f[1] + ':' + f[2] + ':' + f[3]; }
+    var key = kind + '|' + msg + '|' + where.split(':')[0];
+    if (seen[key]) { seen[key].n++; return; }
+    if (Object.keys(seen).length >= 20) return;
+    var e = { k: kind, m: msg, w: where, p: page(), st: stack, n: 1 };
+    seen[key] = e; q.push(e); local({ k: kind, m: msg, w: where, p: e.p, v: ver(), last: new Date().toISOString() });
+    if (!timer) timer = setTimeout(flush, 5000);
+  }
+  function flush(leaving) {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    if (!q.length) return;
+    if (sends >= 6 || location.protocol !== 'https:') { q.length = 0; return; }
+    var body = JSON.stringify({ v: ver(), d: dev(), a: app() ? 1 : 0, errs: q.splice(0, 10) }); sends++;
+    try {
+      if (leaving === true && navigator.sendBeacon) { navigator.sendBeacon('/api/err', new Blob([body], { type: 'application/json' })); return; }
+      fetch('/api/err', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
+    } catch (x) {}
+  }
+  window.addEventListener('error', function (e) {
+    if (!e) return;
+    var t = e.target;
+    if (t && t !== window && t.tagName) {   // a file that did not load; only this site's own script and stylesheet matter here
+      var u = String(t.src || t.href || '');
+      if ((t.tagName === 'SCRIPT' || t.tagName === 'LINK') && u.indexOf(location.origin + '/') === 0) add('load', t.tagName === 'SCRIPT' ? 'Script did not load' : 'Stylesheet did not load', u, 0, 0, '');
+      return;
+    }
+    add('error', e.message || (e.error && e.error.message), e.filename, e.lineno, e.colno, e.error && e.error.stack);
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason; if (r && (r.name === 'AbortError' || r.name === 'TimeoutError')) return;
+    add('promise', r && r.message ? r.message : String(r), '', 0, 0, r && r.stack);
+  });
+  window.addEventListener('pagehide', function () { flush(true); });
+  window.NWSERR = { add: function (msg, stack) { add('caught', msg, '', 0, 0, stack); }, flush: flush,
+    local: function () { try { return JSON.parse(localStorage.getItem('nwst_errs') || '[]') || []; } catch (e) { return []; } },
+    clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
+})();
+</script>
+<link rel="stylesheet" href="/app.css?v=3.192.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -282,7 +347,8 @@
         <p class="hr-note" id="hrNote"></p>
         <div class="card regmap-card" id="hrMap-radar"></div>
         <details class="src-fold"><summary>Sources</summary><div class="source-note">Radar: NOAA MRMS base reflectivity mosaic; Site radar and Velocity are one NWS radar's own super-resolution scan. Lightning: NWS Ocean Prediction Center strike density from the NLDN and GLD360 ground networks, 15 minutes at a time, by way of NOAA nowCOAST; with a lightning key on the server, live flashes on the newest frames from the WarPulse Lightning API. Satellite: Infrared, Visible and Water vapor are GOES imagery served by NOAA nowCOAST, each frame requested at the size and projection of the map, so it is not stretched. True colour (CIRA's GeoColor), Cloud type (NOAA's Day/Night Cloud Micro Combo) and Fires (Fire Temperature) are GOES-19 pictures from NOAA/NESDIS STAR, redrawn on this device from the satellite's own scan grid into the map's projection. Interstates: U.S. Census Bureau TIGER/Line 2025. US routes, lakes and neighbouring countries: Natural Earth. City names: GeoNames (CC BY 4.0).</div></details>
-        <h2 class="section-label" style="margin-top:var(--s5);">Radar, NEXRAD base reflectivity</h2>
+        <!-- v3.192.0: one radar map to a page. The older street map stays for what only it does (road cameras on the map, dragging anywhere); it is folded, and nothing of it loads until it is opened. -->
+        <details class="src-fold radar2" id="radar2"><summary>Street map with road cameras</summary>
         <div class="card" style="padding:0; overflow:hidden;">
           <div id="radarMap"></div>
         </div>
@@ -301,8 +367,9 @@
         </div>
         <div class="source-note">
           <span id="radarSource">Source: NWS NEXRAD base reflectivity mosaic</span><br>
-          No echoes on the map means no precipitation in range. Play steps through the last hour.
+          The national mosaic on a street map you can drag anywhere. Play steps through the last hour.
         </div>
+        </details>
       </div>
     </div>
 
@@ -1808,6 +1875,7 @@
           <p class="ld-msg hidden" id="ldMsg" role="status" aria-live="polite"></p>
           <p class="ld-help" id="ldHelp">A city and state, a ZIP code or an airport code, anywhere in the United States.</p>
           <div class="ld-places" id="ldPlaces"></div>
+          <p class="ld-open" id="ldOpen" hidden></p>
         </section>
 
         <!-- v3.162.0: the map of the country by forecast zone: tap a state, a zone, then a spot. Filled by ZONEMAP in app.js. -->
@@ -1904,8 +1972,14 @@
     <h3>Appearance</h3>
     <div class="theme-seg" role="group" aria-label="Appearance"><button type="button" data-theme-set="dark" aria-pressed="true">Dark</button><button type="button" data-theme-set="light" aria-pressed="false">Light</button></div>
 
+    <h3>When the app opens</h3>
+    <div class="push-home openon"><label for="openOn">Open on</label><select id="openOn"></select></div>
+
     <h3>Push alerts</h3>
     <div class="push-box" id="pushBox"><div class="field-hint">Loading…</div></div>
+
+    <h3>App health</h3>
+    <div class="errlog" id="errBox"><div class="field-hint">Loading…</div></div>
 
     <div class="drawer-note">
       <b>API keys live in Cloudflare, not in this browser.</b> Each service is switched on by a secret in the
@@ -2069,6 +2143,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.191.0" defer></script>
+<script src="/app.js?v=3.192.0" defer></script>
 </body>
 </html>

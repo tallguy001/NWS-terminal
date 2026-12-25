@@ -4097,3 +4097,23 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .lfx-more > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .lfx-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 @media (max-width: 374px) { .topbar { padding-left: 10px; padding-right: 10px; } .topbar-actions .btn-icon, #favToggle, .topbar .loc-actions .btn, .topbar #chatFab.ask-btn { width: 34px; } }
+
+/* app health (v3.192.0) */
+.errlog { margin-bottom: var(--s5); }
+.errlog-list { list-style: none; margin: var(--s2) 0 var(--s3); padding: 0; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border-subtle); }
+.errlog-row { padding: var(--s2) 0; border-bottom: 1px solid var(--border-subtle); }
+.errlog-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-1); }
+.errlog-top b { font-weight: 600; }
+.errlog-top span { font-size: var(--fs-micro); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.errlog-msg { margin-top: 2px; font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--text-2); line-height: 1.45; overflow-wrap: anywhere; }
+.errlog-meta { margin-top: 2px; font-size: var(--fs-micro); color: var(--text-3); overflow-wrap: anywhere; }
+
+/* v3.192.0 — folded duplicates, and what the app opens on */
+.st-more { grid-column: 1 / -1; margin: 0; }
+.st-cards { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); padding-top: var(--s2); }
+.radar2 { margin-top: var(--s4); }
+.radar2 > .card { margin-top: var(--s2); }
+@media (max-width: 720px) { .st-cards { grid-template-columns: 1fr; } }
+.openon { margin-bottom: var(--s4); }
+.ld-open { margin: 10px 0 0; font-size: 15px; color: var(--text-3); }
+.ld-open .btn-link { min-height: 44px; padding: 0; font-size: 15px; }
