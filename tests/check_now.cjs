@@ -79,14 +79,15 @@ async function page(browser, base, w, h) {
     assert.ok(!/Lookup \d/.test(await p.evaluate(() => { RADAROV._state().data = { used: 1209, monthly: 5000, points: [{ f: new Date().toISOString().replace(/\D/g, '').slice(0, 12), dbz: 20 }] }; RADAROV._state().state = 'idle'; RADAROV.render(); return document.getElementById('radarOverhead').textContent; })), 'the lookup count is in Settings, not on the page'); ok('No lookup counter on the page');
     assert.deepEqual(p.errors, []); await p.close();
 
-    for (const w of [390, 375, 360]) {
+    for (const w of [430, 393, 390, 375, 360, 320]) {
       p = await page(browser, base, w, 844);
       r = await p.evaluate(() => { document.documentElement.classList.remove('landing'); document.getElementById('resultsEl').classList.remove('hidden'); document.getElementById('resultsEl').setAttribute('data-sec', 'forecast'); const f = document.getElementById('chatFab'); if (f) f.style.display = '';
-        return ['Oconomowoc, WI', 'San Francisco, CA', 'Winston-Salem, NC', 'Rancho Cucamonga, CA'].map(t => { PLACESW.setName(t); const e = document.getElementById('placeName'), b = e.getBoundingClientRect(), a = document.querySelector('.topbar-actions').getBoundingClientRect();
-          return { t, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, clear: b.right <= a.left, wide: document.documentElement.scrollWidth - innerWidth, btns: [...document.querySelectorAll('.topbar-actions button')].filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().height)) }; }); });
-      r.forEach(x => { assert.ok(!x.cut && x.clear && x.wide <= 0, w + ' px: ' + JSON.stringify(x)); assert.ok(x.btns.length >= 5 && x.btns.every(h => h >= 44), w + ' px: buttons ' + x.btns); }); await p.close();
+        return ['Oconomowoc, WI', 'San Francisco, CA', 'Winston-Salem, NC', 'Rancho Cucamonga, CA', 'Truth or Consequences, NM', 'Rancho Santa Margarita, CA', 'Point Pleasant Beach, NJ', 'Oconomowoc, WI'].map(t => { PLACESW.setName(t); const e = document.getElementById('placeName'), b = e.getBoundingClientRect(), a = document.querySelector('.topbar-actions').getBoundingClientRect();
+          const rg = document.createRange(), tx = e.firstChild, word = t.split(/[ -]/).every(q => { const i = t.indexOf(q); rg.setStart(tx, i); rg.setEnd(tx, i + q.length); return new Set([...rg.getClientRects()].map(z => Math.round(z.top))).size === 1; });
+          return { t, word, size: parseFloat(getComputedStyle(e).fontSize), bar: Math.round(document.querySelector('.topbar').getBoundingClientRect().height), cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1, clear: b.right <= a.left, wide: document.documentElement.scrollWidth - innerWidth, btns: [...document.querySelectorAll('.topbar-actions button')].filter(x => x.offsetParent).map(x => Math.round(x.getBoundingClientRect().height)) }; }); });
+      r.forEach(x => { assert.ok(x.word, w + ' px: a word of ' + x.t + ' is broken'); assert.ok(!x.cut && x.clear && x.wide <= 0, w + ' px: ' + JSON.stringify(x)); assert.ok(x.btns.length >= 5 && x.btns.every(h => h >= 44), w + ' px: buttons ' + x.btns); assert.ok(x.size >= (w < 360 ? 11 : 13) && x.bar <= 62, w + ' px: ' + x.t + ' at ' + x.size + ' px in a bar of ' + x.bar); }); assert.equal(r[0].size, r[r.length - 1].size, 'a short name after a long one is back at its own size'); await p.close();
     }
-    ok('The place\'s whole name on a phone', '390, 375 and 360 px, five buttons beside it');
+    ok('The place\'s whole name on a phone', '430 to 320 px, five buttons beside it, three lines where two will not do');
   } finally { await browser.close(); }
 
   /* the Worker's /api/records, on a made-up archive: a town station read at 7 AM, a city airport with an official joined record */

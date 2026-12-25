@@ -7688,7 +7688,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.203.0';
+var APP_VERSION = '3.203.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -23382,9 +23382,21 @@ var PLACESW = (function () {
     s.classList.add('hidden'); el('placeBtn').setAttribute('aria-expanded', 'false');
     if (focus) { try { el('placeBtn').focus(); } catch (e) { /* focus is a nicety */ } }
   }
-  function setName(n) { var p = el('placeName'); if (p) p.textContent = n || 'Choose a place'; }
+  /* v3.203.1: the whole name on a phone, however long. Two lines hold most; "Rancho Cucamonga, CA" wants a slightly smaller letter on a 375 px phone, and
+     "Truth or Consequences, NM" a third line. The bar keeps its height. Wider screens have one line at one size, as before. */
+  function fitName() {
+    var p = el('placeName'); if (!p) return; p.style.fontSize = ''; p.classList.remove('three'); if (!p.clientWidth) return;
+    var g = getComputedStyle(p), z = parseFloat(g.fontSize), cut = function () { return p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth; }; if (g.whiteSpace === 'nowrap') return;
+    p.style.overflowWrap = 'normal';   // while measuring, a word too long for its line counts as cut ("Oconomowo-c" on a 320 px phone)
+    while (cut() && z > 14) { z = Math.max(14, z - 0.5); p.style.fontSize = z + 'px'; }
+    if (cut()) { p.classList.add('three'); z = 13; p.style.fontSize = '13px'; while (cut() && z > 11) { z -= 0.5; p.style.fontSize = z + 'px'; } }   // 13 px: three lines are then no higher than the buttons
+    p.style.overflowWrap = '';
+  }
+  function setName(n) { var p = el('placeName'); if (p) { p.textContent = n || 'Choose a place'; fitName(); } }
   function init() {
     var b = el('placeBtn'), s = el('placeSheet'); if (!b || !s) return;
+    var was = -1; if (typeof ResizeObserver === 'function') new ResizeObserver(function () { if (b.clientWidth !== was) { was = b.clientWidth; fitName(); } }).observe(b);   // turned, or shown after the start page
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitName);
     b.addEventListener('click', function () { if (isOpen()) close(true); else open(); });
     el('placeClose').addEventListener('click', function () { close(true); });
     s.addEventListener('click', function (e) { if (e.target === s) close(true); });
@@ -25499,6 +25511,7 @@ var STORMZ = (function () {
   var RADAR = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
   var LINK_KM = 150, TIDE_KM = 100, MIN_SCORE = 25, MIN_WARN = 3;
   var TIDE = /^(Coastal Flood|Lakeshore Flood|High Surf) /;   // v3.203.0: alerts for the water at the shore, which can be in force under a clear sky (a storm surge is the storm's own)
+  function after(a) { return TIDE.test(a.ev) || !!a.river; }   // v3.203.1: and rivers, which stay up for days after the rain, far from any storm
   var TTL = { alerts: 13000, sfc: 20 * MIN, scc: 15 * MIN, radar: 5 * MIN, lsr: 10 * MIN, obs: 10 * MIN, trend: 15 * MIN, fc: 30 * MIN, hist: 30 * MIN, chart: 60 * MIN, faa: 5 * MIN, tideSt: 24 * 60 * MIN, gauge: 10 * MIN, riv: 15 * MIN, mds: 13000, afd: 30 * MIN, ov: 30 * MIN };
 
   /* event -> [weight, family, colour]. Colours follow the NWS map where it has one. */
@@ -25577,7 +25590,7 @@ var STORMZ = (function () {
         return { id: id, poly: polyOf(f.geometry), ev: ev, w: HZ[ev] ? HZ[ev][0] : 0, fam: HZ[ev] ? HZ[ev][1] : 'marine', head: p.headline || '', nws: (p.parameters && p.parameters.NWSheadline && p.parameters.NWSheadline[0]) || '',
                  desc: p.description || '', instr: p.instruction || '', area: p.areaDesc || '', sender: p.senderName || '', sev: p.severity || '',
                  on: Date.parse(p.onset || p.effective || p.sent || '') || null, end: Date.parse(p.ends || '') || Date.parse(p.expires || '') || null, open: !p.ends,
-                 sent: Date.parse(p.sent || '') || null, wfo: String((p.parameters && p.parameters.AWIPSidentifier && p.parameters.AWIPSidentifier[0]) || '').slice(-3).toUpperCase(), fips: same.map(function (s) { return String(s).slice(1); }), ugc: ugc, marine: !!MARINE[ev] };
+                 sent: Date.parse(p.sent || '') || null, wfo: String((p.parameters && p.parameters.AWIPSidentifier && p.parameters.AWIPSidentifier[0]) || '').slice(-3).toUpperCase(), fips: same.map(function (s) { return String(s).slice(1); }), ugc: ugc, marine: !!MARINE[ev], river: /\.FL\.[WAYS]\./.test(String((p.parameters && p.parameters.VTEC) || '')) };   // FL: a flood on a river, for its forecast points; FA and FF are for rain on the ground
       }).filter(Boolean);
     });
   }
@@ -25934,7 +25947,7 @@ var STORMZ = (function () {
     var alerts = S.d.alerts || [], cty = S.cty, byC = {};
     alerts.forEach(function (a) {
       if (a.marine) return;
-      a.fips.forEach(function (f) { var c = cty[f]; if (!c) return; var r = byC[f] || (byC[f] = { f: f, w: 0, al: [], fam: {}, sky: false }); if (a.w > r.w) r.w = a.w; r.al.push(a); r.fam[a.fam] = (r.fam[a.fam] || 0) + a.w; if (!TIDE.test(a.ev)) r.sky = true; });
+      a.fips.forEach(function (f) { var c = cty[f]; if (!c) return; var r = byC[f] || (byC[f] = { f: f, w: 0, al: [], fam: {}, sky: false }); if (a.w > r.w) r.w = a.w; r.al.push(a); if (!a.river) r.fam[a.fam] = (r.fam[a.fam] || 0) + a.w; if (!after(a)) r.sky = true; });
     });
     var ids = Object.keys(byC), par = {}, find = function (i) { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
     ids.forEach(function (i) { par[i] = i; });
@@ -25946,7 +25959,9 @@ var STORMZ = (function () {
         if (j <= i || byC[i].sky !== byC[j].sky) return; var d = cty[j]; if (km(c.la, c.lo, d.la, d.lo) < LINK_KM) { var a = find(i), b = find(j); if (a !== b) par[a] = b; }
       });
     });
-    /* v3.203.0: high tides and surf are not a storm of their own weather. A county whose only alerts are for them joins a storm when a county with
+    /* v3.203.1: river floods the same: at 5 PM that day river warnings from the Suwannee to the Delaware made one storm of the whole East Coast,
+       "Flooding, Florida and Georgia", with Buffalo's snow in it.
+       v3.203.0: high tides and surf are not a storm of their own weather. A county whose only alerts are for them joins a storm when a county with
        the storm's rain, snow or wind is close by, and never carries the storm along the coast: on 25 December 2026 a chain of tide alerts ran from
        the snow in the Sierra to San Diego, sunny and 65, and put it "in the storm". The rest of the coast is a group of its own. */
     ids.forEach(function (i) {
@@ -25958,10 +25973,10 @@ var STORMZ = (function () {
     var groups = {}; ids.forEach(function (i) { var r = tideOf[i] || find(i); (groups[r] || (groups[r] = [])).push(i); });
     var storms = [], minor = [];
     Object.keys(groups).forEach(function (g) {
-      var list = groups[g], st = { counties: list, cset: {}, alerts: [], ev: {}, fam: {}, score: 0, hard: 0, warn: 0, watch: 0, adv: 0, states: {}, b: [180, 90, -180, -90], sw: 0, la: 0, lo: 0, senders: {}, marine: {}, wfo: {} };
+      var list = groups[g], st = { counties: list, cset: {}, alerts: [], ev: {}, fam: {}, score: 0, hard: 0, warn: 0, watch: 0, adv: 0, states: {}, own: {}, b: [180, 90, -180, -90], sw: 0, la: 0, lo: 0, senders: {}, marine: {}, wfo: {} };
       var aseen = {};
       list.forEach(function (f) {
-        var r = byC[f], c = cty[f]; st.cset[f] = 1; st.score += r.w; st.states[c.st] = (st.states[c.st] || 0) + 1;
+        var r = byC[f], c = cty[f]; st.cset[f] = 1; st.score += Object.keys(r.fam).length ? r.w : r.w / 2; st.states[c.st] = (st.states[c.st] || 0) + 1; if (Object.keys(r.fam).length) st.own[c.st] = (st.own[c.st] || 0) + 1;   // own: counties under more than a river's flood warning, which say what the storm is and where
         if (r.w >= 3) st.hard++;
         /* v3.203.0: counted by what is in force, not by its weight here: a flood warning weighs as much as a watch, and a storm with flood warnings in
            65 counties said "6 counties under warnings" beside them */
@@ -25994,7 +26009,7 @@ var STORMZ = (function () {
       var share = function (k) { return (st.fam[k] || 0) / tot; };
       st.famOrder = fam;
       st.kind = share('tropical') > 0.15 ? 'tropical' : share('winter') >= 0.4 ? 'winter' : share('severe') >= 0.4 ? 'severe' : share('coastal') >= 0.25 ? 'coastal' : share('flood') >= 0.4 ? 'flood' : fam[0];
-      var sts = Object.keys(st.states).sort(function (a, b) { return st.states[b] - st.states[a]; }), top = sts.filter(function (s, i) { return i < 4 && st.states[s] >= Math.max(2, st.counties.length * 0.06); });
+      var sts = Object.keys(st.states).sort(function (a, b) { return (st.own[b] || 0) - (st.own[a] || 0) || st.states[b] - st.states[a]; }), top = sts.filter(function (s, i) { return i < 4 && st.states[s] >= Math.max(2, st.counties.length * 0.06); });
       if (!top.length) top = sts.slice(0, 2);
       st.stList = sts; var nm = top.map(function (s) { return ST[s] || s; }); st.region = sts.length > top.length ? nm.join(', ') + ' and ' + plural(sts.length - top.length, 'more state') : listText(nm);
       st.evOrder = Object.keys(st.ev).sort(function (a, b) { return (HZ[b][0] - HZ[a][0]) || (st.ev[b].n - st.ev[a].n); });
@@ -26848,7 +26863,7 @@ var STORMZ = (function () {
   }
   function tvZone(st, n) {   // what one storm's screens need: its reports, the airports in it, and the forecast for its n largest cities under an alert
     var Z = zone(st), jobs; Z.cities = cities(st);
-    var own = function (c) { var w = 0; c.al.forEach(function (a) { if (!TIDE.test(a.ev) && a.w > w) w = a.w; }); return w; };   // v3.203.0: a city in the storm's own weather before one under a tide or surf alert
+    var own = function (c) { var w = 0; c.al.forEach(function (a) { if (!after(a) && a.w > w) w = a.w; }); return w; };   // v3.203.0: a city in the storm's own weather before one under a tide or surf alert
     Z.tvCities = Z.cities.slice().sort(function (a, b) { return own(b) - own(a) || ((b.al[0] && b.al[0].w) || 0) - ((a.al[0] && a.al[0].w) || 0) || b.pop - a.pop; });
     jobs = [need('lsr', TTL.lsr, function () { return loadLsr(st); }, false, Z), need('obs', TTL.obs, function () { return loadObs(st); }, false, Z)];
     Z.tvCities.slice(0, n == null ? 5 : n).forEach(function (c) {
@@ -26894,7 +26909,7 @@ var STORMZ = (function () {
   var FALLING = /SN|SG|PL|FZ|GR|GS|UP|RA|DZ|TS|SQ|IC/;
   function skyAlert(st, la, lo) {
     var f = countyAt(st, lo, la), r = f && S.byC[f], now = Date.now(), b = null; if (!r) return null;
-    r.al.forEach(function (a) { if (TIDE.test(a.ev) || (a.on && a.on > now) || (a.end && a.end < now) || (a.poly && !inPoly(a.poly, lo, la))) return; if (!b || a.w > b.w) b = a; });
+    r.al.forEach(function (a) { if (after(a) || (a.on && a.on > now) || (a.end && a.end < now) || (a.poly && !inPoly(a.poly, lo, la))) return; if (!b || a.w > b.w) b = a; });
     return b;
   }
   function showy(o) {   // how much there is to see, from an airport's report: 0 for nothing

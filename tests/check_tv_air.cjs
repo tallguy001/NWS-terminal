@@ -19,11 +19,11 @@ const SCC = fs.readFileSync(path.join(__dirname, 'scc-pre-christmas-2026-12-25.t
 
 /* a small country of square counties: [id, state, lat, lon], and alerts on them: [event, ids, hours from now it starts, hours it lasts] */
 function country() {
-  window.storms = (C, A, scc) => {
+  window.storms = (C, A, scc) => {   // an event written 'River Flood Warning' is a Flood Warning for a river's forecast points
     const S = STORMZ._S, H = 36e5, now = Date.now(); S.cty = {}; S.ring = {}; S.z = {}; S.base = { geo: {}, ov: { cities: [], roads: [] } };
     const W = { 'Winter Storm Warning': [4, 'winter'], 'Lake Effect Snow Warning': [4, 'winter'], 'Winter Weather Advisory': [1, 'winter'], 'Flood Warning': [2, 'flood'], 'Flood Watch': [2, 'flood'], 'Coastal Flood Warning': [3, 'coastal'], 'Coastal Flood Advisory': [1, 'coastal'], 'High Surf Advisory': [1, 'coastal'], 'Wind Advisory': [1, 'wind'], 'High Wind Warning': [3, 'wind'] };
     C.forEach(([f, st, la, lo]) => { S.cty[f] = { f, st, la, lo, sh: { b: [lo - 0.5, la - 0.5, lo + 0.5, la + 0.5], rings: [] } }; S.ring[f] = [[[lo - 0.5, la - 0.5], [lo + 0.5, la - 0.5], [lo + 0.5, la + 0.5], [lo - 0.5, la + 0.5], [lo - 0.5, la - 0.5]]]; });
-    S.d = { alerts: A.map(([ev, fips, a = -2, d = 20], i) => ({ id: 'a' + i, poly: null, ev, w: W[ev][0], fam: W[ev][1], head: '', nws: '', desc: '', instr: '', area: '', sender: 'NWS', sev: '', on: now + a * H, end: now + (a + d) * H, open: false, sent: now, wfo: '', fips, ugc: [], marine: false })), scc: (scc || []).map((s) => STORMZ._parseScc(s[0], s[1])), sfc: { lows: [], valid: now } };
+    S.d = { alerts: A.map(([e0, fips, a = -2, d = 20], i) => [e0.replace(/^River /, ''), /^River /.test(e0), fips, a, d, i]).map(([ev, river, fips, a, d, i]) => ({ id: 'a' + i, poly: null, river, ev, w: W[ev][0], fam: W[ev][1], head: '', nws: '', desc: '', instr: '', area: '', sender: 'NWS', sev: '', on: now + a * H, end: now + (a + d) * H, open: false, sent: now, wfo: '', fips, ugc: [], marine: false })), scc: (scc || []).map((s) => STORMZ._parseScc(s[0], s[1])), sfc: { lows: [], valid: now } };
     STORMZ._detect(); return S.storms.map((s) => ({ key: s.key, name: s.name, st: Object.keys(s.states).sort().join(), n: s.counties.length, warn: s.warn, watch: s.watch, adv: s.adv, scc: s.scc ? s.scc.title : '' })); };
 }
 const run = (pre, st, la, lo, n, dla, dlo) => Array.from({ length: n }, (_, i) => [pre + String(i).padStart(3, '0'), st, la + dla * i, lo + dlo * i]);
@@ -65,6 +65,12 @@ const DAY = [['Winter Storm Warning', ids(SIERRA)], ['Coastal Flood Warning', id
   await step('tide and surf alerts do not carry a storm down the coast', async () => {
     const west = L.filter((s) => /CA/.test(s.st)); assert.equal(west[0].n, SIERRA.length + 3, 'the snow, the two coastal counties with wind of their own, and the one beside them: ' + JSON.stringify(west));
     const only = await p.evaluate(([c, a]) => storms(c, a), [COAST, [['Coastal Flood Warning', ids(COAST)]]]); assert.deepEqual(only.map((s) => s.name), ['Coastal flooding, California'], 'a coast with nothing but high tides is called that'); return west[0].n + ' counties'; });
+  await step('nor do river floods, days after the rain, make one storm of a whole coast', async () => {
+    const SOUTH = run('12', 'FL', 36, -79.2, 16, -0.45, -0.2), all = SIERRA.concat(EAST, run('34', 'NJ', 42.2, -78.6, 13, -0.45, 0), SOUTH), riv = SOUTH.concat(all.filter((x) => x[1] === 'NJ'));
+    const r = await p.evaluate(([c, a]) => storms(c, a), [all, [['Lake Effect Snow Warning', ids(EAST).slice(0, 6)], ['Winter Weather Advisory', ids(EAST).slice(6)], ['River Flood Warning', ids(riv)]]]);
+    const plain = await p.evaluate(([c, a]) => storms(c, a), [all, [['Lake Effect Snow Warning', ids(EAST).slice(0, 6)], ['Winter Weather Advisory', ids(EAST).slice(6)], ['Flood Warning', ids(riv)]]]); assert.match(plain[0].st, /FL/, 'the same counties under floods from rain on the ground do chain, so the check means something');
+    assert.equal(r.length, 1, JSON.stringify(r)); assert.doesNotMatch(r[0].st, /FL/, 'Florida\u2019s rivers are not in Buffalo\u2019s snow'); assert.match(r[0].name, /^(Lake-effect snow|Winter storm), /); assert.ok(r[0].n <= 16, r[0].n + ' counties'); return r[0].name + ', ' + r[0].n + ' counties'; });
+  await p.evaluate(([c, a, s]) => storms(c, a, s), [SIERRA.concat(COAST, EAST), DAY, [[SCC, Date.now() - 36e5]]]);
   await step('counties under a warning are counted by the warning', async () => { const e = L.find((s) => /ME/.test(s.st)); assert.equal(e.warn, 12, 'flood warnings count'); assert.equal(e.watch + e.adv, 0); });
 
   /* ---- 2. which cameras ---- */
