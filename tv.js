@@ -2197,6 +2197,7 @@ var TVM = (function () {
       SPR.d = d; SPR.at = Date.now(); return d;
     }, function () { if (SPR.request === request) SPR.busy = null; return null; }));
   }
+  function modelSrc(L) { return L.some(function (m) { return m.src === 'gs'; }) ? 'GribStream and Open-Meteo' : 'Open-Meteo'; }   // v3.205.0
   function amt(v, win) { return v == null ? '\u2013' : win ? (v < 0.05 ? '0' : v.toFixed(1)) + ' in' : v.toFixed(2) + ' in'; }
   /* ---- NWS and model totals for the same precipitation window ---- */
   function segModels(st) {
@@ -2236,7 +2237,7 @@ var TVM = (function () {
       if (short.length) facts.push(fact('Excluded from comparison', '<span class="tv-p">' + esc(short.map(function (m) { return m.name; }).join(', ')) + '</span>', 'Run ends before the forecast period closes'));
       if (absent.length) facts.push(fact('Not loaded', '<span class="tv-p">' + esc(absent.length === d.models.length ? 'Individual models' : absent.map(function (m) { return m.name; }).join(', ')) + '</span>', 'No data came this time'));
       st.innerHTML = comparison(d) + '<div class="md"><div class="md-chart">' + svg + '</div><div class="md-facts">' + facts.join('') + '</div></div>' +
-        stamp('Official forecast from NWS  ·  Models via GribStream and Open-Meteo' +
+        stamp('Official forecast from NWS  ·  Models via ' + modelSrc(d.models) +
           (d.win ? '  ·  Model snow assumes 10:1' : '') + '  ·  Retrieved ' + clock(d.at));
     });
   }
@@ -2509,7 +2510,7 @@ var TVM = (function () {
     try { store = JSON.parse(lsGet(trendKey,'')); } catch (e) {}
     if (!store || store.key !== key || !store.models || typeof store.models !== 'object') store = { key:key, models:{} };
     series.forEach(function (s) {
-      if (s.src !== 'gs' || !s.segs || !s.segs.length) return;
+      if (!s.segs || !s.segs.length) return;   // v3.205.0: Open-Meteo's models know their run too (cmpFree)
       var name = s.m[0], last = store.models[name], vals = {}, run = s.newest;
       if (!Number.isFinite(run) || run <= start-24*HOUR || run > Date.now() || (last && last.run > run)) return;
       s.rows.forEach(function (r) {
@@ -2560,7 +2561,7 @@ var TVM = (function () {
       metric('Widest spread',range,when) + metric('NWS forecast',wxDeg(nws[focus]),'At the highlighted hour') +
       (biggest ? metric('Largest shift',(biggest.delta>0?'+':'')+wxDeg(biggest.delta),biggest.name + ' vs. prior saved run') :
         metric('Compared',paths.length + ' models','Four shared forecast hours')),
-      'NWS  ·  GribStream and Open-Meteo  ·  Shift compares the highlighted hour with the previous saved run. A dash means no comparison.','wx-models');
+      'NWS  ·  Models via ' + modelSrc(paths) + '  ·  Shift compares the highlighted hour with the previous saved run. A dash means no comparison.','wx-models');
   }
 
   // Terminal TV · Storm. A separate, time-stamped observation stays on air
@@ -3982,9 +3983,9 @@ var TVM = (function () {
         if (!best || (full && !best.full) || (!full && !best.full && cov > best.cov)) best = { p: p, full: full, cov: cov }; });
       if (!best) return null;
       var p = best.p, i0 = Math.max(0, Math.round((A - p.t0) / p.step)), i1 = Math.min(p.max, wet ? Math.round((B - p.t0) / p.step) : i0 + 11);
-      i1 = Math.min(i1, i0 + 23);   // v3.158.0: a loop of at most 24 frames, every one of them shown (a long storm loops its next day)
+      var capped = i1 > i0 + 23; i1 = Math.min(i1, i0 + 23);   // v3.158.0: a loop of at most 24 frames, every one of them shown (a long storm loops its next day)
       best.full = p.t0 + i1 * p.step >= B - p.step;
-      return { src: p.src, i0: i0, i1: i1, stride: 1, full: best.full, wet: wet, short: p.short, label: p.label, a: p.t0 + i0 * p.step, b: p.t0 + i1 * p.step, evB: wet ? e.b : null };
+      return { src: p.src, i0: i0, i1: i1, stride: 1, full: best.full, capped: capped, wet: wet, short: p.short, label: p.label, a: p.t0 + i0 * p.step, b: p.t0 + i1 * p.step, evB: wet ? e.b : null };
     });
   }
   function forecastPlayback(pl, r) {
@@ -4036,6 +4037,7 @@ var TVM = (function () {
       if (!pl) return;
       head('Future radar', pl.short + ' forecast radar, not observed: ' + pl.label.replace(/^HRRR |^RRFS /, '').toLowerCase() + ' frames, ' + evSpan(pl.a, pl.b));
       if (pl.wet) lead(pl.full ? 'The whole ' + (evWinter(e) ? 'storm' : 'event') + ' as the ' + pl.short + ' sees it, ' + evSpan(e.a, e.b)
+                               : pl.capped ? 'The first ' + Math.round((pl.b - pl.a) / 36e5) + ' hours as the ' + pl.short + ' sees them; the ' + (evWinter(e) ? 'snow' : 'rain') + ' goes on to about ' + evWhen(e.b)   // v3.205.0: the loop stops at 24 frames, not the run
                                : 'The ' + pl.short + '\u2019s newest run reaches ' + evWhen(pl.b) + '; the ' + (evWinter(e) ? 'snow' : 'rain') + ' goes on to about ' + evWhen(e.b));
     });
     /* v3.151.0: a map that fails (a source down, a key missing) or has not drawn in 15 seconds (25 to v3.163.2) is skipped, not left on air blank

@@ -70,6 +70,7 @@ case "$MODE" in
     step "Radar Pro: the Level II reader against MetPy (no network)" node "$ROOT/tests/check_l2.cjs" "$SITE"
     step "Wind farms and other clutter taken off the radar (real scans, no network)" node "$ROOT/tests/check_clutter.cjs" "$SITE"
     step "Rotation and hail tracks: the file reader against ecCodes, clutter left out (no network)" node "$ROOT/tests/check_tracks.cjs" "$SITE"
+    step "The weather models' own files: the reader against ecCodes (real fields, no network)" node "$ROOT/tests/check_grib.cjs" "$SITE"
     step "Map navigation, Terminal TV and beam angles (no network)" node "$ROOT/tests/check_app_cases.cjs" "$SITE"
     step "Phone notifications: one run of the timer (no network)" node "$ROOT/tests/check_push.cjs" "$SITE"
     step "The app's error log (no network)" node "$ROOT/tests/check_errors.cjs" "$SITE"
@@ -115,6 +116,7 @@ case "$MODE" in
     step "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
     step "Terminal TV's Marquee look: the frame, the cards and the ident at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the cards (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
     step "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
+    step "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
     step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
     ;;
   full)
@@ -123,6 +125,7 @@ case "$MODE" in
     step "Radar Pro: the Level II reader against MetPy (no network)" node "$ROOT/tests/check_l2.cjs" "$SITE"
     step "Wind farms and other clutter taken off the radar (real scans, no network)" node "$ROOT/tests/check_clutter.cjs" "$SITE"
     step "Rotation and hail tracks: the file reader against ecCodes, clutter left out (no network)" node "$ROOT/tests/check_tracks.cjs" "$SITE"
+    step "The weather models' own files: the reader against ecCodes (real fields, no network)" node "$ROOT/tests/check_grib.cjs" "$SITE"
     step "Map navigation, Terminal TV and beam angles (no network)" node "$ROOT/tests/check_app_cases.cjs" "$SITE"
     step "Phone notifications: one run of the timer (no network)" node "$ROOT/tests/check_push.cjs" "$SITE"
     step "The app's error log (no network)" node "$ROOT/tests/check_errors.cjs" "$SITE"
@@ -163,6 +166,7 @@ case "$MODE" in
     step "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
     step "Terminal TV's Marquee look: the frame, the cards and the ident at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the cards (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
     step "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
+    step "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
     step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
     ;;
   compare)

@@ -54,6 +54,7 @@ check('the radar worker unpacks with the page\'s own code', () => {   // v3.175.
   const cut = f => { const s = read(f), i = s.indexOf('var BZ2 = (function () {'); return i < 0 ? '' : s.slice(i, s.indexOf('\n})();', i) + 6); }, a = cut('app.js'), w = cut('radar-worker.js');
   must(a.length > 3000 && a === w, 'BZ2 in radar-worker.js is not the same as in app.js: copy it over'); must(read('app.js').indexOf("new Worker('/radar-worker.js?v=' + APP_VERSION)") >= 0, 'app.js no longer asks for radar-worker.js with its version');
 });
+check('grib-worker.js parses, and app.js asks for it with its version', () => { execFileSync(process.execPath, ['--check', path.join(root, 'grib-worker.js')], { stdio: 'pipe' }); must(read('app.js').indexOf("new Worker('/grib-worker.js?v=' + APP_VERSION)") >= 0, 'app.js no longer asks for grib-worker.js with its version'); });
 /* v3.174.0: the severe portal's files and the map library are fetched by app.js and severe.js, with the version, only when the portal opens. */
 check('severe.js parses, and the portal\'s files and map library are where they are asked for', () => {
   execFileSync(process.execPath, ['--check', path.join(root, 'severe.js')], { stdio: 'pipe' }); ['vendor/maplibre-gl.js', 'vendor/maplibre-gl-worker.js'].forEach(f => execFileSync(process.execPath, ['--check', '--input-type=module'], { input: read(f), stdio: 'pipe', maxBuffer: 1 << 26 }));

@@ -3920,6 +3920,11 @@ function getGsToken() {
 var gsServerToken = false;
 var lightningServerKey = false;   // LIGHTNING_KEY is set on the server: live lightning flashes on the radar (v3.41.0)
 function gsAvailable() { return !!getGsToken() || gsServerToken; }
+/* v3.205.0: Terminal TV runs on free sources. GribStream's daily credits ran out on 25 December 2026, and a TV left on was one of the things that spent
+   them: about 400 credits for "Next 6 hours" each hour, 2,100 for a look at the models, 440 for Rain so far, 320 for three hours of future radar.
+   On TV the models and the next six hours come from Open-Meteo, the rain from NOAA's own radar archive and the future radar from Iowa State's
+   HRRR pictures or NOAA's own files (GRIBF). GribStream stands in when a free source does not answer. &gs=1 in TV's address asks GribStream first, as before. */
+function tvFree() { return ((typeof TVM !== 'undefined' && TVM.on()) || /^#tv(&|$)/.test(location.hash)) && !/[#&]gs=1(&|$)/.test(location.hash); }
 function loadServerConfig() {
   if (location.protocol.indexOf('http') !== 0) return Promise.resolve();
   return netFetch('/api/config').then(function (r) { return r.ok ? r.json() : {}; })
@@ -5224,7 +5229,7 @@ function toggleRtmaRows(btn) {
 
 async function fetchGsRtmaCurrent(lat, lon) {
   var _rc=document.getElementById('rtmaCurrent'); if(_rc) _rc.innerHTML='';
-  if(!gsAvailable())return;
+  if(!gsAvailable()||tvFree())return;   // v3.205.0: TV does not show it
   var sets=[
     {model:'rtmaru',vars:[{name:'TMP',level:'2 m above ground',alias:'temp'},{name:'DPT',level:'2 m above ground',alias:'dewpt'},{name:'UGRD',level:'10 m above ground',alias:'uwind'},{name:'VGRD',level:'10 m above ground',alias:'vwind'}]},
     {model:'rtma',vars:[{name:'TMP',level:'2 m above ground',alias:'temp'},{name:'UGRD',level:'10 m above ground',alias:'uwind'},{name:'VGRD',level:'10 m above ground',alias:'vwind'}]}
@@ -7689,7 +7694,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.204.0';
+var APP_VERSION = '3.205.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11807,6 +11812,59 @@ var MAPFIND = (function () {
 })();
 
 /* ══════════════════════════════════════════════════════════════════
+   GRIBF, the models' own files (v3.205.0)
+   One field of a model run at a time, straight from the public files of the people who run it, at no cost and with no key: NOAA's HRRR and GFS on
+   Amazon's open-data buckets, ECMWF's open data on Google's copy of it (its own server when that one does not answer). grib-worker.js does the
+   fetching and unpacking off the page's thread; this side knows where the files are and which run has come in as far as the hour asked for.
+     GRIBF.run('gfs', 120)                      -> the time of the newest run that has its 120-hour file
+     GRIBF.get('gfs', run, 120, want, { grid | pts, near })  -> { v, bytes, ms }
+   want: 'REFD:1000 m above ground' for NOAA (the hour is added: ':6 hour fcst', or `span` for an amount, ':42-48 hour acc fcst'), { param, levelist } for ECMWF.
+   ══════════════════════════════════════════════════════════════════ */
+var GRIBF = (function () {
+  var HR = 36e5, W = null, wait = {}, n = 0, RUNS = {}, spent = { files: 0, bytes: 0 };
+  function p2(x) { return ('0' + x).slice(-2); } function p3(x) { return ('00' + x).slice(-3); }
+  function ymd(t) { return new Date(t).toISOString().slice(0, 10).replace(/-/g, ''); } function hh(t) { return p2(new Date(t).getUTCHours()); }
+  var ECB = ['https://storage.googleapis.com/ecmwf-open-data/', 'https://data.ecmwf.int/forecasts/'];
+  var SRC = {
+    hrrr: { label: 'HRRR', every: 1, back: 9, reach: function (r) { return new Date(r).getUTCHours() % 6 ? 18 : 48; }, step: function () { return 1; },
+            url: function (r, h) { return ['https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.' + ymd(r) + '/conus/hrrr.t' + hh(r) + 'z.wrfsfcf' + p2(h) + '.grib2', '.idx']; } },
+    gfs: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function (h) { return h <= 120 ? 1 : 3; },
+           url: function (r, h) { return ['https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.' + ymd(r) + '/' + hh(r) + '/atmos/gfs.t' + hh(r) + 'z.pgrb2.0p25.f' + p3(h), '.idx']; } },
+    ecmwf: { label: 'ECMWF', every: 12, back: 36, reach: function () { return 240; }, step: function (h) { return h <= 144 ? 3 : 6; }, homes: 2,
+             url: function (r, h, i) { return [ECB[i || 0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p25/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc', '.index', '.grib2']; } }
+  };
+  function workers() {
+    if (W) return W; W = [];
+    try { for (var i = 0; i < 2; i++) (function (k) { var w = new Worker('/grib-worker.js?v=' + APP_VERSION); w.onmessage = function (ev) { var f = wait[ev.data.id]; delete wait[ev.data.id]; if (f) f.done(ev.data); };
+      w.onerror = function () { Object.keys(wait).forEach(function (id) { if (wait[id].k === k) { var f = wait[id]; delete wait[id]; f.done({ ok: false, err: 'the reader did not start' }); } }); }; W.push(w); })(i); } catch (e) { W = []; }
+    return W;
+  }
+  function ask(m) {   // one job; the same file always goes to the same worker, which keeps the last fields it unpacked
+    var L = workers(); if (!L.length) return Promise.reject(new Error('this browser cannot read the model files'));
+    var h = 0, s = m.url || m.idx; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; var k = h % L.length; m.id = ++n;
+    return new Promise(function (ok, no) {
+      var t = setTimeout(function () { delete wait[m.id]; no(new Error('no answer in 40 seconds')); }, 40000);
+      wait[m.id] = { k: k, done: function (a) { clearTimeout(t); if (a.ok) { if (a.bytes) { spent.files++; spent.bytes += a.bytes; } ok(a); } else { var e = new Error(a.err || 'did not load'); e.status = a.status; no(e); } } };
+      L[k].postMessage(m); });
+  }
+  function homes(src, f) { var S = SRC[src], i = 0, go = function () { return f(i).catch(function (e) { i++; if (i < (S.homes || 1)) return go(); throw e; }); }; return go(); }
+  function run(src, h) {   // the newest run with the file for hour h in place, looked for again after five minutes
+    var S = SRC[src], key = src + ':' + h, c = RUNS[key]; if (c && Date.now() - c.at < 5 * 60000) return c.p;
+    var e = RUNS[key] = { at: Date.now(), p: null }, now = Date.now(), r = Math.floor(now / (S.every * HR)) * S.every * HR, stop = now - S.back * HR;
+    var look = function () {
+      while (r > stop && S.reach(r) < h) r -= S.every * HR; if (r <= stop) return Promise.reject(new Error(S.label + ': no run reaching ' + h + ' hours'));
+      return homes(src, function (i) { var u = S.url(r, h, i); return ask({ op: 'list', idx: u[0] + u[1] }); }).then(function () { return r; }, function (x) { if (x.status !== 404 && x.status !== 403) throw x; r -= S.every * HR; return look(); });
+    };
+    e.p = look(); e.p.catch(function () { if (RUNS[key] === e) delete RUNS[key]; }); return e.p;
+  }
+  function get(src, r, h, want, q, span) {
+    return homes(src, function (i) { var u = SRC[src].url(r, h, i), m = { url: u[0] + (u[2] || ''), idx: u[0] + u[1], want: typeof want === 'string' ? want + ':' + (span || (h ? h + ' hour fcst' : 'anl')) : want };
+      if (q.grid) m.grid = q.grid; else m.pts = q.pts; m.near = !!q.near; return ask(m); });
+  }
+  return { run: run, get: get, SRC: SRC, spent: spent, _ask: ask };
+})();
+
+/* ══════════════════════════════════════════════════════════════════
    MRTRK, where a storm's rotation and hail have been (v3.165.0)
    NOAA's MRMS keeps running tracks: at every spot, the strongest low-level rotation (0 to 2 km above ground) and the largest
    radar-estimated hail (MESH) of the past hour, 6 hours or 24 hours. They are posted to a public archive (noaa-mrms-pds, CORS open, no
@@ -11828,7 +11886,7 @@ var MRTRK = (function () {
   function stamp(t) { return new Date(t).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-'); }
   /* the newest file of a product: from the last few files of today's folder, or of yesterday's just after midnight UTC */
   function newest(prod, mins) {
-    var back = (mins > 60 ? 100 : 24) * MIN, now = Date.now(), look = function (from) {
+    var back = (mins > 1440 ? 260 : mins > 60 ? 100 : 24) * MIN, now = Date.now(), look = function (from) {
       var day = stamp(from).slice(0, 8), pre = 'CONUS/' + prod + '/' + day + '/';
       return netFetch(S3 + '?list-type=2&max-keys=80&prefix=' + encodeURIComponent(pre) + '&start-after=' + encodeURIComponent(pre + 'MRMS_' + prod + '_' + stamp(from))).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
         .then(function (x) { return (x.match(/<Key>[^<]+\.grib2\.gz<\/Key>/g) || []).map(function (k) { return k.slice(5, -6); }); }); };
@@ -11927,7 +11985,14 @@ var MRTRK = (function () {
   }
   function size(v) { return v < 0.95 ? v.toFixed(2) + ' in' : (Math.round(v * 4) / 4) + ' in'; }
   function legend() { var css = function (c) { return 'rgb(' + c.join(',') + ')'; }, r = KIND.rot.c, h = KIND.hail.c; return [[css(r[0]), 'Weak rotation'], [css(r[2]), 'Strong'], [css(r[4]), 'Extreme'], [css(h[0]), 'Hail ½ in'], [css(h[1]), '1 in'], [css(h[3]), '2 in +']]; }
-  return { load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
+  /* v3.205.0: the radar and gauge rain of the last N hours (1, 3, 6, 12, 24, 48 or 72) over a box, from the same archive: one file of 0.3 to 10 MB,
+     posted an hour after its time. (Asked for with a long look back, as an hour's file can be more than an hour and a half away.) -> { at, ..., v in mm } */
+  function rain(N, box) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
+    var prod = 'MultiSensor_QPE_' + ('0' + N).slice(-2) + 'H_Pass2_00.00';
+    return file(prod, 1441).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar rain\u2019s area'); G.at = f.at; return G; }); });
+  }
+  return { rain: rain, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
 })();
 
 var REGMAP = (function () {
@@ -13321,7 +13386,33 @@ var REGMAP = (function () {
       me.st = { by: by, T: T }; me.stP = null;
     }, function (e) { me.stP = null; throw e; }));
   }
+  /* v3.205.0, for Terminal TV: the period's own total from NOAA's archive, one file, in place of its hours from GribStream (about 440 credits). The
+     shading is the mean of the 1 km squares in each cell, not a sample of them, and the figures at the towns are read from the same file. The hours are not
+     there, so the marker's table and the gauges' check (gaugeHours) go without: `free` says so. */
+  function loadMrFree(W, H) {
+    var N = +st.mh || 24, slot = Math.floor(Date.now() / (20 * 6e4)), id = String(N), gk = D.key + ':' + W;
+    if (MR && MR.free === N && MR.key === D.key && MR.slot === slot && MR.gridKey === gk && MR.pg[id]) return Promise.resolve();
+    if (MR && MR.freeP && MR.gridKey === gk && MR.free === N) return MR.freeP;
+    var L = lattice(W, H, 40000), me = { key: D.key, slot: slot, st: null, stP: null, gridKey: gk, pg: {}, pgP: {}, free: N, freeP: null };
+    var stn = [{ id: 'home', lat: +currentLat, lon: +currentLon }].concat(D.stn.filter(function (o) { return /^K[A-Z0-9]{3}$/.test(o.id); }));
+    MR = me; return (me.freeP = MRTRK.rain(N, [L.lon0 - L.step, L.lat0 - L.step, L.lon0 + L.nx * L.step, L.lat0 + L.ny * L.step]).then(function (G) {
+      if (MR !== me) return; me.freeP = null;
+      var n = L.nx * L.ny, sum = new Float32Array(n), num = new Uint16Array(n), i, j, k, x, rows = { nx: L.nx, ny: L.ny, v: sum, has: new Uint8Array(n), lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: 0, n: 0,
+        u0: (L.b[0] - L.lon0) / L.step, du: (L.b[2] - L.b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - L.b[3]) / L.step, dw: (L.b[3] - L.b[1]) / L.step };
+      for (j = 0; j < G.ny; j++) { var y = L.ny - 1 - Math.round((G.lat - (j + 0.5) * G.dy - L.lat0) / L.step); if (y < 0 || y >= L.ny) continue;
+        for (i = 0; i < G.nx; i++) { x = G.v[j * G.nx + i]; if (!(x >= 0)) continue; var c = Math.round((G.lon + (i + 0.5) * G.dx - L.lon0) / L.step); if (c < 0 || c >= L.nx) continue; k = y * L.nx + c; sum[k] += x; num[k]++; } }
+      for (k = 0; k < n; k++) if (num[k]) { sum[k] = sum[k] / num[k] / 25.4; rows.has[k] = 1; rows.n++; if (sum[k] > rows.max) rows.max = sum[k]; }
+      var by = {}; stn.forEach(function (o) { var a = Math.floor((o.lon - G.lon) / G.dx), b = Math.floor((G.lat - o.lat) / G.dy), v = a >= 0 && a < G.nx && b >= 0 && b < G.ny ? mrInch(G.v[b * G.nx + a]) : null; if (v != null) { by[o.id] = {}; by[o.id][G.at] = v; } });
+      if (!rows.n) throw new Error('the radar rain has no values here');
+      me.st = { by: by, T: G.at }; me.pg[id] = rows;
+    }).catch(function (e) { if (MR === me) MR = null; throw e; }));
+  }
   function loadMrGrid(W, H) {
+    if (tvFree()) return loadMrFree(W, H).catch(function (e) { if (!gsAvailable()) throw e; console.warn('[TV] rain so far: ' + e.message + '; GribStream stands in'); return loadMrPaid(W, H); });
+    return loadMrPaid(W, H);
+  }
+  function loadMrPaid(W, H) {
+    if (MR && MR.free) MR = null;
     return loadMrStations().then(function () {
       var me = MR, S = me && me.st; if (!S || !S.T) return;
       var gk = D.key + ':' + W; if (me.gridKey !== gk) { me.gridKey = gk; me.pg = {}; me.pgP = {}; }
@@ -13392,7 +13483,7 @@ var REGMAP = (function () {
     // The routine report (about :53) carries the hour's total; specials before it carry the running total.
     var since = Date.now() - 24 * HOUR, mins = {}; a.forEach(function (r) { var mn = new Date(r.at).getUTCMinutes(); if (mn >= 45) mins[mn] = (mins[mn] || 0) + 1; });
     var rm = 53, top = 0; Object.keys(mins).forEach(function (k) { if (mins[k] > top) { top = mins[k]; rm = +k; } });
-    var per = {}, clear = {}, bad = {}, trace = false, mr = MR && MR.key === D.key && MR.st ? MR.st.by[o.id] : null;
+    var per = {}, clear = {}, bad = {}, trace = false, mr = MR && !MR.free && MR.key === D.key && MR.st ? MR.st.by[o.id] : null;
     a.forEach(function (r) {
       if (r.at < since) return;
       var k = Math.ceil((r.at - rm * 6e4) / HOUR - 1e-6);
@@ -13653,7 +13744,29 @@ var REGMAP = (function () {
               h: { label: 'HRRR hourly', short: 'HRRR', model: 'hrrr', step: HOUR, n: 36, level: '1000 m above ground', every: 'One frame an hour', reach: 'Its hourly runs reach 18 hours and the 00, 06, 12 and 18 UTC runs 48.' },
               r: { label: 'RRFS hourly', short: 'RRFS', model: 'rrfs2dfld', step: HOUR, n: 60, level: '1000 m above ground', every: 'One frame an hour', reach: 'It runs every three hours.' } };
   function frSrc() { return FRS[st.fs] ? st.fs : 'q'; }
-  function frMax() { var S = FRS[frSrc()]; return GSFRESH.steps(S.model, Math.ceil(Date.now() / S.step) * S.step, S.n - 1); }   // v3.133.1: the last frame the freshest run reaches
+  /* v3.205.0, for Terminal TV: the same simulated radar at no cost. The quarter hours are Iowa State's pictures of the HRRR's lowest echo (HRMAP.iem, which the
+     Radar screen has long used for wide views), to 18 hours; the hourly frames are read from NOAA's own HRRR files (GRIBF), to 18 hours from any run and 48
+     from the 00, 06, 12 and 18 UTC runs. FRX says what each reaches; a source that does not answer is left to GribStream, as is the RRFS. */
+  var FRX = null;
+  function frFree(src) { return FRX && FRX[src] && tvFree() ? FRX[src] : null; }
+  function frPlanFree(src) {
+    var S = FRS[src], t0 = Math.ceil(Date.now() / S.step) * S.step, put = function (o) { FRX = FRX || {}; o.max = Math.min(S.n - 1, Math.floor((o.end - t0) / S.step)); if (o.max < 4) throw new Error('its newest run is nearly over'); FRX[src] = o; return o; };
+    if (src === 'q') return HRMAP.iem.run().then(function (r) { return put({ run: r, end: r + 18 * HOUR }); });
+    if (src === 'h') return Promise.all([GRIBF.run('hrrr', 18), GRIBF.run('hrrr', 48)]).then(function (r) { return put({ run: r[0], far: r[1], end: r[1] + 48 * HOUR }); });
+    return Promise.reject(new Error('no free source'));
+  }
+  function frFetchFree(src, W, H, times, c) {   // the twelve frames of a block, and which of its times there are
+    var X = FRX[src], b = projector(W, H).bbox, out = times.map(function () { return null; }), mk = function (g, L, n) {   // rows from the north in g
+      var mx = 0, i, has = new Uint8Array(g.length); for (i = 0; i < g.length; i++) { if (g[i] === g[i]) has[i] = 1; if (!(g[i] >= 5)) g[i] = 0; if (g[i] > mx) mx = g[i]; }
+      return { nx: L.nx, ny: L.ny, v: g, has: has, lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: mx, n: g.length, u0: (b[0] - L.lon0) / L.step, du: (b[2] - b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - b[3]) / L.step, dw: (b[3] - b[1]) / L.step }; };
+    var three = function (f) { var k = 0, go = function () { if (k >= times.length) return Promise.resolve(); var i = k++; return f(i).then(go); }; return Promise.all([go(), go(), go()]); };   // three at a time
+    if (src === 'q') return HRMAP.iem.load({ minLon: b[0], maxLon: b[2], minLat: b[1], maxLat: b[3] }, times[0], 45000).then(function (d) { c.run = d.run; return three(function (i) { return d.one(i).then(function (f) {
+      if (!f) return; var g = new Float32Array(f.g.length), j; for (j = 0; j < f.ny; j++) g.set(f.g.subarray((f.ny - 1 - j) * f.nx, (f.ny - j) * f.nx), j * f.nx);
+      out[i] = mk(g, { nx: f.nx, ny: f.ny, lon0: f.lon0, lat0: f.lat0, step: f.step, mi: f.step * 69 * Math.sqrt(Math.cos((b[1] + b[3]) / 2 * Math.PI / 180)) }); c.have[times[i]] = 1; }); }); }).then(function () { return out; });
+    var L = lattice(W, H, 30000); return three(function (i) { var r = times[i] - X.run <= 18 * HOUR ? X.run : X.far, h = Math.round((times[i] - r) / HOUR); if (h < 1 || h > 48) return Promise.resolve();
+      return GRIBF.get('hrrr', r, h, 'REFD:1000 m above ground', { grid: { lon0: L.lon0, lat0: L.lat0, step: L.step, nx: L.nx, ny: L.ny }, near: true }).then(function (a) { out[i] = mk(a.v, L); c.have[times[i]] = 1; if (r > c.run) c.run = r; }); }).then(function () { return out; });
+  }
+  function frMax() { var X = frFree(frSrc()); if (X) return X.max; var S = FRS[frSrc()]; return GSFRESH.steps(S.model, Math.ceil(Date.now() / S.step) * S.step, S.n - 1); }   // v3.133.1: the last frame the freshest run reaches
   function frBlockNo() { return Math.max(0, Math.min(Math.floor(frMax() / 12), Math.round(+st.fb || 0))); }
   function frTimes(fb) { var S = FRS[frSrc()], t0 = Math.ceil(Date.now() / S.step) * S.step + (fb == null ? frBlockNo() : fb) * 12 * S.step, a = []; for (var i = 0; i < 12; i++) a.push(t0 + i * S.step); return a; }
   function frBlock(fb) { return FR && FR.src === frSrc() ? FR.blk[fb == null ? frBlockNo() : fb] : null; }
@@ -13667,7 +13780,13 @@ var REGMAP = (function () {
      each block of twelve fetched as the loop reaches it. tvFrPlan(src) says what a source reaches now. */
   var TVF = null, tvFrT = null;
   function tvFrPlan(src) {
-    var S = FRS[src]; if (!S || !gsAvailable()) return Promise.resolve(null);
+    var S = FRS[src]; if (!S) return Promise.resolve(null);
+    if (tvFree() && src !== 'r') return frPlanFree(src).then(function (X) { return { src: src, t0: Math.ceil(Date.now() / S.step) * S.step, step: S.step, max: X.max, short: S.short, label: S.label }; }, function (e) {
+      if (FRX) FRX[src] = null; console.warn('[TV] future radar (' + S.label + '): ' + e.message + (gsAvailable() ? '; GribStream stands in' : '')); return tvFrPlanGs(src); });
+    return tvFrPlanGs(src);
+  }
+  function tvFrPlanGs(src) {
+    var S = FRS[src]; if (!gsAvailable()) return Promise.resolve(null);
     return (GSFRESH.need(S.model) ? GSFRESH.load(S.model) : Promise.resolve()).then(function () {
       var sv = st.fs; st.fs = src; var m = frMax(); st.fs = sv;
       return { src: src, t0: Math.ceil(Date.now() / S.step) * S.step, step: S.step, max: m, short: S.short, label: S.label };
@@ -13683,7 +13802,7 @@ var REGMAP = (function () {
      true when all are in, false when a block failed, 'nolayout' when the map has not been laid out yet (then the loop fetches as it
      plays, as before). */
   function tvFrLoadAll(o) {
-    if (!o || !gsAvailable()) return Promise.resolve(false);
+    if (!o || !(gsAvailable() || frFree(o.src))) return Promise.resolve(false);
     if (typeof frame === 'undefined' || !frame || !frame.W) return Promise.resolve('nolayout');
     st.fs = o.src; var b0 = Math.floor(o.i0 / 12), b1 = Math.floor(Math.max(o.i0, o.i1) / 12), chain = Promise.resolve(), sv = st.fb;
     for (var fb = b0; fb <= b1; fb++) (function (k) { chain = chain.then(function () { st.fb = k; var pr = loadFradar(frame.W, frame.H); st.fb = sv; return pr; }); })(fb);
@@ -13712,13 +13831,14 @@ var REGMAP = (function () {
     }, 700);
   }
   function loadFradar(W, H) {
-    if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
-    if (GSFRESH.need(FRS[frSrc()].model)) return GSFRESH.load(FRS[frSrc()].model).then(function () { return loadFradar(W, H); });
+    if (!gsAvailable() && !frFree(frSrc())) return Promise.reject(new Error('NOGS'));
+    if (!frFree(frSrc()) && GSFRESH.need(FRS[frSrc()].model)) return GSFRESH.load(FRS[frSrc()].model).then(function () { return loadFradar(W, H); });
     var src = frSrc(), S = FRS[src], key = D.key + ':' + W + ':' + src; if (!FR || FR.key !== key) FR = { key: key, src: src, blk: {} };
     var fb = frBlockNo(), c = FR.blk[fb], times = frTimes();
     if (c && c.p) return c.p;
     if (c && c.frames && (c.times[0] === times[0] || !tapped())) return Promise.resolve();   // a block that has slipped behind the clock is replaced only on a tap
     c = FR.blk[fb] = { at: Date.now(), times: times, have: {}, frames: null, run: 0, p: null };
+    if (frFree(src)) return (c.p = frFetchFree(src, W, H, times, c).then(function (fr) { c.frames = fr.map(function (g) { return g || { max: 0 }; }); c.p = null; }, function (e) { if (FR && FR.key === key) delete FR.blk[fb]; FRX[src] = null; throw e; }));
     var V = { name: 'REFD', level: S.level, alias: 'c' };
     var Lt = lattice(W, H, 12000), a = times[0] - 4 * 6e4, b = times[11] + 4 * 6e4, home = [{ lat: +(+currentLat).toFixed(4), lon: +(+currentLon).toFixed(4), name: 'home' }];
     var pH = gsOwn(S.model, { fromTime: new Date(a).toISOString(), untilTime: new Date(b).toISOString(), coordinates: home, variables: [V] }).then(function (rows) {
@@ -13751,6 +13871,7 @@ var REGMAP = (function () {
      use HRRR_GRID; the RAP covers North America; SPC's calibrated guidance sits on a grid whose edge is read from the data
      itself (gridHas). The result is { sea, note }: sea goes into the field, note onto the subtitle when the frame runs
      past the edge, where the map is hatched. */
+  function IEM_BOX(lat, lon) { return lat >= 23.2 && lat <= 50 && lon >= -126 && lon <= -65 && HRRR_GRID.inside(lat, lon); }   // v3.205.0: Iowa State's pictures of the HRRR stop at 126 W, short of the model's own edge: off Eureka the sea past it is hatched, not dry
   function MRMS_BOX(lat, lon) { return lat >= 20 && lat <= 55 && lon >= -130 && lon <= -60; }
   function gridHas(G) { return function (lat, lon) { if (!G || !G.has) return true; var i = Math.round((lon - G.lon0) / G.step), j = G.ny - 1 - Math.round((lat - G.lat0) / G.step); return i >= 0 && i < G.nx && j >= 0 && j < G.ny && !!G.has[j * G.nx + i]; }; }
   function seaOf(test, src) {
@@ -13763,7 +13884,7 @@ var REGMAP = (function () {
     if (!c || !c.frames) return { title: 'Future radar', pts: refNames(), subText: who, empty: 'The simulated radar did not load.' };
     if (!c.have[fi.t]) return { title: 'Future radar, ' + fi.label, pts: refNames(), subText: who + (c.run ? ', ' + clock(c.run) + ' run' : ''),
                                 empty: Object.keys(c.have).length ? 'The ' + S.label + ' fields do not reach ' + fi.label + ' yet. ' + S.reach : 'The ' + S.short + ' has no simulated radar for this area. It covers the lower 48 states.' };
-    var G = c.frames[fi.i], so = seaOf(HRRR_GRID.inside, 'model'), cov = so.note ? 'part' : 'all';
+    var G = c.frames[fi.i], so = seaOf(frSrc() === 'q' && frFree('q') ? IEM_BOX : HRRR_GRID.inside, 'model'), cov = so.note ? 'part' : 'all';
     return { title: 'Future radar, ' + fi.label, pts: refNames(),
              subText: who + (c.run ? ', ' + clock(c.run) + ' run' : '') + ' · ' + (G.max >= 5 ? 'strongest echo ' + R(G.max) + ' dBZ' : 'no echoes in view') + (cov === 'part' ? ' · hatched: past the model\u2019s edge' : ''),
              sub2: 'what the ' + S.short + ' model expects radar to show at this time, in dBZ, 1 km above the ground (as a radar\u2019s lowest beam sees it): a forecast, not an observation. Echoes are drawn over lakes, coastal waters and Canada as well as land' +
@@ -19655,9 +19776,9 @@ var HRMAP = (function () {
     });
   }
   function iemJson(name) { return netFetch(IEMH + '/data/gis/images/4326/hrrr/' + name + '.json?t=' + Math.floor(Date.now() / 12e4)).then(function (r) { if (!r.ok) throw new Error('IEM HTTP ' + r.status); return r.json(); }).then(function (j) { var t = Date.parse(j.model_init_utc); if (!isFinite(t)) throw new Error('IEM run time missing'); return t; }); }
-  function iemLoad(bb, withType) {
-    var t0 = Math.ceil(Date.now() / 9e5) * 9e5, times = []; for (var i = 0; i < 12; i++) times.push(t0 + i * 9e5);
-    var area = Math.max(0.01, (bb.maxLon - bb.minLon) * (bb.maxLat - bb.minLat)), st = Math.max(1, Math.ceil(Math.sqrt(area / 1.6e6) / 0.02 - 1e-9)) * 0.02;
+  function iemLoad(bb, withType, from, cells) {   // from, cells: v3.205.0, for Terminal TV's future radar: the first of the twelve times, and about how many points the map can show
+    var t0 = from || Math.ceil(Date.now() / 9e5) * 9e5, times = []; for (var i = 0; i < 12; i++) times.push(t0 + i * 9e5);
+    var area = Math.max(0.01, (bb.maxLon - bb.minLon) * (bb.maxLat - bb.minLat)), st = Math.max(1, Math.ceil(Math.sqrt(area / (cells || 1.6e6)) / 0.02 - 1e-9)) * 0.02;
     // edges on IEM's own pixel grid (centres at 126 W + k x 0.02, 50 N - k x 0.02), so at 0.02 each pixel is one of theirs
     var x0 = -126.01 + Math.floor((bb.minLon + 126.01) / st) * st, x1 = -126.01 + Math.ceil((bb.maxLon + 126.01) / st) * st;
     var y1 = 50.01 - Math.floor((50.01 - bb.maxLat) / st) * st, y0 = 50.01 - Math.ceil((50.01 - bb.minLat) / st) * st;
@@ -19680,6 +19801,7 @@ var HRMAP = (function () {
           return f;
         });
       };
+      d.one = one;
       d.frame = function (n) {
         if (!cache[n]) { cache[n] = one(n); cache[n].catch(function () { delete cache[n]; }); }
         if (n + 1 < times.length && !cache[n + 1]) { cache[n + 1] = one(n + 1); cache[n + 1].catch(function () { delete cache[n + 1]; }); }   // the next one, ahead
@@ -19803,7 +19925,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { coldCheck: coldCheck, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
@@ -23875,11 +23997,13 @@ var MODX = (function () {
   function cmpFetch(force) {
     if (!currentLat || !currentLon) return Promise.resolve(null);
     var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3), lat = currentLat, lon = currentLon;
-    if (!force && cmp.key === key && cmp.res && Date.now() - cmp.at < 15 * 60000) return Promise.resolve(cmp.res);
+    var free = tvFree();   // v3.205.0: on Terminal TV every model from Open-Meteo, and GribStream only for one it could not give (kept an hour then, not a quarter)
+    if (!force && cmp.key === key && cmp.res && Date.now() - cmp.at < (cmp.res.paid ? 60 : free ? 20 : 15) * 60000) return Promise.resolve(cmp.res);
     if (cmp.p && cmp.key === key && !force) return cmp.p;
     cmp.key = key; cmp.res = null; cmp.why = ''; gsDataCache.compare = null;
     var now = Date.now(), E = Math.floor(now / HR) * HR + 12 * DAY, useGs = gsAvailable();
     var gsList = CMP.filter(function (m) { return m[6]; }), omOwn = CMP.filter(function (m) { return !m[6]; }).map(function (m) { return m[0]; });
+    if (free) return (cmp.p = cmpFree(lat, lon, E, gsList, useGs));
     var om1 = omAsk(lat, lon, useGs ? omOwn : CMP.map(function (m) { return m[0]; })).catch(function (e) { return { _err: e }; });
     var q = gsQueue(), gsAll = Promise.all(gsList.map(function (m) {
       if (!useGs) return Promise.resolve({ m: m, err: 'no GribStream key' });
@@ -23904,6 +24028,30 @@ var MODX = (function () {
       cmp.res = { t: Object.keys(T).map(Number).sort(function (a, b) { return a - b; }), s: s, now: Math.floor(t0 / HR) * HR }; cmp.at = Date.now();
       if (!s.some(function (x) { return x.rows.length; })) cmp.key = null;
       return cmp.res;
+    });
+    p.catch(function () { if (cmp.p === p) { cmp.p = null; cmp.key = null; } });
+    return p;
+  }
+  /* v3.205.0: the same answer for Terminal TV, from Open-Meteo. Its run-time files say which run each model's hours are from and where that run
+     ends, so a new run can still be told from the one before (segs, newest), as GribStream's rows tell it. A run made ready in the last ten minutes may not be
+     on every one of Open-Meteo's servers yet, so its hours are not put down to a run. */
+  function cmpFree(lat, lon, E, gsList, useGs) {
+    var names = CMP.map(function (m) { return m[0]; }), p, q = gsQueue();
+    p = Promise.all([omAsk(lat, lon, names).catch(function (e) { return { _err: e }; }), Promise.all(CMP.filter(function (m) { return m[6]; }).map(function (m) {
+      return getJson(META + m[5][0] + '/static/meta.json', 1).then(function (j) { var r = j.last_run_initialisation_time * 1000, z = (j.data_end_time || 0) * 1000; return r && z > r && Date.now() - (j.last_run_availability_time || 0) * 1000 > 10 * 60000 ? [m[0], { run: r, from: r - 1, to: z }] : null; }, function () { return null; }); }))]).then(function (x) {
+      var om = x[0], runs = {}; x[1].forEach(function (r) { if (r) runs[r[0]] = r[1]; });
+      var gone = useGs ? gsList.filter(function (m) { return !(om[m[0]] || []).length; }) : [];
+      if (om._err) console.warn('[TV] models: ' + (om._err.message || om._err) + (gone.length ? '; GribStream stands in' : ''));
+      return Promise.all(gone.map(function (m) { return gsModel(q, m[6], lat, lon, E).then(function (r) { return [m[0], r]; }, function () { return null; }); })).then(function (g) {
+        if (cmp.p !== p) return null; cmp.p = null; if (om._err) cmp.why = 'Open-Meteo: ' + (om._err.message || om._err);
+        var t0 = Date.now(), by = {}; g.forEach(function (r) { if (r) by[r[0]] = r[1]; });
+        var s = CMP.map(function (m) { if (by[m[0]]) { var se = gsSeries(m[6], by[m[0]], t0); return { m: m, rows: se.rows, ext: se.ext, by: {}, src: 'gs', segs: by[m[0]].segs, newest: by[m[0]].newest, what: GSM[m[6]].what }; }
+          var r = runs[m[0]]; return { m: m, rows: om[m[0]] || [], ext: [], by: {}, src: 'om', what: m[4], segs: r ? [r] : null, newest: r ? r.run : null }; });
+        var T = {}; s.forEach(function (y) { y.rows.forEach(function (r) { T[r.t] = 1; }); });
+        cmp.res = { t: Object.keys(T).map(Number).sort(function (a, b) { return a - b; }), s: s, now: Math.floor(t0 / HR) * HR, paid: Object.keys(by).length > 0 }; cmp.at = Date.now();
+        if (!s.some(function (y) { return y.rows.length; })) cmp.key = null;
+        return cmp.res;
+      });
     });
     p.catch(function () { if (cmp.p === p) { cmp.p = null; cmp.key = null; } });
     return p;
@@ -24694,16 +24842,36 @@ var NEXTPX = (function () {
         '<span class="rov-use">' + esc(L ? 'From the radar’s own motion to ' + upto + (cur.d ? ', then the HRRR model’s ' + (run || 'newest run') : '') + '.' : (run ? run + ', m' : 'M') + 'odel forecast in 15-minute steps.') + '</span>',
       { bars: bars, from: 'Now', to: '+' + hrs + ' h', say: L ? 'Precipitation here by the radar and the model' : 'Model precipitation here, the next six hours', tip: (L ? 'The radar, then the HRRR' : 'HRRR, the next 6 hours') + ' in 15-minute steps: taller is heavier' }, x.wet);
   }
+  /* v3.205.0, for Terminal TV: the same run in the same quarter hours from Open-Meteo, one free request in place of about 400 credits. It gives the
+     water of each quarter hour (to 0.1 mm) and a weather code, not the model's echo or its sleet flag, so sleet is told as snow or rain here.
+     Its amount at a time is the model's rate at that time, a quarter hour long: laid beside GribStream's at five wet
+     places on 25 December 2026 the two agree without a shift (to 0.04 mm a quarter hour), and are a quarter hour out with one. */
+  function fromOm(j, run) {
+    var m = j && j.minutely_15, T = m && m.time, L = []; if (!T || !m.precipitation) throw new Error('Open-Meteo sent no quarter hours');
+    for (var i = 0; i < T.length; i++) {
+      var q = m.precipitation[i], c = m.weather_code ? +m.weather_code[i] : 0; if (q == null) { if (L.length) break; continue; }
+      var x = { t: T[i] * 1000, run: run || 0, fz: /^(56|57|66|67)$/.test(c) ? 1 : 0, sn: (m.snowfall && m.snowfall[i] > 0) || (c >= 71 && c <= 77) || c === 85 || c === 86 ? 1 : 0, ra: (m.rain && m.rain[i] > 0) || (m.showers && m.showers[i] > 0) || (c >= 51 && c <= 55) || (c >= 61 && c <= 65) || (c >= 80 && c <= 82) || c >= 95 ? 1 : 0 };
+      if (x.fz) x.sn = x.ra = 0; var r = q * 4 / 25.4;
+      L.push({ t: x.t, run: x.run, r: r, d: null, k: kind(x), wet: r >= 0.01 });
+    }
+    if (L.length < 8) throw new Error('Open-Meteo sent too few quarter hours'); return L;
+  }
+  function askOm(lat, lon) {
+    var OM = 'https://api.open-meteo.com/', got = function (u) { return netFetch(u).then(function (r) { if (!r.ok) throw new Error('Open-Meteo HTTP ' + r.status); return r.json(); }); };
+    return Promise.all([got(OM + 'v1/forecast?latitude=' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) + '&minutely_15=precipitation,rain,showers,snowfall,weather_code&models=ncep_hrrr_conus&past_minutely_15=2&forecast_minutely_15=74&timeformat=unixtime&timezone=GMT'),
+                        got(OM + 'data/ncep_hrrr_conus_15min/static/meta.json').then(function (j) { return j.last_run_initialisation_time * 1000 || 0; }, function () { return 0; })]).then(function (x) { return fromOm(x[0], x[1]); });
+  }
   function load(lat, lon, force) {
-    lat = +lat; lon = +lon;
-    if (typeof gsAvailable !== 'function' || !gsAvailable() || !isFinite(lat) || !isFinite(lon) || !inUS(lat, lon)) { cur = { key: '', at: 0, d: null, state: 'off', err: '' }; render(); return; }
+    lat = +lat; lon = +lon; var free = tvFree();
+    if (typeof gsAvailable !== 'function' || !(gsAvailable() || free) || !isFinite(lat) || !isFinite(lon) || !inUS(lat, lon)) { cur = { key: '', at: 0, d: null, state: 'off', err: '' }; render(); return; }
     var key = lat.toFixed(3) + ',' + lon.toFixed(3);
     if (cur.key !== key) cur = { key: key, at: 0, d: null, state: 'idle', err: '' };
     if (cur.state === 'busy' || (!force && cur.d && Date.now() - cur.at < 10 * 60000)) { render(); return; }
     var my = ++seq, now = Date.now(); cur.state = 'busy'; render();
-    var ask; GSRUN.quiet = true;   // v3.171.0: this is the Now page's request. With a model tab open it had been listed there as that tab's run
-    try { ask = gsPost('hrrrsubh', { fromTime: new Date(now - Q).toISOString(), untilTime: new Date(now + 18 * 36e5).toISOString(), coordinates: [{ lat: +lat.toFixed(4), lon: +lon.toFixed(4), name: 'here' }], variables: V }); } finally { GSRUN.quiet = false; }
-    ask.then(function (rows) { if (my !== seq || cur.key !== key) return; var F = frames(rows); cur.d = { F: F, run: F.reduce(function (m, f) { return Math.max(m, f.run || 0); }, 0) }; cur.at = Date.now(); cur.err = ''; },
+    var ask, paid = function () { GSRUN.quiet = true;   // v3.171.0: this is the Now page's request. With a model tab open it had been listed there as that tab's run
+      try { return gsPost('hrrrsubh', { fromTime: new Date(now - Q).toISOString(), untilTime: new Date(now + 18 * 36e5).toISOString(), coordinates: [{ lat: +lat.toFixed(4), lon: +lon.toFixed(4), name: 'here' }], variables: V }).then(frames); } finally { GSRUN.quiet = false; } };
+    ask = free ? askOm(lat, lon).catch(function (e) { if (!gsAvailable()) throw e; console.warn('[TV] next six hours: ' + e.message + '; GribStream stands in'); return paid(); }) : paid();
+    ask.then(function (F) { if (my !== seq || cur.key !== key) return; cur.d = { F: F, run: F.reduce(function (m, f) { return Math.max(m, f.run || 0); }, 0) }; cur.at = Date.now(); cur.err = ''; },
             function () { if (my === seq && cur.key === key) cur.err = 'The HRRR timing did not load.'; })
       .then(function () { if (my === seq && cur.key === key) { cur.state = 'idle'; render(); if (typeof NOWX !== 'undefined') NOWX.status(); } });
   }
@@ -24724,7 +24892,7 @@ var NEXTPX = (function () {
     var turn = ch.list.length ? ', turning to ' + ch.list[0].k + ' about ' + at(ch.list[0].t) : ''; t += turn;
     return { wet: true, text: t, now: nowWet, k: k, turn: turn, starts: from(F[s.a]), ends: last ? 0 : till(F[s.b]), endsText: last ? '' : at(till(F[s.b])), rad: rad };   // now: v3.177.0, the first wet spell is under way; the rest v3.191.0
   }
-  return { load: load, refresh: refresh, redraw: render, next6: next6, _say: say, _frames: frames, _state: function () { return cur; } };
+  return { load: load, refresh: refresh, redraw: render, next6: next6, _say: say, _frames: frames, _fromOm: fromOm, _state: function () { return cur; } };
 })();
 
 /* STORMNOW (v3.193.0): storm mode on the Now page. When a storm is on, on the way within a day and a half, or under an alert, the page

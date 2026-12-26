@@ -22,6 +22,10 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `#severe` opens the severe portal: `severe.js` and `severe.css`, fetched the first time it is opened, with MapLibre GL JS 6.23.1 (BSD 3-clause, `vendor/`). The note at the top of `severe.js` says how a storm keeps its number from warning to warning, how the radar is drawn and where each thing comes from. `#storm=<warning>` opens one storm, and `&at=2026-12-22T23:40Z` on either shows it as it was at a time in the past week. Streets come from OpenFreeMap (OpenStreetMap data, no key); without them the app's own highways and towns are there. Every marker, path and arrow is drawn at the time of the radar scan under it, at the place measured on that scan (the SYNC note in `severe.js`), and `radar-worker.js` unpacks the scans away from the page. To move to a newer map library, put its `maplibre-gl.mjs` and `maplibre-gl-worker.mjs` in `vendor/` as `.js` without their last (`sourceMappingURL`) line, and change the version named in `severe.js`.
 
+## Terminal TV's sources
+
+GribStream is paid for by the request, so Terminal TV asks free sources first and GribStream only when one of them fails (v3.205.0): the next six hours and the model comparison from Open-Meteo, future radar from Iowa State's pictures of the HRRR and from NOAA's own HRRR files, rain so far from NOAA's radar archive. `grib-worker.js` reads the models' own files, a few hundred kilobytes at a time out of the middle of files of 100 MB and more. Storm chances, the front map's pressure and the RRFS stay with GribStream. `&gs=1` in TV's address asks GribStream first, to compare the two. The rest of the app is as it was.
+
 ## Terminal TV's narrator
 
 Every Terminal TV screen has a spoken name, at every place: the words are in `TITLES` in `tv.js` and the recordings in `voice/`, one MP3 for each line, named for its words ("Current conditions." is `voice/current-conditions.mp3`). They are part of the site and need no task. A new screen needs a line and a file; `tests/check_static.cjs` says which is missing. What follows is about the full readings, for the home place only.
