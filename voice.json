@@ -1,0 +1,150 @@
+{
+ "v": 1,
+ "clips": {
+  "c1892926845316c6": {
+   "id": "open",
+   "d": 11.76,
+   "t": "Here is your local forecast. Tonight, a chance of snow showers, then a chance of light snow, with a low in the lower 20s. Thursday, a slight chance of light snow, with a high in the middle 20s.",
+   "at": 1798071202598
+  },
+  "974b76d97cae8697": {
+   "id": "event",
+   "d": 7.76,
+   "t": "Rain now, ending early tomorrow. It is heaviest 6 PM to 7 PM tonight. The forecast is for about a quarter of an inch of rain.",
+   "at": 1798071202598
+  },
+  "e3ba21819414696d": {
+   "id": "forecast",
+   "d": 8.39,
+   "t": "The week ahead. Snow tonight. The warmest day is Saturday, in the upper 30s. The coldest night is Thursday night, in the teens.",
+   "at": 1798071202598
+  },
+  "55e5ba89624700b6": {
+   "id": "day",
+   "d": 15.65,
+   "t": "Planning Thursday. The morning commute could have icy spots where wet roads freeze. The evening commute looks clear. It is not much of a day to be outside. The least bad hours are 8 to 11 AM, feeling like it is in the single digits. Every layer is what to wear.",
+   "at": 1798071202598
+  },
+  "11838475bf871a1f": {
+   "id": "open",
+   "d": 13.17,
+   "t": "Here is your local forecast. Today, light snow likely, then a chance of snow showers, with a high in the lower 20s. Tonight, a chance of snow showers, then mostly cloudy, with a low in the teens.",
+   "at": 1798114401057
+  },
+  "ff6ac1cba11f8452": {
+   "id": "forecast",
+   "d": 7.6,
+   "t": "The week ahead. Snow today. The warmest day is Saturday, in the upper 30s. The coldest night is tonight, in the teens.",
+   "at": 1798114401057
+  },
+  "af741d65fa1f36e2": {
+   "id": "day",
+   "d": 13.82,
+   "t": "Planning today. The morning commute could be slick in spots. The evening commute looks clear. It is not much of a day to be outside. The least bad hours are noon to 3 PM, feeling like it is in the single digits. Every layer is what to wear.",
+   "at": 1798114401057
+  },
+  "dc8610ad9d43d505": {
+   "id": "open",
+   "d": 10.63,
+   "t": "Here is your local forecast. This Afternoon, scattered snow showers, with a high in the lower 20s. Tonight, scattered snow showers, then mostly cloudy, with a low in the teens.",
+   "at": 1798135991839
+  },
+  "994ab23655675ac1": {
+   "id": "forecast",
+   "d": 8.18,
+   "t": "The week ahead. Mostly dry all week. The warmest day is Saturday, in the upper 30s. The coldest night is tonight, in the teens.",
+   "at": 1798135991839
+  },
+  "5c97558559d62cd2": {
+   "id": "day",
+   "d": 13.51,
+   "t": "Planning today. The evening commute looks mostly dry. It is not much of a day to be outside. The least bad hours are 2 to 5 PM, feeling like it is in the single digits. Every layer is what to wear.",
+   "at": 1798135991839
+  },
+  "2480913dd1ff4875": {
+   "id": "open",
+   "d": 9.59,
+   "t": "Here is your local forecast. Tonight, a chance of snow showers, with a low in the teens. Christmas Day, mostly sunny, with a high in the lower 30s.",
+   "at": 1798157584691
+  },
+  "ea1305ef2c918b96": {
+   "id": "forecast",
+   "d": 7.65,
+   "t": "The week ahead. Snow tonight. The warmest day is Saturday, in the upper 30s. The coldest night is tonight, in the teens.",
+   "at": 1798157584691
+  },
+  "c4720e1c5071de85": {
+   "id": "day",
+   "d": 11.18,
+   "t": "Planning Friday. Both the morning and evening commutes look clear. The best hours to be outside are 2 to 5 PM, feeling like it is in the lower 20s. Every layer is what to wear early on.",
+   "at": 1798157584691
+  },
+  "28df4fbad096c312": {
+   "id": "open",
+   "d": 9.04,
+   "t": "Here is your local forecast. Christmas Day, sunny, with a high in the lower 30s. Tonight, mostly cloudy, with a low in the upper 20s.",
+   "at": 1798222388760
+  },
+  "4cbacdda81c1aabf": {
+   "id": "forecast",
+   "d": 7.81,
+   "t": "The week ahead. Dry all week. The warmest day is Saturday, in the lower 40s. The coldest night is Sunday night, in the teens.",
+   "at": 1798222388760
+  },
+  "77bc892bc9970608": {
+   "id": "day",
+   "d": 11.05,
+   "t": "Planning today. Both the morning and evening commutes look clear. The best hours to be outside are 2 to 5 PM, feeling like it is in the lower 20s. Every layer is what to wear early on.",
+   "at": 1798200789950
+  },
+  "d8920672f85e9589": {
+   "id": "day",
+   "d": 8.96,
+   "t": "Planning today. The evening commute looks clear. The best hours to be outside are 2 to 5 PM, feeling like it is in the lower 20s. You will want a heavy coat.",
+   "at": 1798222388760
+  },
+  "3d33d90ac6e0e1c8": {
+   "id": "open",
+   "d": 9.09,
+   "t": "Here is your local forecast. Tonight, mostly cloudy, with a low in the upper 20s. Saturday, mostly cloudy, with a high in the lower 40s.",
+   "at": 1798243994500
+  },
+  "2b7d3a68f1b9c19f": {
+   "id": "forecast",
+   "d": 8.33,
+   "t": "The week ahead. Mostly dry all week. The warmest day is Monday, in the lower 40s. The coldest night is Sunday night, in the lower 20s.",
+   "at": 1798243994500
+  },
+  "b171d334a91344fa": {
+   "id": "day",
+   "d": 11.1,
+   "t": "Planning Saturday. Both the morning and evening drives look clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the middle 30s. You will want a winter coat early on.",
+   "at": 1798243994500
+  },
+  "782626bb793709fb": {
+   "id": "open",
+   "d": 9.04,
+   "t": "Here is your local forecast. Today, mostly cloudy, with a high in the lower 40s. Tonight, mostly cloudy, with a low in the upper 20s.",
+   "at": 1798308798065
+  },
+  "eade299be5d976c1": {
+   "id": "forecast",
+   "d": 8.23,
+   "t": "The week ahead. Dry all week. The warmest day is today, in the lower 40s. The coldest night is Sunday night, in the lower 20s.",
+   "at": 1798308798065
+  },
+  "83c2e19db750dd59": {
+   "id": "day",
+   "d": 11.15,
+   "t": "Planning today. Both the morning and evening drives look clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the lower 40s. You will want a winter coat early on.",
+   "at": 1798287184147
+  },
+  "db6860e9779dbba7": {
+   "id": "day",
+   "d": 9.33,
+   "t": "Planning today. The evening drive looks clear. The best hours to be outside are noon to 3 PM, feeling like it is in the lower 40s. You will want a winter coat.",
+   "at": 1798308798065
+  }
+ },
+ "at": "2026-12-26T18:13:18.065Z"
+}
