@@ -655,6 +655,7 @@ var WX_ICON = (function () {
 })();
 
 /* v3.57.0: the colour icon the week strip draws for a forecast or sky wording; the line icon if that module is missing. */
+function lsrWords(s) { return String(s || '').replace(/&&|\$\$/g, ' ').replace(/\s+/g, ' ').trim(); }   // v3.204.0: a storm report's words, without the product's own end marks ("&&" went on the air as a report from Belfast, Maine)
 function wxColor(text, night, pop) { return typeof HOURLY !== 'undefined' && HOURLY.wkIcon ? HOURLY.wkIcon(text, night, pop) : getEmoji(text, night); }
 function getEmoji(f, isNight) {
   f = (f || '').toLowerCase();
@@ -7688,7 +7689,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.203.1';
+var APP_VERSION = '3.204.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -25264,6 +25265,7 @@ var LAKEFX = (function () {
     lat = +lat; lon = +lon;
     var sec = document.getElementById('lakeFxSec'), m = new Date().getUTCMonth() + 1;
     var off = function () { cur = { key: '', at: 0, d: null, state: 'off', err: '' }; if (sec) sec.classList.add('hidden'); };
+    if (typeof TVM !== 'undefined' && TVM.on() || /^#tv(&|$)/.test(location.hash)) { off(); return; }   // v3.204.0: Terminal TV has no lake-effect screen, and this table was about 1,800 GribStream credits every half hour there; leaving TV loads the app afresh
     if (!isFinite(lat) || !isFinite(lon) || (m > 4 && m < 10) || typeof gsAvailable !== 'function' || !gsAvailable() || lat < 40 || lat > 50 || lon < -93.5 || lon > -74) { off(); return; }
     var key = lat.toFixed(3) + ',' + lon.toFixed(3);
     if (cur.key !== key) cur = { key: key, at: 0, d: null, state: 'idle', err: '' };
@@ -25272,7 +25274,7 @@ var LAKEFX = (function () {
     lakes().then(function (L) {
       if (nearLake(L, lat, lon) > 250) { if (my === seq) off(); return null; }
       if (sec) sec.classList.remove('hidden'); render();
-      var a = Math.ceil(Date.now() / H3) * H3, b = a + 48 * 36e5, span = { fromTime: new Date(a - 60000).toISOString(), untilTime: new Date(b + 60000).toISOString() };
+      var a = Math.ceil(Date.now() / H3) * H3, span = { timesList: [] }; for (var h = 0; h <= 48; h += 3) span.timesList.push(new Date(a + h * 36e5).toISOString().replace('.000Z', 'Z'));   // v3.204.0: only the hours the table shows, every third; it asked for all 49, at three times the credits
       var W = [925, 850, 700].reduce(function (o, p) { return o.concat([{ name: 'UGRD', level: p + ' mb', alias: 'u' + p }, { name: 'VGRD', level: p + ' mb', alias: 'v' + p }]); }, []);
       return gsPost('hrrr', Object.assign({ coordinates: [{ lat: +lat.toFixed(4), lon: +lon.toFixed(4), name: 'here' }], variables: W }, span)).then(function (rows) {
         var by = {};
@@ -26210,7 +26212,7 @@ var STORMZ = (function () {
     return getJ(IEM + '/geojson/lsr.geojson?sts=' + iso(now - 24 * HOUR) + '&ets=' + iso(now) + '&west=' + (b[0] - 0.4).toFixed(2) + '&east=' + (b[2] + 0.4).toFixed(2) + '&south=' + (b[1] - 0.4).toFixed(2) + '&north=' + (b[3] + 0.4).toFixed(2)).then(function (j) {
       return (j.features || []).map(function (f) { var p = f.properties || {}; if (!isFinite(+p.lat) || !isFinite(+p.lon)) return null; var tt = String(p.typetext || '').toUpperCase(), k = null;
         for (var i = 0; i < LSRK.length && !k; i++) if (LSRK[i][0].test(tt)) k = LSRK[i]; if (!k) k = [null, 'other', '•', '#94A3B8', 'Report'];
-        return { lat: +p.lat, lon: +p.lon, typetext: p.typetext || '', magnitude: p.magnitude, mag: +p.magf || +p.magnitude || null, unit: p.unit || '', city: p.city || '', county: p.county || '', st: p.st || p.state || '', remark: p.remark || '', source: p.source || '', t: Date.parse(p.valid) || null, k: k, rank: LSRK.indexOf(k) < 0 ? -99 : -LSRK.indexOf(k) }; })
+        return { lat: +p.lat, lon: +p.lon, typetext: p.typetext || '', magnitude: p.magnitude, mag: +p.magf || +p.magnitude || null, unit: p.unit || '', city: p.city || '', county: p.county || '', st: p.st || p.state || '', remark: lsrWords(p.remark), source: p.source || '', t: Date.parse(p.valid) || null, k: k, rank: LSRK.indexOf(k) < 0 ? -99 : -LSRK.indexOf(k) }; })
         .filter(function (r) { return r && r.t; });
     });
   }
@@ -26988,7 +26990,15 @@ var STORMZ = (function () {
       return { at: F ? F.at : null, air: air, roads: roads, err: F ? '' : (S.err.faa || 'no answer') };
     });
   }
-  return { events: events, tv: { storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  /* v3.204.0: the counties under a flood warning for a river, and the states with the most of them. River floods outlast the rain and chain no storm
+     together (v3.203.1), so they are counted here, apart from the storms, for the nation's screen. null until the alerts are in. */
+  function tvRivers() {
+    if (!S.d.alerts) return null; var seen = {}, by = {}, now = Date.now(), n = 0;
+    S.d.alerts.forEach(function (a) { if (!a.river || a.ev !== 'Flood Warning' || (a.on && a.on > now) || (a.end && a.end < now)) return;
+      a.fips.forEach(function (f) { var c = S.cty[f]; if (!c || seen[f]) return; seen[f] = 1; n++; by[c.st] = (by[c.st] || 0) + 1; }); });
+    return { n: n, top: Object.keys(by).sort(function (a, b) { return by[b] - by[a] || (a < b ? -1 : 1); }).slice(0, 3).map(function (s) { return ST[s] || s; }) };
+  }
+  return { events: events, tv: { rivers: tvRivers, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.
@@ -27175,7 +27185,7 @@ var SEVL = (function () {
     return getJ(IEM + '/geojson/lsr.geojson?sts=' + iso(now - 2 * HOUR) + '&ets=' + iso(now)).then(function (j) {
       var seenLsr = {};
       return (j.features || []).map(function (f) { var p = f.properties || {}, tt = String(p.typetext || '').toUpperCase(), k = lsrKind(tt); if (!k || !isFinite(+p.lat)) return null;
-        return { la: +p.lat, lo: +p.lon, k: k, text: p.typetext || '', mag: p.magnitude, unit: p.unit || '', city: p.city || '', st: p.st || p.state || '', remark: p.remark || '', t: Date.parse(p.valid) || 0 }; }).filter(Boolean)
+        return { la: +p.lat, lo: +p.lon, k: k, text: p.typetext || '', mag: p.magnitude, unit: p.unit || '', city: p.city || '', st: p.st || p.state || '', remark: lsrWords(p.remark), t: Date.parse(p.valid) || 0 }; }).filter(Boolean)
         .filter(function (r) { var id = [r.t, r.text, r.la.toFixed(2), r.lo.toFixed(2), r.mag, r.remark.slice(0, 60)].join('|'); if (seenLsr[id]) return false; seenLsr[id] = 1; return true; });   // v3.159.0: the feed carries a report again when its office re-sends it; one marker for one report
     });
   }

@@ -209,7 +209,7 @@ var SEVERE = (function () {
     var from = Math.min(a, dayStart(b)), z = function (x) { return new Date(x).toISOString().slice(0, 16) + 'Z'; };
     getJ(IEM + '/geojson/lsr.geojson?sts=' + z(from) + '&ets=' + z(b + MIN)).then(function (j) {
       if (key !== D.lsrKey) return; var seen = {}; D.lsr = (j.features || []).map(function (f) { var p = f.properties || {}, k = SEVL._lsrKind(String(p.typetext || '').toUpperCase()); if (!k || !isFinite(+p.lat)) return null;
-        return { la: +p.lat, lo: +p.lon, k: k, text: p.typetext || '', mag: p.magnitude, unit: p.unit || '', city: p.city || '', st: p.st || p.state || '', remark: p.remark || '', src: p.source || '', t: Date.parse(p.valid) || 0 }; }).filter(function (r) { if (!r) return false; var id = [r.t, r.text, r.la.toFixed(2), r.lo.toFixed(2), r.mag, r.remark.slice(0, 60)].join('|'); if (seen[id]) return false; seen[id] = 1; return true; }).sort(function (x, y) { return y.t - x.t; });
+        return { la: +p.lat, lo: +p.lon, k: k, text: p.typetext || '', mag: p.magnitude, unit: p.unit || '', city: p.city || '', st: p.st || p.state || '', remark: lsrWords(p.remark), src: p.source || '', t: Date.parse(p.valid) || 0 }; }).filter(function (r) { if (!r) return false; var id = [r.t, r.text, r.la.toFixed(2), r.lo.toFixed(2), r.mag, r.remark.slice(0, 60)].join('|'); if (seen[id]) return false; seen[id] = 1; return true; }).sort(function (x, y) { return y.t - x.t; });
       D.err2.lsr = ''; news(); changed();
     }).catch(function (e) { D.lsrAt = 0; D.err2.lsr = (e && e.message) || 'no answer'; });
   }
