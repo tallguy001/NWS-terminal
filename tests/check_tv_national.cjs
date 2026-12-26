@@ -43,9 +43,9 @@ async function national(browser,base) {
     const state=()=>p.evaluate(()=>({mode:TVM._CFG.mode,program:document.getElementById('tvEl').dataset.program,pressed:document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,off:[...document.querySelectorAll('.tv-modes button')].map(b=>b.disabled),detail:document.querySelector('[data-tv="detail"]').disabled,url:new URLSearchParams(location.hash.slice(1)).get('mode'),nat:TVM._rundown().some(s=>/^nat-/.test(s.id))}));
 
     // 1. three channels; National by its button, kept in the address
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras']);
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras','Models']);
     await p.evaluate(`nat(${THREE})`); await tap('[data-program-choice="national"]'); await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(await state(),{mode:'national',program:'national',pressed:'national',off:[false,false,false,false,false],detail:true,url:'national',nat:true});
+    assert.deepEqual(await state(),{mode:'national',program:'national',pressed:'national',off:[false,false,false,false,false,false],detail:true,url:'national',nat:true});
 
     // 2. the rundown three storms make, and the second story's screens taking turns
     let ids=await p.evaluate(`nat(${THREE})`);
@@ -65,10 +65,10 @@ async function national(browser,base) {
     // 3. home comes first: a long warning shows in its turn and the channel stays; a warning that cannot wait takes the channel
     // a new warning goes on air the way the alerts reader puts it there; when the last one ends the reader marks the program again
     const alert=(ev,o)=>p.evaluate(`(()=>{ TVM._S.alerts=${ev?`[{id:'t',event:'${ev}',status:'Actual',ends:Date.now()+6*3600000,onset:Date.now()-600000,headline:'Test',area:'Waukesha'${o||''}}]`:'[]'}; TVM._EVT.dirty=true; nat(${THREE}); TVM._S.warnShown=0; ${ev?'TVM.go(1,false,true)':'TVM._mark()'}; document.getElementById('tvEl').click(); })()`).then(()=>p.waitForTimeout(600)).then(state);
-    let s=await alert('Winter Storm Warning'); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false,false,false]],'a winter storm warning at home leaves National on');
-    s=await alert('Severe Thunderstorm Warning'); assert.deepEqual([s.program,s.nat,s.off],['storm',false,[true,true,true,true,true]],'a severe thunderstorm warning at home takes it');
+    let s=await alert('Winter Storm Warning'); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false,false,false,false]],'a winter storm warning at home leaves National on');
+    s=await alert('Severe Thunderstorm Warning'); assert.deepEqual([s.program,s.nat,s.off],['storm',false,[true,true,true,true,true,true]],'a severe thunderstorm warning at home takes it');
     assert.ok(await p.evaluate(()=>TVM._rundown().some(x=>x.id==='radar')));
-    s=await alert(''); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false,false,false]],'and it comes back when the warning ends');
+    s=await alert(''); assert.deepEqual([s.program,s.nat,s.off],['national',true,[false,false,false,false,false,false]],'and it comes back when the warning ends');
     // the home recap ("Local update") does not break into this channel
     assert.notEqual(await p.evaluate(()=>{ TVM._S.paused=false; TVM._S.lastLocal=Date.now()-200000; TVM._S.prev=TVM._rundown()[2]; TVM.go(1,true); const id=TVM._S.cur.id; TVM._S.paused=true; return id; }),'update');
 

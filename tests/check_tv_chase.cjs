@@ -3,7 +3,7 @@
    What is checked: the order of danger (a confirmed tornado, then a radar-indicated one, then the rest; of two alike the older keeps its
    place; one that has ended is gone); Chase's rundown with warnings in force and with none; the board's words; the storm on radar (its
    words, the warning's outline and the next hour of its track); National going to the tornado, and only to a tornado; Is it coming here?
-   for home and a saved place; Travel from the FAA's status and the interstates under a warning; Cameras going where the weather is; five
+   for home and a saved place; Travel from the FAA's status and the interstates under a warning; Cameras going where the weather is; six
    channels, each by its button and kept in the address; and that the new screens fit at six sizes. */
 const assert=require('node:assert/strict');
 const {launch}=require('./lib.cjs');
@@ -30,8 +30,8 @@ async function chase(browser,base) {
     const tap=async sel=>{ await p.evaluate(()=>document.getElementById('tvEl').click()); await p.locator('#tvEl '+sel).click(); await p.waitForTimeout(250); };
     const ids=()=>p.evaluate(()=>TVM._rundown().map(s=>s.id));
 
-    // 1. five channels, by their buttons, kept in the address
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras']);
+    // 1. six channels (Models since v3.206.0), by their buttons, kept in the address
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras','Models']);
     await p.evaluate(`nat(${THREE})`); await tap('[data-program-choice="chase"]'); await p.evaluate(`nat(${THREE})`);
     assert.deepEqual(await p.evaluate(()=>[TVM._CFG.mode,document.getElementById('tvEl').dataset.program,document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,new URLSearchParams(location.hash.slice(1)).get('mode'),document.querySelector('[data-tv="detail"]').disabled]),['chase','chase','chase','chase',true]);
 
@@ -87,14 +87,14 @@ async function chase(browser,base) {
     L=await ids(); assert.deepEqual(L.filter(x=>/^nat-cam-/.test(x)),['nat-cam-A','nat-cam-B','nat-cam-C']); assert.equal(L[L.length-1],'nat-index'); assert.ok(L.indexOf('cams')<0||L.indexOf('cams')>L.indexOf('nat-cam-C'),'home after the storms when it is dry at home');
     assert.equal(await p.evaluate(()=>TVM._why(TVM._nat.seg('nat-cam-A'))),'A camera inside it: Significant Pre-Christmas Winter Storm');
     assert.equal(await p.evaluate(()=>{ window._nowObs.desc='Light Snow'; window._nowObs.x.obsT=Date.now()-600000; return TVM._why(TVM._byId('cams')); }),'It is falling at home: a look outside');
-    // 9. on a phone there is room for three buttons: the third is Storm, Chase or Cameras, and steps through them
+    // 9. on a phone there is room for three buttons: the third is Storm, Chase, Cameras or Models, and steps through them
     await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(300);
     const row=()=>p.evaluate(()=>[...document.querySelectorAll('.tv-modes button')].map(b=>b.textContent+(b.getAttribute('aria-pressed')==='true'?'*':'')+(b.getBoundingClientRect().width>=40?'':' narrow')));
-    assert.deepEqual(await row(),['My Weather','National','Cameras \u203A*']); await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Storm \u203A*']); assert.equal(await p.evaluate(()=>TVM._CFG.mode),'storm');
+    assert.deepEqual(await row(),['My Weather','National','Cameras \u203A*']); await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Models \u203A*']); await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Storm \u203A*']); assert.equal(await p.evaluate(()=>TVM._CFG.mode),'storm');
     await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Chase \u203A*']); await tap('[data-program-choice="local"]'); assert.deepEqual(await row(),['My Weather*','National','Storm \u203A']);
-    await p.setViewportSize({width:1180,height:820}); await p.waitForTimeout(300); assert.equal((await row()).length,5,'and five again where they fit');
+    await p.setViewportSize({width:1180,height:820}); await p.waitForTimeout(300); assert.equal((await row()).length,6,'and six again where they fit');
     assert.deepEqual(errors,[]);
-    console.log('PASS Chase and Cameras: five channels, the order of danger, the board and the storm on radar, a quiet country, National going to the tornado, Is it coming here?, Travel, at six sizes');
+    console.log('PASS Chase and Cameras: six channels, the order of danger, the board and the storm on radar, a quiet country, National going to the tornado, Is it coming here?, Travel, at six sizes');
   } finally { await p.close(); }
 }
 if (require.main===module) (async()=>{ const b=await launch(false); try { await chase(b,process.argv[2]); } finally { await b.close(); } })().catch(e=>{console.error(e);process.exitCode=1;});

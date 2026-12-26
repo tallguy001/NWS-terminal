@@ -152,7 +152,7 @@ async function live(browser,base) {
 
     // 10. the channels: My Weather with More detail in the controls, and Storm (National has its own check)
     await p.evaluate(`live(17.6,${EVENING},{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}}); TVM._S.paused=false; TVM.go(0)`);
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras']);
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras','Models']);
     const pressed=()=>p.evaluate(()=>[TVM._CFG.mode,document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,document.querySelector('[data-tv="detail"]').textContent,document.querySelector('[data-tv="detail"]').getAttribute('aria-pressed')]);
     const tap=async sel=>{ await p.evaluate(()=>document.getElementById('tvEl').click()); await p.locator('#tvEl '+sel).click(); await p.waitForTimeout(250); };
     assert.deepEqual(await pressed(),['local','local','More detail','false']);

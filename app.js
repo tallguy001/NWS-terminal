@@ -7694,7 +7694,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.205.0';
+var APP_VERSION = '3.206.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11825,11 +11825,14 @@ var GRIBF = (function () {
   function p2(x) { return ('0' + x).slice(-2); } function p3(x) { return ('00' + x).slice(-3); }
   function ymd(t) { return new Date(t).toISOString().slice(0, 10).replace(/-/g, ''); } function hh(t) { return p2(new Date(t).getUTCHours()); }
   var ECB = ['https://storage.googleapis.com/ecmwf-open-data/', 'https://data.ecmwf.int/forecasts/'];
+  function gfsAt(r, h, res) { return ['https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.' + ymd(r) + '/' + hh(r) + '/atmos/gfs.t' + hh(r) + 'z.pgrb2.' + res + '.f' + p3(h), '.idx']; }
   var SRC = {
     hrrr: { label: 'HRRR', every: 1, back: 9, reach: function (r) { return new Date(r).getUTCHours() % 6 ? 18 : 48; }, step: function () { return 1; },
             url: function (r, h) { return ['https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.' + ymd(r) + '/conus/hrrr.t' + hh(r) + 'z.wrfsfcf' + p2(h) + '.grib2', '.idx']; } },
     gfs: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function (h) { return h <= 120 ? 1 : 3; },
-           url: function (r, h) { return ['https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.' + ymd(r) + '/' + hh(r) + '/atmos/gfs.t' + hh(r) + 'z.pgrb2.0p25.f' + p3(h), '.idx']; } },
+           url: function (r, h) { return gfsAt(r, h, '0p25'); } },
+    gfs5: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '0p50'); } },   // v3.206.0: the same run on half-degree and one-degree grids,
+    gfs1: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '1p00'); } },   // a quarter and a tenth of the size: enough for a map of the country
     ecmwf: { label: 'ECMWF', every: 12, back: 36, reach: function () { return 240; }, step: function (h) { return h <= 144 ? 3 : 6; }, homes: 2,
              url: function (r, h, i) { return [ECB[i || 0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p25/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc', '.index', '.grib2']; } }
   };
@@ -11847,7 +11850,8 @@ var GRIBF = (function () {
       wait[m.id] = { k: k, done: function (a) { clearTimeout(t); if (a.ok) { if (a.bytes) { spent.files++; spent.bytes += a.bytes; } ok(a); } else { var e = new Error(a.err || 'did not load'); e.status = a.status; no(e); } } };
       L[k].postMessage(m); });
   }
-  function homes(src, f) { var S = SRC[src], i = 0, go = function () { return f(i).catch(function (e) { i++; if (i < (S.homes || 1)) return go(); throw e; }); }; return go(); }
+  function homes(src, f) {   // the first home's answer stands when none has it: ECMWF's own server says "not there" in a way a browser reads as no answer at all (v3.206.0)
+    var S = SRC[src], i = 0, was = null, go = function () { return f(i).catch(function (e) { was = was || e; i++; if (i < (S.homes || 1)) return go(); throw was.status ? was : e; }); }; return go(); }
   function run(src, h) {   // the newest run with the file for hour h in place, looked for again after five minutes
     var S = SRC[src], key = src + ':' + h, c = RUNS[key]; if (c && Date.now() - c.at < 5 * 60000) return c.p;
     var e = RUNS[key] = { at: Date.now(), p: null }, now = Date.now(), r = Math.floor(now / (S.every * HR)) * S.every * HR, stop = now - S.back * HR;
@@ -12868,7 +12872,7 @@ var REGMAP = (function () {
     var r = [0, 0, 0, 0];
     for (var k = 0; k < 4; k++) { var jj = j - 1 + k; jj = (jj < 0 ? 0 : jj > mxJ ? mxJ : jj) * nx; r[k] = cr(a[jj + i0], a[jj + i1], a[jj + i2], a[jj + i3], tx); }
     var out = cr(r[0], r[1], r[2], r[3], ty);
-    return out > 0 ? out : 0;
+    return out > 0 || G.signed ? out : 0;   // v3.206.0: a temperature can
   }
   function lvIndex(LV, v) { var n = 0; while (n < LV.length && v >= LV[n] - 1e-9) n++; return n; }   // 0 = below the first level
 
@@ -15096,10 +15100,10 @@ var REGMAP = (function () {
   }
 
   /* ════ draw ════ */
-  function draw() {
-    var stage = document.getElementById('regMapStage');
+  function draw(into) {   // into: v3.206.0, a box to draw in for tvStill, in place of the map's own card
+    var stage = into || document.getElementById('regMapStage');
     if (!stage || !geo || !D.stn) return;
-    var cw = stage.clientWidth || 900, small = cw < 560, W = small ? 620 : 1000, H = small ? 600 : 620;
+    var cw = into ? 1000 : stage.clientWidth || 900, small = cw < 560, W = small ? 620 : 1000, H = into ? into._H : small ? 600 : 620;
     lastW = cw;
     var proj = projector(W, H); frame = { W: W, H: H, bbox: proj.bbox };
     try { view = L[st.layer].build(); } catch (e) { fail('This map could not be drawn (' + e.message + ').'); return; }
@@ -15201,6 +15205,10 @@ var REGMAP = (function () {
       ctx.textAlign = 'center';
       bm.labels.forEach(function (l) { if (l.x < 60 || l.x > W - 60 || l.y < 90 || l.y > H - 50) return;
         var hw = l.t.length * l.fs * (l.k === 'land' ? 0.43 : 0.31) + 4, at = null, tries = [[l.x, l.y]].concat(keep ? l.alts || [] : []);
+        if (view.own && l.k !== 'land' && bm.great) try {   // v3.206.0: on a still, a lake's name with both its ends on the water ("Lake Michigan" had its L on the Door Peninsula)
+          var GP = new Path2D(bm.great), wet2 = function (x, y) { return [-1, -0.5, 0, 0.5, 1].every(function (k) { var px = (x + k * hw) * scale, py = y * scale; return ctx.isPointInPath(GP, px, py) && !(land && ctx.isPointInPath(land, px, py)); }); };
+          if (ctx.isPointInPath(GP, l.x * scale, l.y * scale)) { var all = []; [0, 50, -50, 100, -100, 150, -150, 200, 250, 300].forEach(function (dy) { [0, 25, -25, 50, -50, 80, -80].forEach(function (dx) { all.push([l.x + dx, l.y + dy]); }); }); tries = /^Lake /.test(l.t) ? all.filter(function (q) { return wet2(q[0], q[1]); }).concat(tries) : wet2(l.x, l.y) ? tries : []; }   // a bay's name stays in its bay, or is left off
+        } catch (e) { /* as it was */ }
         for (var i = 0; i < tries.length && !at; i++) { var tx = tries[i][0], ty = tries[i][1];
           if (tx < 60 || tx > W - 60 || ty < 90 || ty > H - 50) continue;
           if (keep && tx + hw > keep[0] && tx - hw < keep[2] && ty + l.fs > keep[1] && ty - l.fs < keep[3]) continue;
@@ -15234,12 +15242,12 @@ var REGMAP = (function () {
        there the place's own number stands for it (New York at 200 miles: its own forecast, not Newark's, on the marker). */
     var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = tScale ? (small ? 300 : 372) : cfg && cfg.levels ? 284 : 260;
     var cardR = 12 + Math.min(W - 24, Math.max(view.title.length * 11.5 + 36 + 96, (view.subText ? view.subText.length : 48) * 7.4 + 30));
-    var own = !view.noHome && !view.model && !!hs && !!homeP && homeP.main != null && modeOf(st.layer) === 'fc' && /^[\d.+\u2212-]+$/.test(String(homeP.main));
+    var own = !view.noHome && !view.model && !!hs && !!homeP && homeP.main != null && (modeOf(st.layer) === 'fc' || view.own) && /^[\d.+\u2212-]+$/.test(String(homeP.main));
     var lone = own || (!view.noHome && !view.model && !!hs && !!(pts[0] && pts[0].nameOnly));
     var dist = function (p) { return Math.hypot(p.x - cx, p.y - cy); };
     var placeNm = hs ? String(hs.city || '').toLowerCase() : '';
-    var cands = pts.filter(function (p) { return p.x > 58 && p.x < W - 62 && p.y > 96 && p.y < H - 44 && !(p.x < legW && p.y > H - legH - 6) &&
-      !(p.x < cardR + 40 && p.y < 116) && !(p.x > W - 250 && p.y < 104) && !(lone && (dist(p) < 44 || (dist(p) < 78 && (!(p.o.tier >= 2) || String(p.o.city || '').toLowerCase() === placeNm)))); });
+    var cands = pts.filter(function (p) { return p.x > 58 && p.x < W - 62 && p.y > (view.bare ? 44 : 96) && p.y < H - 44 && !(p.x < legW && p.y > H - legH - 6) &&
+      (view.bare || (!(p.x < cardR + 40 && p.y < 116) && !(p.x > W - 250 && p.y < 104))) && !(lone && (dist(p) < 44 || (dist(p) < 78 && (!(p.o.tier >= 2) || String(p.o.city || '').toLowerCase() === placeNm)))); });
     cands.sort(function (a, b) { return b.o.tier - a.o.tier || dist(a) - dist(b); });
     cands.forEach(function (p) { for (var i = 0; i < picks.length; i++) if (Math.abs(picks[i].x - p.x) < bw && Math.abs(picks[i].y - p.y) < bh) return; picks.push(p); });
     /* v3.90.0: the place's own label. Its spot is settled before any number is drawn, so none ends up under it: beside the marker,
@@ -15287,6 +15295,10 @@ var REGMAP = (function () {
         var sc = clr - (clr >= 3 && onRoad(q0) ? 8 : 0);
         if (sc > bestS) { bestS = sc; bestC = clr; spot = q0; }
       });
+      if (bestC < 3 && view.own) {   // v3.206.0: a still for the Models channel always names the place. Where no spot is clear, the one that costs the smallest towns, and they give it up
+        var hit = function (q0, p) { return boxesOf(p).some(function (b) { return gapTo(q0, b) <= 0; }); }, least = 1e9;
+        spots.concat([[cx - 14, cy - gap - ph], [cx + 14 - pw, cy - gap - ph], [cx - 14, cy + gap], [cx + 14 - pw, cy + gap], [cx - pw / 2, cy - 50], [cx - pw / 2, cy + 32]]).forEach(function (q0, qi) { var c0 = picks.reduce(function (a, p) { return a + (hit(q0, p) ? p.o.tier * p.o.tier : 0); }, qi / 20); if (c0 < least) { least = c0; spot = q0; } });
+        var kept = spot; picks = picks.filter(function (p) { return !hit(kept, p); }); bestC = 99; }
       if (bestC < 3) spot = null;   // v3.91.1: no spot with clear air round it, no label (squeezed between two stations it reads as one of their names); the stations all stay
       if (spot) tagAt = { x: R(spot[0]), y: R(spot[1]), w: pw, h: ph, name: pnm, val: pval, unit: pun, word: wordU };
     }
@@ -15408,11 +15420,11 @@ var REGMAP = (function () {
     // CURRENT or FORECAST, in that side's colour, so the map says which it is on screen and in a saved image
     var MDd = modeDef(modeOf(st.layer)), pillW = MDd.tag.length * 7 + 18, titleW = view.title.length * 11.5 + 36, pillTag = titleW + pillW + 6 <= W - 24;
     var tw = Math.min(W - 24, Math.max(titleW + (pillTag ? pillW + 6 : 0), sub.length * 7.4 + 30));
-    s.push('<rect x="12" y="12" width="' + R(tw) + '" height="60" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect><rect x="12" y="12" width="4" height="60" rx="2" style="fill:' + MDd.color + '"></rect>');
-    if (pillTag) s.push('<rect x="' + R(12 + tw - pillW - 10) + '" y="22" width="' + R(pillW) + '" height="20" rx="3" style="fill:' + MDd.color + '"></rect>' +
+    if (!view.bare) s.push('<rect x="12" y="12" width="' + R(tw) + '" height="60" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect><rect x="12" y="12" width="4" height="60" rx="2" style="fill:' + MDd.color + '"></rect>');
+    if (pillTag && !view.bare) s.push('<rect x="' + R(12 + tw - pillW - 10) + '" y="22" width="' + R(pillW) + '" height="20" rx="3" style="fill:' + MDd.color + '"></rect>' +
                      '<text x="' + R(12 + tw - 10 - pillW / 2) + '" y="36" style="font:650 11.5px ' + F + ';fill:#0B1220;text-anchor:middle">' + MDd.tag + '</text>');
-    s.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(view.title) + '</text>');
-    s.push('<text x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(sub) + '</text>');
+    if (!view.bare) s.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(view.title) + '</text>');
+    if (!view.bare) s.push('<text x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(sub) + '</text>');
     // legend
     var lx = 16, ly = H - 34;
     if (view.legendImg && view.legendImg.length) {
@@ -15471,6 +15483,7 @@ var REGMAP = (function () {
     stage.innerHTML = '';
     stage.appendChild(cv);
     stage.insertAdjacentHTML('beforeend', s.join(''));
+    if (into) return;
     var det = document.getElementById('regMapDetail');
     if (det && !det.getAttribute('data-keep')) { det.textContent = (view.sub2 ? view.sub2.charAt(0).toUpperCase() + view.sub2.slice(1) + '. ' : '') + (taps.length ? (view.counties ? 'Tap a shaded county for its alerts.' : 'Tap a station or marker for its full report.') : '');
       var hp = sndCan(true) ? sndHome() : null; if (hp) det.insertAdjacentHTML('beforeend', sndBtn(hp, true));   // v3.60.0
@@ -15518,6 +15531,33 @@ var REGMAP = (function () {
       if (m === 'NOGS') fail('This map needs a GribStream token.', true);
       else fail(!navigator.onLine ? 'The map needs a connection. This device is offline.' : 'This map could not be loaded (' + m + ').');
     });
+  }
+  /* ════ v3.206.0: stills of this map, for Terminal TV's Models channel ════
+     The same ground, roads, towns and colours with a field from somewhere else on them: a model's own file, read by GRIBF. Nothing of the map on
+     the glass is touched: the frame, the reports and the layer are lent for the length of one drawing and put back.
+       a frame F              { mi, H }: mi miles to either side of the place, 1,000 units wide and H high, so a map can take the shape of its screen
+       tvReady(F)             the state lines, the base map and the terrain for it
+       tvLattice(F, n)        about n points over it, for GRIBF
+       tvStill(F, o)          -> a box holding the map. o: { kind: 'temp' | 'rain' | 'snow', L, v (rows from the north; F or inches), towns }
+     The towns are the largest in the frame, each with its own value read from the field. */
+  function tvLent(F, f) { var r0 = st.range; st.range = F.mi; try { return f(); } finally { st.range = r0; } }
+  function tvReady(F) { return Promise.all([loadGeo(), BASEMAP.load(), usOverlay(), tvLent(F, function () { return terrReady(1000, F.H); })]).then(function (x) { TVO = x[2]; if (TVO && TVO.roads && !ROADS) ROADS = TVO.roads; return true; }); }
+  function tvLattice(F, n) { return tvLent(F, function () { return lattice(1000, F.H, n); }); }
+  function tvVal(L, v, la, lo) { var x = (lo - L.lon0) / L.step, y = L.ny - 1 - (la - L.lat0) / L.step, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; if (i < 0 || j < 0 || i >= L.nx - 1 || j >= L.ny - 1) return null; var k = j * L.nx + i, o = (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + L.nx] * (1 - a) + v[k + L.nx + 1] * a) * b; return o === o ? o : null; }
+  var TVO = null;
+  function tvStill(F, o) {
+    var L0 = o.L, b = L0.b, temp = o.kind === 'temp', snow = o.kind === 'snow', LV = snow ? SNOW_LV : RAIN_LV, has = new Uint8Array(o.v.length), mx = -1e9, i;
+    for (i = 0; i < o.v.length; i++) if (o.v[i] === o.v[i]) { has[i] = 1; if (o.v[i] > mx) mx = o.v[i]; }
+    var G = { nx: L0.nx, ny: L0.ny, v: o.v, has: has, lon0: L0.lon0, lat0: L0.lat0, step: L0.step, mi: L0.mi, max: mx, n: o.v.length, signed: temp, u0: (b[0] - L0.lon0) / L0.step, du: (b[2] - b[0]) / L0.step, w0: (L0.lat0 + (L0.ny - 1) * L0.step - b[3]) / L0.step, dw: (b[3] - b[1]) / L0.step };
+    var num = function (x) { return temp ? String(R(x)) : snow ? (x < 0.05 ? '0' : x < 9.95 ? x.toFixed(1) : String(R(x))) : x < 0.005 ? '0' : x < 9.95 ? x.toFixed(2) : x.toFixed(1); }, pts = [], nm = String((typeof _lastName !== 'undefined' && _lastName) || (typeof _lastLoc !== 'undefined' && _lastLoc) || '').split(',')[0];
+    var home = { id: 'home', home: true, city: nm, alt: nm, lat: +currentLat, lon: +currentLon, tier: 9, rec: null }, hv = tvVal(L0, o.v, home.lat, home.lon);
+    ((TVO && TVO.cities) || []).forEach(function (c) { if (c[1] < b[1] || c[1] > b[3] || c[2] < b[0] || c[2] > b[2] || c[0] === nm) return; var x = tvVal(L0, o.v, c[1], c[2]); if (x == null) return; pts.push({ o: { id: '', city: c[0], alt: c[0], lat: c[1], lon: c[2], tier: c[3] >= 1000 ? 5 : c[3] >= 250 ? 4 : c[3] >= 100 ? 3 : c[3] >= 40 ? 2 : 1, rec: null }, v: x, main: num(x), wide: !temp && x >= 0.05, detail: '' }); });
+    if (hv != null) pts.push({ o: home, v: hv, main: num(hv), wide: !temp, detail: '' });
+    var D0 = D, v0 = view, f0 = frame, lw0 = lastW, sh0 = shown, l0 = st.layer, k0 = st.back, box = document.createElement('div'); box.className = 'regmap-stage tv-still'; box._H = F.H;
+    var V = { title: '', subText: ' ', bare: true, own: true, pts: pts, noCard: true, pickBox: temp ? [104, 66] : [122, 70], field: temp ? { stops: RAMP_T, band: 2, unit: '\u00B0', grid: G } : { levels: LV, cuts: cutsOf(LV), colors: snow ? SNOW_C : RAIN_C, grid: G, unit: ' in' } };
+    try { D = { stn: [], home: home, none: false }; L.mdl = { build: function () { return V; } }; st.layer = 'mdl'; st.back = 0; tvLent(F, function () { draw(box); }); }
+    finally { D = D0; view = v0; frame = f0; lastW = lw0; shown = sh0; st.layer = l0; st.back = k0; delete L.mdl; }
+    return box;
   }
   function ensure() { load(false); }
   function again() { if (D.none) D.stn = null; clearDetail(); load(false); }
@@ -16117,7 +16157,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvReady: tvReady, tvLattice: tvLattice, tvStill: tvStill, tvVal: tvVal, tvTowns: function () { return (TVO && TVO.cities) || []; }, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 
