@@ -1312,6 +1312,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const natAir = (id, sel, ms) => page.evaluate(id => { TVM._CFG.seg = id; TVM._S.paused = true; TVM.go(0); }, id)
       .then(() => page.waitForFunction(s => TVM._S.dur > 0 && document.querySelector('#tvEl .tv-stage:not(.out) ' + s), sel, { timeout: ms || 60000 }))
       .then(() => page.evaluate(() => ({ h: document.querySelector('#tvEl .tv-h').textContent, lead: document.querySelector('#tvEl .tv-lead').textContent, facts: document.querySelectorAll('#tvEl .tv-rail .tv-fact').length })), () => null);
+    if (!natS.err) {   // v3.209.1: the map of the country with its cities' temperatures (minutes after v3.209.0 went live it had none, under a line that said it had)
+      const n = await natAir('nat-index', '.nm-top'), c = await page.evaluate(() => ({ n: document.querySelectorAll('#tvEl .nm-city').length, line: /temperatures from/.test((document.querySelector('#tvEl .tv-rail') || {}).textContent || '') }));
+      const src = await page.evaluate(() => USNOW._t.loadObs().then(L => L.filter(x => Date.now() - x.t < 75 * 6e4).length, () => 0));
+      if (n && c.n >= 10 && c.line) ok('Terminal TV National: the map of the country has its cities', c.n + ' cities'); else if (n && !c.line && src < 100) skip('Terminal TV National: the map of the country has its cities', 'airport reports: ' + src + ' newer than 75 minutes'); else fail('Terminal TV National: the map of the country has its cities', JSON.stringify({ n, c, src }));
+    }
     if (!natS.err && natS.n) {
       const m = await natAir('nat-map-' + natS.key, '.nat-stage svg');
       if (m && m.facts >= 2 && m.lead) ok('Terminal TV National: the biggest story\u2019s map', m.h + ': ' + m.lead + ' (' + m.facts + ' facts beside it)'); else fail('Terminal TV National: the biggest story\u2019s map', JSON.stringify(m));

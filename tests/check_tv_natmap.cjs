@@ -7,7 +7,10 @@
    2. the ground runs to every edge of the stage, and the whole country shows above the key, at five screen sizes;
    3. each story's number is on the map as in the list, and stands in one of the storm's own counties; its ground has one edge;
    4. no name, number, high or low lies on another; of two highs side by side the stronger is drawn;
-   5. with every source down there is still a map.
+   5. with every source down there is still a map;
+   6. the airport reports come in two halves, the large cities all in the first. A half that comes back old or empty is asked for again by itself,
+      and the line under the list speaks of temperatures only when some are drawn (v3.209.1: on the live site, minutes after v3.209.0, the map
+      had no city on it under "temperatures from airport reports"; 141 fresh reports from small fields had passed for the 160 old ones).
    On the real files of 26 December 2026, 14:04Z, beside 44 airports that reported rain or snow under an echo: none was left out, and rain was
    called rain at 35 of 35, snow snow at 6 of 9.          node tests/check_tv_natmap.cjs <base url> */
 const assert = require('node:assert/strict'), { launch } = require('./lib.cjs'), { setupTV } = require('./check_tv.cjs');
@@ -60,6 +63,16 @@ const pixels = async () => { window.__w = await show(); const cv = document.quer
     assert.deepEqual(z.map, ['1', '2']); assert.deepEqual(z.list, z.map); assert.ok(z.at.length && z.at.every((s) => s === 'CA'), 'the number is under the warnings, in California: ' + z.at); assert.ok(z.edge < z.all * 0.6, 'the county lines inside it are left out'); assert.deepEqual([z.warn, z.rest, z.hatch, z.row], [true, true, true, true]); });
   await step('of two highs side by side the stronger; the fronts on the map and no others in the key', async () => {
     const z = await p.evaluate(async () => { await show(); return [[...document.querySelectorAll('.nm-H .nm-mb')].map((e) => +e.textContent).sort(), [...document.querySelectorAll('.nm-L .nm-mb')].map((e) => +e.textContent), document.querySelector('.nm-key').textContent]; }); assert.deepEqual(z.slice(0, 2), [[1029, 1033], [998]]); assert.match(z[2], /Cold front.*Warm front.*Stationary/); assert.doesNotMatch(z[2], /Occluded/); });
+  for (const [why, back] of [['two hours old', 130], ['four hours old', 240], ['empty', 0]]) await step('the large cities\u2019 half of the airport reports, ' + why + ', is asked for again, and only that half', async () => {
+    const z = await p.evaluate(async (back) => {   // setupTV has put its own netFetch in the page: this one answers by the list asked for
+      const was = window.netFetch, asked = [], now = Date.now(); window.netFetch = async (url) => { const ids = decodeURIComponent(String(url).match(/metar\?ids=([^&]*)/)[1]).split(','), bad = ids[0] === 'KJFK'; asked.push(ids);
+        return { ok: true, status: 200, json: async () => bad && !back ? [] : ids.map((id) => ({ icaoId: id, lat: 40, lon: -90, temp: 5, obsTime: Math.floor(now / 1000) - (bad ? back : 10) * 60 })) }; };
+      try { const L = await USNOW._t.loadObs(); return { n: L.length, all: USNOW._t.STN.length, old: L.filter((x) => now - x.t > 75 * 6e4).length, jfk: L.some((x) => x.id === 'KJFK'), asked }; } finally { window.netFetch = was; } }, back);
+    assert.deepEqual([z.old, z.jfk, z.n], [0, true, z.all], 'old or missing reports'); assert.equal(z.asked.length, 3, z.asked.map((a) => a[0] + ' ' + a.length).join('; ')); assert.deepEqual([...z.asked[2]].sort(), [...z.asked.find((a) => a[0] === 'KJFK')].sort(), 'the other half was asked for'); assert.notEqual(z.asked[2][0], 'KJFK', 'the same address, which a cache holds'); return z.n + ' reports'; });
+  await step('the line under the list speaks of temperatures only when some are drawn', async () => {
+    const line = async () => p.evaluate(async () => { await show(); return [document.querySelectorAll('.nm-city').length, document.querySelector('.tv-rail').textContent]; }); await p.evaluate(weather); const a = await line();
+    await p.evaluate(() => { const was = USNOW.mini; USNOW.mini = async () => { const m = await was(); m.obs = [{ id: 'KTPH', tf: 30, t: Date.now() - 6e5 }]; return m; }; }); const b = await line();
+    assert.ok(a[0] >= 14); assert.match(a[1], /temperatures from airport reports/); assert.equal(b[0], 0); assert.doesNotMatch(b[1], /temperatures/); });
   await step('with every source down there is still a map, and nothing made up on it', async () => {
     await p.evaluate(weather, { down: true }); await p.evaluate(() => { STORMZ._S.d.alerts = []; STORMZ._S.storms = []; }); const z = await p.evaluate(async () => { await show(); return [!!document.querySelector('.nm-st'), document.querySelectorAll('.nm-city,.nm-hl,.nm-pin,.nm-radar canvas,.sf-front').length, !!document.querySelector('.nm-key'), document.querySelector('.tv-rail').textContent]; }); assert.deepEqual(z.slice(0, 3), [true, 0, false]); assert.match(z[3], /No warnings or major storms/); });
   await step('no errors on the page', async () => assert.deepEqual(errors, []));

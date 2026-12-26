@@ -4525,13 +4525,13 @@ var TVM = (function () {
       var rv = typeof STORMZ !== 'undefined' && STORMZ.tv && STORMZ.tv.rivers ? STORMZ.tv.rivers() : null, rvRow = rv && rv.n >= 10 ? '<div class="tv-ev"><i class="nm-hatch"></i><b>Rivers in flood</b><span>Flood warnings on rivers in ' + rv.n + ' counties' + (rv.top.length ? ', most in ' + esc(andList(rv.top)) : '') + '</span></div>' : '';
       if (rvRow) top = top.slice(0, 3);
       var stories = top.map(function (e) { return { key: e.key || '', la: e.la, lo: e.lo, c: /^#2FD34F$/i.test(e.col || '') ? NATMAP.FLOOD : e.col || '#7CC0EE' }; });   // flooding's green is the radar's green here
-      NATMAP.draw(st, m, res[0].G, stories, !!rvRow);
+      var drawn = NATMAP.draw(st, m, res[0].G, stories, !!rvRow);
       var evErr = !all.length && typeof EVENTS !== 'undefined' && EVENTS.err ? EVENTS.err() : '';   // v3.178.0: a list that did not load is not a quiet country
       lead(all.length && all[0].live && nat1 ? NAT.fix(all[0].name) + ' right now; the biggest storm: ' + nat1 : all.length ? (all.length === 1 ? 'One big weather story across the country: ' + NAT.fix(all[0].name) : all.length + ' weather stories across the country; the biggest: ' + NAT.fix(all[0].name)) : evErr ? 'The country\u2019s warnings could not be read just now' : rvRow ? 'No major storm in the country; rivers are in flood in ' + rv.n + ' counties' : 'A quiet map across the country');
       r.innerHTML = '<h2 class="tv-rail-h">Happening now</h2>' + (top.length ? top.map(function (e, i) {
         return '<div class="tv-ev"><i class="nm-no" style="--c:' + esc(stories[i].c) + '"><u>' + (i + 1) + '</u></i><b>' + esc(NAT.fix(e.name)) + '</b>' + (e.sub ? '<span>' + esc(e.sub.split(' \u00B7 ').slice(0, 2).join(' \u00B7 ')) + '</span>' : '') + '</div>'; }).join('') + rvRow : rvRow ? rvRow :   // v3.178.0: four stories, each with its two strongest alerts, fit the rail of a 16:9 screen (five with three pushed its heading and stamp off)
         '<p class="tv-quiet">' + (evErr ? esc(evErr) + ' The radar and the fronts are as the map shows them.' : 'No warnings or major storms in the country right now.') + '</p>') +
-        stamp([m.radar && m.radar.t ? 'Radar ' + clock(+m.radar.t) : '', m.sfc && isFinite(m.sfc.valid) ? 'fronts from WPC, ' + clock(m.sfc.valid) : '', m.obs && m.obs.length ? 'temperatures from airport reports' : ''].filter(Boolean).join(', '));
+        stamp([m.radar && m.radar.t ? 'Radar ' + clock(+m.radar.t) : '', m.sfc && isFinite(m.sfc.valid) ? 'fronts from WPC, ' + clock(m.sfc.valid) : '', drawn.cities ? 'temperatures from airport reports' : ''].filter(Boolean).join(', '));
     });
   }
 

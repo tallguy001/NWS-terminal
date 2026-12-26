@@ -7700,7 +7700,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.209.0';
+var APP_VERSION = '3.209.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -22615,21 +22615,21 @@ var USNOW = (function () {
     return (S.busy[key] = Promise.resolve().then(fn).then(function (v) { S.d[key] = v; S.at[key] = Date.now(); S.err[key] = ''; }, function (e) { S.err[key] = (e && e.message) || 'no answer'; })
       .then(function () { S.busy[key] = null; if (S.on) draw(); }));
   }
-  function loadObs() {   // each half of the list gets one more try: the reports are the heart of the map
-    var ids = STN.map(function (s) { return s[0]; });
-    var ask = function (turn) {
-      var parts = []; for (var i = 0; i < ids.length; i += 160) { var p = ids.slice(i, i + 160); parts.push(turn ? p.slice(turn).concat(p.slice(0, turn)) : p); }
-      return Promise.all(parts.map(function (p) { var u = AWC + '?ids=' + p.join(',') + '&format=json'; return getJ(u).catch(function () { return getJ(u); }); })).then(function (sets) {
-        var by = {}, old = Date.now() - 3 * HOUR, newest = 0; sets.forEach(function (j) { (j || []).forEach(function (x) { var o = obsOf(x); if (!o) return; if (o.t > newest && o.t <= Date.now() + 10 * MIN) newest = o.t; if (o.t > old && (!by[o.id] || o.t > by[o.id].t)) by[o.id] = o; }); });
-        return { list: STN.map(function (s) { return by[s[0]]; }).filter(Boolean), newest: newest };
-      });
-    };
-    /* An answer with nothing newer than 75 minutes is an expired copy from a cache on the way, not the weather: ask again with the
-       list turned round, which is a different address and so held by no cache. */
-    return ask(0).then(function (a) {
-      if (a.list.length && Date.now() - a.newest <= 75 * MIN) return a;
-      return ask(1 + Math.floor(Date.now() / 60000) % 40).then(function (b) { return b.newest > a.newest || b.list.length > a.list.length ? b : a; }, function () { return a; });
-    }).then(function (a) { if (!a.list.length) throw new Error('no reports came back'); return a.list; });
+  function loadObs() {   // the list goes out in two halves, and each gets one more try: the reports are the heart of the map
+    var ids = STN.map(function (s) { return s[0]; }), parts = []; for (var i = 0; i < ids.length; i += 160) parts.push(ids.slice(i, i + 160));
+    var ask = function (p) { var u = AWC + '?ids=' + p.join(',') + '&format=json'; return getJ(u).catch(function () { return getJ(u); }).then(function (j) {
+      var by = {}, n = 0, old = Date.now() - 3 * HOUR, newest = 0; (j || []).forEach(function (x) { var o = obsOf(x); if (!o) return; if (o.t > newest && o.t <= Date.now() + 10 * MIN) newest = o.t; if (o.t > old && (!by[o.id] || o.t > by[o.id].t)) { if (!by[o.id]) n++; by[o.id] = o; } });
+      return { by: by, n: n, newest: newest }; }); };
+    /* A half with nothing in it, or nothing newer than 75 minutes, is an expired copy from a cache on the way, not the weather: that half is
+       asked for again with its list turned round, which is a different address and so held by no cache. Each half is judged by itself
+       (v3.209.1): the first holds every large city, and one fresh report from a small field in the second used to pass them both. On
+       26 December 2026 Terminal TV's map had no city on it that way, under a line that said it had. */
+    var fresh = function (a) { return a.n > 0 && Date.now() - a.newest <= 75 * MIN; };
+    return Promise.all(parts.map(function (p) { return ask(p).then(function (a) {
+      if (fresh(a)) return a;
+      var k = 1 + Math.floor(Date.now() / 60000) % 40; return ask(p.slice(k).concat(p.slice(0, k))).then(function (b) { return b.newest > a.newest || b.n > a.n ? b : a; }, function () { return a; });
+    }); })).then(function (sets) { var by = {}; sets.forEach(function (a) { Object.keys(a.by).forEach(function (id) { by[id] = a.by[id]; }); }); return STN.map(function (s) { return by[s[0]]; }).filter(Boolean); })
+      .then(function (L) { if (!L.length) throw new Error('no reports came back'); return L; });
   }
   function loadSfc() { return netFetch(px(SFC)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (t) { var a = parseSfc(t); if (!a.fronts.length && !a.highs.length && !a.lows.length) throw new Error('the bulletin could not be read'); return a; }); }
   function loadRadar() {
@@ -23196,7 +23196,7 @@ var USNOW = (function () {
     return loadWarn().then(function (l) { var ch = warnSig(l) !== warnSig(S.d.warn); S.d.warn = l; S.at.warn = Date.now(); S.err.warn = ''; if (ch && S.on && on.warn) draw(); return l; }, function () { return S.d.warn; });
   }
   return { tvSfc: tvSfc, mode: mode, center: center, redraw: function () { if (S.on && S.base) draw(); }, radarRefresh: function () { if (S.on && on.radar) need('radar', 0, loadRadar, true); }, chipsNow: function () { var r = document.getElementById('homeEl'); if (r) chips(r); },
-           show: show, leave: leave, remember: remember, touch: touch, mini: mini, _state: S, flyTo: flyTo, nearCity: function (la, lo) { return S.base ? nearCity(la, lo) : null; }, base: base, go: go, select: select, setZ: setZ, warnings: warnings, needWarn: needWarn, viewBounds: function () { return S.base ? viewBounds() : null; }, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
+           show: show, leave: leave, remember: remember, touch: touch, mini: mini, _state: S, flyTo: flyTo, nearCity: function (la, lo) { return S.base ? nearCity(la, lo) : null; }, base: base, go: go, select: select, setZ: setZ, warnings: warnings, needWarn: needWarn, viewBounds: function () { return S.base ? viewBounds() : null; }, _t: { frontSvg: frontSvg, stnSvg: stnSvg, pathOf: pathOf, loadSfc: loadSfc, loadObs: loadObs, parseSfc: parseSfc, sfcPoint: sfcPoint, contour: contour, chaikin: chaikin, spline: spline, along: along, pieces: pieces, tcol: tcol, obsOf: obsOf, wxTag: wxTag, wxWord: wxWord, rapGrid: rapGrid, sample: sample, GRID: GRID, STN: STN, windText: windText, skyText: skyText } };
 })();
 
 /* OPENON (v3.192.0): what the app opens on, the start page or a place. Kept in this browser as 'nwst_open' (the place's name, or nothing) and
