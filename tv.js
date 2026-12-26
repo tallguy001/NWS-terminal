@@ -4431,18 +4431,18 @@ var TVM = (function () {
       ['KOKC', 'Oklahoma City', 35.47, -97.52], ['KTPA', 'Tampa', 27.95, -82.46], ['KABQ', 'Albuquerque', 35.08, -106.65], ['KOMA', 'Omaha', 41.26, -95.93], ['KSAT', 'San Antonio', 29.42, -98.49], ['KPDX', 'Portland', 45.52, -122.68], ['KRAP', 'Rapid City', 44.08, -103.23], ['KBUF', 'Buffalo', 42.89, -78.88], ['KPWM', 'Portland', 43.66, -70.26]];
     var RAIN = [[7, 30, 120, 74, 0.2], [14, 38, 158, 84, 0.78], [24, 62, 205, 88, 0.95], [33, 176, 226, 70, 0.97], [39, 250, 218, 72, 1], [46, 248, 146, 42, 1], [53, 236, 62, 48, 1], [62, 190, 30, 110, 1], [75, 236, 150, 240, 1]];
     var SNOW = [[2, 96, 150, 214, 0.22], [9, 120, 176, 236, 0.72], [18, 166, 208, 250, 0.92], [27, 216, 234, 255, 0.98], [35, 255, 255, 255, 1], [75, 255, 255, 255, 1]];
-    var FLOOD = '#2DD4BF', A = { k: '', v: null };
+    var FLOOD = '#2DD4BF', A = [], LAST = null;
     function ramp(L) { var o = new Float32Array(76 * 4); for (var z = 0; z < 76; z++) { if (z < L[0][0]) continue; for (var i = 1; i < L.length; i++) if (z <= L[i][0]) { var a = L[i - 1], b = L[i], k = (z - a[0]) / (b[0] - a[0]); for (var c = 0; c < 4; c++) o[z * 4 + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * k; break; } } return o; }
     function css(L) { var a = L[0][0], n = Math.min(60, L[L.length - 1][0]); if (L === SNOW) n = 36; return 'linear-gradient(90deg,' + L.filter(function (x) { return x[0] <= n + 2; }).map(function (x) { return 'rgb(' + x.slice(1, 4).join(',') + ') ' + Math.min(100, Math.round(100 * (x[0] - a) / (n - a))) + '%'; }).join(',') + ')'; }
     /* the radar drawn again: rd is the picture the US map holds, G the reckoning of rain and snow (or null) */
-    function art(rd, G) {
+    function art(rd, G, box) {   // box: the picture's own, in the frame's metres; the national frame's when there is none
       if (!rd || !rd.im || !rd.im.naturalWidth) return null; if (G && Math.abs(G.at - rd.t) > 20 * MIN) G = null;
-      var key = rd.t + '|' + (G ? G.at : 0); if (A.k === key) return A.v;
+      var key = rd.t + '|' + (G ? G.at : 0) + '|' + (box ? box.join() : ''); for (var a0 = 0; a0 < A.length; a0++) if (A[a0].k === key) return A[a0].v;
       var w = rd.im.naturalWidth, h = rd.im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(rd.im, 0, 0);
-      var out = { cv: c, kinds: false }, geom = typeof HRMAP !== 'undefined' && HRMAP._geom; A = { k: key, v: out };
+      var out = { cv: c, kinds: false }, geom = typeof HRMAP !== 'undefined' && HRMAP._geom; A.unshift({ k: key, v: out }); A.length = Math.min(A.length, 4);
       if (!G || rd.src !== 'og' || !geom || !geom.invAlbers || !geom.usView) return out;
       var im, d; try { im = x.getImageData(0, 0, w, h); d = im.data; } catch (e) { return out; }
-      var V = geom.usView(), b = V.bbox, S0 = 16, nx = Math.ceil(w / S0) + 1, ny = Math.ceil(h / S0) + 1, LO = new Float32Array(nx * ny), LA = new Float32Array(nx * ny), i, j, q, n = w * h;
+      var b = box || geom.usView().bbox, S0 = 16, nx = Math.ceil(w / S0) + 1, ny = Math.ceil(h / S0) + 1, LO = new Float32Array(nx * ny), LA = new Float32Array(nx * ny), i, j, q, n = w * h;
       for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { var ll = geom.invAlbers(b[0] + (b[2] - b[0]) * i * S0 / w, b[3] - (b[3] - b[1]) * j * S0 / h); LO[j * nx + i] = ll[0]; LA[j * nx + i] = ll[1]; }
       var at = function (F, px, py) { var gx = px / S0, gy = py / S0, a = gx | 0, e = gy | 0, fx = gx - a, fy = gy - e, p = e * nx + a; return (F[p] * (1 - fx) + F[p + 1] * fx) * (1 - fy) + (F[p + nx] * (1 - fx) + F[p + nx + 1] * fx) * fy; };
       var look = function (gi, gj) { if (gi < 0 || gj < 0 || gi >= G.nx || gj >= G.ny) return -3; return G.v[gj * G.nx + gi]; };
@@ -4461,20 +4461,26 @@ var TVM = (function () {
     /* what the map needs, all of it kept by the modules it comes from. The reckoning of rain and snow gets five seconds; the map does not wait longer for it */
     function load() {
       var G = null, fl = typeof MRTRK !== 'undefined' && MRTRK.flag ? MRTRK.flag().then(function (g) { G = g; }).catch(function () {}) : Promise.resolve();
-      return Promise.all([USNOW.mini(), Promise.race([fl, new Promise(function (r) { setTimeout(r, 5000); })])]).then(function (r) { return { m: r[0], G: G }; });
+      return Promise.all([USNOW.mini(), Promise.race([fl, new Promise(function (r) { setTimeout(r, 5000); })])]).then(function (r) { return (LAST = { m: r[0], G: G }); });
     }
     function apart(L, taken, gap, other) {   // the centres to draw, the strongest first; a weaker one beside one already taken adds nothing
       return L.filter(function (c) { if (taken.some(function (t) { return Math.hypot(t.x - c.x, t.y - c.y) < (t.k === c.k ? gap : other); })) return false; taken.push(c); return true; });
     }
-    function draw(st, m, G, stories, rivers) {
-      var T = USNOW._t, cw = st.clientWidth || 1430, ch = st.clientHeight || 830, asp = Math.max(0.62, Math.min(2.4, cw / ch)), proj = m.V.proj;
-      var KEY = 56, up = 1 - KEY / ch, VW = Math.max(CORE[2] - CORE[0], (CORE[3] - CORE[1]) / up * asp), VH = VW / asp, mx = (CORE[0] + CORE[2]) / 2, my = (CORE[1] + CORE[3]) / 2, k = Math.min(1, (BOX[2] - BOX[0]) / VW, (BOX[3] - BOX[1]) / VH); VW *= k; VH *= k;
+    /* the view: what always has to show (core), in the shape of the stage and clear of the key along its foot; and the tools to draw in it in the stage's own pixels */
+    function frame(st, core, KEY, least) {
+      var cw = st.clientWidth || 1430, ch = st.clientHeight || 830, asp = Math.max(0.62, Math.min(2.4, cw / ch));
+      var up = 1 - KEY / ch, VW = Math.max(core[2] - core[0], (core[3] - core[1]) / up * asp, least || 0), VH = VW / asp, mx = (core[0] + core[2]) / 2, my = (core[1] + core[3]) / 2, k = Math.min(1, (BOX[2] - BOX[0]) / VW, (BOX[3] - BOX[1]) / VH); VW *= k; VH *= k;
       var X0 = Math.max(BOX[0], Math.min(BOX[2] - VW, mx - VW / 2)), Y0 = Math.max(BOX[1], Math.min(BOX[3] - VH, my - VH * up / 2)), K = cw / VW, u = function (px) { return px / K; }, f1 = function (n) { return n.toFixed(1); };
       var pos = function (b) { return 'left:' + (100 * (b[0] - X0) / VW).toFixed(3) + '%;top:' + (100 * (b[1] - Y0) / VH).toFixed(3) + '%;width:' + (100 * (b[2] - b[0]) / VW).toFixed(3) + '%;height:' + (100 * (b[3] - b[1]) / VH).toFixed(3) + '%'; };
       var svg = function (cls, inner) { return '<svg class="' + cls + '" xmlns="http://www.w3.org/2000/svg" viewBox="' + [X0, Y0, VW, VH].map(f1).join(' ') + '" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>'; };
-      var foot = u(64), inV = function (x, y, p) { return x > X0 + p && x < X0 + VW - p && y > Y0 + p && y < Y0 + VH - foot - p; };
+      var foot = u(KEY + 8), inV = function (x, y, p) { return x > X0 + p && x < X0 + VW - p && y > Y0 + p && y < Y0 + VH - foot - p; };
       var used = [], hit = function (b) { return used.some(function (o) { return b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]; }); }, take = function (b) { used.push(b); return b; };
       var txt = function (x, y, cls, px, s, more) { return '<text x="' + f1(x) + '" y="' + f1(y) + '" class="' + cls + '" style="font-size:' + u(px).toFixed(2) + 'px;stroke-width:' + u(px > 40 ? 7 : 5).toFixed(2) + 'px' + (more || '') + '">' + s + '</text>'; };
+      return { x: X0, y: Y0, w: VW, h: VH, cw: cw, ch: ch, asp: asp, K: K, u: u, f1: f1, pos: pos, svg: svg, inV: inV, used: used, hit: hit, take: take, txt: txt };
+    }
+    var GLOW = [['H', '#3B82F6'], ['L', '#EF4444']];
+    function draw(st, m, G, stories, rivers) {
+      var T = USNOW._t, proj = m.V.proj, F = frame(st, CORE, 56), asp = F.asp, X0 = F.x, VW = F.w, u = F.u, f1 = F.f1, pos = F.pos, svg = F.svg, inV = F.inV, used = F.used, hit = F.hit, take = F.take, txt = F.txt;
       /* under the radar: the storms' ground */
       var ar = typeof STORMZ !== 'undefined' && STORMZ.tv && STORMZ.tv.areas ? STORMZ.tv.areas(proj) : null, by = {}, low = ''; if (ar) ar.storms.forEach(function (s) { by[s.key] = s; });
       if (ar && rivers && ar.rivers) low += '<defs><pattern id="nmHatch" width="' + f1(u(9)) + '" height="' + f1(u(9)) + '" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="' + f1(u(3.4)) + '" height="' + f1(u(9)) + '" fill="' + FLOOD + '"/></pattern></defs><g class="nm-riv"><path d="' + ar.rivers.d + '" fill="url(#nmHatch)"/><path d="' + ar.rivers.edge + '" fill="none" stroke="' + FLOOD + '" stroke-width="' + u(1.6).toFixed(2) + '"/></g>';
@@ -4506,10 +4512,107 @@ var TVM = (function () {
       NM.forEach(function (f) { if (kinds[f[0]]) key += '<span><svg viewBox="0 0 70 24" aria-hidden="true">' + T.frontSvg(f[0], [[3, 17], [67, 17]], 1.55) + '</svg>' + f[1] + '</span>'; });
       key += bars && '<span class="nm-gap"></span>' + bars;   // at the right: the news bar, when it is up, lies over the left
       st.innerHTML = '<div class="tv-us" role="img" aria-label="Weather map of the country" style="--asp:' + asp.toFixed(4) + '"><img class="nm-base" alt="" src="/geo/us-base.webp" style="' + pos(BOX) + '">' + svg('nm-low', low) + '<div class="nm-radar" style="' + pos([0, 0, m.W, m.H]) + '"></div>' + svg('nm-top', glow + o.join('')) + '</div>' + (key ? '<div class="nm-key">' + key + '</div>' : '');
-      if (R) q('.nm-radar', st).appendChild(R.cv);
+      if (R) q('.nm-radar', st).appendChild(R.cv); SIZE = { clientWidth: st.clientWidth, clientHeight: st.clientHeight };
       return { radar: R, cities: nc, kinds: Object.keys(kinds) };
     }
-    return { load: load, draw: draw, art: art, FLOOD: FLOOD, BOX: BOX, CORE: CORE, _ramp: ramp, RAIN: RAIN, SNOW: SNOW };
+    /* ════ one storm, close up (v3.210.0) ════
+       Mike, 26 December 2026, after the country's map was drawn again: "redo and push immediately." Until now National's map of a storm was the Storm Zone's own,
+       borrowed: a flat outline with bare strips above and below it, NOAA's radar at half strength, the reports as heaps of lettered dots one on another, dashed troughs,
+       and no word of what its colours stood for. Now it is the country's map gone in to the storm:
+       - the same ground four and a half times as fine (geo/us-close, the tiles in view only), to every edge of the stage, whatever its shape, the storm clear of the key;
+       - each alert's ground in one piece, its county lines left out, the strongest alert's colour where two meet; a warning with an outline of its own over the radar;
+       - the radar asked for again for this box, a kilometre to the point, rain and snow told apart (MRTRK.flagIn). Until it is in, the country's own picture stands in;
+       - the largest reports as figures, set apart from each other, and the rest as dots; temperatures at the cities; the fronts, the centres, the low's path;
+       - a key of all of it. What the Storm Zone's page draws is as it was. A storm this ground does not reach (Alaska, Hawaii) keeps the Storm Zone's map. */
+    var TILES = { x: -40, y: 20, w: 135, h: 124, cols: 8, rows: 5 }, SIZE = null, NEAR = [], ROW = 31;
+    var LEAST = { snow: 1, ice: 0.1, hail: 0.75, rain: 1, wind: 45 }, FIRST = { winter: ['snow', 'ice', 'wind', 'rain', 'hail'], wind: ['wind', 'snow', 'rain', 'ice', 'hail'], flood: ['rain', 'wind', 'snow', 'hail', 'ice'], severe: ['hail', 'wind', 'rain', 'snow', 'ice'], tropical: ['wind', 'rain', 'hail', 'snow', 'ice'], coastal: ['wind', 'rain', 'snow', 'ice', 'hail'] };
+    function metres(m, x, y) { var b = m.V.bbox; return [b[0] + (b[2] - b[0]) * x / m.W, b[3] - (b[3] - b[1]) * y / m.H]; }
+    function around(m, F, pad) {   // the view's box in longitude and latitude
+      var ll = [180, 90, -180, -90]; [0, 0.25, 0.5, 0.75, 1].forEach(function (i) { [0, 0.5, 1].forEach(function (j) { var q = metres(m, F.x + i * F.w, F.y + j * F.h), p = HRMAP._geom.invAlbers(q[0], q[1]); ll = [Math.min(ll[0], p[0]), Math.min(ll[1], p[1]), Math.max(ll[2], p[0]), Math.max(ll[3], p[1])]; }); });
+      return [ll[0] - pad, ll[1] - pad, ll[2] + pad, ll[3] + pad];
+    }
+    function fig(r) { return r.u === 'mph' ? Math.round(r.v) + ' mph' : (r.v >= 10 ? Math.round(r.v) : +r.v.toFixed(r.k === 'ice' || r.k === 'hail' ? 2 : 1)) + ' in'; }
+    /* the view, what is in it, and its key, in as many rows as it takes (three at most) */
+    function plan(st, s, m) {
+      var proj = m.V.proj, b = STORMZ.tv.box(s, proj); if (!b || b[0] < BOX[0] || b[1] < BOX[1] || b[2] > BOX[2] || b[3] > BOX[3] || !lower48(s.la, s.lo)) return null;
+      var px = 0.07 * (b[2] - b[0]), py = 0.07 * (b[3] - b[1]), core = [b[0] - px, b[1] - py, b[2] + px, b[3] + py], F = frame(st, core, 52, 84), ten = function (lo, la) { var q = proj(lo, la); return [q[0] * 10, q[1] * 10]; };
+      var D = STORMZ.tv.close(s, ten, around(m, F, 1), F.w < 170, m.obs), chip = function (c, t) { return ['<span><i class="nm-sw" style="--c:' + c + '"></i>' + esc(t) + '</span>', 30 + t.length * 9.9]; };
+      var ev = D.evs.map(function (e) { return chip(e[1], e[0]); }), kinds = [], tail = [];
+      D.reports.forEach(function (r) { if (r.k !== 'other' && !kinds.some(function (k) { return k[0] === r.k; })) kinds.push([r.k, r.col, r.what]); });
+      if (kinds.length) tail.push(['<span class="nm-reps"><b>Reports, 24 hours</b>' + kinds.map(function (k) { return '<i class="' + (k[0] === 'tor' ? 'nm-tri' : 'nm-dot') + '" style="--c:' + k[1] + '"></i>' + esc(k[2]); }).join('') + '</span>', 170 + kinds.reduce(function (a, k) { return a + 34 + k[2].length * 9.9; }, 0)]);
+      if (D.track && D.track.past.length + D.track.fut.length > 1) tail.push(['<span><i class="nm-path"></i>The low\u2019s path</span>', 180]);
+      var bars = 290, room = F.cw - 80, rows = function () { var n = 1, x = 0; ev.concat(tail, [['', bars]]).forEach(function (e) { if (x && x + e[1] > room) { n++; x = 0; } x += e[1] + 28; }); return n; }, cut = 0;
+      while (rows() > 3 && ev.length > 3) { if (cut) ev.pop(); ev.pop(); cut = D.evs.length - ev.length; ev.push(['<span>and ' + cut + ' more</span>', 110]); }
+      var KEY = 22 + ROW * rows(); return { F: frame(st, core, KEY, 84), D: D, KEY: KEY, key: ev.concat(tail).map(function (e) { return e[0]; }).join('') };
+    }
+    /* the radar for the view: { cv, kinds, box }, or null. A picture already here is used again when it holds the whole view and is no older than the country's */
+    function near(F, m) {
+      var rd = m.radar; if (!rd || rd.src !== 'og') return Promise.resolve(null);
+      var has = NEAR.filter(function (n) { return n.t === rd.t && n.box[0] <= F.x + 0.01 && n.box[1] <= F.y + 0.01 && n.box[2] >= F.x + F.w - 0.01 && n.box[3] >= F.y + F.h - 0.01 && n.box[2] - n.box[0] < 1.3 * F.w; })[0]; if (has) return has.p;
+      var g = 0.02 * F.w, box = [F.x - g, F.y - g, F.x + F.w + g, F.y + F.h + g], a = metres(m, box[0], box[3]), c = metres(m, box[2], box[1]), mb = [a[0], a[1], c[0], c[1]].map(Math.round), per = Math.max((mb[2] - mb[0]) / Math.min(1600, F.cw), 800), size = [Math.round((mb[2] - mb[0]) / per), Math.round((mb[3] - mb[1]) / per)];
+      var n = { t: rd.t, box: box }, G = null; NEAR.unshift(n); NEAR.length = Math.min(NEAR.length, 4);
+      var kind = typeof MRTRK !== 'undefined' && MRTRK.flagIn ? Promise.race([MRTRK.flagIn(around(m, F, 0.3)).then(function (x) { G = x; }).catch(function () {}), new Promise(function (r) { setTimeout(r, 6000); })]) : Promise.resolve();
+      var pic = new Promise(function (res, rej) { var im = new Image(); im.decoding = 'async'; im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('the radar close up did not load')); }; im.src = NATRAD.url('og', mb.join(','), size, rd.t); });
+      n.p = Promise.all([pic, kind]).then(function (r) { var o = art({ im: r[0], t: rd.t, src: 'og' }, G || (LAST && LAST.G), mb); return o ? { cv: o.cv, kinds: o.kinds, box: box, t: rd.t } : null; }).catch(function (e) { NEAR = NEAR.filter(function (x) { return x !== n; }); console.warn('[TV] ' + e.message); return null; });
+      return n.p;
+    }
+    /* asked for ahead of its turn, in the size of the map before it */
+    function closeLoad(s) { return load().then(function (l) { if (!SIZE || !STORMZ.tv.close || !s) return; var P = plan(SIZE, s, l.m); return P && near(P.F, l.m); }).catch(function () {}); }
+    function closeUp(st, s) {   // null when this ground does not reach the storm, or nothing is loaded; else a promise of the map
+      if (!LAST || typeof STORMZ === 'undefined' || !STORMZ.tv.close) return null; var m = LAST.m, P = plan(st, s, m); if (!P) return null;
+      var far = function () { var o = m.radar ? art(m.radar, LAST.G) : null; return o ? { cv: o.cv, kinds: o.kinds, box: [0, 0, m.W, m.H], t: m.radar.t, far: true } : null; }, late = near(P.F, m);
+      return Promise.race([late, new Promise(function (r) { setTimeout(function () { r(undefined); }, 3500); })]).then(function (R) {
+        var out = paintClose(st, s, m, P, R || far());
+        if (R === undefined) late.then(function (N) { var h = N && out.el.isConnected && q('.nm-radar', out.el); if (!h) return; radarIn(h, P.F, N); var k = q('.nm-bars', st); if (k) k.outerHTML = barsHtml(N); });
+        return out; });
+    }
+    function barsHtml(R) { return '<span class="nm-bars">' + (!R ? '' : R.kinds ? '<i class="bar" style="background:' + css(RAIN) + '"></i>Rain<i class="bar" style="background:' + css(SNOW) + '"></i>Snow' : '<i class="bar nws"></i>Radar, light to heavy') + '</span>'; }
+    function radarIn(h, F, R) { h.setAttribute('style', F.pos(R.box)); h.textContent = ''; h.appendChild(R.cv); }
+    function paintClose(st, s, m, P, R) {
+      SIZE = { clientWidth: st.clientWidth, clientHeight: st.clientHeight };
+      var T = USNOW._t, F = P.F, D = P.D, proj = m.V.proj, u = F.u, f1 = function (n) { return n.toFixed(2); }, inV = F.inV, hit = F.hit, take = F.take, w10 = function (px) { return (u(px) * 10).toFixed(2); }, X1 = F.x + F.w;
+      var txt = function (x, y, cls, px, t, more) { return '<text x="' + f1(x) + '" y="' + f1(y) + '" class="' + cls + '" style="font-size:' + u(px).toFixed(3) + 'px;stroke-width:' + u(px > 40 ? 7 : 5).toFixed(3) + 'px' + (more || '') + '">' + t + '</text>'; };
+      /* the ground: the fine tiles over the wide picture, wherever the view is close enough to show the difference */
+      var ground = ''; if (F.K > 2.2) for (var r = 0; r < TILES.rows; r++) for (var c = 0; c < TILES.cols; c++) { var tx = TILES.x + c * TILES.w, ty = TILES.y + r * TILES.h; if (tx < X1 && tx + TILES.w > F.x && ty < F.y + F.h && ty + TILES.h > F.y) ground += '<img class="nm-tile" alt="" src="/geo/us-close/' + c + '-' + r + '.webp" style="' + F.pos([tx, ty, tx + TILES.w, ty + TILES.h]) + '">'; }
+      /* under the radar: the alerts */
+      var low = '<g transform="scale(.1)" class="nm-areas">' + D.areas.slice().reverse().map(function (a) { return '<path d="' + a.d + '" fill="' + a.col + '" fill-opacity="' + (a.w >= 3 ? 0.46 : a.w === 2 ? 0.36 : 0.25) + '"/>'; }).join('') + (D.lines ? '<path d="' + D.lines + '" class="nm-cty" style="stroke-width:' + w10(1) + '"/>' : '') +
+        D.areas.slice().reverse().map(function (a) { return '<path d="' + a.edge + '" fill="none" stroke="' + a.col + '" stroke-opacity="' + (a.w >= 3 ? 0.95 : 0.7) + '" stroke-width="' + w10(a.w >= 3 ? 2.6 : 1.7) + '" stroke-linejoin="round" stroke-linecap="round"/>'; }).join('') + '</g>';
+      /* over it */
+      var o = ['<g transform="scale(.1)"><path d="' + D.states + '" class="nm-st" style="stroke-width:' + w10(1.9) + '"/>' + D.polys.map(function (a) { return '<path d="' + a.d + '" class="nm-poly" fill="' + a.col + '" fill-opacity=".2" stroke="' + a.col + '" stroke-width="' + w10(a.w >= 3 ? 3.4 : 2.4) + '" stroke-linejoin="round"/>'; }).join('') + '</g>'], sfc = m.sfc, fi = 0;
+      if (sfc) sfc.fronts.forEach(function (f) { if (f.k === 'TROF') return; var pl = T.spline(f.pts.map(function (p) { return proj(p[1], p[0]); }), 14), some = false; pl.forEach(function (p) { if (inV(p[0], p[1], 0)) { some = true; take([p[0] - u(13), p[1] - u(13), p[0] + u(13), p[1] + u(13)]); } }); if (!some) return;
+        o.push('<g class="sf-front" style="animation-delay:' + (0.3 + 0.12 * fi++).toFixed(2) + 's">' + T.frontSvg(f.k, pl, u(2.55)) + '</g>'); });
+      /* the reports that are only dots: one to a spot, the rarer kind on top; a tornado is a triangle, and keeps its place */
+      var rank = ['other', 'rain', 'wind', 'flood', 'snow', 'ice', 'hail'], spots = {}, dots = '', tor = '';
+      D.reports.slice().sort(function (a, b) { return rank.indexOf(b.k) - rank.indexOf(a.k); }).forEach(function (e) { var p = proj(e.lo, e.la), g; if (e.k === 'other' || !inV(p[0], p[1], u(6))) return;
+        if (e.k === 'tor') { g = u(13); take([p[0] - g, p[1] - g, p[0] + g, p[1] + g]); tor += '<path class="nm-tor" d="M' + f1(p[0] - g) + ',' + f1(p[1] - g * 0.8) + 'H' + f1(p[0] + g) + 'L' + f1(p[0]) + ',' + f1(p[1] + g) + 'Z" style="stroke-width:' + u(3).toFixed(3) + '"/>'; return; }
+        g = Math.round(p[0] / u(15)) + ':' + Math.round(p[1] / u(15)); if (spots[g]) return; spots[g] = 1; dots += '<circle cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="' + f1(u(6)) + '" fill="' + e.col + '"/>'; });
+      if (dots) o.push('<g class="nm-dots" style="stroke-width:' + u(2.4).toFixed(3) + '">' + dots + '</g>'); if (tor) o.push(tor);
+      /* the low's path: where it has been, and where WPC's charts take it, by day */
+      var tr = D.track; if (tr && tr.past.length + tr.fut.length > 1) {
+        var pp = tr.past.map(function (p) { return proj(p.lo, p.la); }), fp = [pp[pp.length - 1]].concat(tr.fut.map(function (p) { return proj(p.lo, p.la); })), line = function (a) { return a.map(function (p, i) { return (i ? 'L' : 'M') + f1(p[0]) + ',' + f1(p[1]); }).join(''); }, two = function (d, cls, px) { return '<path d="' + d + '" class="' + cls + ' un" style="stroke-width:' + u(px + 4).toFixed(3) + '"/><path d="' + d + '" class="' + cls + '" style="stroke-width:' + u(px).toFixed(3) + (cls === 'nm-fut' ? ';stroke-dasharray:' + u(13).toFixed(2) + ' ' + u(9).toFixed(2) : '') + '"/>'; };
+        o.push('<g>' + (pp.length > 1 ? two(line(pp), 'nm-past', 4) : '') + (fp.length > 1 ? two(line(fp), 'nm-fut', 4) : '') + '</g>');
+        if (pp.length > 1 && inV(pp[0][0], pp[0][1], u(30))) { o.push('<circle class="nm-pt" cx="' + f1(pp[0][0]) + '" cy="' + f1(pp[0][1]) + '" r="' + f1(u(6)) + '" style="stroke-width:' + u(2.4).toFixed(3) + '"/>' + txt(pp[0][0], pp[0][1] - u(13), 'nm-when', 18, esc(locDTF({ weekday: 'short', hour: 'numeric' }).format(new Date(tr.past[0].t)) + ', ' + tr.past[0].p))); take([pp[0][0] - u(62), pp[0][1] - u(32), pp[0][0] + u(62), pp[0][1] + u(8)]); }
+        tr.fut.forEach(function (p, i) { var a = fp[i + 1]; if (!inV(a[0], a[1], u(20))) return; o.push('<circle class="nm-pt f" cx="' + f1(a[0]) + '" cy="' + f1(a[1]) + '" r="' + f1(u(8)) + '" style="stroke-width:' + u(2.4).toFixed(3) + '"/>' + txt(a[0], a[1] - u(15), 'nm-when f', 20, esc(p.label))); take([a[0] - u(26), a[1] - u(34), a[0] + u(26), a[1] + u(10)]); }); }
+      if (sfc) { var taken = [], C = []; [['H', sfc.highs, 1], ['L', sfc.lows, -1]].forEach(function (g) { (g[1] || []).forEach(function (e) { var p = proj(e.lo, e.la); if (inV(p[0], p[1], u(48))) C.push({ k: g[0], p: e.p, x: p[0], y: p[1], s: (e.p - 1013) * g[2] }); }); });
+        apart(C.sort(function (a, b) { return b.s - a.s; }), taken, u(230), u(78)).slice(0, 6).forEach(function (e, i) { take([e.x - u(36), e.y - u(40), e.x + u(36), e.y + u(44)]);
+          o.push('<g class="sf-cen nm-c nm-' + e.k + '" style="animation-delay:' + (0.7 + 0.08 * i).toFixed(2) + 's;transform-origin:' + f1(e.x) + 'px ' + f1(e.y) + 'px"><circle cx="' + f1(e.x) + '" cy="' + f1(e.y) + '" r="' + f1(u(62)) + '" fill="url(#nm' + e.k + ')"/>' + txt(e.x, e.y + u(17), 'nm-hl', 72, e.k) + txt(e.x, e.y + u(41), 'nm-mb', 21, e.p) + '</g>'); }); }
+      if (currentLat && lower48(+currentLat, +currentLon)) { var me = proj(+currentLon, +currentLat); if (inV(me[0], me[1], u(14))) { var hn = city(), hw = u(hn.length * 11 + 22), side = me[0] + hw < X1 ? 1 : -1; take([side > 0 ? me[0] - u(13) : me[0] - hw, me[1] - u(15), side > 0 ? me[0] + hw : me[0] + u(13), me[1] + u(15)]);
+        o.push('<g class="nm-me"><circle cx="' + f1(me[0]) + '" cy="' + f1(me[1]) + '" r="' + f1(u(10)) + '" style="stroke-width:' + u(3.4).toFixed(3) + '"/><circle cx="' + f1(me[0]) + '" cy="' + f1(me[1]) + '" r="' + f1(u(3.6)) + '" class="in"/>' + txt(me[0] + side * u(17), me[1] + u(8), 'nm-home', 25, esc(hn), ';text-anchor:' + (side > 0 ? 'start' : 'end')) + '</g>'); } }
+      /* cities and the reports' figures, by turns: the two largest figures, the storm's four largest cities, five more figures, then the rest of each while there is room */
+      var nc = 0, nf = 0, figs = [], town = function (e) { if (nc >= 16) return; var p = proj(e.lo, e.la), t = e.tf != null, w = u(Math.max(e.name.length * 5.4, 27)), up = u(t ? 27 : 12), dn = u(27);
+        var a = [[0, 0], [30, 0], [-30, 0], [0, -26], [0, 26], [44, 18], [-44, 18], [40, -22], [-40, -22]].map(function (z) { return [u(z[0]), u(z[1])]; }).filter(function (z) { var b = [p[0] + z[0] - w, p[1] + z[1] - up, p[0] + z[0] + w, p[1] + z[1] + dn]; return inV(b[0], b[1], 0) && inV(b[2], b[3], 0) && !hit([b[0] - u(6), b[1] - u(3), b[2] + u(6), b[3] + u(3)]); })[0]; if (!a) return;
+        var x = p[0] + a[0], y = p[1] + a[1]; take([x - w, y - up, x + w, y + dn]); nc++; o.push('<g class="nm-city">' + (t ? txt(x, y + u(3), 'nm-t', 37, Math.round(e.tf) + '\u00B0', ';fill:' + tcol(Math.round(e.tf))) : '<circle class="nm-spot" cx="' + f1(x) + '" cy="' + f1(y - u(3)) + '" r="' + f1(u(5)) + '" style="stroke-width:' + u(2.4).toFixed(3) + '"/>') + txt(x, y + u(22), 'nm-n', 19, esc(e.name)) + '</g>'); };
+      var by = {}; D.reports.forEach(function (e) { if (e.v && e.u && e.v >= (LEAST[e.k] || 1e9)) (by[e.k] || (by[e.k] = [])).push(e); }); Object.keys(by).forEach(function (k) { by[k].sort(function (a, b) { return b.v - a.v; }); });
+      var figure = function (e) { var p = proj(e.lo, e.la), t = fig(e), w = u(t.length * 5.6 + 9), h = u(14); if (!inV(p[0], p[1], w) || figs.some(function (g) { return g[2] === e.k && Math.hypot(g[0] - p[0], g[1] - p[1]) < u(135); })) return false; var z = [[0, 0], [0, -1.6], [0, 1.6], [1, -1.2], [-1, -1.2], [1, 1.2], [-1, 1.2], [1.4, 0], [-1.4, 0]].map(function (d) { return [p[0] + d[0] * w, p[1] + d[1] * h]; }).filter(function (d) { return inV(d[0] - w, d[1] - h, 0) && inV(d[0] + w, d[1] + h, 0) && !hit([d[0] - w - u(3), d[1] - h - u(3), d[0] + w + u(3), d[1] + h + u(3)]); })[0]; if (!z) return false;
+        var x = z[0], y = z[1]; take([x - w, y - h, x + w, y + h]); figs.push([p[0], p[1], e.k]); o.push('<g class="nm-fig"><rect x="' + f1(x - w) + '" y="' + f1(y - h) + '" width="' + f1(2 * w) + '" height="' + f1(2 * h) + '" rx="' + f1(u(4)) + '" fill="' + e.col + '" style="stroke-width:' + u(2.6).toFixed(3) + '"/><text x="' + f1(x) + '" y="' + f1(y + u(8)) + '" style="font-size:' + u(23).toFixed(3) + 'px">' + t + '</text></g>'); return true; };
+      var some = function (n) { var L = (FIRST[D.kind] || FIRST.winter).filter(function (k) { return by[k]; }), i = 0; while (n > 0 && L.some(function (k) { return by[k].length; }) && i < 400) { var k = L[i++ % L.length]; while (by[k].length) if (figure(by[k].shift())) { n--; break; } } };
+      var mine = D.cities.filter(function (e) { return e.own; }), rest = D.cities.filter(function (e) { return !e.own; }); some(2); mine.slice(0, 4).forEach(town); some(5); mine.slice(4).forEach(town); rest.forEach(town); some(4); nf = figs.length;
+      var glow = '<defs>' + GLOW.map(function (g) { return '<radialGradient id="nm' + g[0] + '"><stop offset="0" stop-color="' + g[1] + '" stop-opacity=".5"/><stop offset=".55" stop-color="' + g[1] + '" stop-opacity=".16"/><stop offset="1" stop-color="' + g[1] + '" stop-opacity="0"/></radialGradient>'; }).join('') + '</defs>';
+      st.innerHTML = '<div class="tv-us nat-stage nm-close" role="img" aria-label="' + esc('Map of ' + s.name) + '" style="--asp:' + F.asp.toFixed(4) + '"><img class="nm-base" alt="" src="/geo/us-base.webp" style="' + F.pos(BOX) + '">' + ground + F.svg('nm-low', low) + '<div class="nm-radar"></div>' + F.svg('nm-top', glow + o.join('')) + '</div><div class="nm-key nm-rows" style="height:' + P.KEY + 'px">' + P.key + barsHtml(R) + '</div>';
+      if (R) radarIn(q('.nm-radar', st), F, R);
+      return { el: q('.tv-us', st), radar: R, cities: nc, figures: nf, evs: D.evs, F: F };
+    }
+    return { load: load, draw: draw, art: art, closeUp: closeUp, closeLoad: closeLoad, TILES: TILES, FLOOD: FLOOD, BOX: BOX, CORE: CORE, _ramp: ramp, RAIN: RAIN, SNOW: SNOW };
   })();
 
   /* ---- Across the country: radar, fronts and the events the US map lists ---- */
@@ -4525,13 +4628,14 @@ var TVM = (function () {
       var rv = typeof STORMZ !== 'undefined' && STORMZ.tv && STORMZ.tv.rivers ? STORMZ.tv.rivers() : null, rvRow = rv && rv.n >= 10 ? '<div class="tv-ev"><i class="nm-hatch"></i><b>Rivers in flood</b><span>Flood warnings on rivers in ' + rv.n + ' counties' + (rv.top.length ? ', most in ' + esc(andList(rv.top)) : '') + '</span></div>' : '';
       if (rvRow) top = top.slice(0, 3);
       var stories = top.map(function (e) { return { key: e.key || '', la: e.la, lo: e.lo, c: /^#2FD34F$/i.test(e.col || '') ? NATMAP.FLOOD : e.col || '#7CC0EE' }; });   // flooding's green is the radar's green here
-      var drawn = NATMAP.draw(st, m, res[0].G, stories, !!rvRow);
+      var room = st.clientHeight, drawn = NATMAP.draw(st, m, res[0].G, stories, !!rvRow);
       var evErr = !all.length && typeof EVENTS !== 'undefined' && EVENTS.err ? EVENTS.err() : '';   // v3.178.0: a list that did not load is not a quiet country
       lead(all.length && all[0].live && nat1 ? NAT.fix(all[0].name) + ' right now; the biggest storm: ' + nat1 : all.length ? (all.length === 1 ? 'One big weather story across the country: ' + NAT.fix(all[0].name) : all.length + ' weather stories across the country; the biggest: ' + NAT.fix(all[0].name)) : evErr ? 'The country\u2019s warnings could not be read just now' : rvRow ? 'No major storm in the country; rivers are in flood in ' + rv.n + ' counties' : 'A quiet map across the country');
       r.innerHTML = '<h2 class="tv-rail-h">Happening now</h2>' + (top.length ? top.map(function (e, i) {
         return '<div class="tv-ev"><i class="nm-no" style="--c:' + esc(stories[i].c) + '"><u>' + (i + 1) + '</u></i><b>' + esc(NAT.fix(e.name)) + '</b>' + (e.sub ? '<span>' + esc(e.sub.split(' \u00B7 ').slice(0, 2).join(' \u00B7 ')) + '</span>' : '') + '</div>'; }).join('') + rvRow : rvRow ? rvRow :   // v3.178.0: four stories, each with its two strongest alerts, fit the rail of a 16:9 screen (five with three pushed its heading and stamp off)
         '<p class="tv-quiet">' + (evErr ? esc(evErr) + ' The radar and the fronts are as the map shows them.' : 'No warnings or major storms in the country right now.') + '</p>') +
         stamp([m.radar && m.radar.t ? 'Radar ' + clock(+m.radar.t) : '', m.sfc && isFinite(m.sfc.valid) ? 'fronts from WPC, ' + clock(m.sfc.valid) : '', drawn.cities ? 'temperatures from airport reports' : ''].filter(Boolean).join(', '));
+      if (Math.abs(st.clientHeight - room) > 2) NATMAP.draw(st, m, res[0].G, stories, !!rvRow);   // v3.210.0: on an upright screen the list takes room from the map, and the map was drawn for the room before it
     });
   }
 
@@ -5927,9 +6031,6 @@ var TVM = (function () {
       var s = find(key); if (!s) return false;
       var F = STORMZ.tv.facts(s), rows = [];
       layout('map'); head(nm(s), s.region || ''); lead(mapLead(s, F));
-      st.innerHTML = '<div class="nat-map"><div class="regmap-stage nat-stage" style="aspect-ratio:1000 / 640"></div></div>';
-      try { STORMZ.tv.map(q('.nat-stage', st), s, 1.45); } catch (e) { console.warn('[TV] national map: ' + e.message); return false; }
-      if (!q('.nat-stage svg', st)) return false;
       rows.push(fact('Under warnings', F.warn ? plural(F.warn, 'county', 'counties') : 'None', F.warn ? two(F).map(function (x) { return x[0] + ' (' + x[1] + ')'; }).join(', ') : plural(F.watch, 'county', 'counties') + ' under watches, ' + F.adv + ' under advisories'));
       /* four facts fill the rail of a 16:9 screen. The warnings and where the storm is from home always show; of the rest the
          measured report comes first, then the gust, then the low, which the map already marks. */
@@ -5939,7 +6040,15 @@ var TVM = (function () {
       if (F.report) opt.push([1, fact('Top report, 24 hours', esc(F.report.mag + ' ' + F.report.unit), [F.report.what, lsrTown(F.report.city), F.report.st].filter(Boolean).join(', '))]);
       while (opt.length > (hf ? 2 : 3)) opt.splice(opt.indexOf(opt.reduce(function (a, b) { return b[0] > a[0] ? b : a; })), 1);
       rows = rows.concat(opt.map(function (x) { return x[1]; }), hf ? [hf] : []);
-      r.innerHTML = rows.join('') + stamp('Alerts read ' + clock(N.at) + '. A county takes the colour of its strongest alert.');
+      var say = function (R) { var t = R && R.radar && R.radar.t, el = q('.tv-stamp', r), h = stamp('Alerts read ' + clock(N.at) + (t ? ', radar ' + clock(+t) : '') + '. A county takes the colour of its strongest alert.'); if (el) el.outerHTML = h; else r.insertAdjacentHTML('beforeend', h); };
+      r.innerHTML = rows.join(''); say(null);   // before the map is measured: on an upright screen the stage has the room the rail leaves it
+      var mine = S.seq, up = null; try { up = NATMAP.closeUp(st, s); } catch (e) { console.warn('[TV] the storm close up: ' + e.message); up = null; }   // v3.210.0
+      var plain = function () {   // Alaska and Hawaii, or nothing loaded: the Storm Zone's own map, as before
+        st.innerHTML = '<div class="nat-map"><div class="regmap-stage nat-stage" style="aspect-ratio:1000 / 640"></div></div>';
+        try { STORMZ.tv.map(q('.nat-stage', st), s, 1.45); } catch (e) { console.warn('[TV] national map: ' + e.message); return false; }
+        return !!q('.nat-stage svg', st); };
+      if (!up && !plain()) return false;
+      if (up) return up.then(function (R) { if (mine === S.seq) say(R); }, function (e) { console.warn('[TV] the storm close up: ' + e.message); return mine === S.seq ? plain() : undefined; });
     }
     var WX = [[/\+?TS|VCTS/, 'thunderstorm'], [/FZRA|FZDZ/, 'freezing rain'], [/PL/, 'sleet'], [/\+SN/, 'heavy snow'], [/-SN/, 'light snow'], [/SN|SG/, 'snow'], [/\+RA/, 'heavy rain'], [/-RA/, 'light rain'], [/RA|SH/, 'rain'], [/DZ/, 'drizzle'], [/FG/, 'fog'], [/BR/, 'mist'], [/HZ|FU/, 'haze']];
     function wxWords(o) {
@@ -6086,10 +6195,10 @@ var TVM = (function () {
       if (id === 'nat-home') return { id: id, why: function () { return 'Back home: the headline for ' + city(); }, title: 'Back home', voice: 'open', show: segOpen, len: 10 };
       if (o && OL[o[1]]) return { id: id, why: function () { return o[1] === '610t' ? 'Looking ahead, every time round' : 'The outlook that goes with today\u2019s storms'; }, title: OL[o[1]][1], voice: OL[o[1]][4], show: function (st, r) { return showOutlook(o[1], st, r); }, len: 15 };
       if (!m) return null;
-      var key = m[2], need = function () { var s = find(key); return s ? zone(s) : false; };
+      var key = m[2], need = function () { var s = find(key); return s ? zone(s) : false; }, ahead = function () { var s = find(key); return s ? zone(s).then(function (ok) { return NATMAP.closeLoad(s).then(function () { return ok; }); }) : false; };
       var rank = function () { var t = top(), k = t.map(function (s) { return s.key; }).indexOf(key); return k < 0 ? '' : k === 0 ? 'The most dangerous storm in force now' : ['Second', 'Third', 'Fourth'][k - 1] + ' of ' + t.length + ' storms, by danger'; };
       var part = function (what) { return function () { var s = find(key); return s ? what + nm(s) : ''; }; };
-      if (m[1] === 'map') return { id: id, why: rank, nat: key, title: nm(find(key)) || 'The storm', voice: 'event', show: function (st, r) { return showMap(key, st, r); }, len: 20, prep: need, when: function () { return !!find(key); } };
+      if (m[1] === 'map') return { id: id, why: rank, nat: key, title: nm(find(key)) || 'The storm', voice: 'event', show: function (st, r) { return showMap(key, st, r); }, len: 20, prep: ahead, when: function () { return !!find(key); } };
       if (m[1] === 'cities') return { id: id, why: part('Who is in it: '), nat: key, title: 'The cities in it', voice: '', show: function (st) { return showCities(key, st); }, len: 18, prep: need, when: function () { return !!find(key); } };
       if (m[1] === 'reports') return { id: id, why: part('What it has done: '), nat: key, title: 'Reports so far', voice: '', show: function (st) { return showReports(key, st); }, len: 17, prep: need, when: function () { return !!find(key); } };
       return { id: id, why: part('A camera inside it: '), nat: key, title: 'Live from the storm', voice: 'cams', rights: true, show: function (st) { return showCam(key, st); }, len: function () { return CAMTV._C() ? CAMTV.secs() : 22; }, prep: function () { return camReady(key); }, when: function () { return !!find(key); } };

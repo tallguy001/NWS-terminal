@@ -410,6 +410,20 @@
 .nm-key .nm-gap { flex: 1; }
 .nm-key span { display: inline-flex; align-items: center; gap: 12px; } .nm-key svg { width: 70px; height: 24px; }
 .nm-key .bar { width: 116px; height: 12px; border-radius: 2px; } .nm-key .nws { background: linear-gradient(90deg, #6D7FB5, #3EA45F, #1E8C2E, #F2E24B, #F09A30, #E0444A, #D94BE0); }
+.tv-stage:has(> .tv-us) { overflow: hidden; }   /* v3.210.0: the map covers its stage and never what is beside it */
+/* v3.210.0: one storm, close up. The key takes as many rows as it needs, the radar's scale at its right */
+.nm-tile { display: block; max-width: none; }
+.nm-cty { fill: none; stroke: rgba(222, 234, 248, 0.16); } .nm-close .nm-st { stroke: rgba(226, 236, 248, 0.6); }
+.nm-key.nm-rows { flex-wrap: wrap; align-content: center; gap: 0 28px; padding: 0 40px; } .nm-rows > span { height: 31px; }
+.nm-sw { width: 20px; height: 16px; border-radius: 2px; background: color-mix(in srgb, var(--c) 58%, #14263c); border: 2px solid var(--c); box-sizing: border-box; }
+.nm-key span.nm-reps { gap: 8px; } .nm-reps b { font-weight: 600; color: #FFC83D; margin-right: 2px; }
+.nm-dot { width: 13px; height: 13px; border-radius: 50%; background: var(--c); margin-left: 8px; } .nm-tri { width: 0; height: 0; border: 8px solid transparent; border-top: 13px solid var(--c); border-bottom: 0; margin-left: 8px; }
+.nm-path { width: 44px; height: 4px; background: linear-gradient(90deg, #FF9A97 0 50%, transparent 50% 58%, #FDE68A 58% 74%, transparent 74% 82%, #FDE68A 82%); }
+.nm-bars { margin-left: auto; } .nm-bars .bar + .bar, .nm-bars .bar:nth-of-type(2) { margin-left: 14px; }
+.nm-dots circle { stroke: rgba(6, 14, 30, 0.85); } .nm-tor { fill: #FF2D2D; stroke: #FFFFFF; stroke-linejoin: round; } .nm-spot { fill: #F1F5FA; stroke: #06112B; }
+.nm-fig rect { stroke: rgba(6, 14, 30, 0.85); } .tv-us .nm-fig text { font: 800 23px var(--tv-cond); fill: #06112B; stroke: none; }
+.nm-past, .nm-fut { fill: none; stroke: #FF9A97; stroke-linecap: round; stroke-linejoin: round; } .nm-fut { stroke: #FDE68A; stroke-linecap: butt; } .nm-past.un, .nm-fut.un { stroke: rgba(6, 14, 30, 0.7); }
+.nm-pt { fill: #FF9A97; stroke: #06112B; } .nm-pt.f { fill: #FDE68A; } .nm-when { font: 700 18px var(--tv-ui); fill: #FFC2C0; } .nm-when.f { fill: #FDE68A; }
 .tv-hl { font: 700 34px var(--tv-cond); text-anchor: middle; paint-order: stroke; stroke: var(--tv-bg); stroke-width: 6px; stroke-linejoin: round; }
 .tv-ev { display: grid; grid-template-columns: 16px 1fr; column-gap: 14px; padding: 14px 0; border-top: 1px solid var(--tv-line); }
 .tv-ev i { width: 14px; height: 14px; border-radius: 50%; margin-top: 10px; }

@@ -7700,7 +7700,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.209.1';
+var APP_VERSION = '3.210.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12012,7 +12012,12 @@ var MRTRK = (function () {
       var e = fl = { key: f.key, p: gunzip(f.buf).then(function (ab) { return read(ab, [-130, 20, -60, 55], 3); }).then(function (G) { G.at = f.at; return G; }) }; e.p.catch(function () { if (fl === e) fl = null; }); return e.p;
     });
   }
-  return { rain: rain, flag: flag, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
+  /* v3.210.0: the same, point by point (a kilometre), for the box of one storm's close-up; the file is kept, so a second look costs nothing to load */
+  function flagIn(box) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
+    return file('PrecipFlag_00.00', 2).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar\u2019s area'); G.at = f.at; return G; }); });
+  }
+  return { rain: rain, flag: flag, flagIn: flagIn, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
 })();
 
 var REGMAP = (function () {
@@ -26479,7 +26484,7 @@ var STORMZ = (function () {
     return out.slice(0, 24);
   }
   function loadObs(st) {
-    return Promise.all(tiles(st.b).map(function (t) { return getJ(AWC + '?bbox=' + t.map(function (v) { return v.toFixed(2); }).join(',') + '&format=json').catch(function () { return []; }); })).then(function (sets) {
+    return Promise.all(tiles(st.b).map(function (t) { var u = AWC + '?bbox=' + t.map(function (v) { return v.toFixed(2); }).join(',') + '&format=json'; return getJ(u).catch(function () { return getJ(u); }).catch(function () { return []; }); })).then(function (sets) {   // v3.210.0: a piece that fails is asked for once more; without it a third of a storm went without its gusts
       var by = {}, old = Date.now() - 2 * HOUR, any = false;
       sets.forEach(function (j) { (j || []).forEach(function (x) {
         var t = (+x.obsTime || 0) * 1000; if (!t) return; any = true; if (t < old || t > Date.now() + 10 * MIN) return; if (!isFinite(+x.lat) || !isFinite(+x.lon)) return;
@@ -27156,7 +27161,7 @@ var STORMZ = (function () {
     return (Z.tvCities || Z.cities || []).slice(0, n || 5).map(function (c) {
       var f = Z.fc[c.la.toFixed(3) + ',' + c.lo.toFixed(3)], ob = null, bd = 25, a = c.al[0];
       obs.forEach(function (o) { var d = miles(c.la, c.lo, o.la, o.lo); if (d < bd && Date.now() - o.t < 90 * MIN) { bd = d; ob = o; } });
-      return { name: c.name, st: c.st, la: c.la, lo: c.lo, alert: a ? { ev: a.ev, col: colOf(a.ev), end: a.end || null, warn: kind(a.ev) === 'warn' } : null, more: Math.max(0, c.al.length - 1),
+      return { name: c.name, st: c.st, la: c.la, lo: c.lo, alert: a ? { ev: a.ev, col: tvCol(a.ev), end: a.end || null, warn: kind(a.ev) === 'warn' } : null, more: Math.max(0, c.al.length - 1),
                ob: ob ? { tf: ob.tf != null ? R(ob.tf) : null, wx: ob.wx || '', cover: ob.cover || '', mph: ob.kt != null ? R(ob.kt * 1.15078) : null, gust: ob.gust ? R(ob.gust * 1.15078) : null, t: ob.t } : null,
                imp: f && f.v && f.v.imp ? f.v.imp : null, loading: !!(f && f.busy) };
     });
@@ -27255,16 +27260,44 @@ var STORMZ = (function () {
       a.fips.forEach(function (f) { var c = S.cty[f]; if (!c || seen[f]) return; seen[f] = 1; n++; if (into) into.push(f); by[c.st] = (by[c.st] || 0) + 1; }); });
     return { n: n, top: Object.keys(by).sort(function (a, b) { return by[b] - by[a] || (a < b ? -1 : 1); }).slice(0, 3).map(function (s) { return ST[s] || s; }) };
   }
+  function oneShape(list, proj) {   // counties as one shape, and the edge round them with the county lines inside it left out
+    var geo = S.base.geo, sh = list.map(function (f) { return S.cty[f] && S.cty[f].sh; }).filter(Boolean), use = {}, d = ''; if (!sh.length) return null;
+    sh.forEach(function (x) { x.rings.forEach(function (r) { r.forEach(function (a) { var k = a < 0 ? ~a : a; use[k] = (use[k] || 0) + 1; }); }); });
+    Object.keys(use).forEach(function (k) { if (use[k] !== 1) return; var p = geo.arcs[k].pts; for (var i = 0; i < p.length; i += 2) { var q = proj(p[i], p[i + 1]); d += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); } });
+    return { d: OLMAP.path(geo, sh, proj), edge: d };
+  }
+  /* v3.210.0, for Terminal TV's close-up of one storm (NATMAP.close draws it): the box its counties fill, in the drawing's units; then what to draw there.
+     Each alert's ground is one shape; a county belongs to its strongest alert, and a warning with an outline of its own keeps it. The water alerts are blue
+     and teal here: in the Weather Service's own greens a coastal flood warning passes for rain on a radar map. */
+  var WATER = { 'Flood Warning': '#2DD4BF', 'Flood Watch': '#1FA39A', 'Flash Flood Watch': '#1FA39A', 'Flood Advisory': '#8BE3D8', 'Coastal Flood Warning': '#22A7D8', 'Lakeshore Flood Warning': '#22A7D8', 'Coastal Flood Watch': '#5FBFE0', 'Lakeshore Flood Watch': '#5FBFE0',
+    'Coastal Flood Advisory': '#9AD7EC', 'Lakeshore Flood Advisory': '#9AD7EC', 'High Surf Warning': '#3F7FE0', 'Blizzard Watch': '#D9E86A' };
+  function tvCol(ev) { return WATER[ev] || colOf(ev); }
+  function tvBox(st, proj) {
+    if (!S.base || !S.cty) return null; var b = [1e9, 1e9, -1e9, -1e9];
+    st.counties.forEach(function (f) { var c = S.cty[f], q = c && c.sh.b; if (!q) return; [[0, 1], [0, 3], [2, 1], [2, 3]].forEach(function (k) { var p = proj(q[k[0]], q[k[1]]); if (p[0] < b[0]) b[0] = p[0]; if (p[1] < b[1]) b[1] = p[1]; if (p[0] > b[2]) b[2] = p[0]; if (p[1] > b[3]) b[3] = p[1]; }); });
+    return b[2] > b[0] ? b : null;
+  }
+  function tvClose(st, proj, ll, lines, also) {   // also: airport reports from elsewhere, for a town the storm's own box has none near (the source leaves pieces of it unanswered now and then)
+    var Z = zone(st), geo = S.base.geo, G = {}, polys = [], seen = {}, inView = function (sh) { return inLL(sh.b, ll); }, place = function (ev) { var i = st.evOrder.indexOf(ev); return i < 0 ? 99 : i; };
+    st.counties.forEach(function (f) { var r = S.byC[f]; if (!r || !S.cty[f]) return;
+      r.al.forEach(function (x) { if (x.poly && !seen[x.id]) { seen[x.id] = 1; polys.push({ ev: x.ev, w: x.w, col: tvCol(x.ev), d: ringsD(x.poly, proj) }); } });
+      var a = topAlert(r.al.filter(function (x) { return !x.poly; })); if (a) (G[a.ev] || (G[a.ev] = { ev: a.ev, w: a.w, col: tvCol(a.ev), f: [] })).f.push(f); });
+    var areas = Object.keys(G).map(function (ev) { var g = G[ev], o = oneShape(g.f, proj); return { ev: ev, w: g.w, col: g.col, n: g.f.length, d: o ? o.d : '', edge: o ? o.edge : '' }; }).sort(function (a, b) { return place(a.ev) - place(b.ev); });
+    polys.sort(function (a, b) { return a.w - b.w; });
+    var evs = {}; areas.concat(polys).forEach(function (a) { evs[a.ev] = a.col; });
+    var obs = (Z.d.obs || []).concat(also || []).filter(function (o) { return o.tf != null && o.la != null && Date.now() - o.t < 100 * MIN; }), own = Z.tvCities || Z.cities || [];
+    var temp = function (la, lo) { var b = null, bd = 20; obs.forEach(function (o) { if (Math.abs(o.la - la) > 0.4) return; var d = miles(la, lo, o.la, o.lo); if (d < bd) { bd = d; b = o; } }); return b ? R(b.tf) : null; };
+    var more = ((S.base.ov && S.base.ov.cities) || []).filter(function (c) { return c[3] >= 60 && c[2] > ll[0] && c[2] < ll[2] && c[1] > ll[1] && c[1] < ll[3]; }).sort(function (a, b) { return b[3] - a[3]; }).slice(0, 60);
+    var towns = own.map(function (c) { return { name: c.name, la: c.la, lo: c.lo, own: true, tf: temp(c.la, c.lo) }; });
+    more.forEach(function (c) { if (!towns.some(function (t) { return miles(t.la, t.lo, c[1], c[2]) < 20; })) towns.push({ name: c[0], la: c[1], lo: c[2], own: false, tf: temp(c[1], c[2]) }); });
+    return { areas: areas, polys: polys, evs: Object.keys(evs).sort(function (a, b) { return place(a) - place(b); }).map(function (ev) { return [ev, evs[ev]]; }), cities: towns, track: st.track || null, kind: st.kind,
+      states: OLMAP.path(geo, geo.states, proj, inView), lines: lines ? OLMAP.path(geo, geo.counties, proj, inView) : '',
+      reports: (Z.d.lsr || []).map(function (r) { return { k: r.k[1], col: r.k[3], what: r.k[4], la: r.lat, lo: r.lon, v: r.mag > 0 ? r.mag : null, u: /mph/i.test(r.unit) ? 'mph' : /in/i.test(r.unit) ? 'in' : '', t: r.t }; }) };
+  }
   /* v3.209.0, for Terminal TV's national map: the ground each storm holds, as one shape with one edge (the county lines inside it left out), its counties
      under warnings apart from the rest; a county of its own to put its number on, the nearest to the middle of the worst of it; and the rivers' counties. */
   function tvAreas(proj) {
-    if (!S.base || !S.cty) return null; var geo = S.base.geo;
-    var of = function (list) {
-      var sh = list.map(function (f) { return S.cty[f] && S.cty[f].sh; }).filter(Boolean), use = {}, d = ''; if (!sh.length) return null;
-      sh.forEach(function (x) { x.rings.forEach(function (r) { r.forEach(function (a) { var k = a < 0 ? ~a : a; use[k] = (use[k] || 0) + 1; }); }); });
-      Object.keys(use).forEach(function (k) { if (use[k] !== 1) return; var p = geo.arcs[k].pts; for (var i = 0; i < p.length; i += 2) { var q = proj(p[i], p[i + 1]); d += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); } });
-      return { d: OLMAP.path(geo, sh, proj), edge: d };
-    };
+    if (!S.base || !S.cty) return null; var of = function (list) { return oneShape(list, proj); };
     var rv = []; tvRivers(rv);
     return { storms: S.storms.map(function (st) {
       var top = {}, mx = 0, x = 0, y = 0, n = 0, best = null, bd = 1e9; st.counties.forEach(function (f) { var r = S.byC[f], a = r && topAlert(r.al.filter(function (z) { return !z.poly; })), w = a ? a.w : 0; top[f] = w; if (w > mx) mx = w; });
@@ -27273,7 +27306,7 @@ var STORMZ = (function () {
       return { key: st.key, all: of(st.counties), warn: of(st.counties.filter(function (f) { return top[f] >= 3; })), rest: of(st.counties.filter(function (f) { return top[f] < 3; })), at: best ? [best.lo, best.la] : [st.lo, st.la] };
     }), rivers: of(rv) };
   }
-  return { events: events, tv: { rivers: tvRivers, areas: tvAreas, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  return { events: events, tv: { rivers: tvRivers, areas: tvAreas, box: tvBox, close: tvClose, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.

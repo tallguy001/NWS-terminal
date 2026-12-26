@@ -1320,6 +1320,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!natS.err && natS.n) {
       const m = await natAir('nat-map-' + natS.key, '.nat-stage svg');
       if (m && m.facts >= 2 && m.lead) ok('Terminal TV National: the biggest story\u2019s map', m.h + ': ' + m.lead + ' (' + m.facts + ' facts beside it)'); else fail('Terminal TV National: the biggest story\u2019s map', JSON.stringify(m));
+      const k = m && await page.evaluate(async key => {   // v3.210.0: the close-up, on the fine ground, with the radar and a key (a storm in Alaska or Hawaii keeps the Storm Zone's map)
+        const s = STORMZ._S.storms.find(x => x.key === key), el = document.querySelector('#tvEl .nm-close'); await new Promise(r => setTimeout(r, 4000)); if (!el || !el.isConnected) return { none: !s || s.la > 50 || s.lo < -127 };
+        const t = [...el.querySelectorAll('.nm-tile')], c = el.querySelector('.nm-radar canvas'); return { tiles: t.length, bad: t.filter(i => !i.naturalWidth).length, radar: c ? c.width : 0, cities: el.querySelectorAll('.nm-city').length, key: document.querySelectorAll('#tvEl .nm-key .nm-sw').length }; }, natS.key);
+      if (k && k.none) skip('Terminal TV National: the storm close up', 'the storm is outside the lower 48'); else if (k && k.bad === 0 && k.key > 0 && k.cities > 0 && k.radar) ok('Terminal TV National: the storm close up', JSON.stringify(k)); else fail('Terminal TV National: the storm close up', JSON.stringify(k));
     } else skip('Terminal TV National: the biggest story\u2019s map', natS.err || 'no storm in the country');
     const ol = await natAir('nat-ol-610t', '#olMap-cpc .ol-stage svg', 45000);
     const olMsg = ol ? '' : await page.evaluate(() => { const m = document.querySelector('#olMap-cpc .ol-stage .state-load'); return m ? m.textContent.trim() : ''; });
