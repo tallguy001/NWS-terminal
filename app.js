@@ -7700,7 +7700,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.208.0';
+var APP_VERSION = '3.209.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11915,8 +11915,8 @@ var MRTRK = (function () {
   }
   function gunzip(buf) { return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
   /* One GRIB2 message with a PNG-packed field (data template 5.41) on a latitude-longitude grid, cut to box [w, s, e, n]. */
-  function read(ab, box) {
-    var d = new DataView(ab), u8 = new Uint8Array(ab); if (d.getUint32(0) !== 0x47524942 || u8[7] !== 2) throw new Error('not a GRIB2 file');
+  function read(ab, box, every) {   // every (v3.209.0): keep one point in so many each way, for a map of the whole country
+    every = every || 1; var d = new DataView(ab), u8 = new Uint8Array(ab); if (d.getUint32(0) !== 0x47524942 || u8[7] !== 2) throw new Error('not a GRIB2 file');
     var o = 16, g = null, k = null, png = null, sm = function (p) { var v = d.getUint16(p); return v & 0x8000 ? -(v & 0x7fff) : v; }, end = Math.min(ab.byteLength, d.getUint32(12));
     while (o < end - 4) { var len = d.getUint32(o), sec = u8[o + 4]; if (len < 5) break;
       if (sec === 3) g = { nx: d.getUint32(o + 30), ny: d.getUint32(o + 34), la: d.getUint32(o + 46) / 1e6, lo: d.getUint32(o + 50) / 1e6, dx: d.getUint32(o + 63) / 1e6, dy: d.getUint32(o + 67) / 1e6, scan: u8[o + 71] };
@@ -11929,7 +11929,7 @@ var MRTRK = (function () {
     var p = png[0] + 8, idat = [], w = 0, bits = 0;
     while (p < png[1]) { var L = d.getUint32(p), ty = d.getUint32(p + 4); if (ty === 0x49484452) { w = d.getUint32(p + 8); bits = u8[p + 16]; if (u8[p + 17] !== 0 || u8[p + 20] !== 0 || (bits !== 8 && bits !== 16) || w !== g.nx) throw new Error('an unexpected picture'); }
       if (ty === 0x49444154) idat.push(u8.subarray(p + 8, p + 8 + L)); if (ty === 0x49454E44) break; p += L + 12; }
-    var bpp = bits / 8, rowN = w * bpp, nx = i1 - i0 + 1, ny = j1 - j0 + 1, out = new Float32Array(nx * ny), k2 = Math.pow(2, k.E), k10 = Math.pow(10, -k.D);
+    var bpp = bits / 8, rowN = w * bpp, nx = Math.floor((i1 - i0) / every) + 1, ny = Math.floor((j1 - j0) / every) + 1, out = new Float32Array(nx * ny), k2 = Math.pow(2, k.E), k10 = Math.pow(10, -k.D);
     var rd = new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate')).getReader(), row = new Uint8Array(rowN), prev = new Uint8Array(rowN), at = -1, ft = 0, j = 0, done = false;
     var line = function () {   // undo the PNG filter of one row, and keep the part inside the box
       var i, a, b, c, e;
@@ -11937,13 +11937,13 @@ var MRTRK = (function () {
       else if (ft === 2) for (i = 0; i < rowN; i++) row[i] += prev[i];
       else if (ft === 3) for (i = 0; i < rowN; i++) row[i] += ((i >= bpp ? row[i - bpp] : 0) + prev[i]) >> 1;
       else if (ft === 4) for (i = 0; i < rowN; i++) { a = i >= bpp ? row[i - bpp] : 0; b = prev[i]; c = i >= bpp ? prev[i - bpp] : 0; if (a | b | c) { e = a + b - c; var pa = Math.abs(e - a), pb = Math.abs(e - b), pc = Math.abs(e - c); row[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; } }
-      if (j >= j0) for (i = 0; i < nx; i++) { a = (i0 + i) * bpp; b = bpp === 2 ? row[a] << 8 | row[a + 1] : row[a]; out[(j - j0) * nx + i] = (k.R + b * k2) * k10; }
+      if (j >= j0 && (j - j0) % every === 0) for (i = 0, e = (j - j0) / every * nx; i < nx; i++) { a = (i0 + i * every) * bpp; b = bpp === 2 ? row[a] << 8 | row[a + 1] : row[a]; out[e + i] = (k.R + b * k2) * k10; }
       c = prev; prev = row; row = c; j++; if (j > j1) done = true;
     };
     var pump = function () { return rd.read().then(function (r) {
       if (!r.done) { var b = r.value, x = 0, n = b.length; while (x < n && !done) { if (at < 0) { ft = b[x++]; at = 0; continue; } var take = Math.min(n - x, rowN - at); row.set(b.subarray(x, x + take), at); at += take; x += take; if (at === rowN) { line(); at = -1; } } }
       if (done) { rd.cancel().catch(function () {}); return; } if (r.done) throw new Error('a short picture'); return pump(); }); };
-    return pump().then(function () { return { lon: g.lo + (i0 - 0.5) * g.dx, lat: g.la - (j0 - 0.5) * g.dy, dx: g.dx, dy: g.dy, nx: nx, ny: ny, v: out }; });   // lon, lat: the north-west corner
+    return pump().then(function () { return { lon: g.lo + (i0 - 0.5 * every) * g.dx, lat: g.la - (j0 - 0.5 * every) * g.dy, dx: g.dx * every, dy: g.dy * every, nx: nx, ny: ny, v: out }; });   // lon, lat: the north-west corner
   }
   function clean(kind, G) {   // units, and strays out
     var v = G.v, nx = G.nx, ny = G.ny, i, j, n = v.length;
@@ -12002,7 +12002,17 @@ var MRTRK = (function () {
     var prod = 'MultiSensor_QPE_' + ('0' + N).slice(-2) + 'H_Pass2_00.00';
     return file(prod, 1441).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar rain\u2019s area'); G.at = f.at; return G; }); });
   }
-  return { rain: rain, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
+  /* v3.209.0: what is reaching the ground, by NOAA's own reckoning (MRMS PrecipFlag: the radar with the model's temperatures under it), every two minutes,
+     about 140 KB, at every third point (about 2 miles). -> { at, ..., v }: 3 snow; 1, 6, 7, 10, 91, 96 rain, hail or their like; 0 nothing; under 0 no radar there */
+  var fl = null;
+  function flag() {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
+    return file('PrecipFlag_00.00', 2).then(function (f) {
+      if (fl && fl.key === f.key) return fl.p;
+      var e = fl = { key: f.key, p: gunzip(f.buf).then(function (ab) { return read(ab, [-130, 20, -60, 55], 3); }).then(function (G) { G.at = f.at; return G; }) }; e.p.catch(function () { if (fl === e) fl = null; }); return e.p;
+    });
+  }
+  return { rain: rain, flag: flag, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
 })();
 
 var REGMAP = (function () {
@@ -23127,8 +23137,8 @@ var USNOW = (function () {
      caches, so opening the US map afterwards asks for nothing twice. Resolves with whatever loaded; only the outlines are needed. */
   function mini() {
     return base().then(function (B) {
-      return Promise.all([need('sfc', 30 * MIN, loadSfc), need('radar', 5 * MIN, loadRadar)]).then(function () {
-        return { W: W, H: H, V: B.V, landD: B.landD, sfc: S.d.sfc || null, radar: S.d.radar || null }; });
+      return Promise.all([need('sfc', 30 * MIN, loadSfc), need('radar', 5 * MIN, loadRadar), need('obs', 10 * MIN, loadObs)]).then(function () {   // obs: v3.209.0, the cities' temperatures on Terminal TV's national map (airport reports, free)
+        return { W: W, H: H, V: B.V, landD: B.landD, sfc: S.d.sfc || null, radar: S.d.radar || null, obs: S.d.obs || null }; });
     });
   }
   function show(force) {
@@ -27239,13 +27249,31 @@ var STORMZ = (function () {
   }
   /* v3.204.0: the counties under a flood warning for a river, and the states with the most of them. River floods outlast the rain and chain no storm
      together (v3.203.1), so they are counted here, apart from the storms, for the nation's screen. null until the alerts are in. */
-  function tvRivers() {
+  function tvRivers(into) {   // into: v3.209.0, a list that takes the counties themselves
     if (!S.d.alerts) return null; var seen = {}, by = {}, now = Date.now(), n = 0;
     S.d.alerts.forEach(function (a) { if (!a.river || a.ev !== 'Flood Warning' || (a.on && a.on > now) || (a.end && a.end < now)) return;
-      a.fips.forEach(function (f) { var c = S.cty[f]; if (!c || seen[f]) return; seen[f] = 1; n++; by[c.st] = (by[c.st] || 0) + 1; }); });
+      a.fips.forEach(function (f) { var c = S.cty[f]; if (!c || seen[f]) return; seen[f] = 1; n++; if (into) into.push(f); by[c.st] = (by[c.st] || 0) + 1; }); });
     return { n: n, top: Object.keys(by).sort(function (a, b) { return by[b] - by[a] || (a < b ? -1 : 1); }).slice(0, 3).map(function (s) { return ST[s] || s; }) };
   }
-  return { events: events, tv: { rivers: tvRivers, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  /* v3.209.0, for Terminal TV's national map: the ground each storm holds, as one shape with one edge (the county lines inside it left out), its counties
+     under warnings apart from the rest; a county of its own to put its number on, the nearest to the middle of the worst of it; and the rivers' counties. */
+  function tvAreas(proj) {
+    if (!S.base || !S.cty) return null; var geo = S.base.geo;
+    var of = function (list) {
+      var sh = list.map(function (f) { return S.cty[f] && S.cty[f].sh; }).filter(Boolean), use = {}, d = ''; if (!sh.length) return null;
+      sh.forEach(function (x) { x.rings.forEach(function (r) { r.forEach(function (a) { var k = a < 0 ? ~a : a; use[k] = (use[k] || 0) + 1; }); }); });
+      Object.keys(use).forEach(function (k) { if (use[k] !== 1) return; var p = geo.arcs[k].pts; for (var i = 0; i < p.length; i += 2) { var q = proj(p[i], p[i + 1]); d += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); } });
+      return { d: OLMAP.path(geo, sh, proj), edge: d };
+    };
+    var rv = []; tvRivers(rv);
+    return { storms: S.storms.map(function (st) {
+      var top = {}, mx = 0, x = 0, y = 0, n = 0, best = null, bd = 1e9; st.counties.forEach(function (f) { var r = S.byC[f], a = r && topAlert(r.al.filter(function (z) { return !z.poly; })), w = a ? a.w : 0; top[f] = w; if (w > mx) mx = w; });
+      var worst = st.counties.filter(function (f) { return S.cty[f] && top[f] === mx; }); worst.forEach(function (f) { var c = S.cty[f]; x += c.lo; y += c.la; n++; }); x /= n || 1; y /= n || 1;
+      worst.forEach(function (f) { var c = S.cty[f], dd = miles(y, x, c.la, c.lo); if (dd < bd) { bd = dd; best = c; } });
+      return { key: st.key, all: of(st.counties), warn: of(st.counties.filter(function (f) { return top[f] >= 3; })), rest: of(st.counties.filter(function (f) { return top[f] < 3; })), at: best ? [best.lo, best.la] : [st.lo, st.la] };
+    }), rivers: of(rv) };
+  }
+  return { events: events, tv: { rivers: tvRivers, areas: tvAreas, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.
