@@ -30,6 +30,10 @@ GribStream is paid for by the request, so Terminal TV asks free sources first an
 
 `#tv&mode=models` (v3.206.0) is the weather models against each other and against the official forecast, for a place, all of it from free sources. The note at `MDL` in `tv.js` lists its screens and where each figure comes from. Its maps are the regional map's own drawing (`REGMAP.tvStill` in `app.js`) with a model's field on it, on a frame 400 miles across for the GFS and ECMWF and 240 for the HRRR; one map is of the whole country. A model's figure is never called the forecast there: the official one comes last, by itself.
 
+## Terminal TV's live cameras
+
+How many live cameras one visit airs goes by how many there are around the place (v3.207.0). The place's area is 15 miles, or 25, 40 or 62 when fewer than three cameras are nearer. The Cameras channel airs all of up to four, then half of the rest, ten at most; the other channels, where cameras are one stop in a round, air two to five. The ones on air the least go first, nearest first, so every camera of a big city has its turn before one comes round again; two at one spot are kept apart, and a town's only camera of its own always leads. Past four, each is on for 12 seconds in place of 15. The rules are `camArea`, `camCount` and `camPick` in `tv.js`; a storm's cameras go by `camCountStorm`.
+
 ## Terminal TV's narrator
 
 Every Terminal TV screen has a spoken name, at every place: the words are in `TITLES` in `tv.js` and the recordings in `voice/`, one MP3 for each line, named for its words ("Current conditions." is `voice/current-conditions.mp3`). They are part of the site and need no task. A new screen needs a line and a file; `tests/check_static.cjs` says which is missing. What follows is about the full readings, for the home place only.

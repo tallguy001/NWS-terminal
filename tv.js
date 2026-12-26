@@ -3673,12 +3673,14 @@ var TVM = (function () {
       }
       go(1, true);
     }
-    S.timer = setTimeout(advance, S.dur);
+    /* v3.207.0: what is left of the screen's time, not all of it. The cameras set their screen's length again as each comes on, and from v3.203.0 each time
+       started the whole length over: the last camera of three stayed for 51 seconds in place of 15, and the last of ten would have for two minutes. */
+    S.timer = setTimeout(advance, Math.max(0, due - Date.now()));
   }
   function pause(v) {
     S.paused = v; if (v) VOICE.stop(); var b = q('#tvEl [data-tv="pause"]'); if (b) b.textContent = v ? 'Play' : 'Pause';
     clearTimeout(S.timer); hideNext();
-    if (!v && S.dur && S.cur !== TORNADO) { S.at = Date.now(); scheduleAdvance(); }
+    if (!v && S.dur && S.cur !== TORNADO) { S.at = Date.now(); if (!CAMTV.play()) scheduleAdvance(); }
   }
 
   /* ---- Right now ---- */
@@ -4161,7 +4163,7 @@ var TVM = (function () {
      the lower third and the station's mark, clock and temperature over its top corners; the next one starts under it a few seconds early and is
      cut to when its picture is moving. A tap brings the header and the controls back over it.
      CAMTV.show(stage, list, o): list = [{ c: the camera, at: where it is, now: what the nearest report says }], the ones wanted first and
-     spares after them; o.want = how many to air, o.each = seconds each. A YouTube player says when it plays and when it cannot (an ended stream, a video that
+     spares after them; o.want = how many to air, o.each = seconds each, o.air and o.lost are told of each camera that comes on and each that would not play. A YouTube player says when it plays and when it cannot (an ended stream, a video that
      may not be embedded): one that cannot is never shown, a spare takes its place, and with no camera left the show moves on. Weather Vision's
      frame says nothing, so it is given four seconds. The controls' Pause holds the camera on air. */
   var CAMTV = (function () {
@@ -4193,19 +4195,22 @@ var TVM = (function () {
       el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
     }
     function air(p) {
-      var was = C.on; C.on = p; C.next = null; C.left = C.each; C.aired++; p.d.classList.add('on'); C.box.classList.add('live'); caption(p); C.box.setAttribute('data-cam', p.x.c.id || p.x.c.vid || p.x.c.uid || '');
+      var was = C.on; C.on = p; C.next = null; C.left = C.each; C.aired++; if (p.x.c.src === 'yt') C.bad = 0; p.d.classList.add('on'); C.box.classList.add('live'); caption(p); C.box.setAttribute('data-cam', p.x.c.id || p.x.c.vid || p.x.c.uid || '');
       if (was) { was.d.classList.remove('on'); was.d.classList.add('off'); setTimeout(function () { was.d.remove(); }, 900); }   // the new one stands whole under the old, which fades off it
       clock(); if (C.o.air) C.o.air(p.x);
     }
     function clock() {   // the screen's length follows the cameras left to air
       if (C.my !== S.seq || !S.dur) return; S.dur = Date.now() - S.at + C.left + Math.max(0, C.want - C.aired) * C.each; clearTimeout(S.timer); if (!S.paused) { scheduleAdvance(); upNext(rundown(), S.cur); }
     }
-    function spare() { return C.used < C.list.length ? mount(C.used++) : null; }
-    function drop(p) { p.d.remove(); C.lost++; }
+    /* v3.207.0: nine YouTube cameras in a row that will not play is YouTube itself refusing this browser, and the rest of a long list would keep the
+       slate up for half a minute: only the others are tried after that. Nine was the whole list until then. */
+    function spare() { while (C.bad >= 9 && C.used < C.list.length && C.list[C.used].c.src === 'yt') C.used++; return C.used < C.list.length ? mount(C.used++) : null; }
+    function drop(p) { p.d.remove(); C.lost++; if (p.x.c.src === 'yt' && !p.play) C.bad++; if (C.o.lost) C.o.lost(p.x); }
     function tick() {
       if (!C || C.my !== S.seq || !C.box.isConnected) { stop(); return; }
       var dt = Math.min(1000, Date.now() - C.t); C.t = Date.now();
       [C.on, C.next].forEach(function (p) { if (p && p.x.c.src === 'yt' && !p.said) tell(p, { event: 'listening', id: 1, channel: 'widget' }); });
+      if (C.next && document.hidden) C.next.at = Date.now();   // v3.207.0: a browser starts no video on a page out of sight, which is not the camera's fault: its time to start begins when the page is back
       if (C.next && (C.next.dead || (Date.now() - C.next.at > 14000 && !ready(C.next)))) { drop(C.next); C.next = spare(); }
       if (C.on && C.on.dead) C.left = 0;   // the one on air has gone off: the next as soon as it plays
       if (!C.on) {   // the first: its slate stays up until its picture moves
@@ -4222,29 +4227,55 @@ var TVM = (function () {
     function show(st, list, o) {
       stop(); o = o || {}; layout('full'); q('#tvEl').classList.add('camfull');
       st.innerHTML = '<div class="tv-cam1"><div class="cam-slate"><em class="tv-live">Live</em><b>' + esc(o.slate || 'Going to the camera') + '</b><span>' + esc(list[0] ? (list[0].c.title || '') : '') + '</span></div><div class="cam-cap"></div><p class="cam-by"></p></div>';
-      C = { my: S.seq, box: st.firstChild, list: list, o: o, want: Math.min(o.want || 2, list.length), each: dur(o.each || EACH), used: 0, aired: 0, lost: 0, on: null, next: null, left: 0, t: Date.now(), iv: 0 };
+      C = { my: S.seq, box: st.firstChild, list: list, o: o, want: Math.min(o.want || 2, list.length), each: dur(o.each || EACH), used: 0, aired: 0, lost: 0, bad: 0, on: null, next: null, left: 0, t: Date.now(), iv: 0 };
       window.addEventListener('message', hear); C.next = spare(); C.iv = setInterval(tick, 250);
     }
-    return { show: show, stop: stop, secs: function () { return secs() + 6; }, _C: function () { return C; } };   // six seconds for the first to start; the screen's length is set again when each comes on
+    function play() { if (!C || C.my !== S.seq || !C.on) return false; clock(); return true; }   // v3.207.0: Play after Pause gives a camera the time it had left, not the whole screen's
+    return { show: show, stop: stop, play: play, secs: function () { return secs() + 6; }, _C: function () { return C; } };   // six seconds for the first to start; the screen's length is set again when each comes on
   })();
   function camNow(o) {   // "Snow, 30°, gusts 51 mph" from an airport's report
     if (!o) return ''; return [cap(NAT._wx(o)), o.tf != null ? o.tf + '\u00B0' : '', o.gust ? 'gusts ' + o.gust + ' mph' : o.mph >= 15 ? 'wind ' + o.mph + ' mph' : ''].filter(Boolean).join(', ');
   }
-  function camCount() { return CFG.mode === 'cams' ? 3 : 2; }   // how many in one visit: the Cameras channel stays longer
+  /* v3.207.0: how many cameras one visit airs goes by how many there are around the place. It was three on the Cameras channel and two elsewhere, for New York
+     (16 within 15 miles, and only the nearest nine ever took a turn, so Times Square was never on) as for a town with three.
+       camArea   the place's own area: 15 miles, or as much wider (25, 40, then all of them) as it takes to have three
+       camCount  the Cameras channel: all of up to four, then half of the rest, ten at most (5: 5, 7: 6, 11: 8, 16: 10). The other channels, where the
+                 cameras are one stop in a round: two, and one more for every four (6: 3, 9: 4), five at most
+       camPick   which ones, and in what order: those that have been on the least, nearest first, two at one spot kept apart; so every camera of a big
+                 city has its turn before one comes round again. A town's only camera of its own always leads
+     Past four, each is on for 12 seconds in place of 15. */
+  var CAMSEEN = {};
+  function camKey(c) { return c.id || c.vid || c.uid || c.title; }
+  function camSeen(x) { var k = camKey(x.c); CAMSEEN[k] = (CAMSEEN[k] || 0) + 1; }
+  function camArea(live) { var R = [15, 25, 40]; for (var i = 0; i < R.length; i++) { var L = live.filter(function (x) { return x.d <= R[i]; }); if (L.length >= 3) return L; } return live; }
+  function camCount(a) { return CFG.mode === 'cams' ? (a <= 4 ? a : Math.min(10, 4 + Math.ceil((a - 4) / 2))) : a <= 2 ? a : Math.min(5, 2 + Math.floor((a - 1) / 4)); }
+  function camCountStorm(a) { return CFG.mode === 'cams' ? (a <= 3 ? a : Math.min(6, 3 + Math.ceil((a - 3) / 2))) : a >= 5 ? 3 : Math.min(2, a); }
+  function camEach(n) { return n > 4 ? 12 : 15; }
+  function camAt(x) {   // "In New York, 2.6 mi away", "Weehawken, 3.3 mi from New York"; until v3.207.0 the first was "New York, 2.6 mi from New York"
+    var town = String(x.c.town || '').replace(/,\s*[A-Z]{2}$/, ''), mi = (x.d < 10 ? x.d.toFixed(1) : Math.round(x.d)) + ' mi ';
+    if (town ? town === city() : x.d < 1) return 'In ' + city() + (x.d < 1 ? '' : ', ' + mi + 'away');
+    return (town ? town + ', ' : '') + mi + 'from ' + city();
+  }
+  function camPick(area, live, n) {
+    var times = function (x) { return CAMSEEN[camKey(x.c)] || 0; }, out = [], has = function (x) { return out.indexOf(x) >= 0; }, beside = function (x) { return out.some(function (y) { return haversine(x.c.lat, x.c.lon, y.c.lat, y.c.lon) < 0.2; }); };
+    var pool = area.slice().sort(function (a, b) { return times(a) - times(b) || a.d - b.d; });
+    if (area[0] && area[0].d <= 3 && area.filter(function (x) { return x.d <= 5; }).length <= 2) out.push(area[0]);
+    while (out.length < n) { var free = pool.filter(function (x) { return !has(x); }); if (!free.length) break; out.push(free.filter(function (x) { return !beside(x); })[0] || free[0]); }
+    return out.concat(pool.filter(function (x) { return !has(x); }), live.filter(function (x) { return area.indexOf(x) < 0; }));   // the rest stand by, for one that will not play
+  }
   function segCams(st) {
-    /* v3.150.0: live cameras first: the nearest live camera always (a local one, whenever there is one), then others that take turns
-       among the next nearest, all muted. Road cameras never: they are traffic stills. With no live camera within 60 miles, the stills
+    /* v3.150.0: live cameras first: the nearest live camera always (a local one, whenever there is one), then others that take turns,
+       all muted (which and how many: camPick, v3.207.0). Road cameras never: they are traffic stills. With no live camera within 60 miles, the stills
        of rooftop, airport and Windy cameras stand in. v3.203.0: one at a time (CAMTV). */
     if (typeof CAMS === 'undefined' || !CAMS.tvLive || !currentLat) return false;
     var my = S.seq, la = +currentLat, lo = +currentLon;
     return CAMS.tvLive(la, lo, 100).then(function (live) {
       if (my !== S.seq) return false;
       if (live.length) {
-        var n = camCount(), rest = live.slice(1, 9), r = rest.length ? (S.camRot || 0) % rest.length : 0, order = [live[0]].concat(rest.slice(r), rest.slice(0, r)); S.camRot = r + n - 1;
-        head('Live cameras', live.length > 1 ? 'The nearest live cameras to ' + city() : 'The nearest live camera to ' + city());
+        var area = camArea(live), n = camCount(area.length), order = camPick(area, live, n), wide = area[area.length - 1].d;
+        head('Live cameras', live.length === 1 ? 'The nearest live camera to ' + city() : area.length > n ? n + ' of the ' + area.length + ' live cameras ' + (wide <= 15 ? 'in and around ' : 'within ' + Math.ceil(wide / 5) * 5 + ' miles of ') + city() : 'The nearest live cameras to ' + city());
         var o = typeof _nowObs !== 'undefined' ? _nowObs : null, near = o && o.tempF != null ? [o.desc, o.tempF + '\u00B0'].filter(Boolean).join(', ') : '';
-        CAMTV.show(st, order.map(function (x) { var c = x.c, town = c.town ? c.town.replace(/,\s*[A-Z]{2}$/, '') : '';
-          return { c: c, at: (town && !(x.d < 1 && town === city()) ? town + ', ' : '') + (x.d < 1 ? cap('in ' + city()) : (x.d < 10 ? x.d.toFixed(1) : Math.round(x.d)) + ' mi from ' + city()), now: x.d < 12 ? near : '' }; }), { want: n, slate: 'Live near ' + city() });
+        CAMTV.show(st, order.map(function (x) { return { c: x.c, at: camAt(x), now: x.d < 12 ? near : '' }; }), { want: n, each: camEach(n), slate: 'Live near ' + city(), air: camSeen, lost: camSeen });
         return;
       }
       if (typeof CAMS === 'undefined' || !CAMS._data) return false;
@@ -5861,7 +5892,7 @@ var TVM = (function () {
     function camsOf(key) {
       var s = find(key), k = N.cam[key]; if (!s || !STORMZ.tv.cams) return Promise.resolve([]);
       if (k && Date.now() - k.at < 8 * MIN) return k.p;
-      k = N.cam[key] = { at: Date.now(), n: null, p: STORMZ.tv.cams(s, 6).then(function (L) { k.n = L.length; return L; }, function () { k.n = 0; return []; }) }; return k.p;
+      k = N.cam[key] = { at: Date.now(), n: null, p: STORMZ.tv.cams(s, 10).then(function (L) { k.n = L.length; return L; }, function () { k.n = 0; return []; }) }; return k.p;
     }
     function camReady(key) { var s = find(key); return s ? zone(s).then(function () { return camsOf(key); }).then(function (L) { return L.length > 0; }) : false; }
     function camLine(x) { return [camNow(x.ob), x.ev ? cap(low(x.ev)) + (x.end ? ' until ' + evWhen(x.end) : '') : ''].filter(Boolean).join(' \u00B7 '); }
@@ -5869,10 +5900,11 @@ var TVM = (function () {
       var s = find(key); if (!s) return false; var my = S.seq;
       return camsOf(key).then(function (L) {
         if (my !== S.seq || !L.length) return false;
-        var n = camCount(), r = L.length > n ? (N.camRot || 0) % L.length : 0, order = L.slice(r).concat(L.slice(0, r)); N.camRot = r + n;
+        var n = camCountStorm(L.length), r = L.length > n ? (N.camRot || 0) % L.length : 0,   // v3.207.0: more of them where the storm has more
+            order = L.slice(r).concat(L.slice(0, r)); N.camRot = r + n;
         var towns = []; order.slice(0, n).forEach(function (x) { var t = x.c.town || x.c.title; if (t && towns.indexOf(t) < 0) towns.push(t); });   // v3.178.1: two cameras in one town said "Buffalo, NY and Buffalo, NY"
-        head('Live from the storm', nm(s)); lead(towns.join(' and '));
-        CAMTV.show(st, order.map(function (x) { return { c: x.c, at: x.c.town || '', now: camLine(x) }; }), { want: n, slate: 'Live from the storm' });
+        head('Live from the storm', nm(s)); lead(towns.length > 4 ? towns.slice(0, 3).join(', ') + ' and ' + (towns.length - 3) + ' more' : andList(towns));
+        CAMTV.show(st, order.map(function (x) { return { c: x.c, at: x.c.town || '', now: camLine(x) }; }), { want: n, each: camEach(n), slate: 'Live from the storm' });
       }, function () { return false; });
     }
     /* the outlooks, on the app's own outlook maps (OLMAP's cards, borrowed like the radar's and put back) */
@@ -6526,6 +6558,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();
