@@ -1806,6 +1806,12 @@ td { padding: 10px var(--s3); }
 }
 .cam-sub { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); color: var(--text-3); margin-top: 3px; }
 .cam-sub.is-old { color: var(--warn-c); }
+/* v3.211.0: which way a camera looks: a compass with north up, and the words */
+.cam-look { display: flex; align-items: center; gap: 7px; margin-top: 5px; font-size: var(--fs-sm); line-height: 1.3; color: var(--text-1); }
+.cam-look.is-turns { color: var(--text-3); }
+.cam-dial { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--text-3); stroke-width: 2; }
+.cam-dial .n { stroke: var(--text-1); stroke-width: 3; } .cam-dial .h { fill: var(--ac); stroke: none; }
+.cam-modal-foot .cam-look { margin: 0 0 6px; font-weight: 600; }
 .cam-sub.is-old::before { content: 'Old \00B7 '; }
 
 #camModal {

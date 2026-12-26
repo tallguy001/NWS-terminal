@@ -30,6 +30,17 @@ GribStream is paid for by the request, so Terminal TV asks free sources first an
 
 `#tv&mode=models` (v3.206.0) is the weather models against each other and against the official forecast, for a place, all of it from free sources. The note at `MDL` in `tv.js` lists its screens and where each figure comes from. Its maps are the regional map's own drawing (`REGMAP.tvStill` in `app.js`) with a model's field on it, on a frame 400 miles across for the GFS and ECMWF and 240 for the HRRR; one map is of the whole country. A model's figure is never called the forecast there: the official one comes last, by itself.
 
+## Which way a camera looks
+
+Each camera whose direction is known says it, with a small compass (north up): on its card and in its viewer, and in Terminal TV's caption (v3.211.0). Almost no owner publishes one, so for the YouTube and station cameras it was worked out by hand on 26 December 2026 from each camera's own picture: what it shows set against an aerial photo of its spot, where the sun stood in it, or the owner's words. The `look` on each camera in `LIVECAMS` (`_worker.js`) and `WVCAMS` (`app.js`) is the answer, and `tools/cam-look.json` has the evidence for each, by camera.
+
+- `NE`: "Looking northeast". Its live picture, or its owner, settles it.
+- `~NE`: "Usually looks northeast". It was read from a still the channel keeps (set since December 2024), so the camera may have been moved since; or it is a TV station's camera, which the station can steer.
+- `turns`: "This camera turns". Its pictures over two hours that day look different ways.
+- No `look`: not settled, and the app says nothing.
+
+Airport weathercams use the heading AviationWX.org gives, and Windy webcams the direction in their title, where there is one. A road camera's "Northbound" is its side of the road, not the way it looks, so it is never shown as one. To add or correct a camera, change its `look` and its line in `tools/cam-look.json` together; `tests/check_livecams.cjs` fails when they differ.
+
 ## Terminal TV's live cameras
 
 How many live cameras one visit airs goes by how many there are around the place (v3.207.0). The place's area is 15 miles, or 25, 40 or 62 when fewer than three cameras are nearer. The Cameras channel airs all of up to four, then half of the rest, ten at most; the other channels, where cameras are one stop in a round, air two to five. The ones on air the least go first, nearest first, so every camera of a big city has its turn before one comes round again; two at one spot are kept apart, and a town's only camera of its own always leads. Past four, each is on for 12 seconds in place of 15. The rules are `camArea`, `camCount` and `camPick` in `tv.js`; a storm's cameras go by `camCountStorm`.

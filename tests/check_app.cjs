@@ -1305,9 +1305,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await tvOpen('&mode=national');
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
     const natS = await page.evaluate(() => TVM._nat.load(true).then(L => ({ n: L.length, err: TVM._nat._N.err || (TVM._S.alerts.some(TVM._storm.urgent) || TVM._torn.lock() ? 'a warning at the place has the channel' : ''), key: L[0] ? L[0].key : '', ids: TVM._rundown().map(s => s.id) })));
+    /* v3.182.0 has National go to a tornado warning in force straight after the nation's screen. This check was written before that and failed on 26 Dec 2026, with a real one at San Mateo, CA. */
+    const natT = /^ch-live-[a-z]{4}tow\d+$/.test(natS.ids[1] || '') ? natS.ids.splice(1, 1)[0] : '';
     const natOK = natS.ids[0] === 'nat-index' && natS.ids[1] === 'nationalRadar' && natS.ids[natS.ids.length - 1] === 'nat-home' && natS.ids.filter(x => /^nat-ol-/.test(x)).length === 3 && (!natS.n || natS.ids[2] === 'nat-map-' + natS.key);
     if (natS.err) skip('Terminal TV National: the rundown the day\u2019s storms make', natS.err);
-    else if (natOK) ok('Terminal TV National: the rundown the day\u2019s storms make', natS.n + ' storms: ' + natS.ids.join(', '));
+    else if (natOK) ok('Terminal TV National: the rundown the day\u2019s storms make', (natT ? 'a tornado warning in force first; ' : '') + natS.n + ' storms: ' + natS.ids.join(', '));
     else fail('Terminal TV National: the rundown the day\u2019s storms make', JSON.stringify(natS));
     const natAir = (id, sel, ms) => page.evaluate(id => { TVM._CFG.seg = id; TVM._S.paused = true; TVM.go(0); }, id)
       .then(() => page.waitForFunction(s => TVM._S.dur > 0 && document.querySelector('#tvEl .tv-stage:not(.out) ' + s), sel, { timeout: ms || 60000 }))

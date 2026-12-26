@@ -4191,7 +4191,8 @@ var TVM = (function () {
     function ready(p) { return !p.dead && (p.play ? Date.now() - p.play > (C.on ? 3500 : 2500) : p.x.c.src !== 'yt' ? Date.now() - p.at > 4000 : !p.said && Date.now() - p.at > 9000); }   // YouTube lays the video's name over the first three seconds or so; a player that says nothing at all is taken at its word after nine
     function caption(p) {
       var x = p.x, c = x.c, el = C.box.querySelector('.cam-cap'), t = c.title || 'Camera', tn = c.town || '';
-      el.innerHTML = '<p class="cam-t"><em class="tv-live">Live</em><b>' + esc(t) + '</b></p><p class="cam-w">' + (x.at || tn ? '<span>' + esc(x.at || tn) + '</span>' : '') + (x.now ? '<b>' + esc(x.now) + '</b>' : '') + '</p>'; C.box.querySelector('.cam-by').textContent = credit(c);
+      var lk = CAMS.look ? CAMS.look(c) : null; if (lk && lk.turns) lk = null;   // v3.211.0: which way it looks
+      el.innerHTML = '<p class="cam-t"><em class="tv-live">Live</em><b>' + esc(t) + '</b></p><p class="cam-w">' + (lk ? '<strong class="cam-lk">' + CAMS.dial(lk) + esc(lk.text) + '</strong>' : '') + (x.at || tn ? '<span>' + esc(x.at || tn) + '</span>' : '') + (x.now ? '<b>' + esc(x.now) + '</b>' : '') + '</p>'; C.box.querySelector('.cam-by').textContent = credit(c);
       el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
     }
     function air(p) {
@@ -4289,9 +4290,9 @@ var TVM = (function () {
         layout('full'); head('Cameras near you', 'No live camera within 60 miles: the latest pictures from cameras nearby');
         var t = Date.now();
         st.innerHTML = '<div class="tv-cams n' + list.length + '">' + list.map(function (x) {
-          var c = x.c, who = c.src === 'avwx' ? 'AviationWX.org' : c.src === 'ssec' ? 'UW-Madison SSEC/AOS' : 'Windy.com webcams';
+          var c = x.c, lk = CAMS.look ? CAMS.look(c) : null, who = c.src === 'avwx' ? 'AviationWX.org' : c.src === 'ssec' ? 'UW-Madison SSEC/AOS' : 'Windy.com webcams';
           return '<figure class="tv-cam"><img alt="" src="' + esc(x.u + (x.u.indexOf('?') >= 0 ? '&' : '?') + 't=' + Math.floor(t / 60000)) + '" onerror="this.closest(\'.tv-cam\').classList.add(\'dead\')">' +
-            '<figcaption><b>' + esc(c.title || 'Camera') + '</b><span>' + (x.d < 10 ? x.d.toFixed(1) : Math.round(x.d)) + ' mi from ' + esc(city()) + '</span><i>' + esc(who) + '</i></figcaption></figure>';
+            '<figcaption><b>' + esc(c.title || 'Camera') + '</b><span>' + (x.d < 10 ? x.d.toFixed(1) : Math.round(x.d)) + ' mi from ' + esc(city()) + (lk ? ', ' + esc(lk.text.charAt(0).toLowerCase() + lk.text.slice(1)) : '') + '</span><i>' + esc(who) + '</i></figcaption></figure>';
         }).join('') + '</div>';
       }, function () { return false; });   // the camera list did not come: on to the next segment
     });

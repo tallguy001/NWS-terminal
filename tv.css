@@ -1614,6 +1614,9 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .cam-w { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 24px; width:max-content; max-width:100%; box-sizing:border-box; padding:11px 28px 13px 24px; background:#06112Be6; }
 .cam-w:empty { display:none; }
 .cam-w span { font:500 27px/1.25 var(--tv-ui); color:#fff; } .cam-w b { font:600 30px/1.2 var(--tv-cond); color:var(--tv-gold); letter-spacing:.01em; }
+.cam-lk { display:inline-flex; align-items:center; gap:13px; font:700 32px/1.15 var(--tv-cond); color:#fff; letter-spacing:.01em; }   /* v3.211.0: which way it looks */
+.cam-lk .cam-dial { width:44px; height:44px; stroke:#9fb4d6; stroke-width:1.8; } .cam-lk .cam-dial .n { stroke:#fff; stroke-width:3; } .cam-lk .cam-dial .h { fill:var(--tv-gold); }
+.cam-w:has(.cam-lk) { align-items:center; }
 .cam-by { position:absolute; z-index:3; right:44px; bottom:30px; margin:0; max-width:420px; padding:5px 12px 6px; background:#06112Ba6; font:400 19px/1.3 var(--tv-ui); color:#dbe6f3; text-align:right; } .cam-by:empty { display:none; }
 .mq:where(:not(.tornado)) .cam-t .tv-live, .mq:where(:not(.tornado)) .cam-t b { transform:skewX(-14deg); }
 .mq:where(:not(.tornado)) .cam-t b { background:var(--mq-blue); text-transform:uppercase; font-style:italic; font-weight:800; letter-spacing:.012em; }

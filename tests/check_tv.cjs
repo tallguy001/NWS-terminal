@@ -144,7 +144,8 @@ async function checkTV(reduced) {
   assert(!tick.querySelector('.tv-run') && /Waiting/.test(tick.innerText),'expired observations cleared');
   const room=rect(tick.parentNode);
   assert(room.height>0 && rect(tick).left>=room.left-1 && rect(tick).right<=room.right+1 &&
-    room.width>=.65*rect(q('.tv-c')).width,'waiting message visible across the full strip');
+    room.width>=.5*rect(q('.tv-c')).width && Math.abs(room.right-rect(q('.tv-c')).right)<2,'waiting message visible across the full strip');
+  // half, not .65: the one line beside it may take 36% and is worded by the clock ("Snow from about midnight tonight"), and at 2:30 PM on 26 Dec 2026 it left 64.9%
   await window.__tvIntervals.find(t=>t.fn.name==='readTicker').fn();
   assert(tick.querySelector('.tv-run') && !/Waiting/.test(tick.innerText),'new observations restore strip');
   return {width:innerWidth,height:innerHeight,reduced,passed:checks.length,failures,frames};

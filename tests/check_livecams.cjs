@@ -47,6 +47,24 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   };
   const cam = (d, key) => { const c = d.cams.find((x) => x.id === key); must(c, key + ' is missing from the answer'); return c; };
 
+  /* v3.211.0: which way a camera looks. Nothing on the screen without evidence on file (tools/cam-look.json), and nothing on file that the screen does not say. */
+  await check('every direction the app gives a camera has its evidence on file, and none is at odds with the camera\u2019s own name (v3.211.0)', () => {
+    const E = JSON.parse(fs.readFileSync(path.join(root, 'tools', 'cam-look.json'), 'utf8')), app = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), from = app.indexOf('var WVCAMS = [');
+    const wv = [...app.slice(from, app.indexOf('].map(', from)).matchAll(/\{ id: '(wv-[\w-]+)'[^\n]*?title: '((?:[^'\\]|\\.)*)'[^\n]*?lon: [-\d.]+(?:, look: '([^']*)')?/g)].map((m) => ({ key: m[1], title: m[2], look: m[3] }));
+    must(wv.length === 88, wv.length + ' station cameras read'); const all = LIVECAMS.concat(wv), K = 'N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' '), say = { north: 0, northeast: 2, east: 4, southeast: 6, south: 8, southwest: 10, west: 12, northwest: 14 };
+    for (const c of all) {
+      const e = E[c.key], v = c.look; must(v === undefined ? !e : e && e.look === v, c.key + ': the list says ' + v + ', the evidence ' + (e && e.look)); if (v === undefined) continue;
+      must(v === 'turns' || K.includes(v.replace(/^~/, '')), c.key + ': ' + v); must(['seen', 'sun', 'said'].includes(e.by) && e.note.length > 5, c.key + ' has no evidence');
+      const m = /\b(?:looking|toward the) (north|south)?(east|west)?\b|\b(north|south)?(east|west)? view\b|\((north|south)?(east|west)?\)$/i.exec(c.title || ''), w = m && m.slice(1).filter(Boolean).join('').toLowerCase();
+      if (w && v !== 'turns') { const d = Math.abs(say[w] - K.indexOf(v.replace(/^~/, ''))); must(Math.min(d, 16 - d) <= 2, c.key + ' (' + c.title + ') is said to look ' + v); }
+    }
+    must(Object.keys(E).every((k) => all.some((c) => c.key === k)), 'evidence for a camera that is not listed'); return Object.keys(E).length + ' of ' + all.length + ' cameras';
+  });
+  await check('/api/livecams passes the direction on, and an empty one where it is not settled (v3.211.0)', async () => {
+    reset(); const { d } = await ask(43.05, -87.95, 60, { YOUTUBE_API_KEY: KEY }); let n = 0, no = 0;
+    for (const x of d.cams) { const c = LIVECAMS.find((y) => y.key === x.id); must(x.look === (c.look || ''), x.id + ': ' + x.look); if (x.look) n++; else no++; }
+    must(n && no, n + ' with, ' + no + ' without'); return n + ' with, ' + no + ' without, around Milwaukee';
+  });
   await check('every camera is whole and in the United States, with its own key and stream id', () => {
     const keys = new Set(), vids = new Set();
     for (const c of LIVECAMS) {
