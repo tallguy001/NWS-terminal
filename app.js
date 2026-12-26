@@ -7700,7 +7700,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.210.0';
+var APP_VERSION = '3.210.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -27288,7 +27288,7 @@ var STORMZ = (function () {
     var obs = (Z.d.obs || []).concat(also || []).filter(function (o) { return o.tf != null && o.la != null && Date.now() - o.t < 100 * MIN; }), own = Z.tvCities || Z.cities || [];
     var temp = function (la, lo) { var b = null, bd = 20; obs.forEach(function (o) { if (Math.abs(o.la - la) > 0.4) return; var d = miles(la, lo, o.la, o.lo); if (d < bd) { bd = d; b = o; } }); return b ? R(b.tf) : null; };
     var more = ((S.base.ov && S.base.ov.cities) || []).filter(function (c) { return c[3] >= 60 && c[2] > ll[0] && c[2] < ll[2] && c[1] > ll[1] && c[1] < ll[3]; }).sort(function (a, b) { return b[3] - a[3]; }).slice(0, 60);
-    var towns = own.map(function (c) { return { name: c.name, la: c.la, lo: c.lo, own: true, tf: temp(c.la, c.lo) }; });
+    var towns = own.map(function (c) { return { name: c.name, la: c.la, lo: c.lo, pop: c.pop || 0, own: true, tf: temp(c.la, c.lo) }; });
     more.forEach(function (c) { if (!towns.some(function (t) { return miles(t.la, t.lo, c[1], c[2]) < 20; })) towns.push({ name: c[0], la: c[1], lo: c[2], own: false, tf: temp(c[1], c[2]) }); });
     return { areas: areas, polys: polys, evs: Object.keys(evs).sort(function (a, b) { return place(a) - place(b); }).map(function (ev) { return [ev, evs[ev]]; }), cities: towns, track: st.track || null, kind: st.kind,
       states: OLMAP.path(geo, geo.states, proj, inView), lines: lines ? OLMAP.path(geo, geo.counties, proj, inView) : '',
