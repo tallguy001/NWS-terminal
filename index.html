@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.207.0">
+<link rel="stylesheet" href="/app.css?v=3.208.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -294,11 +294,6 @@
           </div>
         </div>
         <div id="nwTrace" class="nw-trace"></div>
-      </section>
-
-      <section class="section nw-panel nw-lfx hidden" id="lakeFxSec" aria-labelledby="lakeFxH">
-        <h2 class="nw-h" id="lakeFxH">Lake effect, next 48 hours</h2>
-        <div id="lakeFx"></div>
       </section>
 
       <div class="nw-pair">
@@ -766,6 +761,8 @@
           </div>
         </div>
         <div class="source-note">Source: NOAA Weather Prediction Center. Rainfall maps show forecast liquid totals. Tap any map to enlarge it.</div>
+        <!-- v3.208.0: from the Now page. Shown near the Great Lakes, October to April; nothing of it loads until it is opened -->
+        <details class="src-fold lfx-fold hidden" id="lakeFxSec"><summary>Lake effect, next 48 hours</summary><div class="card lfx-card" id="lakeFx"></div></details>
       </div>
     </div>
 
@@ -2150,6 +2147,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.207.0" defer></script>
+<script src="/app.js?v=3.208.0" defer></script>
 </body>
 </html>

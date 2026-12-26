@@ -6,7 +6,7 @@
       every time round (over the whole map on a phone), and ended the overnight screen two seconds after it came up.
    3. Words: "Dry through Friday" on a Friday; "Just in" with a sentence cut in the middle; "&&" as a storm report.
    4. Rivers in flood are said on the nation's screen, apart from the storms, and a country with none of either is quiet.
-   5. The lake-effect table asks GribStream for nothing on Terminal TV, and on the Now page only for the hours it shows.
+   5. The lake-effect table asks GribStream for nothing on Terminal TV or on the Now page, and under Forecast (v3.208.0) only once opened, for the hours it shows.
      node tests/check_tv_evening.cjs <base url> */
 const assert = require('node:assert/strict'), { launch } = require('./lib.cjs'), { setupTV } = require('./check_tv.cjs'), { fixture } = require('./check_tv_live.cjs');
 const results = [], step = async (n, f) => { try { const x = await f(); results.push(true); console.log('  ok    ' + n + (x ? '  (' + x + ')' : '')); } catch (e) { results.push(false); console.log('  FAIL  ' + n + ': ' + String(e && e.message || e).slice(0, 900)); } };
@@ -78,12 +78,15 @@ const AFD = '\n000\nFXUS63 KMKX 252305\nAFDMKX\n\nArea Forecast Discussion\n\n.U
     assert.equal(r.none.lead, 'A quiet map across the country'); assert.equal(r.none.quiet, true); assert.equal(r.few.quiet, true, 'a handful of counties is not news for the country'); return r.one.ev[1]; });
 
   /* ---- 5. lake effect ---- */
-  await step('the lake-effect table asks for nothing on TV, and on the Now page for every third hour', async () => {
-    const ask = (q) => q.evaluate(async () => { const L = []; window.gsServerToken = true; window.gsPost = async (m, b) => { L.push([m, (b.timesList || []).length, !!b.fromTime, b.variables.length]); return L.length > 1 ? [] : b.timesList ? b.timesList.map((t) => ({ name: 'here', forecasted_time: t, forecasted_at: b.timesList[0], u925: 10, v925: -12, u850: 12, v850: -14, u700: 12, v700: -14 })) : []; };
-      LAKEFX.load(41.6, -86.3, true); for (let i = 0; i < 60 && LAKEFX._state().state === 'busy'; i++) await new Promise((r) => setTimeout(r, 100)); return { L, state: LAKEFX._state().state, rows: LAKEFX._state().d && LAKEFX._state().d.X.length }; });
-    const tv = await ask(p); assert.deepEqual(tv, { L: [], state: 'off', rows: null }); const n = await open({ width: 1180, height: 820 }, false); await n.evaluate(() => { window.currentLat = 41.6; window.currentLon = -86.3; });
-    if (![10, 11, 12, 1, 2, 3, 4].includes(new Date().getUTCMonth() + 1)) { await n.close(); return 'out of season on the Now page'; }
-    const now = await ask(n); await n.close(); assert.deepEqual(now.L[0], ['hrrr', 17, false, 6]); assert.deepEqual(now.L[1].slice(0, 3), ['hrrr', 17, false], 'the air over the lake'); assert.equal(now.rows, 17); return now.L.length + ' requests, 17 hours each'; });
+  await step('the lake-effect table asks for nothing on TV, nothing on the Now page, and under Forecast nothing until it is opened, then for every third hour', async () => {
+    const ask = (q, how) => q.evaluate(async (how) => { const L = [], el = document.getElementById('lakeFxSec'); window.gsServerToken = true; window.gsPost = async (m, b) => { L.push([m, (b.timesList || []).length, !!b.fromTime, b.variables.length]); return L.length > 1 ? [] : b.timesList ? b.timesList.map((t) => ({ name: 'here', forecasted_time: t, forecasted_at: b.timesList[0], u925: 10, v925: -12, u850: 12, v850: -14, u700: 12, v700: -14 })) : []; };
+      if (how) { switchSection('wpc'); document.getElementById('section-wpc').classList.remove('hidden'); _currentSection = 'wpc'; } if (how === 'open') el.open = true; LAKEFX.load(how === 'far' ? 38.6 : 41.6, how === 'far' ? -90.2 : -86.3, true);
+      for (let i = 0; i < 60 && (LAKEFX._state().state === 'busy' || i < 12); i++) await new Promise((r) => setTimeout(r, 100)); return { L, state: LAKEFX._state().state, rows: LAKEFX._state().d && LAKEFX._state().d.X.length, shown: !el.classList.contains('hidden'), where: el.closest('.section-panel').id }; }, how);
+    const tv = await ask(p); assert.deepEqual([tv.L, tv.state, tv.rows], [[], 'off', null]); const n = await open({ width: 1180, height: 820 }, false); await n.evaluate(() => { window.currentLat = 41.6; window.currentLon = -86.3; });
+    if (![10, 11, 12, 1, 2, 3, 4].includes(new Date().getUTCMonth() + 1)) { await n.close(); return 'out of season'; }
+    const now = await ask(n), shut = await ask(n, 'shut'), opened = await ask(n, 'open'); await n.evaluate(() => { window.currentLat = 38.6; window.currentLon = -90.2; }); const far = await ask(n, 'far'); await n.close();
+    assert.equal(now.where, 'section-wpc', 'under Forecast, Rain and snow, and not on the Now page'); assert.deepEqual([now.L, now.shown], [[], false], 'nothing on the Now page'); assert.deepEqual([shut.L, shut.shown], [[], true], 'the fold is there near a lake, and shut it asks for nothing');
+    assert.deepEqual(opened.L[0], ['hrrr', 17, false, 6]); assert.deepEqual(opened.L[1].slice(0, 3), ['hrrr', 17, false], 'the air over the lake'); assert.equal(opened.rows, 17); assert.deepEqual([far.L, far.shown], [[], false], 'far from the lakes there is no fold'); return opened.L.length + ' requests, 17 hours each'; });
   await step('no errors on the page', async () => assert.deepEqual(errors, []));
   await browser.close(); const bad = results.filter((x) => !x).length; console.log((results.length - bad) + ' of ' + results.length + ' checks passed'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

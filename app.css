@@ -2707,6 +2707,7 @@ pre, code, .afd-text, .afd-pre, .afd-sig, .spc-discuss-text, .chat-msg code { fo
 .nw-al-t { flex: 1 1 auto; min-width: 0; line-height: 1.4; }
 .nw-alert .alert-event { font-size: 16px; margin-right: 6px; }
 .nw-al-h { font-size: 14px; color: var(--text-2); }
+.nw-al-tag { display: inline-block; margin-right: 8px; padding: 1px 9px; border: 1.5px solid currentColor; border-radius: 999px; font-size: 13px; font-weight: 700; line-height: 1.45; color: var(--text-1); white-space: nowrap; }   /* v3.208.0: the alert is for later */
 .nw-alert .alert-exp { flex: none; font-size: 14px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
 .nw-al-c { width: 18px; height: 18px; flex: none; color: var(--text-3); }
 
@@ -4103,6 +4104,7 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .lfx-more > summary::-webkit-details-marker { display: none; }
 .lfx-more > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .lfx-more[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.lfx-fold.hidden { display: none; } .lfx-card { margin-top: var(--s2); padding: 18px 20px; }   /* v3.208.0: at the foot of Forecast, Rain and snow */
 @media (max-width: 374px) { .topbar { padding-left: 10px; padding-right: 10px; } .topbar-actions .btn-icon, #favToggle, .topbar .loc-actions .btn, .topbar #chatFab.ask-btn { width: 34px; } }
 
 /* app health (v3.192.0) */
@@ -4133,12 +4135,19 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .storm-now.t-warn { --sn-e: var(--neg); } .storm-now.t-adv { --sn-e: var(--warn-c); } .storm-now.t-watch { --sn-e: var(--warn-c); }
 .sn-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 12px 36px; align-items: end; }
 .sn-top > .sn-l:last-child { grid-column: 1 / -1; }
+/* v3.208.0 — now, or ahead: said first. Ahead is an outline and a clock; under way is filled, with a dot. */
+.sn-st { margin: 0 0 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 16px; line-height: 1.4; color: var(--text-1); }
+.sn-st b { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 12px 0 10px; border-radius: 999px; border: 1.5px solid var(--sn-e); color: var(--sn-e); font-size: 15px; font-weight: 700; white-space: nowrap; }
+.sn-st b svg { width: 16px; height: 16px; flex: none; } .sn-st b i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.sn-st.is-now b { background: var(--sn-e); color: var(--nw-panel); }
+.sn-st span { font-weight: 550; }
 .sn-k { margin: 0 0 2px; font-size: 15px; font-weight: 650; color: var(--sn-e); } .sn-k span { font-weight: 500; color: var(--text-2); }
 .sn-h { margin: 0; font-size: 32px; font-weight: 650; letter-spacing: -.022em; line-height: 1.16; color: var(--text-1); text-wrap: balance; }
 .sn-facts { margin: 14px 0 0; display: grid; gap: 5px; }
 .sn-facts > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: baseline; }
 .sn-facts dt { font-size: 14px; color: var(--text-3); } .sn-facts dd { margin: 0; font-size: 16px; font-weight: 550; color: var(--text-1); font-variant-numeric: tabular-nums; }
 .sn-bars { min-width: 0; }
+.sn-cap { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: var(--text-2); }
 .sn-row { height: 116px; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--nw-g1); }
 .sn-row i { flex: 1 1 0; min-width: 2px; border-radius: 3px 3px 0 0; background: var(--nw-rain); } .sn-row i.none { background: none; }
 .sn-row i.k-snow { background: #BFD8F5; } .sn-row i.k-mix { background: #A78BEA; } .sn-row i.k-ice { background: #E879B2; } .sn-row i.k-thunder { background: #F2B33D; }
@@ -4148,7 +4157,7 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .sn-key .k-snow::before { background: #BFD8F5; } .sn-key .k-mix::before { background: #A78BEA; } .sn-key .k-ice::before { background: #E879B2; } .sn-key .k-thunder::before { background: #F2B33D; }
 .sn-more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--nw-edge); } .sn-more h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; color: var(--text-1); }
 .sn-more p { margin: 0 0 3px; font-size: 15px; line-height: 1.5; color: var(--text-2); max-width: 82ch; } .sn-more .sn-ch { color: var(--text-1); font-weight: 550; }
-.sn-off { margin: 14px 0 0; padding: 0; border: 0; } .sn-off p { margin: 0 0 4px; font-size: 15px; line-height: 1.55; color: var(--text-2); max-width: 82ch; } .sn-off .nw-link { min-height: 32px; font-size: 15px; }
+.sn-off { margin: 14px 0 0; padding: 0; border: 0; } .sn-off h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; color: var(--text-1); } .sn-off p { margin: 0 0 4px; font-size: 15px; line-height: 1.55; color: var(--text-2); max-width: 82ch; } .sn-off .nw-link { min-height: 32px; font-size: 15px; }
 .sn-go { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .sn-go .btn { min-height: 44px; padding: 0 16px; }
 .sn-src { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-3); }
 @media (max-width: 860px) { .sn-top { grid-template-columns: minmax(0, 1fr); } .sn-row { height: 84px; } }
