@@ -3596,6 +3596,7 @@ var TVM = (function () {
          first four between one screen and the next. The rundown carries on from where it stood; it starts over only on coming to the channel. */
       if (at < 0 && cur && NAT.on()) at = /^(nat|ch|mdl)-/.test(cur.id) && S.i != null ? Math.min(S.i, list.length - 1) : -1;
       else if (at < 0 && cur) at = ord.indexOf(cur.id) < 0 ? -1 : list.filter(function (s) { return ord.indexOf(s.id) < ord.indexOf(cur.id); }).length - 1;
+      if (CFG.mode === 'models' && !CFG.seg && step > 0 && MDL.turned()) at = -1;   // v3.212.0: something new leads the Models channel (an alert just issued, or the alerts read after the first screen): to its act now, not at the end of the round
       var ni = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; if ((step == null || step > 0) && at >= 0 && ni <= at && (list.length > 1 || TAKE.live())) { S.cycle = (S.cycle || 0) + 1; turned = !!automatic; if (TAKE.live()) { TAKE.end(); return; } }   // v3.158.0: a pass round the rundown; v3.189.0: which is where a take ends
       S.i = ni; seg = list[S.i]; S.prev = seg; S.since++; S.sinceB = (S.sinceB == null ? 2 : S.sinceB + 1);
     }
@@ -6821,10 +6822,12 @@ var TVM = (function () {
       if (CFG.demo) return [byId('forecaster'), byId('forecast')]; ACT_NAME.mlead = scene().name || 'The models here'; var cyc = S.cycle || 0, out = [];
       plan().forEach(function (a) { a[1].forEach(function (id) { var k = LESSER.indexOf(id); if (cyc >= 1 && k >= 0 && k % 2 === cyc % 2 && !CFG.seg && !CFG.fast) return; var g = seg(id) || byId(id); if (g) out.push(g); }); }); return out;
     }
+    var opened = null;
+    function turned() { var s = scene(), was = opened; opened = s.id; return was !== null && was !== s.id && s.id !== 'quiet' && s.id !== 'ahead'; }   // whether another hazard has come to lead since the last screen was chosen
     function act(id) { var a = plan().filter(function (x) { return x[1].indexOf(id) >= 0; })[0]; return a ? a[0] : 'mfc'; }
     function why(id) { return id === 'forecaster' ? 'What the forecasters make of the models' : id === 'forecast' ? 'The official forecast, after the models have had their say' : ''; }
     function load() { [weekLoad, linesLoad, function () { return closeLoad(0); }].forEach(function (f) { f().catch(function () { /* said in the console */ }); }); }   // the first two screens' figures, asked for on coming to the channel
-    return { list: list, seg: seg, act: act, why: why, load: load, plan: plan, scene: scene, _C: C, _t: { EL: EL, closeKey: closeKey, fourOf: fourOf, fourKey: fourKey, sayFour: sayFour, lines: lines2, lineOf: lineOf, sayLines: sayLines, sayHighs: sayHighs, sayJet: sayJet, bend: bend, twice: twice2, force: function (t) { FORCED = t || ''; SC = null; }, week: week, sayWeek: sayWeek, sayDuel: sayDuel, sayRain: sayRain, sayTemps: sayTemps, odds: odds, sayOdds: sayOdds, moved: moved, sayMoved: sayMoved, score: score, sayScore: sayScore, alike: alike, centres: centres, val: val, LA: LA, LQ: LQ, MI: MI, station: station } };
+    return { list: list, seg: seg, act: act, why: why, load: load, plan: plan, scene: scene, turned: turned, _C: C, _t: { EL: EL, closeKey: closeKey, fourOf: fourOf, fourKey: fourKey, sayFour: sayFour, lines: lines2, lineOf: lineOf, sayLines: sayLines, sayHighs: sayHighs, sayJet: sayJet, bend: bend, twice: twice2, force: function (t) { FORCED = t || ''; SC = null; }, week: week, sayWeek: sayWeek, sayDuel: sayDuel, sayRain: sayRain, sayTemps: sayTemps, odds: odds, sayOdds: sayOdds, moved: moved, sayMoved: sayMoved, score: score, sayScore: sayScore, alike: alike, centres: centres, val: val, LA: LA, LQ: LQ, MI: MI, station: station } };
   })();
 
   /* ════ start ════ */
