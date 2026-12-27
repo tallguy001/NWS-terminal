@@ -3,7 +3,8 @@
 Checks to run on a build before it is pushed to `main`, where it goes live. They are not part of the app: nothing here is loaded by the site.
 
 ```
-tests/run.sh                 quick, about 15 minutes
+tests/run.sh                 quick, about 25 minutes on two cores
+tests/run.sh cams            a release that changes only the cameras, about 3 minutes
 tests/run.sh full            thorough, about 10 minutes
 tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default: origin/main, quick, 1100 px)
 tests/run.sh live [url]      after a push: the live site reports this version and works
@@ -11,6 +12,10 @@ tests/run.sh live full [url] the same, asking GribStream for everything the page
 ```
 
 The last line it prints is the answer: `RESULT: PASS`, `RESULT: FAIL. Do not push this build.`, or `RESULT: INCOMPLETE` when nothing failed but a data source was down and part of the app could not be tested (run it again).
+
+The short run is for adding or mending cameras. It first compares the build with `main` (`tests/check_scope.cjs`) and refuses if any changed line lies outside the camera code: the `CAMS` module in `app.js`, `CAMTV` in `tv.js`, the channel and camera lists in `_worker.js`, the two camera sections of `index.html`, the version numbers and the `frame-src` line. Which cameras a visit to Terminal TV airs (`camPick` and its neighbours) is not in that list. What it gives up: every map, the radar, the alerts and the rest of Terminal TV are not looked at.
+
+`quick`, `full` and `cams` stop at once when the machine lacks Barlow Condensed or Public Sans, which the Terminal TV layout checks measure with. `tests/fonts.sh install` puts them in.
 
 ## What is checked
 

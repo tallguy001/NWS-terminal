@@ -7,7 +7,7 @@ Notes for Claude sessions working in this repository. `README.md` says what the 
 A push to `main` is live for everyone within about 20 seconds.
 
 1. Ask the owner first. Every push to `main` needs his go-ahead, one release at a time.
-2. Run `tests/run.sh` and get `RESULT: PASS`. For a change to the maps, also run `tests/run.sh compare` and read what it lists: it should be only what was meant to change.
+2. Run `tests/run.sh` and get `RESULT: PASS`. A release that changes only the cameras may use `tests/run.sh cams` instead (about 3 minutes; it refuses a build that touches anything else). For a change to the maps, also run `tests/run.sh compare` and read what it lists: it should be only what was meant to change.
 3. After the push, run `tests/run.sh live`.
 
 ## A release

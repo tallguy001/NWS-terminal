@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The checks to run on a build before it is pushed. From the repository, on any machine with Node, Python 3 and Chrome:
 #
-#   tests/run.sh                 quick: the files agree, the live-camera code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 4 minutes)
+#   tests/run.sh                 quick: the files agree, the live-camera code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 25 minutes on two cores)
+#   tests/run.sh cams            a release that changes only the cameras: what depends on them, after making sure nothing else changed  (about 3 minutes)
 #   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, every state's map at 12 sizes, the app for two places  (about 20)
 #   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
 #   tests/run.sh live [url]      after a push: the live site reports this version and works end to end; it asks GribStream only for what a check reads
@@ -42,6 +43,9 @@ preflight() {   # a machine without the tools is not a failed build: say what is
   python3 -c 'import requests' 2> /dev/null || { echo "Python 3 with the requests package is needed (pip install requests), so nothing was tested."; exit 2; }
   node "$ROOT/tests/lib.cjs" || { echo "A browser could not be started, so nothing was tested. tests/README.md says what the machine needs."; exit 2; }
 }
+fonts() {   # asked before anything runs: without them ten layout steps fail at the end of a long run, whatever the build
+  "$ROOT/tests/fonts.sh" check || { echo "Barlow Condensed and Public Sans are not installed, so nothing was tested. Run tests/fonts.sh install."; exit 2; }
+}
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 serve() {   # serve <site folder> -> sets BASE to its address
   local port; port="$(free_port)"
@@ -63,8 +67,19 @@ live_version() {   # the live site must be running the version in this checkout,
   [ "$same" -ge 3 ]
 }
 
-case "$MODE" in quick|full|compare|live) preflight ;; esac
+case "$MODE" in quick|full|compare|live|cams) preflight ;; esac
+case "$MODE" in quick|full|cams) fonts ;; esac
 case "$MODE" in
+  cams)
+    if [ "$SITE" = "$ROOT" ]; then git -C "$ROOT" fetch -q origin main || { echo "main could not be read, so nothing was tested."; exit 2; }; fi
+    node "$ROOT/tests/check_scope.cjs" cams "${2:-origin/main}" || { echo "RESULT: FAIL. The short tests do not cover this build. Run tests/run.sh."; exit 1; }
+    step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
+    step "Live cameras: matching and the stream checks (no network)" node "$ROOT/tests/check_livecams.cjs" "$SITE"
+    serve "$SITE"
+    step "Live cams by state: nearest first, and a new place opens its own state (no network)" node "$ROOT/tests/check_livecams_page.cjs" "$BASE" "$SITE"
+    step "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
+    step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+    ;;
   quick)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
     step "Live cameras: matching and the stream checks (no network)" node "$ROOT/tests/check_livecams.cjs" "$SITE"
@@ -191,7 +206,7 @@ case "$MODE" in
     step "The live app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$URL" "Oconomowoc, WI" $ALL
     ;;
   *)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2
     ;;
 esac
 
