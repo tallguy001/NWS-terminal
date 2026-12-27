@@ -7700,7 +7700,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.212.0';
+var APP_VERSION = '3.213.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10039,10 +10039,12 @@ var CAMS = (function () {
   function isWindy(c) { return c.src === 'windy'; }
   function isAvwx(c) { return c.src === 'avwx'; }
   function isWv(c) { return c.src === 'wv'; }   // v3.108.0: a station's live camera in its Weather Vision (wetmet.net) player   // v3.107.0: airport weathercams from AviationWX.org (stills, listed under Webcams)
+  function isIpc(c) { return c.src === 'ipc'; }   // v3.213.0: a business's live camera in its ipcamlive.com player
+  function isOwn(c) { return isWv(c) || isIpc(c); }   // a live camera that plays in its owner's own player, not on YouTube
   function isSsec(c) { return c.src === 'ssec'; }   // v3.111.0: UW-Madison SSEC/AOS rooftop cameras (stills)
   function isSky(c) { return c.src === 'sky'; }   // v3.113.0: SkylineWebcams, shown only by its own Embed code (a linked picture)
   function isStill(c) { return isRoad(c) || isAvwx(c) || isSsec(c); }   // a still re-read while it is open
-  function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) || isWv(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
+  function kindOf(c) { return isRoad(c) ? 'wis' : isLive(c) || isOwn(c) ? 'live' : 'windy'; }   // the Camera type buttons ('wis' is the road cameras' stored value)
   function kinds() { var k = []; (data || []).forEach(function (c) { var x = kindOf(c); if (k.indexOf(x) < 0) k.push(x); }); return k; }
   function pick() { return kinds().indexOf(srcPick) >= 0 ? srcPick : 'all'; }   // a stored choice with no cameras of its kind here shows them all
   function bust(u, t) { return u + (u.indexOf('?') >= 0 ? '&' : '?') + 't=' + t; }
@@ -10144,6 +10146,9 @@ var CAMS = (function () {
       (list.some(function (x) { return isWv(x.c); }) ? '<div class="source-note cams-credit">Live cameras: ' +
         esc(list.filter(function (x) { return isWv(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
         ', in the station\u2019s own Weather Vision player. Each camera belongs to its station; the picture is its latest frame. Tap one to play it live.</div>' : '') +
+      (list.some(function (x) { return isIpc(x.c); }) ? '<div class="source-note cams-credit">Live cameras: ' +
+        esc(list.filter(function (x) { return isIpc(x.c); }).map(function (x) { return x.c.owner; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('; ')) +
+        ', in the owner\u2019s own ipcamlive.com player. Each camera belongs to its owner; the picture is its latest frame. Tap one to play it live.</div>' : '') +
       (streamers.length ? '<div class="source-note cams-credit">Live streams on YouTube: ' + esc(streamers.join('; ')) + '. ' +
         'Their pictures are frames YouTube takes from the stream, as a rule in the last ten minutes. \u201CFile photo\u201D marks a picture the channel chose instead, ' +
         'with the date it was set: it does not show the weather now. Tap one to see it live.</div>' : '');
@@ -10186,7 +10191,7 @@ var CAMS = (function () {
   function distTxt(x) { return x.d == null ? '' : x.d < 10 ? x.d.toFixed(1) + ' mi ' + x.b : Math.round(x.d) + ' mi ' + x.b; }
   function cardOf(x) {
       var c = x.c, img = view === 'daylight' ? (c.day || c.img) : c.img, stamp = x.stamp != null ? x.stamp : Math.floor(dataAt / 60000);
-      if (isWv(c)) {   // v3.108.0
+      if (isOwn(c)) {   // v3.108.0; v3.213.0: ipcamlive cameras too
         var wsub = [distTxt(x), c.town].filter(Boolean).map(esc).join(' \u00B7 ');
         return '<article class="cam-card">' +
           '<button type="button" class="cam-shot is-live is-wv" data-cam="' + esc(c.id) + '" aria-label="Play live camera: ' + esc(c.title) + '">' +
@@ -10436,8 +10441,19 @@ var CAMS = (function () {
     { id: 'wv-fox-9000601', uid: 'e60d57e63961ec2e45cac17ca33cc9fa', title: 'Sedona', town: 'Sedona, AZ', lat: 34.86886, lon: -111.76144, owner: 'TravelTV.com (via FOX)', ownerUrl: 'https://www.fox10phoenix.com/webcams-sedona' }
   ].map(function (c) { return Object.assign({ src: 'wv', owner: 'TMJ4 Milwaukee', ownerUrl: TMJ4,
     thumb: 'https://api.wetmet.net/widgets/image/frame.php?uid=' + c.uid + '&type=image&format=image.jpg' }, c); });   // v3.110.0: the camera's current frame (1920x1080 JPEG)
+  /* v3.213.0: live cameras in their owners' ipcamlive.com players, as the owner's page embeds them. Added at the owner of this app's request,
+     credited to the camera's owner. Unlike Weather Vision's, the player brings its own HLS code, so it plays in every browser. The still is
+     ipcamlive's own snapshot address (640x360, seconds old). Dothan, AL (cherryirwin.com/cameras, its Cameras 3, 2 and 1): three on the law firm's
+     building at the southeast corner of Main and Oates (OpenStreetMap, 27 Dec 2026). The one with the most sky is first, so it leads. */
+  var IPCCAMS = [
+    { id: 'ipc-dothan-main', alias: '683df46e5f8e6', title: 'West Main Street and the western sky', town: 'Dothan, AL', lat: 31.22343, lon: -85.39311, look: 'WNW', owner: 'Cherry & Irwin Trial Lawyers', ownerUrl: 'https://cherryirwin.com/cameras/' },
+    { id: 'ipc-dothan-cityhall', alias: '683decf46bd76', title: 'City Hall at Main and Oates', town: 'Dothan, AL', lat: 31.22343, lon: -85.39311, look: 'NW', owner: 'Cherry & Irwin Trial Lawyers', ownerUrl: 'https://cherryirwin.com/cameras/' },
+    { id: 'ipc-dothan-oates', alias: '683b5da280af0', title: 'North Oates Street by the courthouse', town: 'Dothan, AL', lat: 31.22343, lon: -85.39311, look: 'N', owner: 'Cherry & Irwin Trial Lawyers', ownerUrl: 'https://cherryirwin.com/cameras/' }
+  ].map(function (c) { return Object.assign({ src: 'ipc', thumb: 'https://www.ipcamlive.com/player/snapshot.php?alias=' + c.alias }, c); });
+  var OWNCAMS = WVCAMS.concat(IPCCAMS);
+  function playsHere(c) { return isIpc(c) || HLS; }   // Weather Vision's stream plays only where the browser itself plays HLS
   function wvJob(o) {
-    return Promise.resolve({ ok: true, more: false, list: WVCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
+    return Promise.resolve({ ok: true, more: false, list: OWNCAMS.filter(function (c) { return haversine(o.lat, o.lon, c.lat, c.lon) * 1.609344 <= radius; }) });
   }
   /* v3.111.0: the five rooftop cameras on UW-Madison's Atmospheric, Oceanic and Space Sciences Building (metobs.ssec.wisc.edu/aoss/cameras),
      free for noncommercial use with the credit "UW-Madison SSEC/AOS". A fixed list: the stills load straight from metobs.ssec.wisc.edu
@@ -10539,7 +10555,7 @@ var CAMS = (function () {
     var k = tvStateC[ab]; if (k && Date.now() - k.at < 15 * 60000) return k.p;
     var yt = Promise.race([netFetch('/api/livecams?st=' + ab, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { cams: [] }; }).then(function (j) { return liveCams(j).filter(function (c) { return c.live !== false; }); }, function () { return []; }),
       new Promise(function (res) { setTimeout(function () { res([]); }, 12000); })]);
-    var p = yt.then(function (ys) { return ys.concat(HLS ? WVCAMS.filter(function (c) { return new RegExp(',\\s*' + ab + '$').test(c.town || ''); }) : []); });
+    var p = yt.then(function (ys) { return ys.concat(OWNCAMS.filter(function (c) { return playsHere(c) && new RegExp(',\\s*' + ab + '$').test(c.town || ''); })); });
     k = tvStateC[ab] = { at: Date.now(), p: p }; p.then(function (v) { if (!v.length) k.at = 0; }); return p;
   }
   var tvLiveC = { key: '', at: 0, p: null };
@@ -10551,8 +10567,8 @@ var CAMS = (function () {
       .then(function (r) { return r.ok ? r.json() : { cams: [] }; }).then(function (j) { return liveCams(j).filter(function (c) { return c.live !== false; }); }, function () { return []; }),
       new Promise(function (res) { setTimeout(function () { res([]); }, 10000); })]);   // no answer in 10 s: the station cameras alone
     var p = yt.then(function (ys) {
-      /* a station's Weather Vision camera plays only where the browser plays its stream (Safari, every iPad browser) */
-      return ys.concat(HLS ? WVCAMS : []).filter(within).map(function (c) { return { c: c, d: haversine(la, lo, c.lat, c.lon) }; }).sort(function (a, b) { return a.d - b.d; });
+      /* a station's Weather Vision camera plays only where the browser plays its stream (Safari, every iPad browser); an ipcamlive one plays everywhere (v3.213.0) */
+      return ys.concat(OWNCAMS.filter(playsHere)).filter(within).map(function (c) { return { c: c, d: haversine(la, lo, c.lat, c.lon) }; }).sort(function (a, b) { return a.d - b.d; });
     });
     tvLiveC = { key: key, at: Date.now(), p: p }; p.then(function (v) { if (!v.length) tvLiveC.at = 0; });
     return p;
@@ -10625,10 +10641,10 @@ var CAMS = (function () {
     var p = typeof _nwsPoints !== 'undefined' && _nwsPoints, r = p && p.relativeLocation && p.relativeLocation.properties;
     var k = r && String(r.state || '').toUpperCase(); return k && ST_NAMES[k] ? k : '';
   }
-  function stFixed(st) { return WVCAMS.concat(SKYCAMS).filter(function (c) { return stOf(c) === st; }); }
+  function stFixed(st) { return OWNCAMS.concat(SKYCAMS).filter(function (c) { return stOf(c) === st; }); }
   function stCounts() {   // { WI: n, ... }: the YouTube count from the Worker, plus the fixed lists
     var n = {}; if (stIndex) Object.keys(stIndex).forEach(function (k) { if (ST_NAMES[k]) n[k] = +stIndex[k] || 0; });
-    WVCAMS.concat(SKYCAMS).forEach(function (c) { var k = stOf(c); if (k) n[k] = (n[k] || 0) + 1; });
+    OWNCAMS.concat(SKYCAMS).forEach(function (c) { var k = stOf(c); if (k) n[k] = (n[k] || 0) + 1; });
     return n;
   }
   function stBox() { return document.getElementById('lstContainer'); }
@@ -10759,7 +10775,7 @@ var CAMS = (function () {
       var l = stOrder(k, stData[k].list), near = l.length && l[0].d != null;
       return ST_NAMES[k] + ' (' + l.length + ' cameras, ' + l.filter(function (x) { return stLiveNow(x.c); }).length + ' streaming' + (near ? '; nearest first' : '') + '): ' + l.slice(0, 15).map(function (x) {
         var c = x.c;
-        return c.title + lookTxt(c) + (c.town ? ', ' + c.town : '') + (near ? ', ' + distTxt(x) : '') + (isLive(c) ? (c.live === true ? ' [live on YouTube]' : c.live === false ? ' [not streaming now]' : ' [YouTube, not confirmed]') : isWv(c) ? ' [station camera]' : ' [SkylineWebcams]');
+        return c.title + lookTxt(c) + (c.town ? ', ' + c.town : '') + (near ? ', ' + distTxt(x) : '') + (isLive(c) ? (c.live === true ? ' [live on YouTube]' : c.live === false ? ' [not streaming now]' : ' [YouTube, not confirmed]') : isOwn(c) ? ' [' + (isWv(c) ? 'station camera' : 'live camera, ' + c.owner) + ']' : ' [SkylineWebcams]');
       }).join('; ');
     }).join(' | ');
   }
@@ -10873,16 +10889,16 @@ var CAMS = (function () {
     f.setAttribute('allowfullscreen', '');
     f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');   // the player runs its own script; no popups, forms or top navigation
     f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-    f.src = 'https://api.wetmet.net/widgets/stream/frame.php?uid=' + encodeURIComponent(c.uid);
+    f.src = isIpc(c) ? 'https://g1.ipcamlive.com/player/player.php?alias=' + encodeURIComponent(c.alias) + '&autoplay=1&mute=1' : 'https://api.wetmet.net/widgets/stream/frame.php?uid=' + encodeURIComponent(c.uid);
     stage.appendChild(f);
     document.getElementById('camModalFoot').innerHTML = lookHtml(c) + esc(c.title) + (c.town ? ', ' + esc(c.town) : '') + '. Camera: ' +
-      (c.ownerUrl ? '<a href="' + esc(c.ownerUrl) + '" target="_blank" rel="noopener">' + esc(c.owner) + '</a>' : esc(c.owner)) + ', via Weather Vision. If it does not play, the station\u2019s page has it.';
+      (c.ownerUrl ? '<a href="' + esc(c.ownerUrl) + '" target="_blank" rel="noopener">' + esc(c.owner) + '</a>' : esc(c.owner)) + (isIpc(c) ? ', via ipcamlive.com. If it does not play, the owner\u2019s page has it.' : ', via Weather Vision. If it does not play, the station\u2019s page has it.');
     document.getElementById('camModal').classList.add('open');
     var cb = document.getElementById('camModalClose'); if (cb) cb.focus();
   }
   function setPlayer(kind) {
     if (!openCam) return;
-    if (isLive(openCam) || isWv(openCam)) return;
+    if (isLive(openCam) || isOwn(openCam)) return;
     if (isStill(openCam)) { setRoad(kind); return; }
     var src = openCam.player[kind]; if (!src) return;
     document.querySelectorAll('#camModalTabs .cpc-nav-btn').forEach(function (b) {
@@ -10903,7 +10919,7 @@ var CAMS = (function () {
     var c = null; (data || []).forEach(function (x) { if (x.id === String(id)) c = x; });
     if (!c && _currentSection === 'livecams') c = stFind(String(id));   // v3.140.0
     if (!c) return;
-    if (isWv(c)) { openWv(c); return; }
+    if (isOwn(c)) { openWv(c); return; }
     if (isLive(c)) { openLive(c); return; }
     if (isStill(c)) { openRoad(c); return; }
     document.getElementById('camPlayer').classList.remove('is-road');
@@ -10991,7 +11007,7 @@ var CAMS = (function () {
     if (!data) return 'No webcam list is loaded.';
     var o = origin();
     return data.length + ' webcams near ' + o.label + ': ' + data.slice(0, 12).map(function (c) {
-      return c.title + lookTxt(c) + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isWv(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
+      return c.title + lookTxt(c) + (isRoad(c) ? ' [' + credit(c) + ' road camera]' : isAvwx(c) ? ' [AviationWX.org airport weathercam]' : isSsec(c) ? ' [UW-Madison SSEC/AOS rooftop camera]' : isSky(c) ? ' [SkylineWebcams, opens on skylinewebcams.com]' : isOwn(c) ? ' [live camera, ' + c.owner + ']' : isLive(c) ? ' [live stream on YouTube' + (c.live === false ? ', not streaming now' : '') + ']' : '') + ' (' + Math.round(haversine(o.lat, o.lon, c.lat, c.lon)) + ' mi)';
     }).join('; ');
   }
   return { init: init, load: load, ensure: ensure, reset: reset, open: open, close: close, describe: describe, tvLive: tvLive, tvState: tvState, _data: function () { return data; },   // _data: v3.142.0, Terminal TV's camera tour

@@ -4171,13 +4171,14 @@ var TVM = (function () {
     var EACH = 15, LEAD = 10, C = null, YT = 'https://www.youtube-nocookie.com';
     function src(c) {
       return c.src === 'yt' ? YT + '/embed/' + encodeURIComponent(c.vid) + '?autoplay=1&mute=1&playsinline=1&rel=0&controls=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&origin=' + encodeURIComponent(location.origin)
+        : c.src === 'ipc' ? 'https://g1.ipcamlive.com/player/player.php?alias=' + encodeURIComponent(c.alias) + '&autoplay=1&mute=1'   // v3.213.0
         : 'https://api.wetmet.net/widgets/stream/frame.php?uid=' + encodeURIComponent(c.uid);
     }
-    function credit(c) { return c.src === 'yt' ? (c.channel || 'YouTube') + ' on YouTube' : (c.owner || 'Weather Vision'); }
+    function credit(c) { return c.src === 'yt' ? (c.channel || 'YouTube') + ' on YouTube' : (c.owner || 'Live camera'); }
     function secs() { return C ? C.want * C.each / 1000 : EACH * 2; }
     function mount(k) {   // a camera's player, under the one on air until its turn
       var x = C.list[k], d = document.createElement('div'); if (!x) return null;
-      d.className = 'cam-f'; d.innerHTML = '<iframe title="' + esc('Live camera: ' + (x.c.title || '')) + '" src="' + esc(src(x.c)) + '" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"' + (x.c.src === 'wv' ? ' sandbox="allow-scripts allow-same-origin"' : '') + ' tabindex="-1"></iframe>';
+      d.className = 'cam-f'; d.innerHTML = '<iframe title="' + esc('Live camera: ' + (x.c.title || '')) + '" src="' + esc(src(x.c)) + '" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"' + (x.c.src !== 'yt' ? ' sandbox="allow-scripts allow-same-origin"' : '') + ' tabindex="-1"></iframe>';
       C.box.insertBefore(d, C.box.firstChild); return { k: k, x: x, d: d, f: d.firstChild, at: Date.now(), play: 0, dead: false, said: false };
     }
     function tell(p, o) { try { p.f.contentWindow.postMessage(JSON.stringify(o), YT); } catch (e) { /* not ready */ } }

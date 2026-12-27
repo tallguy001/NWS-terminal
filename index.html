@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.212.0">
+<link rel="stylesheet" href="/app.css?v=3.213.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -465,7 +465,7 @@
     </div>
 
     <!-- LIVE CAMS SECTION (v3.140.0): every live camera the app carries, grouped by state, wherever the loaded place is.
-         YouTube streams via /api/livecams?st= (the state list via ?index=1); stations' Weather Vision cameras and SkylineWebcams from app.js -->
+         YouTube streams via /api/livecams?st= (the state list via ?index=1); stations' Weather Vision cameras, ipcamlive cameras and SkylineWebcams from app.js -->
     <div id="section-livecams" class="section-panel hidden">
       <div class="section">
         <h2 class="section-label">Live cams by state<span class="sec-age" data-age="livecams"></span><button type="button" class="gs-refresh-btn" onclick="CAMS.loadStates(true)">Refresh</button></h2>
@@ -475,8 +475,8 @@
         </div>
         <div id="lstContainer"><div class="card state-load">Listing live cameras&hellip;</div></div>
         <div class="source-note">
-          Live video only: cameras that stream on YouTube, TV stations&rsquo; cameras in their Weather Vision players, and SkylineWebcams (which open on skylinewebcams.com).
-          Road cameras, airport weathercams and other stills are on Webcams. Each camera belongs to the channel or station named on it.
+          Live video only: cameras that stream on YouTube, TV stations&rsquo; and businesses&rsquo; cameras in their own players, and SkylineWebcams (which open on skylinewebcams.com).
+          Road cameras, airport weathercams and other stills are on Webcams. Each camera belongs to the channel, station or business named on it.
         </div>
       </div>
     </div>
@@ -2147,6 +2147,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.212.0" defer></script>
+<script src="/app.js?v=3.213.0" defer></script>
 </body>
 </html>
