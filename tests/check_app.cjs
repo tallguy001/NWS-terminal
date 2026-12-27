@@ -17,11 +17,11 @@
    Works against the test server (the app's own /api routes answer 404 there, as a source that is down would) and against
    the live site, which is the check to run after a push.
 
-   Usage: node tests/check_app.cjs <base url> [place, e.g. "Oconomowoc, WI"]
+   Usage: node tests/check_app.cjs <base url> [place, e.g. "Oconomowoc, WI"] [--all-gribstream]
    Exit: 0 pass, 1 a check failed, 3 the place could not be loaded (nothing was tested). */
 const { launch, codeFault } = require('./lib.cjs');
 const { forecastReady, wisconsinReady, mapStatus, stormWords, matchesBeam, radarSample } = require('./app_cases.cjs');
-const base = process.argv[2], place = process.argv[3] || 'Oconomowoc, WI';
+const FULL = process.argv.indexOf('--all-gribstream') >= 0, args = process.argv.slice(2).filter(a => a.indexOf('--') !== 0), base = args[0], place = args[1] || 'Oconomowoc, WI';
 if (!base) { console.error('usage: node tests/check_app.cjs <base url> [place]'); process.exit(2); }
 const results = [];
 const ok = (name, note) => results.push(['ok', name, note || '']), fail = (name, note) => results.push(['FAIL', name, note || '']), skip = (name, note) => results.push(['skip', name, note || '']);
@@ -35,6 +35,20 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', e => errors.push(String(e && e.message || e)));
+  /* What this run asks of GribStream, in its own credits: valid times in the answer x fields x blocks of 500 points. Each request is put down to the check
+     it was made for (the next one to report); a question asked before in the run costs a tenth, as GribStream bills an answer it still holds.
+     Until 26 December 2026 a live run asked for everything every page it opened asks for, most of it for checks that never look at the answer
+     (the finder's walk through 149 maps, 34 loads of pages about other things). Now a request goes out only while a check that reads
+     GribStream's answer is running: gribstream(true) before it, gribstream(false) after. The rest are answered here with "held back by the
+     test", as on a day the credits have run out, and cost nothing. --all-gribstream (tests/run.sh live full) lets every one through. */
+  const GS = { asked: [], held: !FULL, kept: 0, seen: new Set() }, gribstream = on => { GS.held = !FULL && !on; };
+  await ctx.route('**/p/gs/**', async r => {
+    let q = {}; try { q = JSON.parse(r.request().postData() || '{}'); } catch (e) { /* not a question this counts */ }
+    if (GS.held) { GS.kept++; return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"held back by the test"}' }).catch(() => {}); }
+    const x = { at: results.length, model: (/v2\/(\w+)\//.exec(r.request().url()) || [])[1] || '?', credits: 0 }; GS.asked.push(x);
+    try { const a = await r.fetch({ timeout: 40000 }), t = await a.text(); if (a.ok()) { const T = new Set(); let rows = []; try { rows = JSON.parse(t); } catch (e) { /* no rows */ } (Array.isArray(rows) ? rows : []).forEach(o => T.add(o.forecasted_time)); const id = r.request().url() + r.request().postData(); x.credits = Math.ceil(T.size * ((q.variables || []).length || 1) * Math.ceil(((q.coordinates || []).length || 1) / 500) * (GS.seen.has(id) ? 0.1 : 1)); GS.seen.add(id); } await r.fulfill({ response: a, body: t }); }
+    catch (e) { r.abort().catch(() => {}); }
+  });
   const open = async (sec) => { await page.goto(link(sec), { waitUntil: 'domcontentloaded' }); await page.reload({ waitUntil: 'domcontentloaded' }); };
   const stageReady = (sel) => page.waitForFunction((sel) => {
     var st = document.querySelector(sel); if (!st || st.classList.contains('is-loading')) return false;
@@ -179,6 +193,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       const g = await page.evaluate(() => { const r = MODX._cmp.res; if (!r) return null; return { key: gsAvailable(), gs: r.s.filter(s => s.m[6]).map(s => [s.m[1], s.src, s.rows.length, (s.segs || []).length]), runs: (document.getElementById('mcmpRuns') || {}).textContent || '' }; });
       if (!g) fail('Models: Compare takes five models from GribStream', 'no result');
       else if (!g.key) skip('Models: Compare takes five models from GribStream', 'no GribStream key here; Open-Meteo stood in');
+      else if (GS.held) skip('Models: Compare takes five models from GribStream', 'held back to save about 2,800 credits, and Open-Meteo stood in; tests/run.sh live full asks for it');
       else {
         const off = g.gs.filter(x => x[1] !== 'gs' || !x[2] || !x[3] || g.runs.indexOf(x[0] + ' ') < 0);
         if (!off.length) ok('Models: Compare takes five models from GribStream', g.gs.map(x => x[0] + ' ' + x[3] + ' run' + (x[3] > 1 ? 's' : '')).join(', '));
@@ -203,7 +218,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   /* 7c. The surface forecast map (v3.97.0): Upper air › Surface draws the GFS pressure lines with their labels, the rain and
      snow key, and the readout at the place. It needs GribStream, which the test server does not have: there it is a source
      that did not answer. */
-  await page.goto(link('upper'), { waitUntil: 'domcontentloaded' });
+  await page.goto(link('upper'), { waitUntil: 'domcontentloaded' }); gribstream(true);
   try {
     await page.waitForFunction(() => typeof UAMAP !== 'undefined' && typeof currentLat !== 'undefined' && currentLat, null, { timeout: 60000 });
     await page.evaluate(() => { UAMAP.pick('sfc'); UAMAP._S.m = 'gfs'; UAMAP._S.i = 4; return UAMAP.show(); });
@@ -290,6 +305,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     } catch (e) { fail(name, 'nothing after a minute and a half'); }
   }
 
+  gribstream(false);
   // 8. on a phone: radar opens in the narrow frame, zooms, and saves a picture of that shape (v3.93.0)
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
   phone.on('pageerror', e => errors.push('on a phone: ' + String(e && e.message || e)));
@@ -549,6 +565,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   } catch (e) { fail('Storm cells on the radar', String(e.message || e).slice(0, 120)); }
 
   // v3.130.0: the surface map from the HRRR and the RRFS (GribStream: on the test server, a source that did not answer)
+  gribstream(true);
   for (const m of ['hrrr', 'rrfs']) {
     const name = m.toUpperCase() + ' surface map draws';
     try {
@@ -561,6 +578,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       else fail(name, JSON.stringify(r).slice(0, 160));
     } catch (e) { fail(name, String(e.message || e).slice(0, 120)); }
   }
+  gribstream(false);
   await page.evaluate(() => { UAMAP.pick('500', 'gfs'); });   // leave the map as most visitors find it
 
   // v3.133.1: country names stay off the United States. On the national map "CANADA" sat on the 49th parallel, "MEXICO" ran across
@@ -1062,6 +1080,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   /* v3.142.0. Terminal TV (#tv): it loads the place, steps through its segments on its own (fast mode: 5 seconds each) with the
      app's own radar and Weather maps on its stage, and a warning takes the screen. Broadcast mode leaves the camera tour out. */
   try {
+    gribstream(true);   // Terminal TV asks little, and its surface map draws what comes
     const tvOpen = async (q) => { await page.goto('about:blank'); await page.goto(base + '/#tv&loc=' + encodeURIComponent(place) + '&edition=day' + q, { waitUntil: 'domcontentloaded' }); };   // a fresh load: from inside the app, a #tv link reloads the page itself
     await tvOpen('&fast=1');
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
@@ -1341,6 +1360,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   /* v3.144.0. Radar Pro: on Site radar it draws the radar's own data (NOAA Level II on AWS) with its title and key, the beam
      buttons step up a beam, and a tap on the map reads the measurements there with the beam's height. */
   try {
+    gribstream(false);
     await page.goto('about:blank'); await page.goto(link('radar'), { waitUntil: 'domcontentloaded' });
     const drawn = () => page.waitForFunction(() => { const st = document.querySelector('#hrMap-radar .hr-stage'); if (!st || st.classList.contains('is-loading')) return false;
       if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 140); return st.querySelectorAll('svg.regmap-svg').length >= 2 && st.querySelector('.hr-layers') && st.querySelector('.hr-layers').children.length > 0; }, null, { timeout: 120000 }).then(h => h.jsonValue());
@@ -1391,6 +1411,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   if (errors.length) fail('No script errors', errors.slice(0, 4).join(' | ')); else ok('No script errors');
   await browser.close();
   results.forEach(r => console.log('  ' + (r[0] + '    ').slice(0, 6) + r[1] + (r[2] ? '  (' + r[2] + ')' : '')));
+  if (GS.asked.length || GS.kept) {
+    const by = {}; let all = 0; GS.asked.forEach(x => { const n = (results[x.at] || ['', 'after the last check'])[1], o = by[n] || (by[n] = [0, 0]); o[0] += x.credits; o[1]++; all += x.credits; });
+    console.log('GribStream: about ' + all.toLocaleString('en-US') + ' credits in ' + GS.asked.length + ' requests' + (GS.kept ? '; ' + GS.kept + ' more held back, not needed by any check' : ''));
+    Object.keys(by).filter(n => by[n][0] >= 50).sort((a, b) => by[b][0] - by[a][0]).slice(0, 14).forEach(n => console.log('    ' + String(by[n][0]).padStart(6) + '  ' + n + ' (' + by[n][1] + ')'));
+  }
   const bad = results.filter(r => r[0] === 'FAIL').length, skipped = results.filter(r => r[0] === 'skip').length;
   console.log('app: ' + (results.length - bad - skipped) + ' passed, ' + bad + ' failed, ' + skipped + ' skipped (source down)');
   process.exit(bad ? 1 : 0);

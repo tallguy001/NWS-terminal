@@ -3323,7 +3323,7 @@ var TVM = (function () {
   /* v3.158.0: the acts. A storm day under way or near opens with The storm; then Now (what is happening: conditions, radar,
      satellite, the region, the surface map), Next 24 hours, The week, More. The rail at the top says which act is on. After the
      first full pass the rundown tightens: the core every time, the extras by turns, so the cycle does not repeat itself whole. */
-  var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth', places: 'My places', nation: 'The nation', stories: 'The storms', ahead: 'Looking ahead', home: 'Back home', mhere: 'The models here', mmap: 'On the map', msure: 'How sure', mfc: 'The forecast' };
+  var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth', places: 'My places', nation: 'The nation', stories: 'The storms', ahead: 'Looking ahead', home: 'Back home', mlead: 'The weather now', mhere: 'The models here', mmap: 'On the map', msure: 'How sure', mfc: 'The forecast' };
   var EXTRAS = ['temps', 'surface', 'forecaster', 'cams', 'almanac', 'national', 'regional', 'nationalRadar'];
   function actOf(id) {
     if (/^(nat|ch|mdl)-/.test(id) || NAT.on()) return NAT.act(id);
@@ -6231,19 +6231,22 @@ var TVM = (function () {
   /* ════ v3.206.0: the Models channel ════
      The computer models against each other and against the National Weather Service forecast, for a place. Everything on it is free: Open-Meteo for
      the figures at the place, the models' own files for the maps (GRIBF in app.js), the Iowa Environmental Mesonet for what the thermometer read.
-     Four acts:
-       The models here   mdl-week    the week's highs and rain or snow from seven models under the official forecast
-                         models      (My Weather's own screen) a storm's totals, when one is in the forecast
-       On the map        mdl-rain    the week's rain and melted snow around the place, GFS beside ECMWF, town by town; left out when neither has any
-                         mdl-snow    snowfall of the next two days by the 2-mile HRRR; left out when it has none
-                         future      (My Weather's own screen) the HRRR's radar, when something is on the way
-                         mdl-hrrr    the next 24 hours' temperatures around the place by the HRRR
-                         mdl-temps   the afternoon of the week on which the GFS and the ECMWF differ most around the place
-                         mdl-duel    the one map of the whole country: where each of the two has its highs, lows, rain and snow, and the day they part
-       How sure          mdl-odds    the ECMWF run 51 times: the range of each day's high, and how many runs are wet
-                         mdl-moved   what the same two said about each day one, two and three days ago
-                         mdl-score   day-ahead highs and lows against the nearest station, two weeks of them
-       The forecast      forecaster and forecast: what the forecasters make of it, and the official week, last
+     v3.212.0: the channel turns to the weather (scene, plan). A storm within two days or any other hazard opens it with an act of its own; on a quiet
+     day it runs as it first did. The screens:
+       mdl-hrrr, mdl-near  the two close-ups: NOAA's 2-mile HRRR, hour by hour, in the fields the weather calls for (EL): temperature, wind chill, heat
+                           index, gusts, snow, ice, rain, visibility, cloud, fuel for storms, rotating storms, smoke
+       mdl-four            the storm's own total from the NBM (every 1.6 miles), HRRR, GFS and ECMWF, one map each
+       mdl-lines           hour by hour at the place, a line for each model and the official forecast's, of the thing that matters most
+       mdl-highs           four days of highs (of lows, when the cold leads) by the NBM
+       mdl-jet             the jet stream and the ridges and troughs, evening by evening, by the GFS
+       mdl-week            the week's highs and rain or snow from seven models under the official forecast
+       models, future      (My Weather's own screens) a storm's totals; the HRRR's radar, when something is on the way
+       mdl-rain, mdl-snow  the week's rain and melted snow, GFS beside ECMWF; snow in the area when no close-up has it. Left out when there is none
+       mdl-temps           the afternoon of the week on which the GFS and the ECMWF differ most around the place
+       mdl-duel            the whole country by the same two, evening by evening, and the day they part
+       mdl-odds, mdl-moved, mdl-score   the ECMWF run 51 times; what the runs of the past three days said; two weeks against the nearest station
+       forecaster, forecast             what the forecasters make of it, and the official week, last
+     Maps are drawn as fine as the glass they are on (tvStill's px, shade), and a run of them is kept as pictures.
      A model's figure is never called the forecast. A screen whose source does not answer, or with nothing on its map, is passed over. The channel
      sets its own screens as National does: only a warning that cannot wait takes it (homeTakes).
      The maps were first all of the lower 48 (25 December 2026, before it aired). The owner's word for them was marginal: the place was a dot, on
@@ -6251,7 +6254,7 @@ var TVM = (function () {
   var MDL = (function () {
     var HR = 36e5, DAY = 864e5, C = {}, OM = 'https://api.open-meteo.com/v1/forecast', PR = 'https://previous-runs-api.open-meteo.com/v1/forecast', NOTE = 'Models are guidance, not the forecast';
     var LIST = [['ncep_nbm_conus', 'NBM', '#E6EAF2', 'NOAA, a blend of many', 'the NBM'], ['gfs_global', 'GFS', '#7CC0EE', 'NOAA', 'the GFS'], ['ecmwf_ifs', 'ECMWF', '#F87171', 'Europe', 'the ECMWF'],
-                ['ecmwf_aifs025_single', 'ECMWF AI', '#F9A8D4', 'Europe, AI-based', 'the ECMWF\u2019s AI model'], ['gem_seamless', 'GEM', '#FBBF24', 'Canada', 'the GEM'],
+                ['ecmwf_aifs025_single', 'ECMWF AI', '#F9A8D4', 'Europe, AI-based', 'the ECMWF\u2019s AI model'], ['gem_seamless', 'GEM', '#C9A27A', 'Canada', 'the GEM'],
                 ['icon_seamless', 'ICON', '#4ADE80', 'Germany', 'the ICON'], ['ukmo_seamless', 'UKMO', '#A78BFA', 'United Kingdom', 'the UKMO'], ['ncep_hrrr_conus', 'HRRR', '#FB923C', 'NOAA, next 2 days', 'the HRRR']];
     var TWO = [['gfs', 'GFS', 'NOAA'], ['ec', 'ECMWF', 'Europe']];
 
@@ -6325,7 +6328,7 @@ var TVM = (function () {
        pressure, the temperature near the ground, and the rain and melted snow of the 24 hours before (an amount since the run began, less the one a day
        earlier). The GFS on NOAA's 1-degree files, its rain on the quarter-degree ones (0.8 MB a day in all), the ECMWF on its open quarter-degree ones (1.5 MB a day); read again only
        when a newer run is in. */
-    var LA = { lon0: -142, lat0: 15, step: 0.5, nx: 191, ny: 91 }, LQ = { lon0: -142, lat0: 15, step: 0.25, nx: 381, ny: 181 };   // the whole of the national map's picture, corners and all; rain on twice the detail
+    var LA = { lon0: -156, lat0: 11, step: 0.5, nx: 229, ny: 105 }, LQ = { lon0: -156, lat0: 11, step: 0.25, nx: 457, ny: 209 };   // the whole of the national map's picture, corners and all; rain on twice the detail
     function fld(src, r, h, want, span, L) { return GRIBF.get(src, r, h, want, { grid: L || LA }, span).then(function (a) { return a.v; }); }
     function acc(h) { return h % 24 ? '0-' + h + ' hour acc fcst' : '0-' + h / 24 + ' day acc fcst'; }
     function smooth(p) { var o = new Float32Array(p.length), n = LA.nx; for (var j = 0; j < LA.ny; j++) for (var i = 0; i < n; i++) { var s = 0, c = 0; for (var b = -1; b <= 1; b++) for (var a = -1; a <= 1; a++) { var x = i + a, y = j + b; if (x < 0 || y < 0 || x >= n || y >= LA.ny) continue; var v = p[y * n + x]; if (v === v) { s += v; c++; } } o[j * n + i] = c ? s / c : NaN; } return o; }
@@ -6359,15 +6362,20 @@ var TVM = (function () {
     }
     /* ---- a map: the ground in one drawing, the shading in a canvas over it, the lines and names in a second drawing on top ---- */
     var RAIN = [[0.02, 26, 92, 60], [0.1, 38, 140, 78], [0.25, 88, 191, 91], [0.5, 210, 216, 78], [1, 240, 166, 58], [2, 224, 86, 58], [4, 192, 75, 208]], COLD = [[0.02, 49, 81, 127], [0.1, 74, 122, 184], [0.25, 116, 169, 224], [0.5, 169, 208, 245], [1, 220, 236, 251], [2, 255, 255, 255]];
-    function grid(B) {   // which spot of the lattice each point of the canvas shows, worked out once
-      if (B.md) return B.md; var w = 1000, h = 640, X = new Float32Array(w * h), Y = new Float32Array(w * h); for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var g = B.inv(x + 0.5, y + 0.5); X[y * w + x] = (g[0] - LA.lon0) / LA.step; Y[y * w + x] = LA.ny - 1 - (g[1] - LA.lat0) / LA.step; }
-      return (B.md = { w: w, h: h, X: X, Y: Y });
+    function twice2(v, g, signed) {   // a field on twice the detail, along a smooth curve through its points: its steps then have no corners
+      var n = g.nx, m = g.ny, N = 2 * n - 1, M = 2 * m - 1, o = new Float32Array(N * M), cl = function (a, z) { return a < 0 ? 0 : a > z ? z : a; }, i, j, x; for (j = 0; j < m; j++) for (i = 0; i < N; i++) { x = i >> 1; o[2 * j * N + i] = i & 1 ? (9 * (v[j * n + x] + v[j * n + x + 1]) - v[j * n + cl(x - 1, n - 1)] - v[j * n + cl(x + 2, n - 1)]) / 16 : v[j * n + x]; }
+      for (j = 1; j < M; j += 2) for (i = 0; i < N; i++) o[j * N + i] = (9 * (o[(j - 1) * N + i] + o[(j + 1) * N + i]) - o[cl(j - 3, M - 1) * N + i] - o[cl(j + 3, M - 1) * N + i]) / 16; if (!signed) for (i = 0; i < o.length; i++) if (o[i] < 0) o[i] = 0; return { v: o, nx: N, ny: M, step: g.step / 2 }; }
+    function grid(B, w, vb) {   // where each point of a canvas w wide falls, in degrees: worked out every eighth point and filled in between
+      var id = w + '|' + vb.join(); if (B.md && B.md.id === id) return B.md; var h = Math.round(w * vb[3] / vb[2]), S0 = 8, nx = Math.ceil(w / S0) + 1, ny = Math.ceil(h / S0) + 1, U = new Float32Array(nx * ny), V = new Float32Array(nx * ny), X = new Float32Array(w * h), Y = new Float32Array(w * h), k = vb[2] / w;
+      for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var g = B.inv(vb[0] + i * S0 * k, vb[1] + j * S0 * k); U[j * nx + i] = g[0]; V[j * nx + i] = g[1]; }
+      for (var y = 0; y < h; y++) { var b = y / S0, jj = b | 0; b -= jj; for (var x = 0; x < w; x++) { var a = x / S0, ii = a | 0; a -= ii; var p = jj * nx + ii, q0 = (1 - a) * (1 - b), q1 = a * (1 - b), q2 = (1 - a) * b, q3 = a * b, o = y * w + x; X[o] = U[p] * q0 + U[p + 1] * q1 + U[p + nx] * q2 + U[p + nx + 1] * q3; Y[o] = V[p] * q0 + V[p + 1] * q1 + V[p + nx] * q2 + V[p + nx + 1] * q3; } }
+      return (B.md = { id: id, w: w, h: h, X: X, Y: Y });
     }
-    function shade(B, v, lv, cold, tc) {   // -> a canvas; the amounts in steps, the cold ones in blue
-      var G = grid(B), c = document.createElement('canvas'), n = LQ.nx, m = LA.nx; c.width = G.w; c.height = G.h; var x = c.getContext('2d'), im = x.createImageData(G.w, G.h), d = im.data;
-      for (var k = 0; k < G.X.length; k++) { var gx = G.X[k] * 2, gy = G.Y[k] * 2, i = gx | 0, j = gy | 0; if (gx < 0 || gy < 0 || i >= n - 1 || j >= LQ.ny - 1) continue; var a = gx - i, b = gy - j, o = j * n + i, w = (v[o] * (1 - a) + v[o + 1] * a) * (1 - b) + (v[o + n] * (1 - a) + v[o + n + 1] * a) * b;
-        if (!(w >= lv[0][0])) continue; var L = lv; gx = G.X[k]; gy = G.Y[k]; i = gx | 0; j = gy | 0; a = gx - i; b = gy - j; o = j * m + i; var t = (tc[o] * (1 - a) + tc[o + 1] * a) * (1 - b) + (tc[o + m] * (1 - a) + tc[o + m + 1] * a) * b; if (t <= 33) L = cold;
-        var s = L.length - 1; while (s && w < L[s][0]) s--; var p = k * 4; d[p] = L[s][1]; d[p + 1] = L[s][2]; d[p + 2] = L[s][3]; d[p + 3] = 225; }
+    function shade(B, v, lv, cold, tc, el, vb) {   // -> a canvas as fine as the glass; the amounts in steps, the cold ones in blue
+      var W1 = Math.max(1000, Math.min(2000, Math.round(el.getBoundingClientRect().width * (window.devicePixelRatio || 1) / 8) * 8)), G = grid(B, W1, vb || VB0), c = document.createElement('canvas'), Q = twice2(v, v.length === LQ.nx * LQ.ny ? LQ : LA), t2 = tc ? twice2(twice2(tc, LA, true).v, { nx: 2 * LA.nx - 1, ny: 2 * LA.ny - 1, step: LA.step / 2 }, true) : null, n = Q.nx, m = Q.ny; c.width = G.w; c.height = G.h; var x = c.getContext('2d'), im = x.createImageData(G.w, G.h), d = im.data, top = LA.lat0 + (LA.ny - 1) * LA.step, is = 1 / Q.step, least = lv[0][0];
+      for (var k = 0, z = G.X.length; k < z; k++) { var gx = (G.X[k] - LA.lon0) * is, gy = (top - G.Y[k]) * is, i = gx | 0, j = gy | 0; if (gx < 0 || gy < 0 || i >= n - 1 || j >= m - 1) continue; var a = gx - i, b = gy - j, o = j * n + i, V = Q.v, w = (V[o] * (1 - a) + V[o + 1] * a) * (1 - b) + (V[o + n] * (1 - a) + V[o + n + 1] * a) * b;
+        if (!(w >= least)) continue; var L = lv; if (t2) { var tv = t2.v, t = (tv[o] * (1 - a) + tv[o + 1] * a) * (1 - b) + (tv[o + n] * (1 - a) + tv[o + n + 1] * a) * b; if (t <= 33) L = cold; }
+        var s = L.length - 1; while (s && w < L[s][0]) s--; var p = k * 4; d[p] = L[s][1]; d[p + 1] = L[s][2]; d[p + 2] = L[s][3]; d[p + 3] = 212; }
       x.putImageData(im, 0, 0); return c;
     }
     function lines(B, v, step, css, least) { var U = USNOW._t, lo = 1e9, hi = -1e9, o = '', i; for (i = 0; i < v.length; i++) { if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i]; } var L = Array.isArray(step) ? step : []; if (!L.length) for (var l = Math.ceil(lo / step) * step; l <= hi; l += step) L.push(l);
@@ -6376,10 +6384,12 @@ var TVM = (function () {
     function marks(B, p) { var used = []; return centres(p).map(function (c) { var q = B.V.proj(c.lo, c.la); if (!inside(q, 26) || used.some(function (u) { return Math.hypot(u[0] - q[0], u[1] - q[1]) < 62; })) return ''; used.push(q);
       return '<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 8).toFixed(1) + '" class="mdp-' + c.k + '">' + c.k + '</text><text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 31).toFixed(1) + '" class="mdp-mb">' + c.p + '</text>'; }).join(''); }
     function me(B, tx) { if (!onMap()) return ''; var q = B.V.proj(+currentLon, +currentLat), end = q[0] > 760; return '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="9" class="mdp-ring"/><circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="3.6" fill="#fff"/><text x="' + (q[0] + (end ? -15 : 15)).toFixed(1) + '" y="' + (q[1] + 8).toFixed(1) + '" text-anchor="' + (end ? 'end' : 'start') + '" class="mdp-me">' + esc(tx || city()) + '</text>'; }
-    var SVG = '<svg viewBox="0 0 1000 640" preserveAspectRatio="none" aria-hidden="true">';
-    function ground(B) { var bm = typeof BASEMAP !== 'undefined' && B.bm ? BASEMAP : null; return SVG + '<rect width="1000" height="640" fill="' + (B.bm ? B.bm.water : '#0B2239') + '"/>' + (bm ? bm.under(B.bm) : '') + '<path d="' + B.landD + '" fill="#172231"/></svg>'; }
-    function box(B, cls) { return '<div class="mdp-map ' + (cls || '') + '">' + ground(B) + '<canvas width="1000" height="640"></canvas><div class="mdp-top"></div></div>'; }
-    function put(el, c, top, B) { var cv = q('canvas', el), x = cv.getContext('2d'); x.clearRect(0, 0, 1000, 640); if (c) x.drawImage(c, 0, 0); q('.mdp-top', el).innerHTML = SVG + '<path d="' + B.landD + '" class="mdp-land"/>' + top + '</svg>'; }
+    var VB0 = [0, 0, 1000, 640];   // v3.212.0: the part of the national frame a map shows; one that has the screen to itself takes the screen's shape
+    function SVG(vb) { return '<svg viewBox="' + (vb || VB0).map(function (n) { return Math.round(n * 10) / 10; }).join(' ') + '" preserveAspectRatio="none" aria-hidden="true">'; }
+    function shapeOf(st) { var a = (st.clientWidth || 1430) / (st.clientHeight || 780), w = Math.min(1500, Math.max(1000, 640 * a)), h = Math.min(860, w / a); return [500 - w / 2, 320 - h / 2, w, h]; }
+    function ground(B, vb) { vb = vb || VB0; var bm = typeof BASEMAP !== 'undefined' && B.bm ? BASEMAP : null; return SVG(vb) + '<rect x="-300" y="-310" width="1600" height="1270" fill="' + (B.bm ? B.bm.water : '#0B2239') + '"/>' + (bm ? bm.under(B.bm) : '') + '<path d="' + B.landD + '" fill="#172231"/></svg><img class="mdp-base" alt="" src="/geo/us-base.webp" style="left:' + ((-300 - vb[0]) / vb[2] * 100).toFixed(3) + '%;top:' + ((-310 - vb[1]) / vb[3] * 100).toFixed(3) + '%;width:' + (160000 / vb[2]).toFixed(3) + '%;height:' + (127000 / vb[3]).toFixed(3) + '%">'; }
+    function box(B, vb) { return '<div class="mdp-map"' + (vb ? ' style="aspect-ratio:' + vb[2].toFixed(1) + ' / ' + vb[3].toFixed(1) + '"' : '') + '>' + ground(B, vb) + '<canvas width="1000" height="640"></canvas><div class="mdp-top"></div></div>'; }
+    function put(el, c, top, B, vb) { var cv = q('canvas', el), x; if (c) { cv.width = c.width; cv.height = c.height; } x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); if (c) x.drawImage(c, 0, 0); q('.mdp-top', el).innerHTML = SVG(vb) + '<path d="' + B.landD + '" class="mdp-land"/>' + top + '</svg>'; }
     function pair(B, foot) { return '<div class="mdp-two">' + TWO.map(function (m) { return '<section data-m="' + m[0] + '"><header><b>' + m[1] + '</b><small>' + m[2] + '</small><em></em></header>' + (B ? box(B) : '<div class="mdp-map reg"></div>') + '</section>'; }).join('') + '</div>' + foot; }
     function tabs(T, under) { return '<div class="mdp-days' + (under ? ' two' : '') + '">' + T.map(function (t, i) { return '<span><b>' + esc(wd(t - HR, 'short')) + '</b>' + (under ? '<small>' + esc(under(i)) + '</small>' : '') + '</span>'; }).join('') + '</div>'; }
     function play(st, n, each, f) { var my = S.seq, k = 0, iv; f(0); iv = setInterval(function () { if (my !== S.seq || !st.firstChild) { clearInterval(iv); return; } k = (k + 1) % n; f(k); }, CFG.fast ? 700 : each); }
@@ -6398,8 +6408,8 @@ var TVM = (function () {
       layout('full'); head('The big picture, by two models', 'The whole country: pressure, rain and snow, evening by evening' + (onMap() ? '  \u00B7  Under each day, what falls in ' + city() + ': GFS / ECMWF' : '  \u00B7  The lower 48 states')); lead(sayDuel(d));
       st.innerHTML = '<div class="mdp">' + tabs(d.R.T, onMap() ? function (i) { var a = val(d.gfs.f[i].q, +currentLat, +currentLon), b = val(d.ec.f[i].q, +currentLat, +currentLon), w = function (v) { return v < 0.01 ? 'dry' : inches(v) + ' in'; }; return a < 0.01 && b < 0.01 ? 'dry in both' : w(a) + ' / ' + w(b); } : null) + pair(B, '<div class="mdp-foot">' + key2(RAIN, ' in, rain') + key2(COLD, ' cold enough for snow') + '<span class="mdp-dash">32\u00B0 at the ground</span></div>' + cards([['gfs', 'GFS'], ['ec', 'ECMWF']].map(function (m) { var x = deepest(d[m[0]]); return x && ['Deepest low, ' + m[1], x[0], x[1]]; })).replace('mdp-cards', 'mdp-cards tall')) + '</div>';
       if (i0 >= 0) st.querySelectorAll('.mdp-days span')[i0].classList.add('split');
-      play(st, 7, 3200, function (k) { mark(st, k); TWO.forEach(function (m) { var f = d[m[0]].f[k], el = q('section[data-m="' + m[0] + '"]', st), a = art[m[0] + k] || (art[m[0] + k] = [shade(B, f.q, RAIN, COLD, f.c), lines(B, smooth(f.c), [32], 'mdp-32', 26) + lines(B, f.p, 4, 'mdp-iso') + marks(B, f.p) + me(B)]);
-        put(el, a[0], a[1], B); q('header em', el).textContent = cap(wd(f.t - HR)) + ' evening'; }); });
+      play(st, 7, 3200, function (k) { mark(st, k); TWO.forEach(function (m) { var f = d[m[0]].f[k], el = q('section[data-m="' + m[0] + '"]', st), a = art[m[0] + k] || (art[m[0] + k] = lines(B, smooth(f.c), [32], 'mdp-32', 26) + lines(B, f.p, 4, 'mdp-iso') + marks(B, f.p) + me(B));   // v3.212.0: the lines are kept, the shading drawn each time (as fine as the glass, fourteen of them would fill a tablet's memory)
+        put(el, shade(B, f.q, RAIN, COLD, f.c, q('.mdp-map', el)), a, B); q('header em', el).textContent = cap(wd(f.t - HR)) + ' evening'; }); });
     }
 
     /* ════ around the place ════
@@ -6407,17 +6417,20 @@ var TVM = (function () {
        400 miles across, a point every 15 miles or so; the HRRR on one of 240, a point every 2 miles. */
     var MI = { far: 200, near: 120 };
     function shape(two) {   // the frame's height for its width of 1,000: the room this screen has, side by side or alone beside the notes
-      var m = q('#tvEl .tv-main'), up = $('tvEl').classList.contains('upright'), w = m ? m.offsetWidth : 1920, h = m ? m.offsetHeight : 780, k = up ? (two ? (h - 500) / 2 / (w - 72) : (h - 330) / w) : two ? (h - 262) / ((w - 104) / 2) : h / (w - 490); return Math.round(Math.max(520, Math.min(940, 1000 * k)) / 20) * 20;
+      var m = q('#tvEl .tv-main'), up = $('tvEl').classList.contains('upright'), w = m ? m.offsetWidth : 1920, h = m ? m.offsetHeight : 780, k = up ? (two ? (h - 500) / 2 / (w - 72) : (h - 330) / w) : two ? (h - 262) / ((w - 104) / 2) : h / (w - 490); return Math.round(Math.max(two ? 520 : 480, Math.min(940, 1000 * k)) / 20) * 20;
     }
     function region(two, n) { var F = { mi: two ? MI.far : MI.near, H: shape(two) }; return REGMAP.tvReady(F).then(function () { var L = REGMAP.tvLattice(F, n); L.F = F; return L; }); }
     function gridOf(L) { return { lon0: L.lon0, lat0: L.lat0, step: L.step, nx: L.nx, ny: L.ny }; }
     function rd(src, r, h, want, span, L, near) { return GRIBF.get(src, r, h, want, { grid: gridOf(L), near: !!near }, span).then(function (a) { return a.v; }); }
     function hereOf(L, v) { return REGMAP.tvVal(L, v, +currentLat, +currentLon); }
     function topOf(v) { var m = -1e9; for (var i = 0; i < v.length; i++) if (v[i] > m) m = v[i]; return m; }
-    function still(el, o) { var b = REGMAP.tvStill(o.L.F, o); el.style.aspectRatio = '1000 / ' + o.L.F.H; el.innerHTML = ''; while (b.firstChild) el.appendChild(b.firstChild); }
+    function still(el, o) { o.px = el.getBoundingClientRect().width * (window.devicePixelRatio || 1); var b = REGMAP.tvStill(o.L.F, o); el.style.aspectRatio = '1000 / ' + o.L.F.H; el.innerHTML = ''; while (b.firstChild) el.appendChild(b.firstChild); }
     function towns() { return REGMAP.tvTowns(); }
     function townMost(L, v) {   // the town of the frame with the most, of those the map would name
-      var best = null, b = L.b; towns().forEach(function (c) { if (c[3] < 15 || c[1] < b[1] || c[1] > b[3] || c[2] < b[0] || c[2] > b[2]) return; var x = REGMAP.tvVal(L, v, c[1], c[2]); if (x != null && (!best || x > best.v)) best = { v: x, at: c[0] }; }); return best;
+      return townOver(L, v, 15) || townOver(L, v, 1);   // v3.212.0: where there is no town of 15,000 in the frame (Montana), any town
+    }
+    function townOver(L, v, least) {
+      var best = null, b = L.b; towns().forEach(function (c) { if (c[3] < least || c[1] < b[1] || c[1] > b[3] || c[2] < b[0] || c[2] > b[2]) return; var x = REGMAP.tvVal(L, v, c[1], c[2]); if (x != null && (!best || x > best.v)) best = { v: x, at: c[0] }; }); return best;
     }
 
     /* ---- the week's rain and melted snow, GFS beside ECMWF ---- */
@@ -6462,30 +6475,242 @@ var TVM = (function () {
       TWO.forEach(function (m) { still(q('section[data-m="' + m[0] + '"] .mdp-map', st), { kind: 'temp', L: d.L, v: d[m[0]] }); });
     }
 
-    /* ---- the next 24 hours by the HRRR, a point every 2 miles ---- */
-    function hrrrLoad() {
-      if (!onMap()) return Promise.reject(new Error('outside the HRRR\u2019s area'));
-      return once('hrrr', 45 * MIN, function (old) { return Promise.all([GRIBF.run('hrrr', 36), region(false, 24000)]).then(function (x) {
-        var r = x[0], L = x[1], a = Math.ceil(Date.now() / HR) * HR; if (old && old.r === r && old.T[0] >= a - 2 * HR && old.T[0] <= a && old.L.F.H === L.F.H) return old; var T = []; for (var i = 0; i < 9; i++) T.push(a + i * 3 * HR);
-        return Promise.all(T.map(function (t) { return rd('hrrr', r, (t - r) / HR, 'TMP:2 m above ground', null, L).then(function (v) { return vals(v, function (c) { return (c - 273.15) * 1.8 + 32; }); }); })).then(function (v) { if (hereOf(L, v[0]) == null) throw new Error('outside the HRRR\u2019s area'); return { r: r, L: L, T: T, v: v }; }); }); });
-    }
-    function sayHrrr(d) { var H = d.v.map(function (v) { return hereOf(d.L, v); }), lo = H.indexOf(Math.min.apply(null, H)), hi = H.indexOf(Math.max.apply(null, H)); return city() + ' ' + (lo < hi ? 'falls to about ' + deg(H[lo]) + ' by ' + evWhen(d.T[lo]) + ', then reaches ' + deg(H[hi]) + ' around ' + evWhen(d.T[hi]) : 'reaches about ' + deg(H[hi]) + ' around ' + evWhen(d.T[hi]) + ', then falls to ' + deg(H[lo]) + ' by ' + evWhen(d.T[lo])); }
-    function segHrrr(st, r) {
-      var d = got('hrrr'); if (!d || d.T[8] < Date.now() + 15 * HR) return false; var art = {}, H = d.v.map(function (v) { return hereOf(d.L, v); }); layout('map'); head('The next 24 hours, close up', 'Temperature by NOAA\u2019s HRRR model, a point every 2 miles  \u00B7  Its run of ' + runOf(d.r)); lead(sayHrrr(d));
-      st.innerHTML = '<div class="mdp-one" style="--ar:' + d.L.F.H / 1000 + '"><div class="mdp-map reg" style="aspect-ratio:1000 / ' + d.L.F.H + '"></div><b class="mdp-clock"></b></div>'; r.innerHTML = '<div class="mdh"><span class="tv-k">' + esc(city()) + '</span>' + d.T.map(function (t, i) { return '<p><span>' + esc(wd(t, 'short')) + ' ' + clock(t).replace(':00', '') + '</span><b style="color:' + tcol(Math.round(H[i])) + '">' + deg(H[i]) + '</b></p>'; }).join('') + '</div>' + stamp(NOTE);
-      play(st, 9, 2300, function (k) { var el = q('.mdp-map', st), a = art[k]; if (!a) { a = art[k] = REGMAP.tvStill(d.L.F, { kind: 'temp', L: d.L, v: d.v[k] }); } if (el.firstChild) art[el._k].append(...el.childNodes); el.append(...a.childNodes); el._k = k; q('.mdp-clock', st).textContent = wd(d.T[k], 'short') + ' ' + clock(d.T[k]).replace(':00', ''); r.querySelectorAll('.mdh p').forEach(function (p, i) { p.classList.toggle('on', i === k); }); });
-    }
-
     /* ---- snowfall of the next two days by the HRRR ---- */
     function snowLoad() {
       if (!onMap()) return Promise.reject(new Error('outside the HRRR\u2019s area'));
       return once('snow', 60 * MIN, function (old) { return Promise.all([GRIBF.run('hrrr', 48), region(false, 24000)]).then(function (x) { var r = x[0], L = x[1]; if (old && old.r === r && old.L.F.H === L.F.H) return old; var h0 = Math.max(0, Math.floor((Date.now() - r) / HR)), W = 'ASNOW:surface';
         return Promise.all([rd('hrrr', r, 48, W, acc(48), L), h0 ? rd('hrrr', r, h0, W, acc(h0), L) : null]).then(function (v) { return { r: r, L: L, a: r + h0 * HR, z: r + 48 * HR, v: vals(v[0], function (s, i) { return Math.max(0, s - (v[1] ? v[1][i] : 0)) * 39.37; }) }; }); }); });
     }
-    function snowWorthIt() { var d = got('snow'), m = d && townMost(d.L, d.v); return !!d && (hereOf(d.L, d.v) >= 0.1 || (!!m && m.v >= 1)); }
+    function snowWorthIt() { if (scene().els.some(function (x) { return x.el === 'snow'; })) return false; var d = got('snow'), m = d && townMost(d.L, d.v); return !!d && (hereOf(d.L, d.v) >= 0.1 || (!!m && m.v >= 1)); }
     function segSnow(st, r) {
-      var d = got('snow'); if (!d) return false; var h = hereOf(d.L, d.v), M = townMost(d.L, d.v); layout('map'); head('Snow in the next two days', 'New snow by NOAA\u2019s HRRR model, a point every 2 miles  \u00B7  Its run of ' + runOf(d.r)); lead((h < 0.05 ? 'No new snow at ' + city() : 'About ' + inches(h) + ' in at ' + city()) + ' by ' + evWhen(d.z) + (M && M.v >= Math.max(0.5, h * 1.5) ? '. The most is around ' + M.at + ', ' + inches(M.v) + ' in' : ''));
+      var d = got('snow'); if (!d) return false; var h = hereOf(d.L, d.v), M = townMost(d.L, d.v); layout('map'); head('Snow around here in two days', 'New snow by NOAA\u2019s HRRR model, a point every 2 miles  \u00B7  Its run of ' + runOf(d.r)); lead((h < 0.05 ? 'No new snow at ' + city() : 'About ' + inches(h) + ' in at ' + city()) + ' by ' + evWhen(d.z) + (M && M.v >= Math.max(0.5, h * 1.5) ? '. The most is around ' + M.at + ', ' + inches(M.v) + ' in' : ''));
       st.innerHTML = '<div class="mdp-one" style="--ar:' + d.L.F.H / 1000 + '"><div class="mdp-map reg"></div></div>'; still(q('.mdp-map', st), { kind: 'snow', L: d.L, v: d.v }); railNotes(r, [['At ' + city(), h < 0.05 ? 'None' : inches(h) + ' in'], M && M.at !== city() && ['Most in a town here', inches(M.v) + ' in, ' + M.at], ['Through', evWhen(d.z)]].filter(Boolean)); r.insertAdjacentHTML('beforeend', stamp(NOTE));
+    }
+
+    /* ════ v3.212.0: the channel turns to the weather ════
+       What the forecast holds for the place decides what leads, which of the detailed model's fields are drawn, for which hours, and what the lines
+       chart. The reading is the National Weather Service's (its alerts, hourly forecast and grid, the Storm Prediction Center's outlook), never a
+       model's: the models are then asked about that. Each thing that is on has a weight, the most dangerous first; the first leads and gives the
+       channel its opening act, the next gives the second close-up. &topic=snow (or severe, ice, rain, wind, cold, heat, swing, fog, smoke, ahead,
+       quiet) in the address shows the channel as it would be for that, on whatever the models have. */
+    var TOPICS = { severe: 'The storms', snow: 'The snow', ice: 'The ice', mix: 'The wintry mix', rain: 'The rain', wind: 'The wind', cold: 'The cold', heat: 'The heat', swing: 'The temperature swing', fog: 'The fog', smoke: 'The smoke', ahead: 'The next storm', quiet: '' };
+    var FORCED = TOPICS[P.get('topic')] != null ? P.get('topic') : '', SC = null;
+    function inForce(re, h) { var now = Date.now(); return S.alerts.some(function (a) { return a.status !== 'Test' && re.test(a.event || '') && !(a.ends <= now) && !(a.onset > now + (h || 48) * HR); }); }
+    function gridGust(t) { var g = EX.grid && EX.grid.gust, v = g ? gridAt(g, t) : null, u = (g && g.uom) || ''; return v == null ? null : /km_h/.test(u) ? v * 0.621371 : /m_s/.test(u) ? v * 2.23694 : v; }
+    function outside() {   // the next 48 hours as the official forecast has them
+      return hours(48).map(function (p) { var t = Date.parse(p.startTime), f = tF(p), w = mphOf(p), rh = p.relativeHumidity && p.relativeHumidity.value; return { t: t, f: f, wc: windChillF(f, w), hi: rh == null ? null : heatIndexF(f, rh), gust: gridGust(t + 1), sf: String(p.shortForecast || '') }; }).filter(function (h) { return isFinite(h.t) && isFinite(h.f); });
+    }
+    function most(L, k, least) { return L.reduce(function (a, b) { return b[k] == null || (a && (least ? b[k] >= a[k] : b[k] <= a[k])) ? a : b; }, null); }
+    function scene() {
+      var now = Date.now(), k = [placeKey(), EX.at, S.alertsAt, S.alerts.length, S.loadedAt, Math.floor(now / (2 * MIN)), CFG.evt ? CFG.evt.kind + CFG.evt.a : '', FORCED].join('|'); if (SC && SC.k === k) return SC.v;
+      var A = [], H = outside(), e = event(), near = e && e.phase !== 'after' && e.a < now + 48 * HR, day = [now, Math.ceil(now / HR) * HR + 24 * HR], add = function (id, n, els, a, b) { A.push({ id: id, n: n, els: els, a: a, b: b }); }, F = function (id) { return FORCED === id; };
+      var th = H.filter(function (h) { return /thunder|t-storm/i.test(h.sf); }), d1 = EX.spc && EX.spc[0], d2 = EX.spc && EX.spc[1], pk, cold = most(H.slice(0, 36), 'wc', true), hot = most(H.slice(0, 36), 'hi'), gu = most(H, 'gust');
+      var risk = Math.max(d1 ? d1.n : -1, d2 ? d2.n : -1), hasTo = /^(Tornado|Severe Thunderstorm) (Watch|Warning)/;
+      if (F('severe') || inForce(hasTo) || risk >= 1) { var sa = Math.max(now, inForce(hasTo, 1) || !th.length ? now : th[0].t - HR), sb = th.length ? Math.max(sa + 6 * HR, Math.min(th[th.length - 1].t + 2 * HR, sa + 18 * HR)) : sa + 18 * HR; add('severe', 90 + risk, ['cape', 'rot'], sa, sb); }
+      if (near) {
+        var kd = e.kind === 'thunder' ? 'rain' : e.kind, al = !!e.al, breezy = gu && gu.gust >= 30, el = kd === 'snow' ? ['snow', breezy ? 'gust' : cold && cold.wc <= 5 ? 'chill' : 'temp'] : kd === 'ice' ? ['ice', 'temp'] : kd === 'mix' ? [(e.sn || 0) >= 0.5 ? 'snow' : (e.ic || 0) >= 0.01 ? 'ice' : 'rain', 'temp'] : ['rain', gu && gu.gust >= 35 ? 'gust' : 'temp'];
+        add(kd, (kd === 'ice' ? 80 : kd === 'snow' || kd === 'mix' ? 70 : 55) + (al ? 14 : 0), el, e.a, Math.max(e.b, now + 12 * HR));   // a storm nearly over still gets half a day of maps: what follows it is the question then
+      }
+      if (!near) ['snow', 'ice', 'mix', 'rain'].forEach(function (id) { if (F(id)) add(id, 70, [id === 'mix' ? 'snow' : id, 'temp'], day[0], day[1]); });
+      var blow = inForce(/^(High Wind|Extreme Wind|Hurricane|Tropical Storm|Red Flag|Blizzard|Dust Storm|Gale|Storm) (Warning|Watch)|Extremely Critical/), adv = inForce(/^(Wind|Lake Wind|Blowing Dust) Advisory|^Fire Weather Watch/);
+      if (F('wind') || blow || adv || (gu && gu.gust >= 40)) { pk = gu ? gu.t : now + 9 * HR; add('wind', blow ? 78 : adv ? 60 : 50, ['gust', 'temp'], Math.max(now, pk - 9 * HR), Math.max(now, pk - 9 * HR) + 18 * HR); }
+      if (F('cold') || inForce(/Wind Chill|Extreme Cold|Cold Weather/) || (cold && cold.wc <= 0)) add('cold', inForce(/(Wind Chill|Extreme Cold) Warning/) ? 76 : inForce(/Wind Chill|Extreme Cold|Cold Weather/) ? 62 : 45, ['chill', 'temp'], day[0], Math.max(day[1], cold ? Math.min(cold.t + 3 * HR, now + 36 * HR) : 0));
+      if (F('heat') || inForce(/^(Extreme|Excessive) Heat|^Heat Advisory/) || (hot && hot.hi >= 95)) add('heat', inForce(/(Extreme|Excessive) Heat Warning/) ? 76 : inForce(/Heat/) ? 62 : 45, ['heat', 'temp'], day[0], day[1]);
+      var sw = null; H.slice(0, 24).forEach(function (h, i) { var z = H[i + 24]; if (z && Math.abs(z.f - h.f) >= 20 && (!sw || Math.abs(z.f - h.f) > Math.abs(sw.d))) sw = { d: z.f - h.f, a: h.t, b: z.t }; });
+      if (F('swing') || sw || crash()) add('swing', 48, ['temp', 'gust'], sw && !crash() ? Math.max(now, sw.a) : now, sw && !crash() ? Math.min(sw.b, Math.max(now, sw.a) + 24 * HR) : day[1]);
+      var fog = H.slice(0, 18).filter(function (h) { return /fog/i.test(h.sf); });
+      if (F('fog') || inForce(/Fog/) || fog.length >= 3) add('fog', inForce(/Fog/) ? 58 : 46, ['vis', 'temp'], now, Math.max(now + 12 * HR, fog.length ? Math.min(fog[fog.length - 1].t + 3 * HR, now + 18 * HR) : 0));
+      if (F('smoke') || inForce(/Smoke|Air Quality/) || H.slice(0, 24).filter(function (h) { return /smoke/i.test(h.sf); }).length >= 3) add('smoke', 47, ['smoke', 'vis'], day[0], day[1]);
+      if (F('ahead') || (e && e.phase !== 'after' && !near)) add('ahead', 30, [], e ? e.a : now + 60 * HR, e ? e.b : now + 84 * HR);
+      add('quiet', 0, ['temp', 'cloud'], day[0], day[1]);
+      A.sort(function (x, y) { return (F(y.id) - F(x.id)) || y.n - x.n; });
+      /* the two close-ups: the leader's first field, then the next topic's first, or the leader's second */
+      var els = [], put2 = function (T, i) { var el = T && T.els[i]; if (el && els.length < 2 && !els.some(function (x) { return x.el === el; })) els.push({ el: el, a: T.a, b: T.b, of: T.id }); };
+      put2(A[0], 0); A.slice(1).forEach(function (T) { if (T.n >= 44) put2(T, 0); }); put2(A[0], 1); put2(A[A.length - 1], 0); put2(A[A.length - 1], 1);
+      SC = { k: k, v: { id: A[0].id, name: TOPICS[A[0].id], a: A[0].a, b: A[0].b, all: A, els: els, e: e && e.phase !== 'after' ? e : null, near: !!near } }; return SC.v;
+    }
+
+    /* ---- the stills, as wide as they are on the glass; a run of them kept as pictures, not canvases, which a tablet has little room for ---- */
+    function glass(units) { var c = q('#tvEl .tv-c'), w = c ? c.getBoundingClientRect().width : 1920, full = $('tvEl').classList.contains('upright') ? 1440 : W; return Math.round(w * (window.devicePixelRatio || 1) * units / full); }
+    function film(L, kind, v, px, tag) {
+      var b = REGMAP.tvStill(L.F, { kind: kind, L: L, v: v, px: Math.min(2400, px), tag: tag }), c = b.querySelector('canvas');
+      return new Promise(function (ok, no) { if (!c || !c.toBlob) { no(new Error('no picture')); return; } c.toBlob(function (bl) { if (!bl) { no(new Error('no picture')); return; } var w = c.width; c.remove(); c.width = c.height = 0; ok({ svg: b.innerHTML, src: URL.createObjectURL(bl), w: w }); }, 'image/jpeg', 0.93); });
+    }
+    function inTurn(L, f) { var out = []; return L.reduce(function (p, x, i) { return p.then(function () { return f(x, i); }).then(function (r) { out.push(r); return new Promise(function (g) { setTimeout(g, 0); }); }); }, Promise.resolve()).then(function () { return out; }); }
+    function spool(F) { (F || []).forEach(function (f) { try { URL.revokeObjectURL(f.src); } catch (e) { /* gone */ } }); }
+    function run2(st, F, each, f) {   // the frames in turn, each decoded before it takes the last one's place
+      var el = q('.mdp-map', st), my = S.seq, k = 0, go2 = function () { var d = document.createElement('div'), n = k; d.className = 'mdf'; d.innerHTML = '<img alt="" src="' + F[n].src + '">' + F[n].svg; var im = d.firstChild, on = function () { if (my !== S.seq || !st.contains(el)) return; while (el.firstChild) el.firstChild.remove(); el.appendChild(d); f(n); }; (im.decode ? im.decode() : Promise.resolve()).then(on, on); };
+      go2(); if (F.length < 2) return; var iv = setInterval(function () { if (my !== S.seq || !st.contains(el)) { clearInterval(iv); return; } k = (k + 1) % F.length; go2(); }, CFG.fast ? 700 : each);
+    }
+
+    /* ════ close up: NOAA's 2-mile HRRR, the field the weather calls for, over the hours it matters ════ */
+    function toF(k) { return (k - 273.15) * 1.8 + 32; }
+    function rhOf(t, d) { var g = function (x) { x -= 273.15; return Math.exp(17.625 * x / (243.04 + x)); }; return Math.min(100, 100 * g(d) / g(t)); }
+    var KMH = 2.23694, one = function (f) { return function (a) { return vals(a[0], f); }; };
+    function atMost(d) { var H = d.h, i = H.indexOf(Math.max.apply(null, H)); return { v: H[i], t: d.T[i], i: i }; }
+    function atLeast(d) { var H = d.h, i = H.indexOf(Math.min.apply(null, H)); return { v: H[i], t: d.T[i], i: i }; }
+    function tops(d) { var m = null; d.v.forEach(function (v, i) { var x = townMost(d.L, v); if (x && (!m || x.v > m.v)) m = { v: x.v, at: x.at, t: d.T[i] }; }); return m; }
+    function topV(d) { var m = tops(d); return m ? m.v : -1e9; }
+    function nearBy(d, n, f) { var m = tops(d); return m && m.at !== city() && m.v >= n ? '. The most nearby: ' + f(m.v) + ' around ' + m.at : ''; }
+    function total2(what, f, least) { return function (d) { var v = d.h[d.h.length - 1], end = evWhen(d.T[d.T.length - 1]); return (v < least ? 'No ' + what.replace(/^new /, '') + ' at ' + city() : 'About ' + f(v) + ' of ' + what + ' at ' + city()) + ' by ' + end + nearBy(d, Math.max(least * 5, v * 1.5), f); }; }
+    function sayT(d, feel) { var lo = atLeast(d), hi = atMost(d), c = city(); if (feel) return 'It feels like ' + (feel > 0 ? deg(hi.v) + ' in ' + c + ' around ' + evWhen(hi.t) + ', at its hottest' : deg(lo.v) + ' in ' + c + ' around ' + evWhen(lo.t) + ', at its coldest'); return c + ' ' + (lo.i < hi.i ? 'falls to about ' + deg(lo.v) + ' by ' + evWhen(lo.t) + ', then reaches ' + deg(hi.v) + ' around ' + evWhen(hi.t) : 'reaches about ' + deg(hi.v) + ' around ' + evWhen(hi.t) + ', then falls to ' + deg(lo.v) + ' by ' + evWhen(lo.t)); }
+    var T2 = 'TMP:2 m above ground', inS = function (v) { return (v < 0.05 ? '0' : inches(v)) + ' in'; }, inQ = function (v) { return (v < 0.005 ? '0' : v < 9.95 ? v.toFixed(2) : v.toFixed(1)) + ' in'; }, miS = function (v) { return v >= 9.5 ? '10 miles or more' : v < 0.375 ? 'a quarter of a mile' : v < 0.625 ? 'half a mile' : v < 0.875 ? 'three quarters of a mile' : v < 1.25 ? 'a mile' : Math.round(v) + ' miles'; };
+    var EL = {
+      temp: { kind: 'temp', t: 'The next hours, close up', what: 'Temperature', w: [T2], f: one(toF), num: deg, col: tcol, say: function (d) { return sayT(d); }, why: 'NOAA\u2019s most detailed model, a point every two miles', n: 9 },
+      chill: { kind: 'temp', t: 'How cold it will feel', what: 'Wind chill, with each hour\u2019s strongest wind', w: [T2, 'WIND:10 m above ground|max'], f: function (a) { return vals(a[0], function (t, i) { var f = toF(t); return windChillF(f, a[1][i] * KMH); }); }, num: deg, col: tcol, say: function (d) { return sayT(d, -1); }, why: 'Bitter wind chills are in the forecast' },
+      heat: { kind: 'temp', t: 'How hot it will feel', what: 'Heat index', w: [T2, 'DPT:2 m above ground'], f: function (a) { return vals(a[0], function (t, i) { var f = toF(t); return f < 80 ? f : heatIndexF(f, rhOf(t, a[1][i])); }); }, num: deg, col: tcol, say: function (d) { return sayT(d, 1); }, why: 'Dangerous heat is in the forecast' },
+      gust: { kind: 'gust', t: 'The wind, hour by hour', what: 'Peak gusts, mph', w: ['GUST:surface'], f: one(function (v) { return v * KMH; }), num: function (v) { return Math.round(v) + '<i>mph</i>'; }, say: function (d) { var p = atMost(d); return 'Gusts in ' + city() + ' peak near ' + Math.round(p.v) + ' mph around ' + evWhen(p.t) + nearBy(d, p.v + 8, function (v) { return Math.round(v) + ' mph'; }); }, why: 'Strong wind is in the forecast', ok: function (d) { return Math.max(atMost(d).v, topV(d)) >= 20; } },
+      snow: { kind: 'snow', acc: 1, t: 'The snow, hour by hour', what: 'New snow, inches', w: ['ASNOW:surface'], f: one(function (v) { return v * 39.37; }), num: inS, say: total2('new snow', inS, 0.1), why: 'Snow is on the way: where it piles up, and when', ok: function (d) { return d.h[d.h.length - 1] >= 0.1 || topV(d) >= 0.5; } },
+      ice: { kind: 'ice', acc: 1, t: 'The ice, hour by hour', what: 'Freezing rain, inches', w: ['FRZR:surface'], f: one(function (v) { return v / 25.4; }), num: inQ, say: total2('freezing rain', inQ, 0.01), why: 'Freezing rain is in the forecast', ok: function (d) { return topV(d) >= 0.01; } },
+      rain: { kind: 'rain', acc: 1, t: 'The rain, hour by hour', what: 'Rain and melted snow, inches', w: ['APCP:surface'], f: one(function (v) { return v / 25.4; }), num: inQ, say: total2('rain', inQ, 0.02), why: 'Rain is on the way: how much, and when', ok: function (d) { return d.h[d.h.length - 1] >= 0.02 || topV(d) >= 0.1; } },
+      vis: { kind: 'vis', t: 'The fog, hour by hour', what: 'How far you can see, miles', w: ['VIS:surface'], f: one(function (v) { return Math.min(10, v / 1609.34); }), num: function (v) { return v >= 9.5 ? '10+' : v < 2.95 ? String(Math.round(v * 4) / 4).replace(/^0\./, '.') : String(Math.round(v)); }, say: function (d) { var p = atLeast(d); return p.v >= 3 ? 'The model keeps the fog out of ' + city() + ': no worse than ' + miS(p.v) + ' of visibility' : 'You could see only ' + miS(p.v) + ' in ' + city() + ' around ' + evWhen(p.t); }, why: 'Fog is in the forecast', ok: function (d) { return d.v.some(function (v) { return towns().some(function (c) { if (c[3] < 15) return false; var x = REGMAP.tvVal(d.L, v, c[1], c[2]); return x != null && x < 3; }); }); } },
+      cloud: { kind: 'cloud', t: 'Clouds and sunshine', what: 'How much of the sky is covered, percent', w: ['TCDC:entire atmosphere'], f: one(function (v) { return Math.max(0, Math.min(100, v)); }), num: function (v) { return Math.round(v / 5) * 5 + '%'; }, say: function (d) { var a = atMost(d), b = atLeast(d), p = function (v) { return v >= 90 ? 'overcast' : v >= 60 ? 'mostly cloudy' : v >= 30 ? 'partly cloudy' : 'mostly clear'; }; return p(a.v) === p(b.v) ? cap(p(a.v)) + ' in ' + city() + ' throughout' : a.t < b.t ? cap(p(a.v)) + ' in ' + city() + ' around ' + evWhen(a.t) + ', ' + p(b.v) + ' by ' + evWhen(b.t) : cap(p(b.v)) + ' in ' + city() + ' around ' + evWhen(b.t) + ', ' + p(a.v) + ' by ' + evWhen(a.t); }, why: 'A quiet stretch: when the sky clears and when it clouds over', n: 9 },
+      cape: { kind: 'cape', t: 'Fuel for storms', what: 'Energy for thunderstorms (CAPE), J/kg', w: ['CAPE:90-0 mb above ground'], f: one(function (v) { return v; }), num: function (v) { return Math.round(v / 50) * 50; }, say: function (d) { var p = atMost(d), w = p.v >= 2500 ? 'a great deal of fuel for storms' : p.v >= 1000 ? 'plenty of fuel for storms' : p.v >= 250 ? 'some fuel for storms' : 'little fuel for storms'; return cap(w) + ' over ' + city() + (p.v >= 250 ? ', the most around ' + evWhen(p.t) + ' (' + Math.round(p.v / 50) * 50 + ' J/kg)' : ' in this run') + nearBy(d, Math.max(500, p.v * 1.5), function (v) { return Math.round(v / 50) * 50 + ' J/kg'; }); }, why: 'A severe weather risk is in the outlook: where the fuel is', ok: function (d) { return topV(d) >= 100; } },
+      rot: { kind: 'rot', swath: 1, t: 'Where storms could rotate', what: 'Paths of rotating storms in the model (updraft helicity)', w: ['MXUPHL:5000-2000 m above ground|max'], f: one(function (v) { return Math.max(0, v); }), num: function (v) { return v < 25 ? 'none' : Math.round(v); }, say: function (d) { var v = d.h[d.h.length - 1], m = tops(d); return (v >= 25 ? 'The model takes a rotating storm over or beside ' + city() : m && m.v >= 25 ? 'The model has a rotating storm near ' + m.at : 'The model has rotating storms in the region, none over a town here') + '. One run\u2019s storms, not a forecast of where they will be'; }, why: 'A severe weather risk is in the outlook: whether the model\u2019s storms rotate', ok: function (d) { return topOf(d.v[d.v.length - 1]) >= 25; } },
+      smoke: { kind: 'smoke', t: 'Smoke near the ground', what: 'Smoke, micrograms in a cubic meter of air', w: ['MASSDEN:8 m above ground'], f: one(function (v) { return Math.max(0, v * 1e9); }), num: function (v) { return Math.round(v); }, say: function (d) { var p = atMost(d); return 'Smoke in ' + city() + ' is thickest around ' + evWhen(p.t) + ', near ' + Math.round(p.v) + ' micrograms' + nearBy(d, p.v * 1.5 + 5, function (v) { return Math.round(v); }); }, why: 'Smoke is in the forecast', ok: function (d) { return topV(d) >= 5; } }
+    };
+    function wants(E, h) { return E.w.map(function (w) { var x = w.split('|'); return x[1] ? [x[0], h - 1 + '-' + h + ' hour max fcst'] : E.acc ? [x[0], acc(h)] : [x[0], null]; }); }
+    function closeKey(i) { var x = scene().els[i]; return x ? 'close|' + x.el + '|' + (x.of === 'quiet' ? 0 : Math.round(x.a / (6 * HR))) : ''; }
+    function closeLoad(i) {
+      if (!onMap()) return Promise.reject(new Error('outside the HRRR\u2019s area')); var x = scene().els[i], E = x && EL[x.el], id = closeKey(i); if (!E) return Promise.reject(new Error('no field'));
+      return once(id, 45 * MIN, function (old) { return Promise.all([region(false, 24000), GRIBF.run('hrrr', 18)]).then(function (y) { return x.b <= y[1] + 18 * HR ? y : GRIBF.run('hrrr', 48).then(function (r) { return [y[0], r]; }); }).then(function (y) {
+        var L = y[0], r = y[1], now = Math.ceil(Date.now() / HR) * HR, z = Math.min(Math.floor(x.b / HR) * HR, r + (new Date(r).getUTCHours() % 6 ? 18 : 48) * HR), a = Math.max(Math.floor(x.a / HR) * HR, E.acc || E.swath ? r : now), T = [], n = E.n || 13, px = glass(oneWide(L)); if (z - a < 3 * HR) throw new Error('its hours are past the end of the run');
+        if (E.acc || E.swath) a = Math.max(a, now - HR); var step = E.swath ? 1 : Math.max(1, Math.ceil((z - a) / HR / (n - 1))); for (var t = E.acc || E.swath ? a + step * HR : a; t <= z; t += step * HR) T.push(t); if (T[T.length - 1] < z && E.acc) T.push(z);
+        if (old && old.r === r && old.L.F.H === L.F.H && old.px === px && Math.abs(old.T[0] - T[0]) <= step * HR) return old;
+        var get = function (t) { var h = (t - r) / HR; return Promise.all(wants(E, h).map(function (w) { return rd('hrrr', r, h, w[0], w[1], L, E.swath); })); };
+        return Promise.all([E.acc && a > r ? get(a) : null].concat(T.map(get))).then(function (g) {
+          var v0 = g[0] ? E.f(g[0]) : null, v = g.slice(1).map(function (q) { var o = E.f(q); return v0 ? vals(o, function (s, k) { return Math.max(0, s - v0[k]); }) : o; });
+          if (E.swath) v.forEach(function (o, k) { if (k) for (var j = 0; j < o.length; j++) o[j] = Math.max(o[j], v[k - 1][j]); });
+          if (hereOf(L, v[0]) == null) throw new Error('outside the HRRR\u2019s area'); var d = { el: x.el, r: r, L: L, T: T, a: a, v: v, px: px, h: v.map(function (o) { return hereOf(L, o); }), F: null };
+          if (E.ok && !E.ok(d)) return d; return inTurn(v, function (o) { return film(L, E.kind, o, px); }).then(function (F) { d.F = F; if (old) spool(old.F); return d; }); }); }); }).then(function (d) { var keep = [idOf(closeKey(0)), idOf(closeKey(1)), idOf(id)]; Object.keys(C).forEach(function (k) { if (/^close\|/.test(k) && keep.indexOf(k) < 0 && C[k].d) { spool(C[k].d.F); delete C[k]; } }); return d; });
+    }
+    function oneWide(L) { var m = q('#tvEl .tv-main'), up = $('tvEl').classList.contains('upright'), w = m ? m.offsetWidth : 1920, h = m ? m.offsetHeight : 780; return up ? w : Math.min(w - 490, h / (L.F.H / 1000)); }
+    function segClose(i) { return function (st, r) {
+      var d = got(closeKey(i)), E = d && EL[d.el]; if (!d || !d.F || d.T[d.T.length - 1] < Date.now() + 2 * HR) return false; layout('map'); head(E.t, E.what + '  \u00B7  NOAA\u2019s HRRR model, a point every 2 miles, its run of ' + runOf(d.r)); lead(E.say(d));
+      st.innerHTML = '<div class="mdp-one" style="--ar:' + d.L.F.H / 1000 + '"><div class="mdp-map reg" style="aspect-ratio:1000 / ' + d.L.F.H + '"></div><b class="mdp-clock"></b></div>';
+      r.innerHTML = '<div class="mdh' + (d.T.length > 9 ? ' many' : '') + '"><span class="tv-k">' + esc(city()) + (E.acc ? ', so far' : '') + '</span>' + d.T.map(function (t, k) { return '<p><span>' + esc(wd(t, 'short')) + ' ' + clock(t).replace(':00', '') + '</span><b' + (E.col ? ' style="color:' + E.col(Math.round(d.h[k])) + '"' : '') + '>' + E.num(d.h[k]) + '</b></p>'; }).join('') + '</div>' + stamp(NOTE);
+      run2(st, d.F, d.F.length > 10 ? 1700 : 2300, function (k) { q('.mdp-clock', st).textContent = (E.acc || E.swath ? 'By ' : '') + wd(d.T[k], 'short') + ' ' + clock(d.T[k]).replace(':00', ''); r.querySelectorAll('.mdh p').forEach(function (p, n) { p.classList.toggle('on', n === k); }); });
+    }; }
+    function closeOk(i) { return function () { var d = got(closeKey(i)); return !!(d && d.F); }; }
+
+    /* ════ one storm, four models ════
+       The storm's own hours, on the six-hour marks every model has, from the newest of the runs. Snow is each model's own where it has one (the NBM and the HRRR)
+       and worked out from its melted snow by the temperature of each six hours where it has not (the GFS, ECMWF: ten to one had
+       made 11 inches of the GFS's inch of water at 33 degrees at Lexington, Virginia, on the evening this was written, where its own snow depth was 3); freezing rain the GFS's rain in the hours it has it freezing. */
+    function fluff(k) { return Math.max(1, Math.min(20, k > 271.16 ? 12 + 2 * (271.16 - k) : 12 + (271.16 - k))); }   // Kuchera's inches of snow to one of water, by the air at the ground, which is the warmest of the column in most snow near freezing
+    function fourOf() { var s = scene(), e = s.e; if (!e) return null; var kd = e.kind === 'ice' || (e.kind === 'mix' && (e.ic || 0) >= 0.01 && (e.sn || 0) < 0.5) ? 'ice' : evWinter(e) && ((e.sn || 0) >= 0.1 || e.kind === 'snow') ? 'snow' : 'rain'; return { kind: kd, a: Math.floor(e.a / (6 * HR)) * 6 * HR, b: Math.ceil(e.b / (6 * HR)) * 6 * HR, nws: kd === 'snow' ? e.sn : kd === 'ice' ? e.ic : e.q }; }
+    function fourKey() { var f = fourOf(); return f ? 'four|' + [f.kind, f.a, f.b].join() : 'four|'; }
+    function panel() { var m = q('#tvEl .tv-main'), w = m ? m.offsetWidth : 1920, h = m ? m.offsetHeight : 780, cw = (w - 72 - 20) / 2, ch = (h - 40 - 20 - 44) / 2; return { mi: 150, H: Math.round(Math.max(360, Math.min(1100, 1000 * ch / cw)) / 20) * 20, w: cw }; }
+    function fourLoad() {
+      var f = fourOf(); if (!f || !onMap()) return Promise.reject(new Error('no storm to compare')); var H6 = 6 * HR;
+      return once(fourKey(), 60 * MIN, function (old) { var P2 = panel(), need = Math.min(264, Math.max(24, Math.ceil((f.b - Date.now()) / H6) * 6 + 12)), none = function () { return null; };
+        return Promise.all([GRIBF.run('nbm', need).catch(none), GRIBF.run('gfs', need).catch(none), GRIBF.run('ecmwf', Math.min(240, need > 144 ? Math.ceil(need / 12) * 12 : need)).catch(none), GRIBF.run('hrrr', 48).catch(none), REGMAP.tvReady({ mi: P2.mi, H: P2.H })]).then(function (R) {
+          var a = Math.max.apply(null, [f.a].concat(R.slice(0, 3).filter(Boolean).map(function (r) { return Math.ceil(r / H6) * H6; }))), b = Math.min(f.b, a + 72 * HR), L = REGMAP.tvLattice({ mi: P2.mi, H: P2.H }, 14000), key4 = [R.slice(0, 4), a, b, P2.H].join(); L.F = { mi: P2.mi, H: P2.H }; if (b - a < H6) throw new Error('the storm is nearly over');
+          if (old && old.key === key4) return old; var G = gridOf(L), sum = function (Q, k) { return Promise.all(Q).then(function (z) { var o = new Float32Array(z[0].length); z.forEach(function (v) { for (var i = 0; i < o.length; i++) o[i] += v[i] * k; }); return o; }); }, blocks = []; for (var t = a + H6; t <= b; t += H6) blocks.push(t);
+          var less = function (src, r, w, k, L6) { var h0 = (a - r) / HR, h1 = (b - r) / HR; return Promise.all([rd(src, r, h1, w, typeof w === 'string' ? acc(h1) : null, L), h0 > 0 ? rd(src, r, h0, w, typeof w === 'string' ? acc(h0) : null, L) : null]).then(function (z) { return vals(z[0], function (v, i) { return Math.max(0, v - (z[1] ? z[1][i] : 0)) * k; }); }); };
+          var six = function (h, w) { return h - 6 + '-' + h + ' hour ' + w + ' fcst'; }, J = [
+            ['NBM', 'NOAA\u2019s blend, every 1.6 miles', R[0], function (r) { return sum(blocks.map(function (t) { var h = (t - r) / HR; return rd('nbm', r, h, f.kind === 'snow' ? 'ASNOW:surface' : f.kind === 'ice' ? 'FICEAC:surface' : 'APCP:surface', six(h, 'acc'), L); }), f.kind === 'snow' ? 39.37 : 1 / 25.4); }],
+            ['HRRR', 'NOAA, every 2 miles', R[3] && b <= R[3] + 48 * HR && a >= R[3] ? R[3] : null, function (r) { return less('hrrr', r, f.kind === 'snow' ? 'ASNOW:surface' : f.kind === 'ice' ? 'FRZR:surface' : 'APCP:surface', f.kind === 'snow' ? 39.37 : 1 / 25.4); }],
+            ['GFS', 'NOAA, every 15 miles', R[1], function (r) { return f.kind === 'rain' ? less('gfs', r, 'APCP:surface', 1 / 25.4) : Promise.all(blocks.map(function (t) { var h = (t - r) / HR; return Promise.all([rd('gfs', r, h, 'APCP:surface', six(h, 'acc'), L), rd('gfs', r, h, (f.kind === 'snow' ? 'CSNOW' : 'CFRZR') + ':surface', six(h, 'ave'), L), f.kind === 'snow' ? rd('gfs', r, h, T2, null, L) : null]).then(function (z) { return vals(z[0], function (v, i) { return v * z[1][i] * (z[2] ? fluff(z[2][i]) : 1); }); }); })).then(function (z) { return sum(z, 1 / 25.4); }); }],
+            ['ECMWF', 'Europe, every 15 miles', f.kind === 'ice' ? null : R[2], function (r) { if (f.kind === 'rain') return less('ecmwf', r, { param: 'tp' }, 1000 / 25.4); var hs = [a].concat(blocks).map(function (t) { return (t - r) / HR; });
+              return Promise.all(hs.map(function (h, n) { return Promise.all([h > 0 ? rd('ecmwf', r, h, { param: 'sf' }, null, L) : null, n ? rd('ecmwf', r, h, { param: '2t' }, null, L) : null]); })).then(function (z) { return sum(z.slice(1).map(function (q, n) { return vals(q[0], function (v, i) { return Math.max(0, v - (z[n][0] ? z[n][0][i] : 0)) * fluff(q[1][i]); }); }), 1000 / 25.4); }); }]];
+          return Promise.all(J.map(function (j) { return j[2] == null ? null : j[3](j[2]).then(function (v) { return { m: j[0], by: j[1], r: j[2], v: v, h: hereOf(L, v), top: townMost(L, v) }; }).catch(function (e) { console.warn('[TV] models, four, ' + j[0] + ': ' + (e && e.message || e)); return null; }); })).then(function (M) { M = M.filter(function (m) { return m && m.h != null; }); if (M.length < 2) throw new Error('fewer than two models'); if (M.length === 2 && f.kind !== 'ice') throw new Error('fewer than three models');
+            var px = glass(P2.w), any = M.some(function (m) { return m.h >= (f.kind === 'snow' ? 0.1 : 0.01) || (m.top && m.top.v >= (f.kind === 'snow' ? 0.5 : f.kind === 'ice' ? 0.01 : 0.1)); }), d = { key: key4, kind: f.kind, a: a, b: b, L: L, M: M, nws: f.a >= a ? f.nws : null, cut: b < f.b, any: any }; if (!any) return d;
+            return inTurn(M, function (m) { return film(L, f.kind, m.v, px, [560 / P2.w * 1000, 58 / P2.w * 1000]); }).then(function (F) { M.forEach(function (m, i) { m.F = F[i]; }); if (old) spool(old.M.map(function (m) { return m.F || {}; })); return d; }); }); }); }).then(function (d) { var mine = idOf(fourKey()); Object.keys(C).forEach(function (k) { if (/^four\|/.test(k) && k !== mine && C[k].d) { spool(C[k].d.M.map(function (m) { return m.F || {}; })); delete C[k]; } }); return d; });
+    }
+    function sayFour(d) {
+      var f = d.kind === 'snow' ? inS : inQ, w = d.kind === 'snow' ? 'snow' : d.kind === 'ice' ? 'freezing rain' : 'rain', V = d.M.slice().sort(function (x, y) { return x.h - y.h; }), a = V[0], z = V[V.length - 1], tight = z.h - a.h <= (d.kind === 'snow' ? Math.max(0.6, z.h * 0.25) : Math.max(0.05, z.h * 0.25));
+      return (z.h < (d.kind === 'snow' ? 0.05 : 0.005) ? 'None of the ' + many(V.length) + ' has ' + w + ' at ' + city() + ', though all is not dry nearby' : tight ? 'The ' + many(V.length) + ' models agree on ' + city() + ': ' + from(a.h, z.h, function (v) { return f(v).replace(' in', ''); }) + ' in of ' + w : 'The ' + z.m + ' has the most ' + w + ' for ' + city() + ', ' + f(z.h) + '; the ' + a.m + ' the least, ' + f(a.h)) + (d.nws != null ? '. The NWS forecast: ' + f(d.nws) : '');
+    }
+    function segFour(st) {
+      var d = got(fourKey()); if (!d || !d.any) return false; var f = d.kind === 'snow' ? inS : inQ, w = d.kind === 'snow' ? 'Snow' : d.kind === 'ice' ? 'Freezing rain' : 'Rain and melted snow'; layout('full'); head(many(d.M.length).replace(/^./, function (c) { return c.toUpperCase(); }) + ' models, one storm', w + ', inches  \u00B7  ' + evSpan(d.a, d.b) + '  \u00B7  ' + city() + ' and 150 miles around'); lead(sayFour(d));
+      var P2 = d.L.F; st.innerHTML = '<div class="mdq" style="--ar:' + P2.H / 1000 + '"><div class="mdq-g">' + d.M.map(function (m) { return '<section><div class="mdp-map reg" style="aspect-ratio:1000 / ' + P2.H + '"><img alt="" src="' + m.F.src + '">' + m.F.svg + '</div><header><b>' + m.m + '</b><small>' + esc(m.by) + '</small><em>' + f(m.h) + '</em></header></section>'; }).join('') +
+        (d.M.length === 3 ? '<section class="mdq-t"><span class="tv-k">At ' + esc(city()) + '</span>' + (d.nws == null ? '' : '<p class="nws"><span>NWS forecast</span><b>' + f(d.nws) + '</b></p>') + d.M.slice().sort(function (x, y) { return y.h - x.h; }).map(function (m) { return '<p><span>' + m.m + '</span><b>' + f(m.h) + '</b></p>'; }).join('') + '</section>' : '') + '</div>' + stamp(NOTE + (d.kind === 'snow' ? '  \u00B7  GFS and ECMWF snow worked out from water by temperature (Kuchera)' : '') + (d.cut ? '  \u00B7  The storm\u2019s first three days' : '')) + '</div>';
+    }
+
+    /* ════ hour by hour, line by line: what each model has at the place, for the thing the weather turns on ════ */
+    var LN = { temp: { v: ['temperature_2m'], u: '\u00B0', t: 'Temperature' }, chill: { v: ['temperature_2m', 'wind_speed_10m'], f: function (a, b) { return windChillF(a, b); }, u: '\u00B0', t: 'Wind chill' }, heat: { v: ['temperature_2m', 'relative_humidity_2m'], f: function (a, b) { return a < 80 ? a : heatIndexF(a, b); }, u: '\u00B0', t: 'Heat index' },
+      gust: { v: ['wind_gusts_10m'], u: ' mph', t: 'Wind gusts' }, snow: { v: ['snowfall', 'temperature_2m'], f: function (s, t) { return s / 7 * fluff((t - 32) / 1.8 + 273.15); }, cum: 1, u: ' in', t: 'Snow so far' }, rain: { v: ['precipitation'], cum: 1, u: ' in', t: 'Rain and melted snow so far' }, cape: { v: ['cape'], u: ' J/kg', t: 'Energy for storms' } };
+    function lineOf() {
+      var s = scene(), e = s.e, now = Math.floor(Date.now() / HR) * HR, id = s.id === 'severe' ? 'cape' : s.id === 'snow' ? 'snow' : s.id === 'mix' ? e && (e.sn || 0) >= 0.5 ? 'snow' : 'rain' : s.id === 'rain' ? 'rain' : s.id === 'wind' ? 'gust' : s.id === 'cold' ? 'chill' : s.id === 'heat' ? 'heat' : s.id === 'ahead' ? e && evWinter(e) ? 'snow' : 'rain' : 'temp', cum = !!LN[id].cum;
+      var a = cum ? Math.max(now, Math.floor(s.a / HR) * HR - 3 * HR) : now, b = cum ? Math.min(a + 96 * HR, s.b + 3 * HR) : now + 48 * HR; return { id: id, a: a, b: Math.max(b, a + 12 * HR) };
+    }
+    function linesLoad() { var l = lineOf(); return once('lines|' + l.id, 30 * MIN, function () { return js(OM + at(currentLat, currentLon) + '&wind_speed_unit=mph&forecast_days=9&hourly=' + LN[l.id].v.join(',') + '&models=' + LIST.map(function (m) { return m[0]; }).join(',')).then(function (j) { return { id: l.id, t: j.hourly.time.map(function (s) { return s * 1000; }), h: j.hourly }; }); }); }
+    function lines2() {   // -> the series over the window: each model's, and the official forecast's
+      var l = lineOf(), d = got('lines|' + l.id), D = LN[l.id]; if (!d) return null; var I = []; d.t.forEach(function (t, i) { if (t >= l.a && t <= l.b) I.push(i); }); if (I.length < 8) return null;
+      var M = LIST.filter(function (m) { return !(l.id === 'snow' && m[0] === 'gfs_global'); }).map(function (m) {   // Open-Meteo's GFS has rain where the GFS's own files have wet snow (26 December 2026, Virginia): it is on the storm's maps, from NOAA's files
+        var g = D.v.map(function (v) { return d.h[v + '_' + m[0]] || []; }), sum = 0, P = []; for (var k = 0; k < I.length; k++) { var i = I[k], x = g.map(function (a) { return a[i]; }); if (x.some(function (v) { return v == null; })) break; var y = D.f ? D.f(x[0], x[1]) : x[0]; if (D.cum) { if (k) sum += Math.max(0, y) * D.cum; y = sum; } P.push([d.t[i], y]); }
+        return { n: m[1], c: m[2], say: m[4], P: P, full: P.length === I.length }; }).filter(function (m) { return m.P.length >= 8 && !(l.id === 'gust' && m.P.every(function (p) { return !p[1]; })); }); if (M.filter(function (m) { return m.full; }).length < 3) return null;
+      var N = [], ns = 0; if (D.cum) hourRows().forEach(function (h) { if (h.t >= l.a - 1 && h.e <= l.b + 1) { if (!N.length) N.push([h.t, 0]); ns += l.id === 'snow' ? h.sn : h.q; N.push([h.e, ns]); } }); else if (l.id !== 'cape') outside().forEach(function (h) { var y = l.id === 'temp' ? h.f : l.id === 'chill' ? h.wc : l.id === 'heat' ? (h.f < 80 ? h.f : h.hi) : h.gust; if (y != null && h.t >= l.a && h.t <= l.b) N.push([h.t, y]); });
+      return { l: l, D: D, M: M, N: N.length >= 6 ? N : null };
+    }
+    function unit2(id, v) { return id === 'snow' ? inS(v) : id === 'rain' ? inQ(v) : id === 'gust' ? Math.round(v) + ' mph' : id === 'cape' ? Math.round(v / 50) * 50 + ' J/kg' : deg(v); }
+    function sayLines(x) {
+      var F = x.M.filter(function (m) { return m.full; }), id = x.l.id, u = function (v) { return unit2(id, v); }, n = F[0].P.length;
+      if (x.D.cum) { var V = F.map(function (m) { return { m: m, v: m.P[n - 1][1] }; }).sort(function (p, q) { return p.v - q.v; }), lo = V[0], hi = V[V.length - 1], tr = id === 'snow' ? 0.1 : 0.02, st = F.map(function (m) { var p = m.P.filter(function (p) { return p[1] >= tr; })[0]; return p && p[0]; }).filter(Boolean).sort(), w = id === 'snow' ? 'snow' : 'rain';
+        return hi.v < tr ? 'No model has ' + w + ' here through ' + evWhen(x.l.b) : 'By ' + evWhen(x.l.b) + ' the models have ' + u(lo.v) + ' (' + lo.m.n + ') to ' + u(hi.v) + ' (' + hi.m.n + ')' + (st.length >= 3 ? st[st.length - 1] - st[0] <= 2 * HR ? '. All start it around ' + evWhen(st[0]) : '. The first starts it around ' + evWhen(st[0]) + ', the last around ' + evWhen(st[st.length - 1]) : ''); }
+      if (id === 'gust' || id === 'cape' || id === 'chill' || id === 'heat') { var least = id === 'chill', K = F.map(function (m) { var b = m.P.reduce(function (p, q) { return (least ? q[1] < p[1] : q[1] > p[1]) ? q : p; }); return { m: m, v: b[1], t: b[0] }; }).sort(function (p, q) { return p.v - q.v; }), mid = K[K.length >> 1]; return (id === 'gust' ? 'Gusts peak' : id === 'cape' ? 'The fuel for storms peaks' : id === 'chill' ? 'Wind chills bottom out' : 'The heat index peaks') + ' between ' + u(K[0].v) + ' (' + K[0].m.n + ') and ' + u(K[K.length - 1].v) + ' (' + K[K.length - 1].m.n + '), most likely around ' + evWhen(mid.t); }
+      var b = null; for (var i = 0; i < n; i++) { var Q = F.map(function (m) { return { m: m, v: m.P[i][1] }; }).sort(function (p, q) { return p.v - q.v; }), g = Q[Q.length - 1].v - Q[0].v; if (!b || g > b.g + 0.5) b = { g: g, lo: Q[0], hi: Q[Q.length - 1], t: F[0].P[i][0] }; }
+      return b.g < 6 ? 'The models run close together for two days, never more than ' + deg(Math.max(2, b.g)) + ' apart' : 'The models are furthest apart around ' + evWhen(b.t) + ': ' + deg(b.lo.v) + ' in ' + b.lo.m.say + ', ' + deg(b.hi.v) + ' in ' + b.hi.m.say;
+    }
+    function segLines(st) {
+      var x = lines2(); if (!x) return false; var id = x.l.id, cum = !!x.D.cum; layout('full'); head(cum ? 'How fast it adds up, by model' : 'Hour by hour, by model', city() + '  \u00B7  ' + x.D.t + '  \u00B7  ' + evWhen(x.l.a) + ' to ' + evWhen(x.l.b)); lead(sayLines(x));
+      var w = Math.max(900, st.clientWidth || 1840), h = Math.max(420, (st.clientHeight || 780) - 44), L0 = 96, R0 = 250, T0 = 22, B0 = 58, all = []; x.M.forEach(function (m) { m.P.forEach(function (p) { all.push(p[1]); }); }); if (x.N) x.N.forEach(function (p) { all.push(p[1]); });
+      var lo = cum || id === 'gust' || id === 'cape' ? 0 : Math.min.apply(null, all), hi = Math.max.apply(null, all), sp = Math.max(hi - lo, id === 'snow' ? 1 : id === 'rain' ? 0.2 : id === 'cape' ? 500 : 12), S2 = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 250, 500, 1000].filter(function (s) { return sp / s <= 6; })[0] || 2000; if (!(cum || id === 'gust' || id === 'cape')) lo = Math.floor(lo / S2) * S2; hi = Math.ceil((lo + sp) / S2 - 1e-6) * S2; while (hi < Math.max.apply(null, all)) hi += S2;
+      var X = function (t) { return L0 + (t - x.l.a) / (x.l.b - x.l.a) * (w - L0 - R0); }, Y = function (v) { return T0 + (hi - v) / (hi - lo) * (h - T0 - B0); }, o = [], hr2 = (x.l.b - x.l.a) / HR, every = hr2 <= 18 ? 3 : hr2 <= 54 ? 6 : 12, tz2 = function (t) { return +locDTF({ hour: 'numeric', hourCycle: 'h23' }).format(new Date(t)); };
+      for (var v = lo; v <= hi + 1e-9; v += S2) o.push('<line class="gl" x1="' + L0 + '" x2="' + (w - R0) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/><text class="ax" x="' + (L0 - 14) + '" y="' + (Y(v) + 9).toFixed(1) + '" text-anchor="end">' + (cum ? String(+v.toFixed(2)) : Math.round(v)) + (/temp|chill|heat/.test(id) ? '\u00B0' : '') + '</text>');
+      for (var t = x.l.a; t <= x.l.b; t += HR) { var q0 = tz2(t); if (q0 === 0) o.push('<line class="dy" x1="' + X(t).toFixed(1) + '" x2="' + X(t).toFixed(1) + '" y1="' + T0 + '" y2="' + (h - B0) + '"/>'); if (q0 % every === 0 && X(t) < w - R0 + 4) o.push('<text class="ax" x="' + X(t).toFixed(1) + '" y="' + (h - 18) + '" text-anchor="middle">' + (q0 === 0 ? esc(wd(t, 'short')) : clock(t).replace(':00', '')) + '</text>'); }
+      if (/temp|chill/.test(id) && lo < 32 && hi > 32) o.push('<line class="fz" x1="' + L0 + '" x2="' + (w - R0) + '" y1="' + Y(32).toFixed(1) + '" y2="' + Y(32).toFixed(1) + '"/><text class="fzt" x="' + (L0 + 10) + '" y="' + (Y(32) - 9).toFixed(1) + '">Freezing</text>');
+      var pa = function (P2) { return P2.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1); }).join(''); }, E = [];
+      x.M.forEach(function (m, i) { o.push('<path class="ml" pathLength="1" style="stroke:' + m.c + ';animation-delay:' + (0.1 * i).toFixed(1) + 's" d="' + pa(m.P) + '"/>'); var z = m.P[m.P.length - 1]; if (m.full) E.push({ n: m.n, c: m.c, y: Y(z[1]), v: z[1] }); else o.push('<circle cx="' + X(z[0]).toFixed(1) + '" cy="' + Y(z[1]).toFixed(1) + '" r="7" fill="' + m.c + '"/><text class="end" x="' + X(z[0]).toFixed(1) + '" y="' + (Y(z[1]) - 16).toFixed(1) + '" fill="' + m.c + '" text-anchor="middle">' + m.n + '</text>'); });
+      if (x.N) { o.push('<path class="nl" pathLength="1" d="' + pa(x.N) + '"/>'); var nz = x.N[x.N.length - 1]; E.push({ n: 'NWS', c: '#ffd273', y: Y(nz[1]), v: nz[1], b: 1 }); }
+      E.sort(function (p, q) { return p.y - q.y; }); var gap = Math.min(38, (h - T0 - B0) / Math.max(1, E.length)), y = T0 + 10; E.forEach(function (e) { e.at = Math.max(e.y, y); y = e.at + gap; }); var over = y - gap - (h - B0 + 8); if (over > 0) for (var i = E.length - 1, lim = h - B0 + 8; i >= 0; i--) { E[i].at = Math.min(E[i].at, lim); lim = E[i].at - gap; }
+      E.forEach(function (e) { o.push('<path class="tie" d="M' + (w - R0 + 3) + ',' + e.y.toFixed(1) + 'L' + (w - R0 + 24) + ',' + e.at.toFixed(1) + '" style="stroke:' + e.c + '"/><text class="end' + (e.b ? ' nws' : '') + '" x="' + (w - R0 + 32) + '" y="' + (e.at + 10).toFixed(1) + '" fill="' + e.c + '">' + e.n + ' <tspan>' + unit2(id, e.v) + '</tspan></text>'); });
+      st.innerHTML = '<div class="mdl2"><svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(x.D.t + ' by model. ' + sayLines(x)) + '">' + o.join('') + '</svg>' + stamp(NOTE + '  \u00B7  Models via Open-Meteo' + (x.N ? '. Gold: the NWS forecast' : '') + (id === 'snow' ? '. Snow worked out from water by temperature (Kuchera); the GFS is on the maps' : '')) + '</div>';
+    }
+
+    /* ════ the days ahead at a point every 1.6 miles: NOAA's blend ════ */
+    function lowsNow() { return scene().id === 'cold'; }
+    function highsKey() { return lowsNow() ? 'lows' : 'highs'; }
+    function highsLoad() {
+      if (!onMap()) return Promise.reject(new Error('outside the blend\u2019s area')); var lows = lowsNow();
+      return once(highsKey(), 60 * MIN, function (old) { return Promise.all([GRIBF.run('nbm', 108), region(false, 30000)]).then(function (y) {
+        var r = y[0], L = y[1], px = glass(oneWide(L)), t = Math.ceil((Date.now() + 4 * HR) / DAY) * DAY + (lows ? 12 * HR : 0), T = []; if (lows && t - DAY > Date.now() + 4 * HR) t -= DAY; while (t - r < 12 * HR) t += DAY; for (var i = 0; i < 4 && t + i * DAY - r <= 108 * HR; i++) T.push(t + i * DAY);
+        if (old && old.r === r && old.T[0] === T[0] && old.L.F.H === L.F.H && old.px === px) return old;
+        return Promise.all(T.map(function (z) { var h = (z - r) / HR; return rd('nbm', r, h, (lows ? 'TMIN' : 'TMAX') + ':2 m above ground', h - 12 + '-' + h + ' hour ' + (lows ? 'min' : 'max') + ' fcst', L).then(function (v) { return vals(v, toF); }); })).then(function (v) { if (hereOf(L, v[0]) == null) throw new Error('outside the blend\u2019s area'); return inTurn(v, function (o) { return film(L, 'temp', o, px); }).then(function (F) { if (old) spool(old.F); return { r: r, L: L, T: T, v: v, px: px, F: F, lows: lows, h: v.map(function (o) { return hereOf(L, o); }) }; }); }); }); });
+    }
+    function sayHighs(d) {   // the widest range between the towns of the map, and the day
+      var b = null; d.v.forEach(function (v, i) { var lo = null, hi = null, B = d.L.b; towns().forEach(function (c) { if (c[3] < 15 || c[1] < B[1] || c[1] > B[3] || c[2] < B[0] || c[2] > B[2]) return; var x = REGMAP.tvVal(d.L, v, c[1], c[2]); if (x == null) return; if (!lo || x < lo.v) lo = { v: x, at: c[0] }; if (!hi || x > hi.v) hi = { v: x, at: c[0] }; }); if (lo && (!b || hi.v - lo.v > b.g + 1)) b = { g: hi.v - lo.v, lo: lo, hi: hi, i: i }; });
+      var W2 = d.h.indexOf(Math.max.apply(null, d.h)), C2 = d.h.indexOf(Math.min.apply(null, d.h)), dn = function (i) { return dayName(d.T[i] - (d.lows ? 0 : 6 * HR)); }, a = d.lows ? 'The coldest morning in ' + city() + ' is ' + dn(C2) + ', ' + deg(d.h[C2]) : 'The warmest day in ' + city() + ' is ' + dn(W2) + ', ' + deg(d.h[W2]);
+      return a + (b && b.g >= 6 ? '. ' + cap(dn(b.i)) + ' runs from ' + deg(b.lo.v) + ' at ' + b.lo.at + ' to ' + deg(b.hi.v) + ' at ' + b.hi.at : '');
+    }
+    function segHighs(st, r) {
+      var d = got(highsKey()); if (!d || !d.F) return false; var day = d.T.map(function (t) { return t - (d.lows ? 0 : 6 * HR); }), N = nwsDays(day), by = {}; if (d.lows) periodsAll().forEach(function (p) { if (!p.isDaytime) by[key(Date.parse(p.endTime) - HR)] = tF(p); });
+      layout('map'); head(d.lows ? 'The coldest of each morning, close up' : 'The highs ahead, close up', (d.lows ? 'Lows' : 'Highs') + '  \u00B7  NOAA\u2019s National Blend of Models, a point every 1.6 miles, its run of ' + runOf(d.r)); lead(sayHighs(d));
+      st.innerHTML = '<div class="mdp-one" style="--ar:' + d.L.F.H / 1000 + '"><div class="mdp-map reg" style="aspect-ratio:1000 / ' + d.L.F.H + '"></div><b class="mdp-clock"></b></div>';
+      r.innerHTML = '<div class="mdh days"><span class="tv-k">' + esc(city()) + '</span><p class="mdhd"><span></span><b>Blend</b><b>NWS</b></p>' + day.map(function (t, i) { var n = d.lows ? by[key(t)] : N[i].hi; return '<p><span>' + esc(wd(t)) + '</span><b style="color:' + tcol(Math.round(d.h[i])) + '">' + deg(d.h[i]) + '</b><b>' + (n == null ? '\u2013' : deg(n)) + '</b></p>'; }).join('') + '</div>' + stamp(NOTE);
+      run2(st, d.F, 4600, function (k) { q('.mdp-clock', st).textContent = wd(day[k]); r.querySelectorAll('.mdh p:not(.mdhd)').forEach(function (p, n) { p.classList.toggle('on', n === k); }); });
+    }
+
+    /* ════ the jet stream: why the week goes the way it does ════ */
+    var JET = [[70, 46, 92, 150], [90, 48, 140, 178], [110, 72, 186, 150], [130, 214, 206, 88], [150, 240, 150, 62], [175, 224, 76, 96]];
+    function jetLoad() {
+      return once('us-jet', 60 * MIN, function (old) { return Promise.all([runs(), USNOW.base()]).then(function (x) { var R = x[0], r = R.gfs; if (old && old.id === R.id) return old; var g = function (t, w) { return fld('gfs5', r, (t - r) / HR, w); };
+        return Promise.all(R.T.map(function (t) { return Promise.all([g(t, 'UGRD:250 mb'), g(t, 'VGRD:250 mb'), g(t, 'HGT:500 mb')]).then(function (f) { return { t: t, w: vals(f[0], function (u, i) { return Math.hypot(u, f[1][i]) * KMH; }), z: smooth(vals(f[2], function (v) { return v / 10; })) }; }); })).then(function (f) { return { id: R.id, r: r, T: R.T, B: x[1], f: f }; }); }); });
+    }
+    function bend(d) {   // how far the height over the place stands above (a ridge) or below (a trough) that 750 miles to its west and east, evening by evening, in tens of meters
+      var la = +currentLat, lo = +currentLon, w = 750 / (69.17 * Math.cos(la * Math.PI / 180)); return d.f.map(function (f) { var a = val(f.z, la, lo - w), b = val(f.z, la, lo + w), h = val(f.z, la, lo); return a == null || b == null || h == null ? null : h - (a + b) / 2; });
+    }
+    function sayJet(d) {
+      if (!onMap()) return 'Where the jet stream runs, evening by evening'; var A = bend(d), hi = A.indexOf(Math.max.apply(null, A)), lo = A.indexOf(Math.min.apply(null, A)), dn = function (i) { return dayName(d.T[i] - HR); }, R1 = 'a ridge (usually milder, quieter weather)', T1 = 'a trough (usually colder, more unsettled)';
+      var up = A.filter(function (x) { return x >= 3; }).length, down = A.filter(function (x) { return x <= -3; }).length; if (A.some(function (x) { return x == null; })) return 'Where the jet stream runs, evening by evening';
+      if (A[hi] >= 5 && A[lo] <= -5) return hi < lo ? cap(R1) + ' is over ' + city() + ' ' + dn(hi) + '; ' + T1 + ' takes its place by ' + dn(lo) : cap(T1) + ' is over ' + city() + ' ' + dn(lo) + '; ' + R1 + ' takes its place by ' + dn(hi);
+      return A[hi] >= 5 ? cap(R1) + (up >= 5 ? ' is over ' + city() + ' most of the week, strongest ' + dn(hi) : ' is over ' + city() + ' around ' + dn(hi)) : A[lo] <= -5 ? cap(T1) + (down >= 5 ? ' is over ' + city() + ' most of the week, deepest ' + dn(lo) : ' passes over ' + city() + ' around ' + dn(lo)) : 'The flow high over ' + city() + ' is nearly straight all week: systems pass quickly, none of them deep';
+    }
+    function segJet(st, r) {
+      var d = got('us-jet'); if (!d) return false; var B = d.B, art = {}, o = onMap() ? d.f.map(function (f) { return val(f.w, +currentLat, +currentLon); }) : null; layout('map'); head('The jet stream', 'Wind six to seven miles up, and the ridges and troughs that steer the weather  \u00B7  GFS run of ' + runOf(d.r)); lead(sayJet(d));
+      var vb = shapeOf(st); st.innerHTML = '<div class="mdp-one us" style="--ar:' + (vb[3] / vb[2]).toFixed(4) + '">' + box(B, vb) + '<b class="mdp-clock"></b><div class="mdp-jk">' + key2(JET, ' mph') + '</div></div>'; r.innerHTML = '<div class="mdh days1"><span class="tv-k">' + (o ? 'Overhead at ' + esc(city()) : 'Each evening') + '</span>' + d.T.map(function (t, i) { return '<p><span>' + esc(wd(t - HR)) + '</span><b>' + (o ? Math.round(o[i] / 5) * 5 + '<i>mph</i>' : '') + '</b></p>'; }).join('') + '</div>' + stamp(NOTE);
+      play(st, 7, 3000, function (k) { var f = d.f[k], el = q('.mdp-map', st), a = art[k] || (art[k] = lines(B, f.z, 6, 'mdp-z') + me(B)); put(el, shade(B, f.w, JET, null, null, el, vb), a, B, vb); q('.mdp-clock', st).textContent = wd(f.t - HR) + ' evening'; r.querySelectorAll('.mdh p').forEach(function (p, i) { p.classList.toggle('on', i === k); }); });
     }
 
     /* ════ how sure: the ECMWF run 51 times ════ */
@@ -6567,18 +6792,39 @@ var TVM = (function () {
       { id: 'mdl-duel', title: 'The big picture, by two models', voice: 'national', show: segDuel, len: 24, prep: has(mapsLoad), why: function () { return 'Where each model has the country\u2019s storms'; } },
       { id: 'mdl-rain', title: 'The week\u2019s rain and snow', voice: 'rainOdds', show: segRain, len: 20, prep: has(rainLoad, rainWorth), why: function () { return 'How much each has for ' + city() + ' and the towns around it'; } },
       { id: 'mdl-snow', title: 'Snow in the next two days', voice: 'snow', show: segSnow, len: 18, prep: has(snowLoad, snowWorthIt), when: function () { return onMap(); }, why: function () { return 'Snow is in NOAA\u2019s most detailed model'; } },
-      { id: 'mdl-hrrr', title: 'The next 24 hours, close up', voice: 'temps', show: segHrrr, len: 22, prep: has(hrrrLoad), when: function () { return onMap(); }, why: function () { return 'NOAA\u2019s most detailed model, a point every two miles'; } },
+      { id: 'mdl-hrrr', title: 'Close up', voice: '', show: segClose(0), len: 24, prep: has(function () { return closeLoad(0); }, closeOk(0)), when: function () { return onMap() && !!scene().els[0]; }, why: function () { return closeWhy(0); } },
+      { id: 'mdl-near', title: 'Close up', voice: '', show: segClose(1), len: 22, prep: has(function () { return closeLoad(1); }, closeOk(1)), when: function () { return onMap() && !!scene().els[1]; }, why: function () { return closeWhy(1); } },
+      { id: 'mdl-four', title: 'Four models, one storm', voice: 'models', show: segFour, len: 22, prep: has(fourLoad, function () { var d = got(fourKey()); return !!d && d.any; }), when: function () { return onMap() && !!fourOf(); }, why: function () { return 'The same storm in NOAA\u2019s detailed models and the two world models'; } },
+      { id: 'mdl-lines', title: 'Hour by hour, by model', voice: 'guidance', show: segLines, len: 20, prep: has(linesLoad, lines2), why: function () { var id = lineOf().id; return id === 'temp' ? 'Each model at ' + city() + ', hour by hour' : 'What matters most here now, model by model: ' + LN[id].t.replace(/ so far$/, '').toLowerCase(); } },
+      { id: 'mdl-highs', title: 'The highs ahead, close up', voice: '', show: segHighs, len: 20, prep: has(highsLoad, function () { var d = got(highsKey()); return !!(d && d.F); }), when: function () { return onMap(); }, why: function () { return 'The sharpest model there is for the days ahead, a point every 1.6 miles'; } },
+      { id: 'mdl-jet', title: 'The jet stream', voice: '', show: segJet, len: 22, prep: has(jetLoad), why: function () { return 'What steers the week\u2019s weather'; } },
       { id: 'mdl-temps', title: 'Where the two differ most', voice: 'guidance', show: segTemps, len: 20, prep: has(tempsLoad), why: function () { return 'The afternoon the two models disagree on most around here'; } },
       { id: 'mdl-odds', title: 'How sure is the model?', voice: 'confidence', show: segOddsWeek, len: 20, prep: has(function () { return once('ens', 30 * MIN, function () { return MODX.ensData(false).then(function (d) { if (!d) throw new Error('no ensemble'); return d; }); }); }, odds), why: function () { return 'One model run 51 times shows what is settled and what is not'; } },
       { id: 'mdl-moved', title: 'How the models have changed', voice: 'changes', show: segMoved, len: 18, prep: has(movedLoad, moved), why: function () { return 'A model that holds steady from run to run is easier to trust'; } },
       { id: 'mdl-score', title: 'Who has been right here?', voice: '', show: segScore, len: 20, prep: has(scoreLoad, score), when: function () { return !!station(); }, why: function () { return 'Two weeks of the models against the thermometer'; } }];
     function seg(id) { return SEG.filter(function (s) { return s.id === id; })[0] || null; }
-    var ORDER = ['mdl-week', 'models', 'mdl-rain', 'mdl-snow', 'future', 'mdl-hrrr', 'mdl-temps', 'mdl-duel', 'mdl-odds', 'mdl-moved', 'mdl-score', 'forecaster', 'forecast'];
-    function list() { return CFG.demo ? [byId('forecaster'), byId('forecast')] : ORDER.map(function (id) { return seg(id) || byId(id); }).filter(Boolean); }
-    function act(id) { return /^(mdl-week|models)$/.test(id) ? 'mhere' : /^(future|mdl-(rain|snow|hrrr|temps|duel))$/.test(id) ? 'mmap' : /^mdl-/.test(id) ? 'msure' : 'mfc'; }
+    function closeWhy(i) { var s = scene(), x = s.els[i], E = x && EL[x.el]; return !E ? '' : x.of === s.id || s.id === 'quiet' ? x.el === 'temp' && s.id === 'swing' ? 'A sharp change of temperature is in the forecast' : E.why : TOPICS[x.of] + (x.of === 'quiet' ? '' : ' too') === '' ? E.why : TOPICS[x.of] ? cap(TOPICS[x.of].replace(/^The /, '')) + ' is in the forecast too' : E.why; }
+    /* ---- the order, by what leads ----
+       A storm within two days, or any other hazard, opens the channel with an act of its own; a storm further off opens with what the models make of it
+       and leaves the close-ups for later; a quiet spell runs as the channel first did. From the second time round, half of the lesser screens sit out each pass. */
+    var LESSER = ['mdl-temps', 'mdl-score', 'mdl-jet', 'mdl-moved', 'mdl-highs', 'mdl-duel'];
+    function plan() {
+      var s = scene(), id = s.id, wet = /^(snow|ice|mix|rain)$/.test(id), P1, sure = ['msure', ['mdl-odds', 'mdl-moved', 'mdl-score']], last = ['mfc', ['forecaster', 'forecast']];
+      if (id === 'quiet') P1 = [['mhere', ['mdl-week', 'mdl-lines', 'models']], ['mmap', ['mdl-hrrr', 'mdl-near', 'mdl-highs', 'mdl-rain', 'mdl-snow', 'future', 'mdl-temps', 'mdl-jet', 'mdl-duel']]];
+      else if (id === 'ahead') P1 = [['mlead', ['models', 'mdl-four', 'mdl-lines']], ['mhere', ['mdl-week']], ['mmap', ['mdl-duel', 'mdl-jet', 'mdl-rain', 'mdl-snow', 'future', 'mdl-hrrr', 'mdl-near', 'mdl-highs', 'mdl-temps']]];
+      else if (wet) P1 = [['mlead', ['models', 'mdl-hrrr', 'mdl-four', 'mdl-lines', 'future']], ['mhere', ['mdl-week']], ['mmap', ['mdl-near', 'mdl-snow', 'mdl-rain', 'mdl-duel', 'mdl-jet', 'mdl-highs', 'mdl-temps']]];
+      else if (id === 'severe') P1 = [['mlead', ['mdl-hrrr', 'mdl-near', 'future', 'mdl-lines']], ['mhere', ['mdl-week', 'models']], ['mmap', ['mdl-four', 'mdl-duel', 'mdl-jet', 'mdl-rain', 'mdl-highs', 'mdl-temps']]];
+      else P1 = [['mlead', ['mdl-hrrr', 'mdl-lines', 'mdl-near']], ['mhere', ['mdl-week', 'models']], ['mmap', ['mdl-four', 'future'].concat(id === 'cold' || id === 'heat' ? ['mdl-highs'] : [], ['mdl-snow', 'mdl-rain', 'mdl-jet', 'mdl-duel'], id === 'cold' || id === 'heat' ? [] : ['mdl-highs'], ['mdl-temps'])]];
+      return P1.concat([sure, last]);
+    }
+    function list() {
+      if (CFG.demo) return [byId('forecaster'), byId('forecast')]; ACT_NAME.mlead = scene().name || 'The models here'; var cyc = S.cycle || 0, out = [];
+      plan().forEach(function (a) { a[1].forEach(function (id) { var k = LESSER.indexOf(id); if (cyc >= 1 && k >= 0 && k % 2 === cyc % 2 && !CFG.seg && !CFG.fast) return; var g = seg(id) || byId(id); if (g) out.push(g); }); }); return out;
+    }
+    function act(id) { var a = plan().filter(function (x) { return x[1].indexOf(id) >= 0; })[0]; return a ? a[0] : 'mfc'; }
     function why(id) { return id === 'forecaster' ? 'What the forecasters make of the models' : id === 'forecast' ? 'The official forecast, after the models have had their say' : ''; }
-    function load() { [weekLoad, rainLoad, hrrrLoad].forEach(function (f) { f().catch(function () { /* said in the console */ }); }); }   // the first two screens' figures, asked for on coming to the channel
-    return { list: list, seg: seg, act: act, why: why, load: load, ORDER: ORDER, _C: C, _t: { week: week, sayWeek: sayWeek, sayDuel: sayDuel, sayRain: sayRain, sayHrrr: sayHrrr, sayTemps: sayTemps, odds: odds, sayOdds: sayOdds, moved: moved, sayMoved: sayMoved, score: score, sayScore: sayScore, alike: alike, centres: centres, val: val, LA: LA, LQ: LQ, MI: MI, station: station } };
+    function load() { [weekLoad, linesLoad, function () { return closeLoad(0); }].forEach(function (f) { f().catch(function () { /* said in the console */ }); }); }   // the first two screens' figures, asked for on coming to the channel
+    return { list: list, seg: seg, act: act, why: why, load: load, plan: plan, scene: scene, _C: C, _t: { EL: EL, closeKey: closeKey, fourOf: fourOf, fourKey: fourKey, sayFour: sayFour, lines: lines2, lineOf: lineOf, sayLines: sayLines, sayHighs: sayHighs, sayJet: sayJet, bend: bend, twice: twice2, force: function (t) { FORCED = t || ''; SC = null; }, week: week, sayWeek: sayWeek, sayDuel: sayDuel, sayRain: sayRain, sayTemps: sayTemps, odds: odds, sayOdds: sayOdds, moved: moved, sayMoved: sayMoved, score: score, sayScore: sayScore, alike: alike, centres: centres, val: val, LA: LA, LQ: LQ, MI: MI, station: station } };
   })();
 
   /* ════ start ════ */

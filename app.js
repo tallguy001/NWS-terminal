@@ -7700,7 +7700,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.211.0';
+var APP_VERSION = '3.212.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11852,7 +11852,7 @@ var MAPFIND = (function () {
 
 /* ══════════════════════════════════════════════════════════════════
    GRIBF, the models' own files (v3.205.0)
-   One field of a model run at a time, straight from the public files of the people who run it, at no cost and with no key: NOAA's HRRR and GFS on
+   One field of a model run at a time, straight from the public files of the people who run it, at no cost and with no key: NOAA's HRRR, GFS and (v3.212.0) NBM on
    Amazon's open-data buckets, ECMWF's open data on Google's copy of it (its own server when that one does not answer). grib-worker.js does the
    fetching and unpacking off the page's thread; this side knows where the files are and which run has come in as far as the hour asked for.
      GRIBF.run('gfs', 120)                      -> the time of the newest run that has its 120-hour file
@@ -11868,6 +11868,10 @@ var GRIBF = (function () {
   var SRC = {
     hrrr: { label: 'HRRR', every: 1, back: 9, reach: function (r) { return new Date(r).getUTCHours() % 6 ? 18 : 48; }, step: function () { return 1; },
             url: function (r, h) { return ['https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.' + ymd(r) + '/conus/hrrr.t' + hh(r) + 'z.wrfsfcf' + p2(h) + '.grib2', '.idx']; } },
+    /* v3.212.0: NOAA's National Blend of Models, a point every 1.6 miles out to 11 days. Its amounts come in blocks of six hours (acc6), its highs and
+       lows for the twelve hours to 00 and 12 UTC. Only the runs of 00, 06, 12 and 18 UTC are read: those hold every block. */
+    nbm: { label: 'NBM', every: 6, back: 24, reach: function () { return 264; }, step: function (h) { return h <= 36 ? 1 : h <= 192 ? 3 : 6; },
+           url: function (r, h) { return ['https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.' + ymd(r) + '/' + hh(r) + '/core/blend.t' + hh(r) + 'z.core.f' + p3(h) + '.co.grib2', '.idx']; } },
     gfs: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function (h) { return h <= 120 ? 1 : 3; },
            url: function (r, h) { return gfsAt(r, h, '0p25'); } },
     gfs5: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '0p50'); } },   // v3.206.0: the same run on half-degree and one-degree grids,
@@ -12166,7 +12170,7 @@ var REGMAP = (function () {
   }
   function terrain(proj, W, H) {   // this frame's shading as one canvas, or null (none here, or not loaded yet)
     if (!TERR.ix) { terrIndex().then(function (ix) { if (ix) mapSoon(); }); return null; }
-    var key = frameKey(proj, W, H);
+    var key = frameKey(proj, W, H) + (tvPx ? '@' + tvPx : '');
     if (TERR.key === key) return TERR.cv;
     var need = terrNeed(proj), wait = 0, g = TERR.ix.deg, mine = {}, all = Object.keys(TERR.img);
     need.forEach(function (t) { mine[t[0]] = 1; });
@@ -12176,7 +12180,7 @@ var REGMAP = (function () {
     var ok = need.filter(function (t) { return TERR.img[t[0]].ok; });
     TERR.key = key; TERR.cv = null;
     if (!ok.length) return null;
-    var sc = 1.6, cv = document.createElement('canvas'); cv.width = R(W * sc); cv.height = R(H * sc);
+    var sc = tvPx || 1.6, cv = document.createElement('canvas'); cv.width = R(W * sc); cv.height = R(H * sc);
     var c = cv.getContext('2d'); c.fillStyle = 'rgb(128,128,128)'; c.fillRect(0, 0, cv.width, cv.height); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
     ok.forEach(function (t) { var a = proj(t[2], t[1] + g), z = proj(t[2] + g, t[1]), x0 = Math.floor(a[0] * sc), y0 = Math.floor(a[1] * sc);   // whole pixels: no seams between squares
       c.drawImage(TERR.img[t[0]], x0, y0, Math.ceil(z[0] * sc) - x0, Math.ceil(z[1] * sc) - y0); });
@@ -15167,7 +15171,7 @@ var REGMAP = (function () {
     var cfg = view.field, pts = view.pts.map(function (p) { var q = proj(p.o.lon, p.o.lat); p.x = q[0]; p.y = q[1]; return p; });
     var src = cfg ? pts.filter(function (p) { return p.v != null && isFinite(p.v); }) : [];
     var landD = pathFor(geo.counties, proj), stateD = pathFor(geo.states, proj);
-    var scale = 1.6, cv = document.createElement('canvas'); cv.width = R(W * scale); cv.height = R(H * scale); cv.className = 'regmap-field';
+    var scale = into && tvPx ? tvPx : 1.6, cv = document.createElement('canvas'); cv.width = R(W * scale); cv.height = R(H * scale); cv.className = 'regmap-field';
     var ctx = cv.getContext('2d'); ctx.scale(scale, scale);
     var bm = BASEMAP.build(proj, W, H);
     ctx.fillStyle = bm ? bm.water : '#070B14'; ctx.fillRect(0, 0, W, H);
@@ -15182,7 +15186,7 @@ var REGMAP = (function () {
       var FG = cfg.grid || null, LV = cfg.levels || null, dom = typeof sea === 'function' ? sea : null, OUT = -1e9;
       /* v3.90.0: station maps are shaded on a finer lattice with a gentler fall-off, so the colour is a surface and not a ring round each
          station. Temperature, wind and cloud are drawn as that surface, unstepped; amounts (rain, snow) keep their steps, as amount maps do. */
-      var gw = FG ? 800 : 420, gh = R(gw * H / W), off = document.createElement('canvas'); off.width = gw; off.height = gh;
+      var gw = into && tvPx > 1.6 && FG ? (cfg.levels ? 1500 : 1100) : FG ? 800 : 420, gh = R(gw * H / W), off = document.createElement('canvas'); off.width = gw; off.height = gh;
       var smooth = !!cfg.stops && (cfg.unit === '°' || cfg.unit === ' mph' || cfg.unit === '%');
       var octx = off.getContext('2d'), img = octx.createImageData(gw, gh), vals = new Float32Array(gw * gh);
       for (var gy = 0; gy < gh; gy++) for (var gx = 0; gx < gw; gx++) {
@@ -15190,6 +15194,7 @@ var REGMAP = (function () {
         if (dom && !dom(bx[3] - (bx[3] - bx[1]) * y / H, bx[0] + (bx[2] - bx[0]) * x / W)) { vals[gy * gw + gx] = OUT; continue; }   // the projection is linear in latitude and longitude
         if (FG) v0 = cfg.flat ? gridFlat(FG, x / W, y / H) : gridAt(FG, x / W, y / H);
         else { for (var k = 0; k < src.length; k++) { var dx = x - src[k].x, dy = y - src[k].y, w = 1 / (dx * dx + dy * dy + 520); w *= Math.sqrt(w); num += w * src[k].v; den += w; } v0 = num / den; }
+        if (cfg.most != null && v0 > cfg.most) v0 = cfg.most;   // v3.212.0: no more than all of the sky (the smooth curve between points can overshoot)
         var v = LV ? lvIndex(cfg.cuts || LV, v0) : smooth ? v0 : R(v0 / cfg.band) * cfg.band;   // stepped layers store the level number, 0 below the first
         if (v < lo) lo = v; if (v > hi) hi = v;
         vals[gy * gw + gx] = v;
@@ -15300,7 +15305,7 @@ var REGMAP = (function () {
     var lone = own || (!view.noHome && !view.model && !!hs && !!(pts[0] && pts[0].nameOnly));
     var dist = function (p) { return Math.hypot(p.x - cx, p.y - cy); };
     var placeNm = hs ? String(hs.city || '').toLowerCase() : '';
-    var cands = pts.filter(function (p) { return p.x > 58 && p.x < W - 62 && p.y > (view.bare ? 44 : 96) && p.y < H - 44 && !(p.x < legW && p.y > H - legH - 6) &&
+    var cands = pts.filter(function (p) { return p.x > 58 && p.x < W - 62 && p.y > (view.bare ? 44 : 96) && p.y < H - 44 && !(view.tag && p.x < view.tag[0] + 48 && p.y < view.tag[1] + 36) && !(p.x < legW && p.y > H - legH - 6) &&
       (view.bare || (!(p.x < cardR + 40 && p.y < 116) && !(p.x > W - 250 && p.y < 104))) && !(lone && (dist(p) < 44 || (dist(p) < 78 && (!(p.o.tier >= 2) || String(p.o.city || '').toLowerCase() === placeNm)))); });
     cands.sort(function (a, b) { return b.o.tier - a.o.tier || dist(a) - dist(b); });
     cands.forEach(function (p) { for (var i = 0; i < picks.length; i++) if (Math.abs(picks[i].x - p.x) < bw && Math.abs(picks[i].y - p.y) < bh) return; picks.push(p); });
@@ -15592,25 +15597,39 @@ var REGMAP = (function () {
        a frame F              { mi, H }: mi miles to either side of the place, 1,000 units wide and H high, so a map can take the shape of its screen
        tvReady(F)             the state lines, the base map and the terrain for it
        tvLattice(F, n)        about n points over it, for GRIBF
-       tvStill(F, o)          -> a box holding the map. o: { kind: 'temp' | 'rain' | 'snow', L, v (rows from the north; F or inches), towns }
+       tvStill(F, o)          -> a box holding the map. o: { kind (a name in TVK), L, v (rows from the north), px: how wide it is on the glass, in the screen's own pixels,
+                             tag: [w, h], a corner at the top left to keep clear of names for a label laid over it }
      The towns are the largest in the frame, each with its own value read from the field. */
   function tvLent(F, f) { var r0 = st.range; st.range = F.mi; try { return f(); } finally { st.range = r0; } }
   function tvReady(F) { return Promise.all([loadGeo(), BASEMAP.load(), usOverlay(), tvLent(F, function () { return terrReady(1000, F.H); })]).then(function (x) { TVO = x[2]; if (TVO && TVO.roads && !ROADS) ROADS = TVO.roads; return true; }); }
   function tvLattice(F, n) { return tvLent(F, function () { return lattice(1000, F.H, n); }); }
   function tvVal(L, v, la, lo) { var x = (lo - L.lon0) / L.step, y = L.ny - 1 - (la - L.lat0) / L.step, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; if (i < 0 || j < 0 || i >= L.nx - 1 || j >= L.ny - 1) return null; var k = j * L.nx + i, o = (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + L.nx] * (1 - a) + v[k + L.nx + 1] * a) * b; return o === o ? o : null; }
-  var TVO = null;
+  var TVO = null, tvPx = 0;
+  /* v3.212.0: every other thing a model's map can show, each with its own colours, unit and way of writing a value. `stops` is a smooth scale,
+     `lv` a stepped one whose first step is the least worth drawing. */
+  var CAPE_LV = [100, 250, 500, 1000, 1500, 2000, 3000, 4000], CAPE_C = ['#2F5D50', '#3F8F5B', '#8FBF4F', '#E0D24A', '#EFA23C', '#E2632F', '#CF2F3E', '#B02FA8'].map(hex);
+  var ROT_LV = [25, 50, 75, 100, 150, 200], ROT_C = ['#5F7FA8', '#F2CD4A', '#F5982C', '#EC5230', '#D6204E', '#EB5AE6'].map(hex);
+  var SMK_LV = [5, 12, 35, 55, 125, 225], SMK_C = ['#4A4F55', '#7D7455', '#B99A4C', '#D97B36', '#C4413B', '#8E3B8E'].map(hex);
+  var TVK = {
+    temp: { stops: RAMP_T, band: 2, unit: '\u00B0' }, gust: { stops: RAMP_W, band: 2, unit: ' mph' }, cloud: { stops: RAMP_CLD, band: 5, unit: '%', most: 100 },
+    vis: { stops: RAMP_VIS, band: 0.25, unit: ' mi', dp: 0, most: 10, num: function (x) { return x >= 9.5 ? '10' : x < 2.95 ? String(R(x * 4) / 4).replace(/^0\./, '.') : String(R(x)); } },
+    snow: { lv: SNOW_LV, c: SNOW_C, unit: ' in', num: function (x) { return x < 0.05 ? '0' : x < 9.95 ? x.toFixed(1) : String(R(x)); } }, rain: { lv: RAIN_LV, c: RAIN_C, unit: ' in', num: function (x) { return x < 0.005 ? '0' : x < 9.95 ? x.toFixed(2) : x.toFixed(1); } },
+    ice: { lv: ICE_LV, c: ICE_C, unit: ' in', num: function (x) { return x < 0.005 ? '0' : x.toFixed(2); } }, cape: { lv: CAPE_LV, c: CAPE_C, unit: '', num: function (x) { return x < 50 ? '0' : String(R(x / 50) * 50); } },
+    rot: { lv: ROT_LV, c: ROT_C, unit: '', names: true }, smoke: { lv: SMK_LV, c: SMK_C, unit: ' \u00B5g/m\u00B3', num: function (x) { return String(R(x)); } } };
   function tvStill(F, o) {
-    var L0 = o.L, b = L0.b, temp = o.kind === 'temp', snow = o.kind === 'snow', LV = snow ? SNOW_LV : RAIN_LV, has = new Uint8Array(o.v.length), mx = -1e9, i;
+    if (!TVK[o.kind]) throw new Error('no such map: ' + o.kind); var K = TVK[o.kind];
+    var L0 = o.L, b = L0.b, temp = !!K.stops, LV = K.lv, has = new Uint8Array(o.v.length), mx = -1e9, i;
     for (i = 0; i < o.v.length; i++) if (o.v[i] === o.v[i]) { has[i] = 1; if (o.v[i] > mx) mx = o.v[i]; }
     var G = { nx: L0.nx, ny: L0.ny, v: o.v, has: has, lon0: L0.lon0, lat0: L0.lat0, step: L0.step, mi: L0.mi, max: mx, n: o.v.length, signed: temp, u0: (b[0] - L0.lon0) / L0.step, du: (b[2] - b[0]) / L0.step, w0: (L0.lat0 + (L0.ny - 1) * L0.step - b[3]) / L0.step, dw: (b[3] - b[1]) / L0.step };
-    var num = function (x) { return temp ? String(R(x)) : snow ? (x < 0.05 ? '0' : x < 9.95 ? x.toFixed(1) : String(R(x))) : x < 0.005 ? '0' : x < 9.95 ? x.toFixed(2) : x.toFixed(1); }, pts = [], nm = String((typeof _lastName !== 'undefined' && _lastName) || (typeof _lastLoc !== 'undefined' && _lastLoc) || '').split(',')[0];
+    var num = K.num || function (x) { return String(R(x)); }, wide = function (x) { return LV ? x >= 0.05 && o.kind !== 'cape' : false; }, pts = [], nm = String((typeof _lastName !== 'undefined' && _lastName) || (typeof _lastLoc !== 'undefined' && _lastLoc) || '').split(',')[0];
     var home = { id: 'home', home: true, city: nm, alt: nm, lat: +currentLat, lon: +currentLon, tier: 9, rec: null }, hv = tvVal(L0, o.v, home.lat, home.lon);
-    ((TVO && TVO.cities) || []).forEach(function (c) { if (c[1] < b[1] || c[1] > b[3] || c[2] < b[0] || c[2] > b[2] || c[0] === nm) return; var x = tvVal(L0, o.v, c[1], c[2]); if (x == null) return; pts.push({ o: { id: '', city: c[0], alt: c[0], lat: c[1], lon: c[2], tier: c[3] >= 1000 ? 5 : c[3] >= 250 ? 4 : c[3] >= 100 ? 3 : c[3] >= 40 ? 2 : 1, rec: null }, v: x, main: num(x), wide: !temp && x >= 0.05, detail: '' }); });
-    if (hv != null) pts.push({ o: home, v: hv, main: num(hv), wide: !temp, detail: '' });
+    ((TVO && TVO.cities) || []).forEach(function (c) { if (c[1] < b[1] || c[1] > b[3] || c[2] < b[0] || c[2] > b[2] || c[0] === nm) return; var x = tvVal(L0, o.v, c[1], c[2]); if (x == null) return; pts.push({ o: { id: '', city: c[0], alt: c[0], lat: c[1], lon: c[2], tier: c[3] >= 1000 ? 5 : c[3] >= 250 ? 4 : c[3] >= 100 ? 3 : c[3] >= 40 ? 2 : 1, rec: null }, v: x, main: num(x), nameOnly: !!K.names, wide: wide(x), detail: '' }); });
+    if (hv != null) pts.push({ o: home, v: hv, main: num(hv), nameOnly: !!K.names, wide: !temp, detail: '' });
     var D0 = D, v0 = view, f0 = frame, lw0 = lastW, sh0 = shown, l0 = st.layer, k0 = st.back, box = document.createElement('div'); box.className = 'regmap-stage tv-still'; box._H = F.H;
-    var V = { title: '', subText: ' ', bare: true, own: true, pts: pts, noCard: true, pickBox: temp ? [104, 66] : [122, 70], field: temp ? { stops: RAMP_T, band: 2, unit: '\u00B0', grid: G } : { levels: LV, cuts: cutsOf(LV), colors: snow ? SNOW_C : RAIN_C, grid: G, unit: ' in' } };
+    var V = { title: '', subText: ' ', bare: true, own: true, tag: o.tag || null, pts: pts, noCard: true, pickBox: o.box || (K.names ? null : temp || o.kind === 'cape' ? [104, 66] : [122, 70]), field: temp ? { stops: K.stops, band: K.band, unit: K.unit, dp: K.dp, most: K.most, grid: G } : { levels: LV, cuts: o.kind === 'snow' || o.kind === 'rain' || o.kind === 'ice' ? cutsOf(LV) : LV, colors: K.c, grid: G, unit: K.unit } };
+    tvPx = Math.max(1.6, Math.min(3, (o.px || 0) / 1000));
     try { D = { stn: [], home: home, none: false }; L.mdl = { build: function () { return V; } }; st.layer = 'mdl'; st.back = 0; tvLent(F, function () { draw(box); }); }
-    finally { D = D0; view = v0; frame = f0; lastW = lw0; shown = sh0; st.layer = l0; st.back = k0; delete L.mdl; }
+    finally { D = D0; view = v0; frame = f0; lastW = lw0; shown = sh0; st.layer = l0; st.back = k0; delete L.mdl; tvPx = 0; }
     return box;
   }
   function ensure() { load(false); }

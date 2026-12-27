@@ -7,6 +7,7 @@ tests/run.sh                 quick, about 15 minutes
 tests/run.sh full            thorough, about 10 minutes
 tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default: origin/main, quick, 1100 px)
 tests/run.sh live [url]      after a push: the live site reports this version and works
+tests/run.sh live full [url] the same, asking GribStream for everything the pages ask for
 ```
 
 The last line it prints is the answer: `RESULT: PASS`, `RESULT: FAIL. Do not push this build.`, or `RESULT: INCOMPLETE` when nothing failed but a data source was down and part of the app could not be tested (run it again).

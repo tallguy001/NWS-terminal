@@ -1752,3 +1752,22 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .tv.upright .mdh { display:grid; grid-template-columns:repeat(3,1fr); height:auto; } .tv.upright .mdh .tv-k { grid-column:1 / -1; }
 .mdp-one .mdp-map.reg + .mdp-clock { bottom:auto; top:16px; }
 .mdp-cards.tall { display:none; } @container (max-aspect-ratio: 21 / 10) { .tv:not(.upright) .mdp-cards.tall { display:grid; } .tv:not(.upright) .mdp:has(.tall) { gap:16px; } .tv:not(.upright) .mdp-days.two { height:84px; } .tv:not(.upright) .mdp-days.two small { font-size:22px; } }
+/* v3.212.0: maps as fine as the glass, and the screens the weather calls for */
+.mdp-base { position:absolute; max-width:none; display:block; }
+.mdp-map.reg img { object-fit:fill; } .mdf { position:absolute; inset:0; } .mdf > * { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.mdp-z { fill:none; stroke:rgba(255,255,255,.78); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+.mdp-one.us .mdp-map { border-radius:0; } .mdp-one.us .mdp-clock { bottom:auto; top:16px; } .mdp-jk { position:absolute; left:18px; bottom:16px; padding:10px 14px; border-radius:8px; background:rgba(4,16,34,.86); font:500 20px/25px var(--tv-ui); color:#dbe7f3; }
+.mdh p b i { font:500 .5em/1 var(--tv-ui); color:#90a4ba; margin-left:6px; font-style:normal; }
+.mdh.many p { padding:min(4px, .5cqh) 16px; font-size:24px; } .mdh.many p b { font-size:36px; }
+.mdh.days p { display:grid; grid-template-columns:1fr 92px 92px; padding:16px; } .mdh.days p b { text-align:right; } .mdh.days .mdhd { border-top:0; padding-bottom:4px; } .mdh.days .mdhd b { font:600 21px/1 var(--tv-ui); color:#90a4ba; } .mdh.days1 p { padding:min(16px, 1.6cqh) 16px; }
+.mdq { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; } .mdq-g { --w:min(calc(50cqw - 46px), calc((100cqh - 60px) / 2 / var(--ar, .5))); display:grid; grid-template-columns:var(--w) var(--w); gap:20px; } .mdq section { position:relative; }
+.mdq header { position:absolute; left:0; top:0; display:flex; align-items:baseline; gap:12px; padding:6px 18px 7px; border-radius:10px 0 10px 0; background:rgba(4,16,34,.9); white-space:nowrap; }
+.mdq header b { font:700 36px/1.1 var(--tv-cond); } .mdq header small { font:500 18px/1 var(--tv-ui); color:var(--tv-t2); } .mdq header em { font:700 38px/1.1 var(--tv-cond); font-style:normal; color:var(--tv-gold, #ffd273); }
+.mdq .tv-stamp { margin:0; } .mdq-t { display:flex; flex-direction:column; justify-content:center; padding:0 34px; border-radius:10px; background:rgba(14,38,66,.72); } .mdq-t p { display:flex; justify-content:space-between; align-items:baseline; margin:0; padding:min(12px, 1.3cqh) 0; border-top:1px solid var(--tv-line); font:500 28px/1.1 var(--tv-ui); } .mdq-t .tv-k { margin-bottom:8px; } .mdq-t p b { font:600 46px/1 var(--tv-cond); } .mdq-t .nws { color:var(--tv-gold, #ffd273); }
+.mdl2 { height:100%; display:flex; flex-direction:column; justify-content:center; } .mdl2 svg { width:100%; flex:1; min-height:0; display:block; } .mdl2 .tv-stamp { margin:0; }
+.mdl2 .gl { stroke:rgba(160,190,220,.2); stroke-width:1.5; } .mdl2 .dy { stroke:rgba(160,190,220,.36); stroke-width:2; stroke-dasharray:3 7; } .mdl2 .ax { font:500 26px var(--tv-ui); fill:#b4c6d9; }
+.mdl2 .fz { stroke:#8fd0ff; stroke-width:2.5; stroke-dasharray:10 8; } .mdl2 .fzt { font:600 21px var(--tv-ui); fill:#8fd0ff; } .mdl2 text { paint-order:stroke; stroke:#0a2140; stroke-width:6px; stroke-linejoin:round; }
+.mdl2 .ml, .mdl2 .nl { fill:none; stroke-width:4; stroke-linejoin:round; stroke-linecap:round; stroke-dasharray:1; animation:mdl2 1.4s ease-out both; } .mdl2 .nl { stroke:var(--tv-gold, #ffd273); stroke-width:8; animation-delay:.9s; } @keyframes mdl2 { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
+.mdl2 .tie { fill:none; stroke-width:2; opacity:.7; } .mdl2 .end { font:600 28px var(--tv-cond); letter-spacing:.02em; } .mdl2 .end tspan { fill:#eef4fb; } .mdl2 .end.nws { font-weight:800; }
+.tv.upright .mdh.days, .tv.upright .mdh.days1 { grid-template-columns:repeat(2,1fr); } .tv.upright .mdh.days .mdhd { display:none; } .tv.upright .mdh.many { grid-template-columns:repeat(4,1fr); }
+.tv.upright .mdq header { padding:5px 12px; gap:9px; } .tv.upright .mdq header small { display:none; }

@@ -1,6 +1,6 @@
 'use strict';
 /* grib-worker.js (v3.205.0): one field of a weather model, straight from the public files of the people who run it, off the page's own thread.
-   NOAA (HRRR, GFS, RAP: Amazon's open-data buckets) and ECMWF (its open data) publish every run as GRIB2 files with a list beside each that says
+   NOAA (HRRR, NBM, GFS, RAP: Amazon's open-data buckets) and ECMWF (its open data) publish every run as GRIB2 files with a list beside each that says
    where every field begins and ends, and let any page read them, at no cost and with no key. This worker reads the list, asks for the one field's
    bytes (0.2 to 1.2 MB), unpacks them and hands back only what the map asked for: values on a latitude-longitude lattice, or at points.
 
@@ -86,9 +86,10 @@ function decode(b) {   // -> { v: values as the file orders them, g: its grid }
   var N = u32(b, s5 + 5), tpl = u16(b, s5 + 9), R = f32(b, s5 + 11), E = Math.pow(2, s16(b, s5 + 15)), D = Math.pow(10, -s16(b, s5 + 17)), nb = b[s5 + 19];
   var X = tpl === 0 ? simple(b, at, N, nb) : tpl === 2 || tpl === 3 ? complex(b, s5, at, N, nb, tpl) : tpl === 42 ? ccsds(b, s5, at, N, nb) : null;
   if (!X) throw new Error('an unexpected packing (5.' + tpl + ')');
-  var n = g.nx * g.ny, v = new Float32Array(n), i, k = 0;
+  var n = g.nx * g.ny, v = new Float32Array(n), i, j, k = 0;
   if (bm != null) { for (i = 0; i < n; i++) v[i] = (b[bm + (i >> 3)] >> (7 - (i & 7))) & 1 ? (R + X[k++] * E) * D : NaN; }
   else for (i = 0; i < n; i++) v[i] = (R + X[i] * E) * D;
+  if (g.scan & 0x10) for (j = 1; j < g.ny; j += 2) v.subarray(j * g.nx, (j + 1) * g.nx).reverse();   // v3.212.0: every other row runs the other way (the NBM's files)
   return { v: v, g: g, tpl: tpl };
 }
 function gridOf(b, p) {
@@ -96,7 +97,7 @@ function gridOf(b, p) {
   if (t === 0) { g.la1 = s32(b, p + 46) / 1e6; g.lo1 = s32(b, p + 50) / 1e6; g.dx = u32(b, p + 63) / 1e6; g.dy = u32(b, p + 67) / 1e6; g.scan = b[p + 71]; }
   else if (t === 30) { g.la1 = s32(b, p + 38) / 1e6; g.lo1 = s32(b, p + 42) / 1e6; g.lad = s32(b, p + 47) / 1e6; g.lov = s32(b, p + 51) / 1e6; g.dx = u32(b, p + 55) / 1000; g.dy = u32(b, p + 59) / 1000; g.scan = b[p + 64]; g.l1 = s32(b, p + 65) / 1e6; g.l2 = s32(b, p + 69) / 1e6; }
   else throw new Error('an unexpected grid (3.' + t + ')');
-  if (g.scan & 0x30 || g.scan & 0x80) throw new Error('an unexpected order of rows');
+  if (g.scan & 0x20 || g.scan & 0x80) throw new Error('an unexpected order of rows');
   return g;
 }
 /* where a place falls on the grid, in columns and rows from its first value */
@@ -142,17 +143,20 @@ function rangeOf(txt, want) {   // -> [first byte, last byte or '']
       if (r.param === want.param && (want.levelist == null || String(r.levelist) === String(want.levelist))) return [r._offset, r._offset + r._length - 1]; }
     return null;
   }
-  var N = txt.split('\n'); for (var k = 0; k < N.length; k++) { var p = N[k].split(':'); if (p.length < 6 || p.slice(3, 6).join(':') !== want) continue; var o = +p[1], nx = 0, z = k; if (k && +(N[k - 1].split(':')[1]) === o) return null;   // the second field of a shared message, which decode does not read
+  var N = txt.split('\n'); for (var k = 0; k < N.length; k++) { var p = N[k].split(':'); if (p.length < 6 || p.slice(3, 6).join(':') !== want || p[6]) continue;   /* v3.212.0: "prob >0.254", "10% level", "ens std dev" after the hour: another field of the same name (the NBM) */ var o = +p[1], nx = 0, z = k; if (k && +(N[k - 1].split(':')[1]) === o) return null;   // the second field of a shared message, which decode does not read
     while (++z < N.length && !((nx = +(N[z].split(':')[1] || 0)) > o)) { /* the same message, or the list's last line */ } return [o, nx > o ? nx - 1 : '']; }
   return null;
 }
+function trim(last) {   // v3.212.0: what is kept is held to 12 million values (three of the NBM's fields, six of the HRRR's): a round of maps reads dozens
+  var n = 0; for (var i = FIELDS.length - 1; i >= 0; i--) { n += FIELDS[i].n || 0; if (n > 12e6 && FIELDS[i] !== last && FIELDS[i].n) FIELDS.splice(i, 1); }
+}
 function field(q) {
   var key = q.url + '|' + JSON.stringify(q.want), h = FIELDS.filter(function (x) { return x.key === key; })[0]; if (h) return h.p;
-  var e = { key: key, p: null }; FIELDS.push(e); while (FIELDS.length > 6) FIELDS.shift();
+  var e = { key: key, p: null, n: 0 }; FIELDS.push(e); while (FIELDS.length > 6) FIELDS.shift();
   return (e.p = list(q.idx).then(function (t) {
     var r = rangeOf(t, q.want); if (!r) throw fail('the run has no such field', 404);
     return fetch(q.url, { headers: { Range: 'bytes=' + r[0] + '-' + r[1] } }).then(function (a) { if (a.status !== 206) throw fail('HTTP ' + a.status, a.status === 200 ? 500 : a.status); return a.arrayBuffer(); });   // a server that ignores the range would send the whole file, half a gigabyte
-  }).then(function (ab) { var f = decode(new Uint8Array(ab)); f.bytes = ab.byteLength; return f; }).catch(function (x) { FIELDS = FIELDS.filter(function (y) { return y !== e; }); throw x; }));
+  }).then(function (ab) { var f = decode(new Uint8Array(ab)); f.bytes = ab.byteLength; e.n = f.v.length; trim(e); return f; }).catch(function (x) { FIELDS = FIELDS.filter(function (y) { return y !== e; }); throw x; }));
 }
 if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof module === 'undefined') self.onmessage = function (ev) {
   var q = ev.data, t0 = Date.now();

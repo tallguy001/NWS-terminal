@@ -4,7 +4,8 @@
 #   tests/run.sh                 quick: the files agree, the live-camera code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 4 minutes)
 #   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, every state's map at 12 sizes, the app for two places  (about 20)
 #   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
-#   tests/run.sh live [url]      after a push: the live site reports this version and works end to end
+#   tests/run.sh live [url]      after a push: the live site reports this version and works end to end; it asks GribStream only for what a check reads
+#   tests/run.sh live full [url] the same with nothing held back: after a change to Models > Compare or to what the app asks GribStream for
 #
 # NWST_SITE=<folder> tests a build that is somewhere else (an older release unpacked to a folder, say) with these checks.
 #
@@ -118,7 +119,7 @@ case "$MODE" in
     step "Terminal TV's Marquee look: the frame, the cards and the ident at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the cards (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
     step "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
     step "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
-    step "Terminal TV's Models channel: the week by model, maps around the place, the big picture, 51 runs, earlier runs, the thermometer (made-up models)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
+    step "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
     step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
     ;;
   full)
@@ -170,7 +171,7 @@ case "$MODE" in
     step "Terminal TV's Marquee look: the frame, the cards and the ident at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the cards (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
     step "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
     step "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
-    step "Terminal TV's Models channel: the week by model, maps around the place, the big picture, 51 runs, earlier runs, the thermometer (made-up models)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
+    step "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
     step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
     ;;
   compare)
@@ -184,12 +185,13 @@ case "$MODE" in
     exit $?
     ;;
   live)
+    ALL=""; if [ "${2:-}" = "full" ]; then ALL="--all-gribstream"; shift; fi
     URL="${2:-$LIVE_URL}"
     step "The live site is running this version" live_version "$URL"
-    step "The live app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$URL" "Oconomowoc, WI"
+    step "The live app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$URL" "Oconomowoc, WI" $ALL
     ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2
     ;;
 esac
 
