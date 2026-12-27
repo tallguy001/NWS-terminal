@@ -80,7 +80,7 @@ async function nwsStationsFetch(lat, lon) {
 var PRECIP_TO_IN = { mm: 0.03937, m: 39.3701 };
 var MODEL_PRECIP_UNIT = {
   gfs: 'mm', nbm: 'mm', hrrr: 'mm', rrfs: 'mm', rap: 'mm',
-  ecmwf: 'm', aifs: 'm', graphcast: 'm', fourcast: 'm'
+  ecmwf: 'm', aifs: 'mm', graphcast: 'mm', fourcast: 'mm'   // v3.214.0: the AIFS sends kg/m² (GribStream's catalogue, and its totals beside the other models'); read as metres it had shown thousands of inches
 };
 function precipFactor(model, data) {
   var u = MODEL_PRECIP_UNIT[model];
@@ -2761,13 +2761,13 @@ function buildDailySummary(data, targetEl, opts) {
   var hasSnow = opts.hasSnow || false;
   var snowToIn = opts.snowToIn || 0.03937; // default: SWE kg/m² → inches; ASNOW: 39.3701
 
-  // Compute per-step precip deltas if cumulative
-  for (var pi = data.length - 1; pi > 0; pi--) {
+  // Compute per-step precip deltas if cumulative (opts.stepped: the rows already hold each step's own amount)
+  if (!opts.stepped) for (var pi = data.length - 1; pi > 0; pi--) {
     if (data[pi][precipField] != null && data[pi-1][precipField] != null) {
       data[pi]._precipStep = Math.max(0, data[pi][precipField] - data[pi-1][precipField]);
     } else { data[pi]._precipStep = 0; }
   }
-  if (data[0]) data[0]._precipStep = 0;
+  if (data[0] && !opts.stepped) data[0]._precipStep = 0;
   // Snow deltas (skip if already pre-computed)
   if (hasSnow && data[0] && data[0]._snowStep == null) {
     var snowField = opts.snowField || 'weasd';
@@ -2823,7 +2823,7 @@ function buildDailySummary(data, targetEl, opts) {
     else if (maxW > 20) disc += 'Breezy. ';
     if (parseFloat(precipIn) > 0.5) disc += 'Significant precip (' + precipIn + '"). ';
     else if (parseFloat(precipIn) > 0.01) disc += 'Light precip (' + precipIn + '"). ';
-    else disc += 'Dry. ';
+    else if (!opts.noPrecip) disc += 'Dry. ';   // a model that does not forecast rain does not call a day dry
     if (anySnow || (coldEnough && parseFloat(precipIn) > 0.01 && snowIn && parseFloat(snowIn) > 0)) {
       disc += '&#10052; Snow likely (' + snowIn + '" SWE). ';
     }
@@ -2854,141 +2854,6 @@ function gsOutlook(title, narr, foot) {
   var p = narr.split(/<b>([^<]+):<\/b>/), h = '';
   for (var i = 1; i < p.length; i += 2) h += '<div class="gs-ol-row"><dt>' + p[i] + '</dt><dd>' + p[i + 1].trim() + '</dd></div>';
   return '<h4 class="gs-h">' + title + '</h4><dl class="gs-ol">' + h + '</dl><p class="gs-foot">' + foot + '</p>';
-}
-
-// Short-term narrative for HRRR/RAP/RRFS (hourly data, <84h)
-function generateShortTermNarrative(data, targetEl, modelName) {
-  if (!data || data.length < 3) { document.getElementById(targetEl).innerHTML = ''; return; }
-  var runText = fmtModelRun(data);
-  data = gsAhead(data);
-
-  var dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-  var now = data[0];
-  var totalHours = gsSpanHours(data);   // was the number of rows, which on the 15-minute HRRR is four times the hours
-
-  // Helper: find time label for a data row
-  function timeLabel(r) {
-    var d = new Date(r.forecasted_time);
-    var opts = { hour: 'numeric', minute: '2-digit' };
-    if (locTimezone) opts.timeZone = locTimezone;
-    var dayOpts = { weekday: 'short' };
-    if (locTimezone) dayOpts.timeZone = locTimezone;
-    return d.toLocaleDateString('en-US', dayOpts) + ' ' + d.toLocaleTimeString('en-US', opts);
-  }
-
-  // Compute stats
-  var temps = data.map(function(r) { return kToF(r.temp); });
-  var winds = data.map(function(r) { return msToMph(r.wind_speed); });
-  var gusts = data.map(function(r) { return r.gust != null ? msToMph(r.gust) : 0; });
-  var dews = data.map(function(r) { return r.dewpt != null ? kToF(r.dewpt) : null; });
-  var capes = data.map(function(r) { return r.cape || 0; });
-
-  var maxTemp = Math.max.apply(null, temps);
-  var minTemp = Math.min.apply(null, temps);
-  var maxTempIdx = temps.indexOf(maxTemp);
-  var minTempIdx = temps.indexOf(minTemp);
-  var maxWind = Math.max.apply(null, winds);
-  var maxWindIdx = winds.indexOf(maxWind);
-  var maxGust = Math.max.apply(null, gusts);
-  var maxGustIdx = gusts.indexOf(maxGust);
-  var maxCape = Math.max.apply(null, capes);
-  var maxCapeIdx = capes.indexOf(maxCape);
-
-  // Detect precip onset/offset
-  var precipStart = -1, precipEnd = -1;
-  for (var pi = 0; pi < data.length; pi++) {
-    var hasPrecip = (data[pi].precip_rate && data[pi].precip_rate > 0.0001) ||
-                    (data[pi]._precipStep && data[pi]._precipStep > 0) ||
-                    (data[pi].precip && pi > 0 && data[pi].precip > (data[pi-1].precip || 0) + 0.01);
-    if (hasPrecip && precipStart < 0) precipStart = pi;
-    if (hasPrecip) precipEnd = pi;
-  }
-
-  // Detect visibility drops
-  var lowVisIdx = -1;
-  for (var vi = 0; vi < data.length; vi++) {
-    if (data[vi].vis != null && data[vi].vis < 1609) { lowVisIdx = vi; break; }
-  }
-
-  // Detect CAPE onset
-  var capeOnset = -1;
-  for (var ci = 0; ci < data.length; ci++) {
-    if (capes[ci] >= 500) { capeOnset = ci; break; }
-  }
-
-  // Temperature trend: first 3h vs last 3h
-  var earlyAvg = Math.round((temps[0] + temps[Math.min(1,temps.length-1)] + temps[Math.min(2,temps.length-1)]) / 3);
-  var lateAvg = Math.round((temps[temps.length-1] + temps[Math.max(0,temps.length-2)] + temps[Math.max(0,temps.length-3)]) / 3);
-  var tempDelta = lateAvg - earlyAvg;
-
-  // ---- Build narrative ----
-  var narr = '';
-
-  // Current conditions
-  var wd = now.wind_dir != null ? dirs[Math.round(now.wind_dir / 22.5) % 16] : '';
-  narr += '<b>Now in the model:</b> ' + kToF(now.temp) + '°F';
-  if (dews[0] != null) narr += ', dew point ' + dews[0] + '°';
-  narr += ', wind ' + wd + ' ' + msToMph(now.wind_speed) + ' mph';
-  if (now.gust && msToMph(now.gust) > msToMph(now.wind_speed) + 5) narr += ' gusting ' + msToMph(now.gust);
-  narr += '. ';
-
-  // Temperature trajectory
-  narr += '<b>Temperature:</b> ';
-  if (Math.abs(tempDelta) <= 3) {
-    narr += 'Holding steady around ' + earlyAvg + '° through the period. ';
-  } else if (tempDelta > 0) {
-    narr += 'Warming from ' + kToF(now.temp) + '° to a peak of ' + maxTemp + '° by ' + timeLabel(data[maxTempIdx]) + '. ';
-  } else {
-    narr += 'Falling from ' + kToF(now.temp) + '° to ' + minTemp + '° by ' + timeLabel(data[minTempIdx]) + '. ';
-  }
-
-  // Precipitation timing
-  if (precipStart >= 0) {
-    narr += '<b>Precipitation:</b> ';
-    if (precipStart === 0) {
-      narr += 'Active now';
-      if (precipEnd < data.length - 2) narr += ', ending around ' + timeLabel(data[precipEnd]);
-      narr += '. ';
-    } else {
-      narr += 'Developing around ' + timeLabel(data[precipStart]);
-      if (precipEnd > precipStart + 2 && precipEnd < data.length - 2) narr += ' through ' + timeLabel(data[precipEnd]);
-      narr += '. ';
-    }
-    if (minTemp <= 33 && precipStart >= 0) narr += 'With temps near/below freezing, snow or mixed precip possible. ';
-  } else {
-    narr += '<b>Precipitation:</b> Dry through the period. ';
-  }
-
-  // Wind
-  if (maxWind >= 25 || maxGust >= 35) {
-    narr += '<b>Wind:</b> ';
-    if (maxWind >= 25) narr += 'Strong winds peaking at ' + maxWind + ' mph around ' + timeLabel(data[maxWindIdx]) + '. ';
-    if (maxGust >= 35) narr += 'Gusts to ' + maxGust + ' mph expected around ' + timeLabel(data[maxGustIdx]) + ' — secure loose objects. ';
-  } else if (maxWind >= 15) {
-    narr += '<b>Wind:</b> Breezy, ' + maxWind + ' mph around ' + timeLabel(data[maxWindIdx]) + '. ';
-  }
-
-  // Severe / CAPE
-  if (maxCape >= 500) {
-    narr += '<b>Instability:</b> CAPE builds to ' + maxCape + 'J/kg by ' + timeLabel(data[maxCapeIdx]) + '. ';
-    if (maxCape >= 1500) narr += 'Strong thunderstorms possible — monitor SPC for watch/warning issuance. ';
-    else narr += 'Isolated thunderstorms possible if a trigger mechanism is present. ';
-  }
-
-  // Visibility
-  if (lowVisIdx >= 0) {
-    var visMi = (data[lowVisIdx].vis / 1609.34).toFixed(1);
-    narr += '<b>Visibility:</b> Drops to ' + visMi + ' mi around ' + timeLabel(data[lowVisIdx]) + '. ';
-    if (data[lowVisIdx].vis < 400) narr += 'Dense fog advisory criteria may be met. ';
-  }
-
-  // Ceiling
-  var lowCeil = data.find(function(r) { return r.ceiling != null && r.ceiling < 305; }); // <1000ft
-  if (lowCeil) {
-    narr += '<b>Ceiling:</b> Low ceilings (' + Math.round(lowCeil.ceiling * 3.28084) + ' ft) around ' + timeLabel(lowCeil) + ' — IFR conditions. ';
-  }
-
-  document.getElementById(targetEl).innerHTML = gsOutlook('Next ' + totalHours + ' hours', narr, 'Short-range outlook, written automatically from the ' + modelName + '. Not an official forecast.' + runText);
 }
 
 // Long-range narrative for GFS/ECMWF/AIFS (daily data)
@@ -3144,8 +3009,9 @@ async function fetchGsGfs(lat, lon) {
   loadEl.classList.remove('hidden'); contentEl.classList.add('hidden');
   try {
     var now = new Date(); var until = new Date(now); until.setDate(until.getDate() + gsGfsDays);
+    var from = new Date(now.getTime() - 0.5 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
     var data = await gsPost('gfs', {
-      fromTime: now.toISOString(), untilTime: until.toISOString(),
+      fromTime: from.toISOString(), untilTime: until.toISOString(),
       coordinates: [{ lat: parseFloat(lat), lon: parseFloat(lon), name: 'loc' }],
       variables: [
         {name:'TMP',level:'2 m above ground',alias:'temp'},
@@ -3169,21 +3035,7 @@ async function fetchGsGfs(lat, lon) {
     gsDataCache.gfs = data;
     var dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
     var f = data[0];
-    var wd = f.wind_dir!=null?dirs[Math.round(f.wind_dir/22.5)%16]:'';
-
-    // Snapshot
-    var g = '<div class="panel-title">GFS snapshot — '+fmtGsTime(f.forecasted_time)+fmtModelRun(data)+'</div><div class="gs-grid">';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">'+kToF(f.temp)+'°F</div></div>';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">'+kToF(f.dewpt)+'°F</div></div>';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">'+msToMph(f.wind_speed)+' mph</div><div class="gs-metric-sub">'+wd+'</div></div>';
-    if(f.gust!=null) g+='<div class="gs-metric"><div class="gs-metric-label">Gusts</div><div class="gs-metric-value">'+msToMph(f.gust)+' mph</div></div>';
-    var cC=f.cape>2500?'#F87171':f.cape>1000?'#FBBF24':'#4ADE80';
-    g+='<div class="gs-metric"><div class="gs-metric-label">CAPE</div><div class="gs-metric-value" style="color:'+cC+';">'+Math.round(f.cape||0)+'</div><div class="gs-metric-sub">J/kg</div></div>';
-    if(f.cloud!=null) g+='<div class="gs-metric"><div class="gs-metric-label">Cloud</div><div class="gs-metric-value">'+Math.round(f.cloud)+'%</div></div>';
-    if(f.snod!=null && f.snod > 0) g+='<div class="gs-metric"><div class="gs-metric-label">Snow depth</div><div class="gs-metric-value" style="color:var(--text-1);">'+Math.round(f.snod*39.37)+'"</div></div>';
-    if(f.csnow!=null && f.csnow > 0) g+='<div class="gs-metric"><div class="gs-metric-label">Snowing</div><div class="gs-metric-value" style="color:var(--text-1);">&#10052; YES</div></div>';
-    g+='</div>';
-    document.getElementById('gsGfsSnapshot').innerHTML=g;
+    GSTOP.show('gfs', data);
 
     // Daily summary with precip + snow + discussion
     buildDailySummary(data,'gsGfsDailySummary',{precipField:'precip',precipToIn:0.03937,hasSnow:true});
@@ -3246,11 +3098,12 @@ async function fetchGsEcmwf(lat, lon) {
   ];
   try {
     var now = new Date(); var until = new Date(now); until.setDate(until.getDate() + gsEcmwfDays);
+    var from = new Date(now.getTime() - 1.5 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
     var data = null;
     for (var vi=0; vi<varSets.length; vi++) {
       try {
         data = await gsPost('ifsoper', {
-          fromTime:now.toISOString(), untilTime:until.toISOString(),
+          fromTime:from.toISOString(), untilTime:until.toISOString(),
           coordinates:[{lat:parseFloat(lat),lon:parseFloat(lon),name:'loc'}],
           variables: varSets[vi],
           expressions:[{expression:'func.Hypot(uwind,vwind)',alias:'wind_speed'},{expression:'int(270-func.Atan2(vwind,uwind)*180/3.14159)%360',alias:'wind_dir'}]
@@ -3266,21 +3119,12 @@ async function fetchGsEcmwf(lat, lon) {
     var dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
     var f=data[0]; var hasDew=f.dewpt!=null; var hasMslp=f.mslp!=null; var hasPrecip=f.precip!=null; var hasCloud=f.cloud!=null;
 
-    // Cloud fix: tcc 0-1 vs 0-100
-    function ecCloudPct(v) { if (v == null) return null; return v > 1 ? Math.round(v) : Math.round(v * 100); }
+    var ecCloudPct = gsCloudScale(data);
 
     // Precip: tp is cumulative meters — compute deltas
-    var precipToIn = precipFactor('ecmwf', data);   // ECMWF `tp` is metres
+    var precipToIn = precipFactor('ecmwf', data);   // the IFS sends `tp` in metres
 
-    var wd=f.wind_dir!=null?dirs[Math.round(f.wind_dir/22.5)%16]:'';
-    var g='<div class="panel-title">ECMWF IFS snapshot — '+fmtGsTime(f.forecasted_time)+fmtModelRun(data)+'</div><div class="gs-grid">';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">'+kToF(f.temp)+'°F</div></div>';
-    if(hasDew) g+='<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">'+kToF(f.dewpt)+'°F</div></div>';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">'+msToMph(f.wind_speed)+' mph</div><div class="gs-metric-sub">'+wd+'</div></div>';
-    if(hasMslp) g+='<div class="gs-metric"><div class="gs-metric-label">MSLP</div><div class="gs-metric-value">'+(f.mslp/100).toFixed(1)+'</div><div class="gs-metric-sub">hPa</div></div>';
-    if(hasCloud) g+='<div class="gs-metric"><div class="gs-metric-label">Cloud</div><div class="gs-metric-value">'+ecCloudPct(f.cloud)+'%</div></div>';
-    g+='</div>';
-    document.getElementById('gsEcmwfSnapshot').innerHTML=g;
+    GSTOP.show('ecmwf', data);
 
     // Daily summary with precip
     if (hasPrecip) {
@@ -3337,11 +3181,12 @@ async function fetchGsFourcast(lat, lon) {
   loadEl.classList.remove('hidden'); contentEl.classList.add('hidden');
   try {
     var now = new Date(); var until = new Date(now); until.setDate(until.getDate() + gsFourcastDays);
+    var from = new Date(now.getTime() - 3 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
     var data = null;
     // Try with expressions first, then without
     try {
       data = await gsPost('aiwpfourcastnet', {
-        fromTime:now.toISOString(), untilTime:until.toISOString(),
+        fromTime:from.toISOString(), untilTime:until.toISOString(),
         coordinates:[{lat:parseFloat(lat),lon:parseFloat(lon),name:'loc'}],
         variables:[{name:'t2',level:'',alias:'temp'},{name:'u10',level:'',alias:'uwind'},{name:'v10',level:'',alias:'vwind'}],
         expressions:[{expression:'func.Hypot(uwind,vwind)',alias:'wind_speed'},{expression:'int(270-func.Atan2(vwind,uwind)*180/3.14159)%360',alias:'wind_dir'}]
@@ -3349,7 +3194,7 @@ async function fetchGsFourcast(lat, lon) {
     } catch(e1) {
       console.warn('[GS-FOURCAST] With expressions failed, trying without:', e1.message.substring(0,80));
       data = await gsPost('aiwpfourcastnet', {
-        fromTime:now.toISOString(), untilTime:until.toISOString(),
+        fromTime:from.toISOString(), untilTime:until.toISOString(),
         coordinates:[{lat:parseFloat(lat),lon:parseFloat(lon),name:'loc'}],
         variables:[{name:'t2',level:'',alias:'temp'},{name:'u10',level:'',alias:'uwind'},{name:'v10',level:'',alias:'vwind'}]
       });
@@ -3369,13 +3214,8 @@ async function fetchGsFourcast(lat, lon) {
     var dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
     var f=data[0];
     if (!f || f.temp == null) throw new Error('No valid data rows returned');
-    var wd = f.wind_dir != null ? dirs[Math.round(f.wind_dir/22.5)%16] : '';
-    var g='<div class="panel-title">FourCastNet snapshot — '+fmtGsTime(f.forecasted_time)+fmtModelRun(data)+'</div><div class="gs-grid">';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">'+kToF(f.temp)+'°F</div></div>';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">'+(f.wind_speed!=null?msToMph(f.wind_speed):'--')+' mph</div><div class="gs-metric-sub">'+wd+'</div></div>';
-    g+='</div>';
-    document.getElementById('gsFourcastSnapshot').innerHTML=g;
-    buildDailySummary(data,'gsFourcastDailySummary',{});
+    GSTOP.show('fourcast', data);
+    buildDailySummary(data,'gsFourcastDailySummary',{noPrecip:true});
     var labels=data.map(function(r){return fmtGsTimeShort(r.forecasted_time);});
     makeGsLineChart('gsFourcastTempChart',labels,[{label:'Temp °F',data:data.map(function(r){return kToF(r.temp);}),borderColor:'#86EFAC',backgroundColor:'rgba(154,230,180,0.1)',fill:true}],'°F');
     makeGsLineChart('gsFourcastWindChart',labels,[{label:'Wind mph',data:data.map(function(r){return r.wind_speed!=null?msToMph(r.wind_speed):null;}),borderColor:'#86EFAC',backgroundColor:'rgba(154,230,180,0.1)',fill:true}],'mph');
@@ -4854,48 +4694,305 @@ function makeGsChart(type, canvasId, labels, datasets, yTitle, opts) {
 function makeGsLineChart(canvasId, labels, datasets, yTitle, opts) { makeGsChart('line', canvasId, labels, datasets, yTitle, opts); }
 function makeGsBarChart(canvasId, labels, datasets, yTitle, opts) { makeGsChart('bar', canvasId, labels, datasets, yTitle, opts); }
 
-/* Summary tiles above the HRRR charts. Works on unrounded values so a
-   crossing is found where it happens, not where rounding puts it. */
-function gsHrrrKpis(data) {
-  var el = document.getElementById('gsHrrr15Kpis');
-  if (!el || !data || !data.length) return;
-  data = gsAhead(data);
-  var F = function (k) { return k == null ? null : (k - 273.15) * 9 / 5 + 32; };
-  var t0 = new Date(data[0].forecasted_time).getTime(), day0 = gsLocal(t0).day;
-  var when = function (r) { var ms = new Date(r.forecasted_time).getTime(); return (gsLocal(ms).day !== day0 ? gsLocal(ms).wd + ' ' : '') + gsClock(ms); };
-  var hi = null, lo = null, pg = null, total = 0, freezeAt = null, thawAt = null;
-  data.forEach(function (r, i) {
-    var f = F(r.temp);
-    if (f != null) {
-      if (!hi || f > F(hi.temp)) hi = r;
-      if (!lo || f < F(lo.temp)) lo = r;
-      var pf = i ? F(data[i - 1].temp) : null;
-      if (pf != null && pf > 32 && f <= 32 && !freezeAt) freezeAt = r;
-      if (pf != null && pf <= 32 && f > 32 && !thawAt) thawAt = r;
+/* ══════════════════════════════════════════════════════════════════
+   THE TOP OF EVERY MODEL TAB (v3.214.0). Asked for with pictures of the HRRR's opening and the RRFS's surface snapshot:
+   each model tab now opens with the same two panels, in that order.
+   1. The opening: high, low, freezing, peak gust and precipitation in one band, and the hours ahead in words. The HRRR,
+      RRFS and RAP follow the range chosen on their tab; the longer models take the next 24 hours, and an ensemble the
+      average of its runs with how far apart they are.
+   2. The surface snapshot: every surface figure the model has, at its step nearest to now. What a model does not carry
+      is named under it, not shown as a dash.
+   Precipitation comes in five ways (a rate, an amount per step, a run total in mm or in m, and the RAP's mix), so gsWet
+   turns each into inches per step, and the band, the words and the days below add up the same figures.
+   The fields a tab did not already fetch are asked for by run and hour ("forecasts"), for one step only: GribStream's
+   valid-time query answers from a run days old when the newest lacks one of the fields. Cost: 10 to 40 credits a tab,
+   about 900 for the GEFS, whose every field counts 31 times.
+   ══════════════════════════════════════════════════════════════════ */
+function gsWet(kind, rows) {   // sets _w on each row: inches of rain and melted snow over (the row before, this row]; null where it cannot be known
+  var MM = 1 / 25.4, H = 36e5, fin = function (x) { return x != null && isFinite(+x); }, C = {};
+  var tm = function (r) { return Date.parse(r.forecasted_time); }, lead = function (r) { return Math.round((tm(r) - Date.parse(r.forecasted_at)) / H); };
+  rows.forEach(function (r, i) {
+    var p = rows[i - 1], q = fin(r.precip) ? +r.precip : null, dt = p ? (tm(r) - tm(p)) / H : 0; r._w = null;
+    if (kind === 'none') return;
+    if (kind === 'rap') {   // each hour's own amount, but the total since the run began at hours 3, 6, 9 and so on of the run
+      if (q == null) return; var L = lead(r), k = r.forecasted_at;
+      if (L % 3) { r._w = q * MM; return; }
+      var a = rows[i - 1], b = rows[i - 2], whole = a && b && a.forecasted_at === k && b.forecasted_at === k && lead(b) === L - 2 && fin(a.precip) && fin(b.precip), before = L === 3 ? 0 : C[k + '|' + (L - 3)];
+      C[k + '|' + L] = q;
+      if (L > 0 && whole && before != null) r._w = Math.max(0, q - before - a.precip - b.precip) * MM;
+      else if (fin(r.precip_rate)) r._w = Math.min(q, (+r.precip_rate + (p && fin(p.precip_rate) ? +p.precip_rate : +r.precip_rate)) / 2 * 3600) * MM;   // the hour the run's own figures cannot give: its rate at both ends
+      return;
     }
-    if (r.gust != null && (!pg || r.gust > pg.gust)) pg = r;
-    if (r.precip_rate) {
-      var a = new Date(r.forecasted_time).getTime(), b = i + 1 < data.length ? new Date(data[i + 1].forecasted_time).getTime() : (i ? a + (a - new Date(data[i - 1].forecasted_time).getTime()) : a);
-      total += r.precip_rate * 141.732 * (b - a) / 36e5;
-    }
+    if (!p) return;
+    if (kind === 'rate') r._w = p.precip_rate ? p.precip_rate * 141.732 * dt : 0;
+    else if (kind === 'step') r._w = q == null ? 0 : Math.max(0, q) * MM;
+    else if (kind === 'total-mm' || kind === 'total-m') {
+      var f = kind === 'total-m' ? 39.3701 : MM; if (q == null) return;
+      if (r.forecasted_at === p.forecasted_at) { if (fin(p.precip)) r._w = Math.max(0, q - p.precip) * f; }
+      else if (lead(r) <= dt) r._w = Math.max(0, q) * f;   // a run's first step holds all of its total
+    } else if (kind === 'gefs') { if (q != null) r._w = Math.max(0, lead(r) % 6 === 0 && dt <= 3 && fin(p.precip) ? q - p.precip : q) * MM; }   // 3 hours at hours 3, 9 and so on, 6 hours at 6, 12 and so on
   });
-  var dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-  var tile = function (label, value, sub) { return '<div class="stat"><div class="stat-label">' + esc(label) + '</div><div class="stat-value">' + value + '</div><div class="stat-sub">' + esc(sub) + '</div></div>'; };
-  var h = '';
-  if (hi) h += tile('High', Math.round(F(hi.temp)) + '&deg;', when(hi));
-  if (lo) h += tile('Low', Math.round(F(lo.temp)) + '&deg;', when(lo));
-  if (hi && lo) {
-    var first = F(data[0].temp);
-    if (freezeAt && first > 32) h += tile('Reaches freezing', esc(when(freezeAt)), '32° and falling');
-    else if (thawAt && first <= 32) h += tile('Above freezing', esc(when(thawAt)), 'rises past 32°');
+  return rows;
+}
+function gsCloudScale(rows) {   // the ECMWF sends cloud as 0 to 1, its AI model as 0 to 100, under one name: told apart over the whole series, so 1 percent is not read as overcast
+  var mx = 0; rows.forEach(function (r) { if (r.cloud != null && r.cloud > mx) mx = r.cloud; });
+  var f = mx > 1.5 ? 1 : 100; return function (v) { return v == null ? null : Math.max(0, Math.min(100, Math.round(v * f))); };
+}
+var GSTOP = (function () {
+  var H = 36e5, G2 = '2 m above ground', G10 = '10 m above ground', EA = 'entire atmosphere', EC = 'entire atmosphere (considered as a single layer)', ML = '180-0 mb above ground', SF = 'surface', SEA = 'mean sea level', CC = 'cloud ceiling', K1 = '1000-0 m above ground', K3 = '3000-0 m above ground', K25 = '5000-2000 m above ground';
+  function q(alias, name, level, info) { var o = { name: name, level: level, alias: alias }; if (info) o.info = info; return o; }
+  var DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  /* box: the start of the tab's element names. wet: how its precipitation comes. hours: how far the opening looks (0: the range on the tab). ask: the model the
+     snapshot is asked of. snap: what the tab's own request does not have. win: the same, for every step of the opening. has: what its snapshot can show. */
+  var M = {
+    hrrr15: { name: 'HRRR', box: 'gsHrrr15', words: 'gsHrrr15Narrative', wet: 'rate', hours: 0, ask: 'hrrr', gust: 1,
+      snap: [q('temp', 'TMP', G2), q('dewpt', 'DPT', G2), q('rh', 'RH', G2), q('uwind', 'UGRD', G10), q('vwind', 'VGRD', G10), q('gust', 'GUST', SF), q('pressure', 'PRES', SF), q('mslp', 'MSLMA', SEA), q('vis', 'VIS', SF), q('ceiling', 'HGT', CC), q('cape', 'CAPE', ML), q('cin', 'CIN', ML), q('refc', 'REFC', EA), q('cloud', 'TCDC', EA), q('srh1', 'HLCY', K1), q('srh3', 'HLCY', K3), q('uh', 'MXUPHL', K25, 'max-1h'), q('ltng', 'LTNG', EA), q('tops', 'RETOP', 'cloud top'), q('pwat', 'PWAT', EC), q('pbl', 'HPBL', SF), q('snod', 'SNOD', SF)],
+      has: 'temp dewpt rh wind gust pressure mslp vis ceiling cape cin refc cloud srh1 srh3 uh ltng tops pwat pbl prate snod' },
+    rrfs: { name: 'RRFS', box: 'gsRrfs', words: 'gsRrfsNarrative', wet: 'step', hours: 0, ask: 'rrfs2dfld', gust: 1,
+      snap: [q('mslp', 'MSLET', SEA), q('ceiling', 'HGT', CC), q('srh3', 'HLCY', K3), q('uh', 'MXUPHL', K25, 'max-1h'), q('ltng', 'LTNG', EA, 'max-1h'), q('tops', 'RETOP', EC), q('pbl', 'HPBL', SF), q('precip_rate', 'PRATE', SF), q('snod', 'SNOD', SF)],
+      has: 'temp dewpt rh wind gust pressure mslp vis ceiling cape cin refc cloud srh1 srh3 uh ltng tops pwat pbl prate snod' },
+    rap: { name: 'RAP', box: 'gsRap', words: 'gsRapNarrative', wet: 'rap', hours: 0, ask: 'rap', gust: 1,
+      snap: [q('mslp', 'MSLMA', SEA), q('srh3', 'HLCY', K3), q('ltng', 'LTNG', SF), q('tops', 'RETOP', EC), q('snod', 'SNOD', SF)],
+      has: 'temp dewpt rh wind gust pressure mslp vis ceiling cape cin refc cloud srh1 srh3 ltng tops pwat pbl prate snod' },
+    gfs: { name: 'GFS', box: 'gsGfs', wet: 'total-mm', hours: 24, ask: 'gfs', gust: 1, over: ['cloud'],   // the cloud of the moment; the tab's own is an average
+      snap: [q('rh', 'RH', G2), q('pressure', 'PRES', SF), q('mslp', 'PRMSL', SEA), q('vis', 'VIS', SF), q('ceiling', 'HGT', CC), q('cin', 'CIN', ML), q('refc', 'REFC', EA), q('srh3', 'HLCY', K3), q('pwat', 'PWAT', EC), q('pbl', 'HPBL', SF), q('precip_rate', 'PRATE', SF, 'instant'), q('cloud', 'TCDC', EA, 'instant')],
+      has: 'temp dewpt rh wind gust pressure mslp vis ceiling cape cin refc cloud srh3 pwat pbl prate snod csnow' },
+    ecmwf: { name: 'ECMWF IFS', box: 'gsEcmwf', wet: 'total-m', hours: 24, ask: 'ifsoper', gust: 1,
+      snap: [q('pressure', 'sp', 'sfc'), q('mucape', 'mucape', 'sfc'), q('pwat', 'tcwv', 'sfc')], win: [q('gust', '10fg', 'sfc')],
+      has: 'temp dewpt rh wind gust pressure mslp mucape cloud pwat' },
+    aifs: { name: 'AIFS', box: 'gsAifs', wet: 'total-mm', hours: 24, has: 'temp dewpt rh wind pressure mslp cloud tcw' },
+    graphcast: { name: 'AIGFS', box: 'gsGraphcast', wet: 'total-mm', hours: 24, has: 'temp wind mslp' },
+    fourcast: { name: 'FourCastNet', bare: 1, box: 'gsFourcast', wet: 'none', hours: 24, ask: 'aiwpfourcastnet', snap: [q('mslp', 'msl', ''), q('pressure', 'sp', ''), q('pwat', 'tcwv', '')], has: 'temp wind pressure mslp pwat' },
+    nbm: { name: 'NBM', box: 'gsNbm', wet: 'step', hours: 24, ask: 'nbm', gust: 1,
+      snap: [q('rh', 'RH', G2), q('vis', 'VIS', SF), q('ceiling', 'CEIL', CC), q('cloud', 'TCDC', SF), q('cape', 'CAPE', SF), q('tops', 'RETOP', 'cloud top')], win: [q('wind_dir', 'WDIR', G10)],
+      has: 'temp dewpt rh wind gust vis ceiling cape cloud tops tstm snowall' },
+    ensemble: { name: 'GEFS', box: 'gsEnsemble', wet: 'gefs', hours: 24, ask: 'gefsatmos', gust: 1, runs: 31,
+      snap: [q('dewpt', 'DPT', G2), q('rh', 'RH', G2), q('pressure', 'PRES', SF), q('mslp', 'PRMSL', SEA), q('vis', 'VIS', SF), q('ceiling', 'HGT', CC), q('cape', 'CAPE', ML), q('cin', 'CIN', ML), q('cloud', 'TCDC', EA), q('srh3', 'HLCY', K3), q('pwat', 'PWAT', EC)], win: [q('gust', 'GUST', SF), q('precip', 'APCP', SF)],
+      has: 'temp dewpt rh wind gust pressure mslp vis ceiling cape cin cloud srh3 pwat' },
+    ecens: { name: 'ECMWF ensemble', box: 'gsEcens', wet: 'done', hours: 24, gust: 1, runs: 51, has: 'temp dewpt rh wind gust pressure mslp cape cloud pwat' },
+    rtma: { name: 'RTMA', box: 'gsRtma', ask: 'rtmaru', now: 1, snap: [q('gust', 'GUST', G10), q('pressure', 'PRES', SF), q('vis', 'VIS', SF), q('ceiling', 'CEIL', CC), q('cloud', 'TCDC', EC)], has: 'temp dewpt rh wind gust pressure vis ceiling cloud' }
+  };
+  function el(id) { return document.getElementById(id); }
+  function ms(r) { return Date.parse(r.forecasted_time); }
+  function F(k) { return k == null ? null : (k - 273.15) * 9 / 5 + 32; }
+  function deg(k) { return Math.round(F(k)) + '°'; }
+  function dir(r) { return r.wind_dir == null ? '' : DIRS[Math.round(((r.wind_dir % 360) + 360) % 360 / 22.5) % 16]; }
+  function when(t) { var a = gsLocal(t); return (a.day !== gsLocal(Date.now()).day ? a.wd + ' ' : '') + gsClock(t); }
+  function humid(r) {   // the model's own, or worked out from its temperature and dew point
+    if (r.rh != null) return Math.min(100, r.rh); if (r.temp == null || r.dewpt == null) return null;
+    var e = function (k) { var c = k - 273.15; return Math.exp(17.625 * c / (243.04 + c)); }; return Math.min(100, 100 * e(r.dewpt) / e(r.temp));
+  }
+  function fill(r) { if (r.wind_speed == null && r.uwind != null && r.vwind != null) r.wind_speed = Math.sqrt(r.uwind * r.uwind + r.vwind * r.vwind); if (r.wind_dir == null && r.uwind != null && r.vwind != null) r.wind_dir = (270 - Math.atan2(r.vwind, r.uwind) * 180 / Math.PI + 360) % 360; return r; }
+
+  /* ---- 1. the opening ---- */
+  function ahead(m, data) {   // from the step nearest to now, as far as the opening looks
+    var rows = gsAhead(data.filter(function (r) { return r.temp != null; })); if (!m.hours || !rows.length) return rows;
+    var end = ms(rows[0]) + m.hours * H + 6e4; return rows.filter(function (r) { return ms(r) <= end; });
+  }
+  function rain(rows) {   // { total, share[] }: inches still to come in the window; a step under way counts for what is left of it
+    var now = Date.now(), t = 0, known = true;
+    rows.forEach(function (r, i) { if (!i) return; if (r._w == null) { known = false; return; } var a = ms(rows[i - 1]), b = ms(r), left = b - a >= 3 * H ? Math.max(0, Math.min(1, (b - now) / (b - a))) : 1; t += r._w * left; });
+    return { total: Math.max(0, t), known: known };
+  }
+  function ends(rows) { var hi = rows[0], lo = rows[0]; rows.forEach(function (r) { if (r.temp > hi.temp) hi = r; if (r.temp < lo.temp) lo = r; }); return { hi: hi, lo: lo }; }
+  function band(m, rows, wait) {
+    var tile = function (label, value, sub) { return '<div class="stat"><div class="stat-label">' + esc(label) + '</div><div class="stat-value">' + value + '</div><div class="stat-sub">' + esc(sub) + '</div></div>'; };
+    var mph = ' <span class="stat-unit">mph</span>', x = ends(rows), hi = x.hi, lo = x.lo, first = F(rows[0].temp), freeze = null, thaw = null, h = '';
+    rows.forEach(function (r, i) { if (!i) return; var a = F(rows[i - 1].temp), b = F(r.temp); if (a > 32 && b <= 32 && !freeze) freeze = r; if (a <= 32 && b > 32 && !thaw) thaw = r; });
+    h += tile('High', Math.round(F(hi.temp)) + '&deg;', when(ms(hi))) + tile('Low', Math.round(F(lo.temp)) + '&deg;', when(ms(lo)));
+    if (freeze && first > 32) h += tile('Reaches freezing', esc(when(ms(freeze))), '32° and falling');
+    else if (thaw && first <= 32) h += tile('Above freezing', esc(when(ms(thaw))), 'rises past 32°');
     else if (F(lo.temp) > 32) h += tile('Freezing', 'No', 'low stays above 32°');
     else h += tile('Freezing', 'All period', 'high ' + Math.round(F(hi.temp)) + '°');
+    var top = function (k) { var b = null; rows.forEach(function (r) { if (r[k] != null && (!b || r[k] > b[k])) b = r; }); return b; }, g = m.gust ? top('gust') : null, w = top('wind_speed'), at = function (r) { return (dir(r) ? dir(r) + ' · ' : '') + when(ms(r)); };
+    if (g) h += tile('Peak gust', msToMph(g.gust) + mph, at(g)); else if (m.gust && wait) h += tile('Peak gust', '&hellip;', 'loading'); else if (w) h += tile('Peak wind', msToMph(w.wind_speed) + mph, at(w));
+    if (m.wet !== 'none') { var p = rain(rows), s = gsSpanHours(rows) + '-hour total'; h += p.known ? tile('Precipitation', p.total.toFixed(2) + ' <span class="stat-unit">in</span>', s) : wait ? tile('Precipitation', '&hellip;', 'loading') : tile('Precipitation', '&ndash;', 'not known'); }
+    return h;
   }
-  if (pg) h += tile('Peak gust', msToMph(pg.gust) + ' <span class="stat-unit">mph</span>', (pg.wind_dir != null ? dirs[Math.round(pg.wind_dir / 22.5) % 16] + ' · ' : '') + when(pg));
-  var spanH = Math.round((new Date(data[data.length - 1].forecasted_time).getTime() - t0) / 36e5);
-  h += tile('Precipitation', total.toFixed(2) + ' <span class="stat-unit">in</span>', spanH + '-hour total');
-  el.innerHTML = h;
-}
+  function words(m, rows, more, wait) {
+    var a = rows[0], now = Date.now(), z = rows[rows.length - 1], x = ends(rows), hi = Math.round(F(x.hi.temp)), lo = Math.round(F(x.lo.temp)), t0 = Math.round(F(a.temp)), tz = Math.round(F(z.temp)), W = '', step = (ms(z) - ms(a)) / H / (rows.length - 1);
+    var spd = msToMph(a.wind_speed), gst = a.gust != null ? msToMph(a.gust) : null;
+    W += '<b>' + (Math.abs(ms(a) - now) <= 45 * 6e4 ? 'Now in the model' : 'Model at ' + esc(when(ms(a)))) + ':</b> ' + t0 + '°F' + (a.dewpt != null ? ', dew point ' + deg(a.dewpt) : '') + (spd == null ? '' : ', wind ' + (dir(a) ? dir(a) + ' ' : '') + spd + ' mph') + (gst > spd + 5 ? ' gusting ' + gst : '') + '. ';
+    // temperature: by its turning points, so a night between two mild afternoons is not called steady
+    W += '<b>Temperature:</b> ';
+    if (hi - lo <= 3) W += 'Holding steady around ' + Math.round((hi + lo) / 2) + '° through the period. ';
+    else if (ms(x.lo) > ms(x.hi)) W += (hi - t0 >= 3 ? 'Rising from ' + t0 + '° to ' + hi + '° by ' + when(ms(x.hi)) + ', then falling to ' + lo + '° by ' : 'Falling from ' + t0 + '° to ' + lo + '° by ') + when(ms(x.lo)) + (tz - lo >= 4 ? ', then back up to ' + tz + '° by ' + when(ms(z)) : '') + '. ';
+    else W += (t0 - lo >= 3 ? 'Falling from ' + t0 + '° to ' + lo + '° by ' + when(ms(x.lo)) + ', then rising to ' + hi + '° by ' : 'Rising from ' + t0 + '° to ' + hi + '° by ') + when(ms(x.hi)) + (hi - tz >= 4 ? ', then down to ' + tz + '° by ' + when(ms(z)) : '') + '. ';
+    // precipitation
+    W += '<b>Precipitation:</b> ';
+    var p = rain(rows), wet = [], cold = Infinity;
+    if (m.wet === 'none') W += (m.bare ? '' : 'The ') + m.name + ' does not forecast it. ';
+    else if (!p.known) W += wait ? 'Loading. ' : 'Not known for these hours. ';
+    else {
+      rows.forEach(function (r, i) { if (!i) return; var d = (ms(r) - ms(rows[i - 1])) / H; if (ms(r) > now && (r._w / d >= 0.01 || (d >= 3 && r._w >= 0.02))) { wet.push(i); cold = Math.min(cold, F(r.temp), F(rows[i - 1].temp)); } });
+      if (!wet.length) W += p.total < 0.005 ? 'Dry through the period. ' : 'Very light at most, ' + p.total.toFixed(2) + ' in in all. ';
+      else {
+        var s = ms(rows[wet[0] - 1]), e = ms(rows[wet[wet.length - 1]]), gaps = wet.length < (wet[wet.length - 1] - wet[0] + 1) * 0.6, last = e >= ms(z) - 6e4;
+        if (step > 1.5) W += (s <= now ? 'Falling by ' + when(ms(rows[wet[0]])) + (last ? ' and through the period' : e > ms(rows[wet[0]]) ? ' and until about ' + when(e) : '') : 'Falls between ' + when(s) + ' and ' + when(e)) + (gaps ? ', on and off' : '') + '. ';
+        else if (wet[0] === 1) W += 'Active now' + (last ? ' and through the period' : ', ending around ' + when(e)) + (gaps ? ', on and off' : '') + '. ';
+        else W += 'Developing around ' + when(s) + (last ? '' : ' through ' + when(e)) + (gaps ? ', on and off' : '') + '. ';
+        if (cold <= 33) W += 'With temperatures near or below freezing then, snow or mixed precipitation is possible. ';
+      }
+    }
+    var peak = function (k) { var b = null; rows.forEach(function (r) { if (r[k] != null && (!b || r[k] > b[k])) b = r; }); return b; }, mw = peak('wind_speed'), mg = peak('gust'), mc = peak('cape'), w = mw ? msToMph(mw.wind_speed) : 0, g = mg ? msToMph(mg.gust) : 0;
+    if (w >= 25 || g >= 35) W += '<b>Wind:</b> ' + (w >= 25 ? 'Strong winds peaking at ' + w + ' mph around ' + when(ms(mw)) + '. ' : '') + (g >= 35 ? 'Gusts to ' + g + ' mph around ' + when(ms(mg)) + '. Secure loose objects. ' : '');
+    else if (w >= 15) W += '<b>Wind:</b> Breezy, ' + w + ' mph around ' + when(ms(mw)) + '. ';
+    if (mc && mc.cape >= 500) W += '<b>Instability:</b> CAPE builds to ' + Math.round(mc.cape) + ' J/kg by ' + when(ms(mc)) + '. ' + (mc.cape >= 1500 ? 'Strong thunderstorms are possible; check SPC for watches and warnings. ' : 'Isolated thunderstorms are possible if something sets them off. ');
+    var fog = rows.filter(function (r) { return r.vis != null && r.vis < 1609; })[0], low = rows.filter(function (r) { return r.ceiling != null && r.ceiling >= 0 && r.ceiling < 305; })[0];
+    if (fog) W += '<b>Visibility:</b> Drops to ' + (fog.vis / 1609.34).toFixed(1) + ' mi around ' + when(ms(fog)) + '. ' + (fog.vis < 400 ? 'Dense fog advisory criteria may be met. ' : '');
+    if (low) W += '<b>Ceiling:</b> Low ceilings (' + Math.round(low.ceiling * 3.28084) + ' ft) around ' + when(ms(low)) + ', which is IFR. ';
+    if (more) W += more;
+    var every = Math.round(step);
+    return gsOutlook('Next ' + gsSpanHours(rows) + ' hours' + (m.runs ? ', average of the ' + m.runs + ' runs' : ''), W, 'Short-range outlook, written automatically from ' + (m.bare ? '' : 'the ') + (m.src || m.name) + '. Not an official forecast.' + (every >= 3 ? ' Its values come every ' + every + ' hours, so the true high and low can fall between them.' : '') + fmtModelRun(rows));
+  }
+  function opening(m, data, more, wait) {
+    var B = el(m.box + 'Kpis'), N = el(m.words || m.box + 'Near'); if (!B || !N) return;
+    var rows = ahead(m, data); if (rows.length < 3) { B.innerHTML = N.innerHTML = ''; B.parentNode.classList.add('hidden'); return; }
+    B.parentNode.classList.remove('hidden'); B.innerHTML = band(m, rows, wait); N.innerHTML = words(m, rows, more, wait);
+  }
+
+  /* ---- 2. the surface snapshot ---- */
+  function num(v, d) { return v == null || !isFinite(v) ? null : d ? (+v).toFixed(d) : String(Math.round(v)); }
+  function inHg(pa) { return pa == null ? null : (pa / 3386.39).toFixed(2); }
+  function heat(v, a) { return a.reduce(function (c, x) { return v > x[0] ? x[1] : c; }, ''); }
+  // [field, label, what it is called in the "not in this model" line, row -> [value, line under it, colour]]; a null value is left out
+  var TILES = [
+    ['temp', 'Temp', 'temperature', function (r) { return [r.temp == null ? null : kToF(r.temp) + '°F']; }],
+    ['dewpt', 'Dewpoint', 'dew point', function (r) { return [r.dewpt == null ? null : kToF(r.dewpt) + '°F']; }],
+    ['rh', 'RH', 'humidity', function (r) { var h = humid(r); return [h == null ? null : Math.round(h) + '%']; }],
+    ['wind', 'Wind', 'wind', function (r) { return [r.wind_speed == null ? null : msToMph(r.wind_speed) + ' mph', dir(r)]; }],
+    ['gust', 'Gusts', 'gusts', function (r) { return [r.gust == null ? null : msToMph(r.gust) + ' mph']; }],
+    ['pressure', 'Surface pressure', 'surface pressure', function (r) { return [inHg(r.pressure), 'inHg']; }],
+    ['mslp', 'Sea-level pressure', 'sea-level pressure', function (r) { return [inHg(r.mslp), r.mslp == null ? '' : 'inHg · ' + (r.mslp / 100).toFixed(1) + ' hPa']; }],
+    ['vis', 'Visibility', 'visibility', function (r) { return [r.vis == null ? null : mToMiGs(r.vis) + ' mi']; }],
+    ['ceiling', 'Ceiling', 'ceiling', function (r, c) { return [r.ceiling == null ? (c.full ? 'None' : null) : r.ceiling < 0 || r.ceiling > 15500 ? 'None' : mToFtGs(r.ceiling) + ' ft']; }],
+    ['cape', 'CAPE', 'CAPE', function (r) { return [num(r.cape), 'J/kg', heat(r.cape, [[-1, 'var(--pos)'], [500, 'var(--orange)'], [1000, 'var(--warn-c)'], [2500, 'var(--neg)']])]; }],
+    ['mucape', 'CAPE', null, function (r) { return [num(r.mucape), 'J/kg, most unstable', heat(r.mucape, [[-1, 'var(--pos)'], [500, 'var(--orange)'], [1000, 'var(--warn-c)'], [2500, 'var(--neg)']])]; }],
+    ['cin', 'CIN', 'CIN', function (r) { return [r.cin == null ? null : String(Math.round(Math.min(0, r.cin)) || 0), 'J/kg']; }],
+    ['refc', 'Reflectivity', 'reflectivity', function (r) { return [r.refc == null ? null : r.refc <= -9.5 ? 'None' : Math.round(r.refc) + ' dBZ', r.refc != null && r.refc <= -9.5 ? 'no echo' : '']; }],
+    ['cloud', 'Cloud cover', 'cloud cover', function (r) { return [r.cloud == null ? null : Math.round(r.cloud) + '%', r._cloudOver ? r._cloudOver + '-hour average' : '']; }],
+    ['srh1', '0-1km SRH', '0-1 km SRH', function (r) { return [num(r.srh1), 'm²/s²']; }],
+    ['srh3', '0-3km SRH', '0-3 km SRH', function (r) { return [num(r.srh3), 'm²/s²']; }],
+    ['uh', 'Upd helicity', 'updraft helicity', function (r) { return [num(r.uh), 'm²/s² (2-5km)', heat(r.uh, [[25, 'var(--warn-c)'], [100, 'var(--neg)']])]; }],
+    ['ltng', 'Lightning', 'lightning', function (r) { return [r.ltng == null ? null : r.ltng > 0 ? (+r.ltng).toFixed(2) : 'None', r.ltng > 0 ? 'model index' : '', heat(r.ltng, [[0, 'var(--warn-c)']])]; }],
+    ['tstm', 'Thunder chance', null, function (r) { return [r.tstm_prob == null ? null : Math.round(r.tstm_prob) + '%', '', heat(r.tstm_prob, [[-1, 'var(--pos)'], [20, 'var(--warn-c)'], [50, 'var(--neg)']])]; }],
+    ['tops', 'Echo tops', 'echo tops', function (r) { return [r.tops == null ? null : r.tops <= 0 || r.tops > 30000 ? 'None' : mToFtGs(r.tops) + ' ft']; }],
+    ['pwat', 'PWAT', 'PWAT', function (r) { return [r.pwat == null ? null : kgm2ToInGs(r.pwat) + '"']; }],
+    ['tcw', 'Column water', null, function (r) { return [r.tcw == null ? null : kgm2ToInGs(r.tcw) + '"', 'vapor and cloud']; }],
+    ['pbl', 'PBL height', 'PBL height', function (r) { return [r.pbl == null ? null : mToFtGs(r.pbl) + ' ft']; }],
+    ['prate', 'Precip rate', null, function (r) { return [r.precip_rate == null ? null : prateToInHr(Math.max(0, r.precip_rate)), 'in/hr']; }],
+    ['snod', 'Snow depth', null, function (r) { return [r.snod > 0.0127 ? Math.round(r.snod * 39.37) + '"' : null]; }],
+    ['csnow', 'Snowing', null, function (r) { return [r.csnow > 0 ? '&#10052; Yes' : null]; }],
+    ['snowall', 'Total snow', null, function (r) { return [r._snowAll >= 0.05 ? r._snowAll.toFixed(1) + '"' : null, 'to the end of the blend']; }]
+  ];
+  var SOLO = { mucape: 'cape', tcw: 'pwat' };   // the same thing under another name: not missing
+  function snapshot(m, row, c) {   // c: { wait, full, failed }
+    var B = el(m.box + 'Snapshot'); if (!B || !row) return;
+    var has = {}, h = '', gone = []; m.has.split(' ').forEach(function (k) { has[k] = 1; if (SOLO[k]) has[SOLO[k]] = has[SOLO[k]] || 2; });
+    TILES.forEach(function (t) {
+      if (has[t[0]] !== 1) { if (!has[t[0]] && t[2]) gone.push(t[2]); return; }
+      var v = t[3](row, c), val = v[0];
+      if (val == null) { if (!c.wait || !t[2] && t[0] !== 'mucape') return; val = '&hellip;'; v[1] = ''; }
+      h += '<div class="gs-metric"><div class="gs-metric-label">' + t[1] + '</div><div class="gs-metric-value"' + (v[2] ? ' style="color:' + v[2] + ';"' : '') + '>' + val + '</div>' + (v[1] ? '<div class="gs-metric-sub">' + v[1] + '</div>' : '') + '</div>';
+    });
+    var foot = [];
+    if (c.failed) foot.push('Some of the snapshot did not load. Use Refresh to ask again.');
+    if (m.runs) foot.push('The average of the ' + m.runs + ' runs' + (has.vis ? '; visibility and ceiling are the middle run’s.' : '.'));
+    if (gone.length && !m.now) foot.push('Not in ' + (m.bare ? '' : 'the ') + m.name + (m.runs ? ' data here' : '') + ': ' + gone.join(', ') + '.');
+    B.innerHTML = '<div class="panel-title">' + esc(m.name) + ' surface snapshot &mdash; ' + fmtGsTime(row.forecasted_time) + (m.now ? '' : fmtModelRun([row])) + '</div><div class="gs-grid">' + h + '</div>' + (foot.length ? '<p class="gs-foot gs-foot-line">' + foot.join(' ') + '</p>' : '');
+  }
+
+  /* ---- what the tab's own request does not have ---- */
+  function iso(t) { return new Date(t).toISOString().replace('.000Z', 'Z'); }
+  function wait(t) { return new Promise(function (go) { setTimeout(go, t); }); }
+  function post(code, body, ep, tries) {
+    var p; GSRUN.own = true; try { p = gsPost(code, body, ep); } finally { GSRUN.own = false; }   // not listed as the tab's run: it is the same one
+    return p.then(function (r) { return Array.isArray(r) ? r : []; }, function (e) { if (tries > 0 && /rate limit|timeout/i.test(e && e.message || '')) return wait(1500).then(function () { return post(code, body, ep, tries - 1); }); throw e; });
+  }
+  function pinned(m, vars, run, t1, t2) {   // one run, by hour of the run; by valid time when that run is not there under this model's name
+    var L = function (t) { return Math.max(0, Math.round((t - run) / H)) + 'h'; }, body = { coordinates: [{ lat: parseFloat(currentLat), lon: parseFloat(currentLon), name: 'loc' }], variables: vars };
+    if (m.members) body.members = m.members;
+    return post(m.ask, Object.assign({ forecastedFrom: iso(run), forecastedUntil: iso(run), minLeadTime: L(t1), maxLeadTime: L(t2) }, body), 'forecasts', 1)
+      .then(function (r) { return r.length || t1 !== t2 ? r : post(m.ask, Object.assign({ timesList: [iso(t1)] }, body), undefined, 1); });
+  }
+  var turn = {};
+  function put(into, from) { Object.keys(from).forEach(function (k) { if (from[k] != null && (into[k] == null || k === 'forecasted_at' || k === 'forecasted_time')) into[k] = from[k]; }); return into; }
+  function show(tab, data) {
+    var m = M[tab], my = turn[tab] = (turn[tab] || 0) + 1; if (!m || !data || !data.length) return Promise.resolve();
+    data.forEach(fill); if (m.wet) gsWet(m.wet, data);
+    if (tab === 'ecmwf' || tab === 'aifs') { var cl = gsCloudScale(data); }
+    var near = m.now ? data[data.length - 1] : ahead(m, data)[0] || data[0], t = ms(near), run = Date.parse(near.forecasted_at) || t;
+    if (tab === 'hrrr15') { t = Math.max(run, Math.round(Date.now() / H) * H); data.forEach(function (r) { if (ms(r) === t) near = r; }); run = Date.parse(near.forecasted_at) || run; }   // the full set of fields comes on the hour
+    var row = Object.assign({}, near); if (cl) row.cloud = cl(row.cloud);
+    if (row.helicity1 != null) row.srh1 = row.helicity1; if (row.helicity != null) row.srh1 = row.helicity;
+    if (tab === 'nbm') row._snowAll = data.reduce(function (s, r) { return s + (r._snowStep || 0); }, 0) * 39.3701;
+    var sn = !!m.snap, wn = !!m.win;
+    if (!m.now) opening(m, data, '', wn); snapshot(m, row, { wait: sn || wn, full: !sn });
+    if (!sn && !wn) return Promise.resolve();
+    var rows = ahead(m, data), none = function () { return null; };
+    return Promise.all([sn ? pinned(m, m.snap, run, t, t).then(function (r) { return r[0] || null; }, none) : null,
+      wn && rows.length ? pinned(m, m.win, run, ms(rows[0]), ms(rows[rows.length - 1])).catch(none) : []]).then(function (got) {
+      if (turn[tab] !== my) return;   // another range, place or refresh has the tab now
+      (got[1] || []).forEach(function (g) { rows.forEach(function (r) { if (ms(r) === ms(g)) put(r, { gust: g.gust, wind_dir: g.wind_dir }); }); });
+      if (wn && rows[0]) put(row, { gust: rows[0].gust, wind_dir: rows[0].wind_dir });
+      if (got[0]) (m.over || []).forEach(function (k) { if (got[0][k] != null) row[k] = got[0][k]; });
+      if (got[0]) fill(tab === 'hrrr15' ? Object.assign(row, put({ precip_rate: row.precip_rate }, got[0])) : put(row, got[0]));
+      if (wn) opening(m, data, '', false);
+      snapshot(m, row, { full: !!got[0] || !sn, failed: sn && !got[0] || wn && !got[1] });
+    });
+  }
+
+  /* ---- the ensembles: the average of the runs, and how far apart they are ---- */
+  function mean(a) { a = a.filter(function (v) { return v != null && isFinite(v); }); return a.length ? a.reduce(function (s, v) { return s + +v; }, 0) / a.length : null; }
+  function pct(a, p) { var s = a.slice().sort(function (x, y) { return x - y; }), i = (s.length - 1) * p, l = Math.floor(i); return s[l] + (s[Math.ceil(i)] - s[l]) * (i - l); }
+  function spread(runs) {   // [{ T: [°F], P: inches or null }]: one line for the words
+    var R = runs.filter(function (r) { return r.T.length; }); if (R.length < 10) return '';
+    var hi = R.map(function (r) { return Math.max.apply(null, r.T); }), lo = R.map(function (r) { return Math.min.apply(null, r.T); }), wet = R.filter(function (r) { return r.P != null; });
+    var span = function (a) { var x = Math.round(pct(a, 0.1)), y = Math.round(pct(a, 0.9)); return x === y ? 'of ' + x + '°' : 'from ' + x + '° to ' + y + '°'; };
+    var n = wet.filter(function (r) { return r.P >= 0.01; }).length;
+    return '<b>Across the runs:</b> Eight in ten have a high ' + span(hi) + ' and a low ' + span(lo) + '. ' + (wet.length >= R.length * 0.8 ? (n === 0 ? 'None brings' : n === wet.length ? 'All bring' : n + ' of ' + wet.length + ' bring' + (n === 1 ? 's' : '')) + ' 0.01 in or more of rain or melted snow. ' : '');
+  }
+  function gefs(byMember) {
+    var m = M.ensemble, my = turn.ensemble = (turn.ensemble || 0) + 1, ids = Object.keys(byMember); if (!ids.length) return Promise.resolve();
+    m.members = ids.map(Number); m.runs = ids.length; m.src = 'average of ' + ids.length + ' GEFS runs';
+    var build = function () {   // one row for each time: the average of the runs that have it
+      var at = {}; ids.forEach(function (id) { gsWet('gefs', byMember[id]); byMember[id].forEach(function (r) { (at[r.forecasted_time] = at[r.forecasted_time] || []).push(fill(r)); }); });
+      return Object.keys(at).sort(function (a, b) { return Date.parse(a) - Date.parse(b); }).map(function (k) {
+        var L = at[k], f = function (x) { return mean(L.map(function (r) { return r[x]; })); }, o = { forecasted_time: k, forecasted_at: L[0].forecasted_at, temp: f('temp'), uwind: f('uwind'), vwind: f('vwind'), wind_speed: f('wind_speed'), gust: f('gust') };
+        var w = L.filter(function (r) { return r._w != null; }); o._w = w.length >= L.length * 0.8 ? f('_w') : null; return fill(o); });
+    };
+    var data = build(), rows = ahead(m, data); if (!rows.length) return Promise.resolve();
+    var t = ms(rows[0]), end = ms(rows[rows.length - 1]), run = Date.parse(rows[0].forecasted_at) || t, row = Object.assign({}, rows[0]);
+    var tell = function () { return spread(ids.map(function (id) { var L = byMember[id].filter(function (r) { return ms(r) >= t && ms(r) <= end && r.temp != null; }), P = 0; L.forEach(function (r, i) { if (i) P = P == null || r._w == null ? null : P + r._w; }); return { T: L.map(function (r) { return F(r.temp); }), P: P }; })); };
+    opening(m, data, tell(), true); snapshot(m, row, { wait: true });
+    return Promise.all([pinned(m, m.snap, run, t, t).catch(function () { return []; }), pinned(m, m.win, run, t, end).catch(function () { return []; })]).then(function (got) {
+      if (turn.ensemble !== my) return;
+      var by = {}; got[1].forEach(function (g) { by[g.member + '|' + ms(g)] = g; });
+      ids.forEach(function (id) { byMember[id].forEach(function (r) { var g = by[id + '|' + ms(r)]; if (g) put(r, { gust: g.gust, precip: g.precip }); }); });
+      data = build(); row = Object.assign({}, ahead(m, data)[0]);
+      if (got[0].length) { m.snap.forEach(function (s) { var a = got[0].map(function (g) { return g[s.alias]; }); row[s.alias] = s.alias === 'ceiling' || s.alias === 'vis' ? pct(a.map(function (v) { return v == null ? 2e4 : +v; }), 0.5) : mean(a); }); }
+      row._cloudOver = Math.round((ms(row) - run) / H) % 6 ? 3 : 6;   // the GEFS sends cloud as the average since its last 6-hour mark
+      opening(m, data, tell(), false); snapshot(m, row, { full: got[0].length > 0, failed: !got[0].length || !got[1].length });
+    });
+  }
+  var ecensRun = null;
+  var OMV = [['dew_point_2m', 'dewpt', 1, 273.15], ['relative_humidity_2m', 'rh', 1, 0], ['wind_speed_10m', 'wind_speed', 1, 0], ['wind_direction_10m', 'wind_dir', 1, 0], ['wind_gusts_10m', 'gust', 1, 0], ['pressure_msl', 'mslp', 100, 0], ['surface_pressure', 'pressure', 100, 0], ['cloud_cover', 'cloud', 1, 0], ['cape', 'cape', 1, 0], ['total_column_integrated_water_vapour', 'pwat', 1, 0]];
+  function ecens(c, run) {   // c: { t, runs: [{ T (°F), P (in) }] } as MODX keeps it; the other fields are the ensemble's own average, from Open-Meteo
+    var m = M.ecens, my = turn.ecens = (turn.ecens || 0) + 1; m.runs = c.runs.length; m.src = 'average of ' + c.runs.length + ' ECMWF runs';
+    var data = c.t.slice(0, 27).map(function (t, i) { var f = mean(c.runs.map(function (r) { return r.T[i]; })); return { forecasted_time: iso(t), forecasted_at: run ? iso(run) : null, temp: f == null ? null : (f - 32) * 5 / 9 + 273.15, _w: Math.max(0, mean(c.runs.map(function (r) { return r.P[i]; }))) }; });
+    var rows = ahead(m, data), i0 = rows.length ? c.t.indexOf(ms(rows[0])) : 0, n = rows.length;
+    var more = spread(c.runs.map(function (r) { var P = 0; for (var i = i0 + 1; i < i0 + n; i++) P = P == null || r.P[i] == null ? null : P + r.P[i]; return { T: r.T.slice(i0, i0 + n).filter(function (v) { return v != null; }), P: P }; }));
+    var state = { wait: true }, draw = function () { opening(m, data, more, !!state.wait); snapshot(m, ahead(m, data)[0], state); }; draw();
+    ecensRun = function (r) { if (turn.ecens !== my) return; data.forEach(function (x) { x.forecasted_at = iso(r); }); draw(); };
+    var url = 'https://ensemble-api.open-meteo.com/v1/ensemble?latitude=' + (+currentLat).toFixed(4) + '&longitude=' + (+currentLon).toFixed(4) + '&hourly=' + OMV.map(function (x) { return x[0]; }).join(',') + '&models=ecmwf_ifs025_ensemble_mean&wind_speed_unit=ms&timezone=GMT&timeformat=unixtime&forecast_days=3', seq = _fetchSeq;
+    return netFetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      var h = j && j.hourly, at = {}; if (!h || !h.time) throw new Error('no values');
+      h.time.forEach(function (s, i) { var o = at[s * 1000] = {}; OMV.forEach(function (x) { var v = h[x[0]] ? h[x[0]][i] : null; if (v != null) o[x[1]] = v * x[2] + x[3]; }); });
+      data.forEach(function (r) { put(r, at[ms(r)] || {}); }); return true;
+    }).catch(function () { return false; }).then(function (ok) { if (turn.ecens !== my || seq !== _fetchSeq) return; state = { full: ok, failed: !ok }; draw(); });
+  }
+  return { show: show, gefs: gefs, ecens: ecens, ecensRun: function (r) { if (ecensRun) ecensRun(r); }, _M: M, _rain: rain, _ahead: ahead };
+})();
 
 // ---- Tab Management ----
 function switchModelsTab(tab, btn) {
@@ -4969,11 +5066,12 @@ async function fetchGsEnsemble(lat, lon) {
   try {
     var now = new Date();
     var until = new Date(now); until.setDate(until.getDate() + 10);
+    var from = new Date(now.getTime() - 1.5 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
     var members = [];
     for (var i = 0; i <= 30; i++) members.push(i);
 
     var data = await gsPost('gefsatmos', {
-      fromTime: now.toISOString(),
+      fromTime: from.toISOString(),
       untilTime: until.toISOString(),
       coordinates: [{ lat: parseFloat(lat), lon: parseFloat(lon), name: 'loc' }],
       variables: [
@@ -4998,6 +5096,7 @@ async function fetchGsEnsemble(lat, lon) {
       byMember[m].sort(function(a,b) { return new Date(a.forecasted_time) - new Date(b.forecasted_time); });
     });
     gsDataCache.ensemble = byMember;
+    GSTOP.gefs(byMember);
 
     // Use member 0 (control) as time reference
     var control = byMember[0] || byMember[Object.keys(byMember)[0]] || [];
@@ -5111,7 +5210,7 @@ async function fetchGsHrrr15(lat, lon) {
   loadEl.textContent = 'Fetching HRRR 15m data...'; loadEl.style.color = '';
   loadEl.classList.remove('hidden'); contentEl.classList.add('hidden');
   var now = new Date(), from = new Date(now), until = new Date(now);
-  from.setHours(from.getHours()-1); until.setHours(until.getHours()+gsHrrr15Hours);
+  from.setHours(from.getHours()-1); until.setHours(until.getHours()+gsHrrr15Hours, until.getMinutes()+(gsHrrr15Hours>18?30:0));
   var data = null, usedModel = '', lastErr = '';
   // hrrrsubh only goes 18h — skip it for longer ranges
   var varSets = gsHrrr15Hours > 18 ? HRRR15_VAR_SETS.filter(function(s) { return s.model === 'hrrr'; }) : HRRR15_VAR_SETS;
@@ -5134,13 +5233,13 @@ async function fetchGsHrrr15(lat, lon) {
   try {
     data.sort(function(a,b){ return new Date(a.forecasted_time)-new Date(b.forecasted_time); });
     gsDataCache.hrrr15 = data;
-    generateShortTermNarrative(data, 'gsHrrr15Narrative', 'HRRR' + (usedModel === 'hrrrsubh' ? ' sub-hourly' : ''));
+    GSTOP._M.hrrr15.src = 'HRRR' + (usedModel === 'hrrrsubh' ? ' sub-hourly' : '');
     var labels = data.map(function(r){return fmtGsTimeShort(r.forecasted_time);});
     var temps = data.map(function(r){return kToF(r.temp);}), winds = data.map(function(r){return msToMph(r.wind_speed);});
     var gusts = data.map(function(r){return r.gust!=null?msToMph(r.gust):null;});
     var precip = data.map(function(r){return r.precip_rate?(r.precip_rate*141.732).toFixed(3):0;});
     var dew = data.map(function(r){return r.dewpt!=null?kToF(r.dewpt):null;});
-    gsHrrrKpis(data);
+    GSTOP.show('hrrr15', data);
     // Plot tenths, not whole degrees: rounded values draw as stair steps.
     var f1=function(k){return k!=null?Math.round(((k-273.15)*9/5+32)*100)/100:null;}, m1=function(v){return v!=null?Math.round(v*223.7)/100:null;};   // hundredths: a tenth rounded again for its label could sit 1 from the same figure in the band above
     var tDs=[{label:'Temperature',data:data.map(function(r){return f1(r.temp);}),borderColor:'#F2B33D',borderWidth:2.25,fill:false}];
@@ -5189,16 +5288,7 @@ async function fetchGsRtma(lat, lon) {
   try{
     data.sort(function(a,b){return new Date(a.forecasted_time)-new Date(b.forecasted_time);});
     gsDataCache.rtma=data;
-    var latest=data[data.length-1];
-    if(latest){var dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-      var wd=latest.wind_dir!=null?dirs[Math.round(latest.wind_dir/22.5)%16]:'';
-      var h='<div class="panel-title">Latest RTMA analysis <span class="gs-rtma-badge">Gridded</span></div><div class="gs-grid">';
-      h+='<div class="gs-metric"><div class="gs-metric-label">Temperature</div><div class="gs-metric-value" style="color:var(--accent);">'+kToF(latest.temp)+'°F</div></div>';
-      if(latest.dewpt!=null)h+='<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">'+kToF(latest.dewpt)+'°F</div></div>';
-      h+='<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">'+msToMph(latest.wind_speed)+' mph</div><div class="gs-metric-sub">'+wd+'</div></div>';
-      if(latest.gust!=null)h+='<div class="gs-metric"><div class="gs-metric-label">Gusts</div><div class="gs-metric-value">'+(msToMph(latest.gust)||'--')+' mph</div></div>';
-      h+='</div><p class="gs-foot gs-foot-line">'+fmtGsTime(latest.forecasted_time)+'</p>';
-      document.getElementById('gsRtmaCurrent').innerHTML=h;}
+    data.forEach(function (r) { if (r.gust == null) delete r.gust; }); GSTOP.show('rtma', data);
     var labels=data.map(function(r){return fmtGsTimeShort(r.forecasted_time);});
     var temps=data.map(function(r){return kToF(r.temp);}),dew=data.map(function(r){return r.dewpt!=null?kToF(r.dewpt):null;});
     var winds=data.map(function(r){return msToMph(r.wind_speed);}),gusts=data.map(function(r){return r.gust!=null?msToMph(r.gust):null;});
@@ -5447,10 +5537,11 @@ async function fetchGsRap(lat, lon) {
 
   try {
     var now = new Date();
-    var until = new Date(now); until.setHours(until.getHours() + gsRapHours);
+    var until = new Date(now); until.setHours(until.getHours() + gsRapHours, until.getMinutes() + 30);
+    var from = new Date(now.getTime() - 0.5 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
 
     var data = await gsPost('rap', {
-      fromTime: now.toISOString(),
+      fromTime: from.toISOString(),
       untilTime: until.toISOString(),
       coordinates: [{ lat: parseFloat(lat), lon: parseFloat(lon), name: 'loc' }],
       variables: [
@@ -5481,33 +5572,10 @@ async function fetchGsRap(lat, lon) {
 
     data.sort(function(a, b) { return new Date(a.forecasted_time) - new Date(b.forecasted_time); });
     gsDataCache.rap = data;
-    generateShortTermNarrative(data, 'gsRapNarrative', 'RAP');
+    GSTOP.show('rap', data);
+    data.forEach(function (r) { if (r._w != null) r.precip = r._w * 25.4; });   // the chart and the table: each hour's own amount. Every third hour had held the total since the run began
 
     var dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-    var first = data[0];
-
-    // ---- Current Snapshot Grid ----
-    var gHtml = '<div class="panel-title">RAP surface snapshot &mdash; ' + fmtGsTime(first.forecasted_time) + fmtModelRun(data) + '</div>';
-    gHtml += '<div class="gs-grid">';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">' + kToF(first.temp) + '°F</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">' + kToF(first.dewpt) + '°F</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">RH</div><div class="gs-metric-value">' + (first.rh != null ? Math.round(first.rh) + '%' : '--') + '</div></div>';
-    var wd = first.wind_dir != null ? dirs[Math.round(first.wind_dir / 22.5) % 16] : '';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">' + msToMph(first.wind_speed) + ' mph</div><div class="gs-metric-sub">' + wd + '</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Gusts</div><div class="gs-metric-value">' + (msToMph(first.gust) || '--') + ' mph</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Pressure</div><div class="gs-metric-value">' + (paToInHgGs(first.pressure) || '--') + '</div><div class="gs-metric-sub">inHg</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Visibility</div><div class="gs-metric-value">' + (mToMiGs(first.vis) || '--') + ' mi</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Ceiling</div><div class="gs-metric-value">' + (mToFtGs(first.ceiling) || '--') + ' ft</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">CAPE</div><div class="gs-metric-value" style="color:' + (first.cape > 1000 ? '#F87171' : first.cape > 500 ? '#FBBF24' : '#4ADE80') + ';">' + Math.round(first.cape || 0) + '</div><div class="gs-metric-sub">J/kg</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">CIN</div><div class="gs-metric-value">' + Math.round(first.cin || 0) + '</div><div class="gs-metric-sub">J/kg</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Reflectivity</div><div class="gs-metric-value">' + (first.refc != null ? Math.round(first.refc) + ' dBZ' : '--') + '</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Cloud cover</div><div class="gs-metric-value">' + (first.cloud != null ? Math.round(first.cloud) + '%' : '--') + '</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Helicity</div><div class="gs-metric-value">' + (first.helicity != null ? Math.round(first.helicity) : '--') + '</div><div class="gs-metric-sub">m²/s² (0-1km)</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">PWAT</div><div class="gs-metric-value">' + (kgm2ToInGs(first.pwat) || '--') + '"</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">PBL height</div><div class="gs-metric-value">' + (mToFtGs(first.pbl) || '--') + ' ft</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Precip rate</div><div class="gs-metric-value">' + (prateToInHr(first.precip_rate) || '0.000') + '</div><div class="gs-metric-sub">in/hr</div></div>';
-    gHtml += '</div>';
-    document.getElementById('gsRapCurrentGrid').innerHTML = gHtml;
 
     // ---- Charts ----
     var labels = data.map(function(r) { return fmtGsTimeShort(r.forecasted_time); });
@@ -5595,7 +5663,8 @@ async function fetchGsRrfs(lat, lon) {
 
   try {
     var now = new Date();
-    var until = new Date(now); until.setHours(until.getHours() + gsRrfsHours);
+    var until = new Date(now); until.setHours(until.getHours() + gsRrfsHours, until.getMinutes() + 30);
+    var from = new Date(now.getTime() - 0.5 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
     var coords = [{ lat: parseFloat(lat), lon: parseFloat(lon), name: 'loc' }];
     var exprs = [
       { expression: 'func.Hypot(uwind, vwind)', alias: 'wind_speed' },
@@ -5647,7 +5716,7 @@ async function fetchGsRrfs(lat, lon) {
       try {
         loadEl.textContent = 'Fetching RRFS (' + varSets[vi].length + ' vars, attempt ' + (vi+1) + ')...';
         data = await gsPost('rrfs2dfld', {
-          fromTime: now.toISOString(), untilTime: until.toISOString(),
+          fromTime: from.toISOString(), untilTime: until.toISOString(),
           coordinates: coords, variables: varSets[vi], expressions: exprs
         });
         if (data && data.length > 0) {
@@ -5664,39 +5733,9 @@ async function fetchGsRrfs(lat, lon) {
 
     data.sort(function(a, b) { return new Date(a.forecasted_time) - new Date(b.forecasted_time); });
     gsDataCache.rrfs = data;
-    generateShortTermNarrative(data, 'gsRrfsNarrative', 'RRFS');
+    GSTOP.show('rrfs', data);
 
     var dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-    var first = data[0];
-
-    // ---- Current Snapshot Grid ----
-    var gHtml = '<div class="panel-title">RRFS surface snapshot &mdash; ' + fmtGsTime(first.forecasted_time) + fmtModelRun(data) + '</div>';
-    gHtml += '<div class="gs-grid">';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">' + kToF(first.temp) + '°F</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">' + kToF(first.dewpt) + '°F</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">RH</div><div class="gs-metric-value">' + (first.rh != null ? Math.round(first.rh) + '%' : '--') + '</div></div>';
-    var wd = first.wind_dir != null ? dirs[Math.round(first.wind_dir / 22.5) % 16] : '';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">' + msToMph(first.wind_speed) + ' mph</div><div class="gs-metric-sub">' + wd + '</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Gusts</div><div class="gs-metric-value">' + (msToMph(first.gust) || '--') + ' mph</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Pressure</div><div class="gs-metric-value">' + (paToInHgGs(first.pressure) || '--') + '</div><div class="gs-metric-sub">inHg</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Visibility</div><div class="gs-metric-value">' + (mToMiGs(first.vis) || '--') + ' mi</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Ceiling</div><div class="gs-metric-value">' + (mToFtGs(first.ceiling) || '--') + ' ft</div></div>';
-    // CAPE with severity coloring
-    var capeVal = first.cape || 0;
-    var capeClr = capeVal > 2500 ? '#F87171' : capeVal > 1000 ? '#FBBF24' : capeVal > 500 ? '#FB923C' : '#4ADE80';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">CAPE</div><div class="gs-metric-value" style="color:' + capeClr + ';">' + Math.round(capeVal) + '</div><div class="gs-metric-sub">J/kg</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">CIN</div><div class="gs-metric-value">' + Math.round(first.cin || 0) + '</div><div class="gs-metric-sub">J/kg</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Reflectivity</div><div class="gs-metric-value">' + (first.refc != null ? Math.round(first.refc) + ' dBZ' : '--') + '</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Cloud cover</div><div class="gs-metric-value">' + (first.cloud != null ? Math.round(first.cloud) + '%' : '--') + '</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">0-1km SRH</div><div class="gs-metric-value">' + (first.helicity1 != null ? Math.round(first.helicity1) : '--') + '</div><div class="gs-metric-sub">m²/s²</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">0-3km SRH</div><div class="gs-metric-value">' + (first.helicity3 != null ? Math.round(first.helicity3) : '--') + '</div><div class="gs-metric-sub">m²/s²</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Upd helicity</div><div class="gs-metric-value" style="color:' + (first.upd_helicity > 100 ? '#F87171' : first.upd_helicity > 25 ? '#FBBF24' : 'inherit') + ';">' + (first.upd_helicity != null ? Math.round(first.upd_helicity) : '--') + '</div><div class="gs-metric-sub">m²/s² (0-2km)</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Lightning</div><div class="gs-metric-value" style="color:' + (first.lightning > 0 ? '#FBBF24' : 'inherit') + ';">' + (first.lightning != null ? first.lightning.toFixed(4) : '--') + '</div><div class="gs-metric-sub">fl/km²/s</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">Echo tops</div><div class="gs-metric-value">' + (mToFtGs(first.echo_top) || '--') + ' ft</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">PWAT</div><div class="gs-metric-value">' + (kgm2ToInGs(first.pwat) || '--') + '"</div></div>';
-    gHtml += '<div class="gs-metric"><div class="gs-metric-label">PBL height</div><div class="gs-metric-value">' + (mToFtGs(first.pbl) || '--') + ' ft</div></div>';
-    gHtml += '</div>';
-    document.getElementById('gsRrfsCurrentGrid').innerHTML = gHtml;
 
     // ---- Charts ----
     var labels = data.map(function(r) { return fmtGsTimeShort(r.forecasted_time); });
@@ -5813,13 +5852,14 @@ async function fetchGsAifs(lat, lon) {
   try {
     var now = new Date();
     var until = new Date(now); until.setDate(until.getDate() + gsAifsDays);
+    var from = new Date(now.getTime() - 3 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
     var data = null;
     var lastErr = '';
     for (var vi = 0; vi < attempts.length; vi++) {
       try {
         loadEl.textContent = 'Trying AIFS config ' + (vi+1) + '/' + attempts.length + '...';
         var payload = {
-          fromTime: now.toISOString(), untilTime: until.toISOString(),
+          fromTime: from.toISOString(), untilTime: until.toISOString(),
           coordinates: [{ lat: parseFloat(lat), lon: parseFloat(lon), name: 'loc' }],
           variables: attempts[vi].vars
         };
@@ -5861,12 +5901,10 @@ async function fetchGsAifs(lat, lon) {
     var hasMslp = first.mslp != null;
     var hasPrecip = first.precip != null;
     var hasCloud = first.cloud != null;
-    var hasTcw = first.tcw != null;
-    var hasSp = first.sp != null;
+    data.forEach(function (r) { r.pressure = r.sp; });
 
-    // Cloud: tcc is 0-1 fraction per ECMWF but GribStream may return 0-100
-    function cloudPct(v) { if (v == null) return null; return v > 1 ? Math.round(v) : Math.round(v * 100); }
-    // Precip: tp is accumulated in meters, convert per-step to inches
+    var cloudPct = gsCloudScale(data);
+    // Precip: tp is the total since the run began, converted per step to inches
     // Compute per-step deltas (tp is cumulative from forecast init)
     for (var pi = data.length - 1; pi > 0; pi--) {
       if (data[pi].precip != null && data[pi-1].precip != null) {
@@ -5876,22 +5914,9 @@ async function fetchGsAifs(lat, lon) {
     // tp accumulates from model init: the first row holds everything since the
     // run started (hours already past), not a step. ECMWF path already used 0.
     if (data[0]) data[0]._precipStep = 0;
-    // Detect precip units: if max accumulated > 1, likely mm not meters
-    var precipToIn = precipFactor('aifs', data);    // AIFS `tp` is metres
+    var precipToIn = precipFactor('aifs', data);
 
-    // Snapshot
-    var g = '<div class="panel-title">AIFS snapshot — ' + fmtGsTime(first.forecasted_time) + fmtModelRun(data) + '</div>';
-    g += '<div class="gs-grid">';
-    g += '<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">' + kToF(first.temp) + '°F</div></div>';
-    if (hasDew) g += '<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">' + kToF(first.dewpt) + '°F</div></div>';
-    var wd = first.wind_dir != null ? dirs[Math.round(first.wind_dir / 22.5) % 16] : '';
-    g += '<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">' + msToMph(first.wind_speed) + ' mph</div><div class="gs-metric-sub">' + wd + '</div></div>';
-    if (hasMslp) g += '<div class="gs-metric"><div class="gs-metric-label">MSLP</div><div class="gs-metric-value">' + (first.mslp / 100).toFixed(1) + '</div><div class="gs-metric-sub">hPa</div></div>';
-    if (hasSp) g += '<div class="gs-metric"><div class="gs-metric-label">SFC pres</div><div class="gs-metric-value">' + paToInHgGs(first.sp) + '</div><div class="gs-metric-sub">inHg</div></div>';
-    if (hasCloud) g += '<div class="gs-metric"><div class="gs-metric-label">Cloud</div><div class="gs-metric-value">' + cloudPct(first.cloud) + '%</div></div>';
-    if (hasTcw) g += '<div class="gs-metric"><div class="gs-metric-label">TCW</div><div class="gs-metric-value">' + first.tcw.toFixed(1) + '</div><div class="gs-metric-sub">kg/m²</div></div>';
-    g += '</div>';
-    document.getElementById('gsAifsSnapshot').innerHTML = g;
+    GSTOP.show('aifs', data);
 
     // ---- Daily Summaries ----
     var dailyMap = {};
@@ -6002,14 +6027,17 @@ async function fetchGsGraphcast(lat, lon) {
   try {
     var now = new Date();
     var until = new Date(now); until.setDate(until.getDate() + gsGraphcastDays);
+    var from = new Date(now.getTime() - 3 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
 
     var data = await gsPost('aigfssfc', {
-      fromTime: now.toISOString(), untilTime: until.toISOString(),
+      fromTime: from.toISOString(), untilTime: until.toISOString(),
       coordinates: [{ lat: parseFloat(lat), lon: parseFloat(lon), name: 'loc' }],
       variables: [
         { name: 'TMP', level: '2 m above ground', alias: 'temp' },
         { name: 'UGRD', level: '10 m above ground', alias: 'uwind' },
-        { name: 'VGRD', level: '10 m above ground', alias: 'vwind' }
+        { name: 'VGRD', level: '10 m above ground', alias: 'vwind' },
+        { name: 'APCP', level: 'surface', alias: 'precip' },
+        { name: 'PRMSL', level: 'mean sea level', alias: 'mslp' }
       ],
       expressions: [
         { expression: 'func.Hypot(uwind, vwind)', alias: 'wind_speed' },
@@ -6022,16 +6050,7 @@ async function fetchGsGraphcast(lat, lon) {
     gsDataCache.graphcast = data;
 
     var dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-    var first = data[0];
-
-    // Snapshot
-    var g = '<div class="panel-title">AIGFS snapshot — ' + fmtGsTime(first.forecasted_time) + fmtModelRun(data) + '</div>';
-    g += '<div class="gs-grid">';
-    g += '<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">' + kToF(first.temp) + '°F</div></div>';
-    var wd = first.wind_dir != null ? dirs[Math.round(first.wind_dir / 22.5) % 16] : '';
-    g += '<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">' + msToMph(first.wind_speed) + ' mph</div><div class="gs-metric-sub">' + wd + '</div></div>';
-    g += '</div>';
-    document.getElementById('gsGraphcastSnapshot').innerHTML = g;
+    GSTOP.show('graphcast', data);
 
     // Charts
     var labels = data.map(function(r) { return fmtGsTimeShort(r.forecasted_time); });
@@ -6096,10 +6115,11 @@ async function fetchGsNbm(lat, lon) {
   var loadEl=document.getElementById('gsNbmLoading'),contentEl=document.getElementById('gsNbmContent');
   loadEl.textContent='Fetching NBM...';loadEl.style.color='';loadEl.classList.remove('hidden');contentEl.classList.add('hidden');
   var now=new Date(),until=new Date(now);until.setDate(until.getDate()+11);
+    var from = new Date(now.getTime() - 0.5 * 36e5);   // v3.214.0: the step nearest to now is the first row, also when it is just past
   var data=null,lastErr='';
   for(var si=0;si<NBM_VAR_SETS.length;si++){var vars=NBM_VAR_SETS[si];
     loadEl.textContent='Trying NBM (attempt '+(si+1)+')...';
-    try{data=await gsPost('nbm',{fromTime:now.toISOString(),untilTime:until.toISOString(),coordinates:[{lat:parseFloat(lat),lon:parseFloat(lon),name:'loc'}],variables:vars});
+    try{data=await gsPost('nbm',{fromTime:from.toISOString(),untilTime:until.toISOString(),coordinates:[{lat:parseFloat(lat),lon:parseFloat(lon),name:'loc'}],variables:vars});
       if(data&&data.length>0)break;data=null;}catch(e){lastErr=e.message;}}
   if(!data||!data.length){loadEl.textContent='NBM: '+lastErr;loadEl.style.color='var(--err)';return;}
   try{
@@ -6109,38 +6129,15 @@ async function fetchGsNbm(lat, lon) {
     if (!data.length) throw new Error('No valid data returned');
     gsDataCache.nbm=data;
 
-    // Compute snow deltas from ASNOW (accumulated snowfall in meters)
-    var hasNbmSnow = data[0] && data[0].asnow != null;
-    if (hasNbmSnow) {
-      for(var si=data.length-1;si>0;si--){
-        if(data[si].asnow!=null&&data[si-1].asnow!=null){data[si]._snowStep=Math.max(0,data[si].asnow-data[si-1].asnow);}
-        else{data[si]._snowStep=0;}
-      }
-      if(data[0]) data[0]._snowStep=0;
-    }
+    // v3.214.0: the blend sends rain and snow as each step's own amount, not a running total. Read as a total, a steady rain came to almost nothing
+    // (27 December 2026, Boston: 0.41 in for the 28th UTC, where its hours add up to 2.51)
+    var hasNbmSnow = data.some(function (r) { return r.asnow != null; });
+    data.forEach(function (r, i) { r._precipStep = i && r.precip != null ? Math.max(0, r.precip) : 0; if (hasNbmSnow) r._snowStep = i && r.asnow != null ? Math.max(0, r.asnow) : 0; });
 
-    // Snapshot
-    var dirs=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
-    var f=data[0];
-    var g='<div class="panel-title">NBM snapshot — '+fmtGsTime(f.forecasted_time)+fmtModelRun(data)+'</div><div class="gs-grid">';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Temp</div><div class="gs-metric-value" style="color:var(--accent);">'+kToF(f.temp)+'°F</div></div>';
-    if(f.dewpt!=null) g+='<div class="gs-metric"><div class="gs-metric-label">Dewpoint</div><div class="gs-metric-value">'+kToF(f.dewpt)+'°F</div></div>';
-    g+='<div class="gs-metric"><div class="gs-metric-label">Wind</div><div class="gs-metric-value">'+msToMph(f.wind_speed)+' mph</div></div>';
-    if(f.gust!=null) g+='<div class="gs-metric"><div class="gs-metric-label">Gusts</div><div class="gs-metric-value">'+msToMph(f.gust)+' mph</div></div>';
-    if(f.tstm_prob!=null) {var tClr=f.tstm_prob>50?'#F87171':f.tstm_prob>20?'#FBBF24':'#4ADE80'; g+='<div class="gs-metric"><div class="gs-metric-label">TSTM prob</div><div class="gs-metric-value" style="color:'+tClr+';">'+Math.round(f.tstm_prob)+'%</div></div>';}
-    if(hasNbmSnow) { var totalSnow=0; data.forEach(function(r){totalSnow+=(r._snowStep||0);}); var totalSnowIn=(totalSnow*39.3701).toFixed(1); if(parseFloat(totalSnowIn)>0) g+='<div class="gs-metric"><div class="gs-metric-label">Total snow</div><div class="gs-metric-value" style="color:var(--info);">'+totalSnowIn+'&quot;</div></div>'; }
-    g+='</div>';
-    document.getElementById('gsNbmSnapshot').innerHTML=g;
-
-    // Compute precip deltas for daily summary
-    for(var pi=data.length-1;pi>0;pi--){
-      if(data[pi].precip!=null&&data[pi-1].precip!=null){data[pi]._precipStep=Math.max(0,data[pi].precip-data[pi-1].precip);}
-      else{data[pi]._precipStep=0;}
-    }
-    if(data[0]) data[0]._precipStep=0;
+    GSTOP.show('nbm', data);
 
     // snowToIn: ASNOW is meters → inches = 39.3701
-    buildDailySummary(data,'gsNbmDailySummary',{precipField:'precip',precipToIn:0.03937,hasSnow:hasNbmSnow,snowToIn:39.3701});
+    buildDailySummary(data,'gsNbmDailySummary',{stepped:true,precipToIn:0.03937,hasSnow:hasNbmSnow,snowToIn:39.3701});
     generateModelNarrative(data,'gsNbmNarrative','NBM',{precipToIn:0.03937,hasSnow:hasNbmSnow,snowToIn:39.3701});
 
     // Use all data points for charts (NBM is hourly, 7 days = ~168 points — manageable)
@@ -7700,7 +7697,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.213.0';
+var APP_VERSION = '3.214.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -24283,7 +24280,8 @@ var MODX = (function () {
     var runTxt = ens.run ? ' Latest run at Open-Meteo: ' + zRun(ens.run) + '.' : '';
     $('ecensNote').textContent = 'Warmest and coldest: the middle of the ' + n + ' runs, then the range that holds the middle 80% of them. Each run’s are the highest and lowest of its hourly temperatures, which Open-Meteo fills in between the ensemble’s 3- and 6-hourly steps, so they can sit a degree or two inside the true high and low. ' +
       'The chances are the share of runs that bring 0.01 in or more of rain and melted snow, or 0.25 in or more' + (hasSnow ? ', and 1 in or more of snow at 10 to 1' : '') + '. Days run midnight to midnight here.' + runTxt;
-    if (!ens.run || Date.now() - ens.runAt > 10 * 60000) getJson(ENSMETA, 1).then(function (m) { if (m && m.last_run_initialisation_time) { ens.run = m.last_run_initialisation_time * 1000; ens.runAt = Date.now(); var el = $('ecensNote'); if (el && !/Latest run/.test(el.textContent)) el.textContent += ' Latest run at Open-Meteo: ' + zRun(ens.run) + '.'; } }, function () {});
+    if (!ens.run || Date.now() - ens.runAt > 10 * 60000) getJson(ENSMETA, 1).then(function (m) { if (m && m.last_run_initialisation_time) { ens.run = m.last_run_initialisation_time * 1000; ens.runAt = Date.now(); GSTOP.ecensRun(ens.run); var el = $('ecensNote'); if (el && !/Latest run/.test(el.textContent)) el.textContent += ' Latest run at Open-Meteo: ' + zRun(ens.run) + '.'; } }, function () {});
+    if (typeof GSTOP !== 'undefined') GSTOP.ecens(c, ens.run);   // v3.214.0
     // tiles: tomorrow, and the week from tomorrow
     var tom = days[0], wk = days.slice(0, 7), thru = wk.length ? 'through ' + wk[wk.length - 1].wd : '';
     var total = function (f) { var out = []; per.forEach(function (o) { var s = 0, ok = true; wk.forEach(function (d) { var a = whole(o, d.k); if (!a || (f === 'snow' && a.sn !== a.np)) ok = false; else s += a[f]; }); if (ok) out.push(s); }); return out.length >= n * 0.8 ? out : null; };

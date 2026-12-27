@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.213.0">
+<link rel="stylesheet" href="/app.css?v=3.214.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1045,6 +1045,10 @@
           </div>
           <div id="gsGfsLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load GFS data...</div>
           <div id="gsGfsContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsGfsKpis"></div>
+              <div id="gsGfsNear"></div>
+            </div>
             <div id="gsGfsSnapshot" class="card gs-brief"></div>
             <div id="gsGfsDailySummary" class="card gs-brief"></div>
             <div id="gsGfsNarrative" class="card gs-brief"></div>
@@ -1080,6 +1084,10 @@
           </div>
           <div id="gsEcmwfLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load ECMWF IFS data...</div>
           <div id="gsEcmwfContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsEcmwfKpis"></div>
+              <div id="gsEcmwfNear"></div>
+            </div>
             <div id="gsEcmwfSnapshot" class="card gs-brief"></div>
             <div id="gsEcmwfDailySummary" class="card gs-brief"></div>
             <div id="gsEcmwfNarrative" class="card gs-brief"></div>
@@ -1111,6 +1119,11 @@
             Fetch a location to load ensemble data...
           </div>
           <div id="gsEnsembleContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsEnsembleKpis"></div>
+              <div id="gsEnsembleNear"></div>
+            </div>
+            <div id="gsEnsembleSnapshot" class="card gs-brief"></div>
             <div class="card gs-chart">
               <div class="panel-title">Temperature spaghetti (&deg;F) &mdash; 10 days</div>
               <div style="position:relative;height:300px;"><canvas id="gsEnsembleTempChart"></canvas></div>
@@ -1171,6 +1184,11 @@
           </div>
           <div id="ecensLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load the ECMWF ensemble...</div>
           <div id="ecensContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsEcensKpis"></div>
+              <div id="gsEcensNear"></div>
+            </div>
+            <div id="gsEcensSnapshot" class="card gs-brief"></div>
             <div id="ecensKpis" class="stat-row"></div>
             <div class="card ts-table">
               <div class="panel-title">Day by day</div>
@@ -1208,10 +1226,11 @@
             Fetch a location to load HRRR 15m data...
           </div>
           <div id="gsHrrr15Content" class="hidden">
-            <div class="card gs-brief">
+            <div class="card gs-brief gs-open">
               <div class="gs-band" id="gsHrrr15Kpis"></div>
               <div id="gsHrrr15Narrative"></div>
             </div>
+            <div id="gsHrrr15Snapshot" class="card gs-brief"></div>
             <div class="card gs-chart">
               <div class="panel-title">Temperature and dew point <span class="gs-unit">&deg;F</span></div>
               <div style="position:relative;height:250px;"><canvas id="gsHrrr15TempChart"></canvas></div>
@@ -1247,7 +1266,7 @@
             Fetch a location to load RTMA analysis...
           </div>
           <div id="gsRtmaContent" class="hidden">
-            <div id="gsRtmaCurrent" class="card gs-brief"></div>
+            <div id="gsRtmaSnapshot" class="card gs-brief"></div>
             <div class="card gs-chart">
               <div class="panel-title">RTMA temperature (last 24h)</div>
               <div style="position:relative;height:240px;"><canvas id="gsRtmaTempChart"></canvas></div>
@@ -1464,9 +1483,11 @@
             Fetch a location to load RAP data...
           </div>
           <div id="gsRapContent" class="hidden">
-            <!-- Current snapshot grid -->
-            <div id="gsRapCurrentGrid" class="card gs-brief"></div>
-            <div id="gsRapNarrative" class="card gs-brief"></div>
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsRapKpis"></div>
+              <div id="gsRapNarrative"></div>
+            </div>
+            <div id="gsRapSnapshot" class="card gs-brief"></div>
             <!-- Charts -->
             <div class="card gs-chart">
               <div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div>
@@ -1520,8 +1541,11 @@
             Fetch a location to load RRFS data...
           </div>
           <div id="gsRrfsContent" class="hidden">
-            <div id="gsRrfsCurrentGrid" class="card gs-brief"></div>
-            <div id="gsRrfsNarrative" class="card gs-brief"></div>
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsRrfsKpis"></div>
+              <div id="gsRrfsNarrative"></div>
+            </div>
+            <div id="gsRrfsSnapshot" class="card gs-brief"></div>
             <div class="card gs-chart">
               <div class="panel-title">Temperature &amp; dewpoint (&deg;F)</div>
               <div style="position:relative;height:260px;"><canvas id="gsRrfsTempChart"></canvas></div>
@@ -1577,6 +1601,10 @@
             Fetch a location to load AIFS data...
           </div>
           <div id="gsAifsContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsAifsKpis"></div>
+              <div id="gsAifsNear"></div>
+            </div>
             <div id="gsAifsSnapshot" class="card gs-brief"></div>
             <div id="gsAifsDailySummary" class="card gs-brief"></div>
             <div id="gsAifsNarrative" class="card gs-brief"></div>
@@ -1627,6 +1655,10 @@
             Fetch a location to load AIGFS data...
           </div>
           <div id="gsGraphcastContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsGraphcastKpis"></div>
+              <div id="gsGraphcastNear"></div>
+            </div>
             <div id="gsGraphcastSnapshot" class="card gs-brief"></div>
             <div class="card gs-chart">
               <div class="panel-title">Temperature (&deg;F)</div>
@@ -1667,6 +1699,10 @@
           </div>
           <div id="gsFourcastLoading" class="card" style="color:var(--text-dim);text-align:center;padding:30px;">Fetch a location to load FourCastNet data...</div>
           <div id="gsFourcastContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsFourcastKpis"></div>
+              <div id="gsFourcastNear"></div>
+            </div>
             <div id="gsFourcastSnapshot" class="card gs-brief"></div>
             <div id="gsFourcastDailySummary" class="card gs-brief"></div>
             <div class="card gs-chart"><div class="panel-title">Temperature (&deg;F)</div><div style="position:relative;height:260px;"><canvas id="gsFourcastTempChart"></canvas></div></div>
@@ -1696,6 +1732,10 @@
             Fetch a location to load NBM data...
           </div>
           <div id="gsNbmContent" class="hidden">
+            <div class="card gs-brief gs-open">
+              <div class="gs-band" id="gsNbmKpis"></div>
+              <div id="gsNbmNear"></div>
+            </div>
             <div id="gsNbmSnapshot" class="card gs-brief"></div>
             <div id="gsNbmDailySummary" class="card gs-brief"></div>
             <div id="gsNbmNarrative" class="card gs-brief"></div>
@@ -2147,6 +2187,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.213.0" defer></script>
+<script src="/app.js?v=3.214.0" defer></script>
 </body>
 </html>

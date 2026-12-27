@@ -897,13 +897,6 @@ img[src*="nesdis"].cpc-map, #satStaticImg, #satLoopImg { aspect-ratio: 1 / 1; }
 }
 .gs-severe-window .gs-sw-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--warn-c); font-weight: 600; }
 .gs-severe-window .gs-sw-vals { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text-2); }
-.gs-rtma-badge {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px var(--s2); border-radius: var(--r-full);
-  background: var(--ac-bg); border: 1px solid var(--ac-border);
-  color: var(--ac); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
-  font-size: 12px; font-weight: 700; letter-spacing: .05em;
-}
 
 /* Sounding modal */
 #hourSoundingModal {
