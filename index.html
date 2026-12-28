@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.214.0">
+<link rel="stylesheet" href="/app.css?v=3.216.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -499,7 +499,7 @@
           <div class="regmap-stage" id="regMapStage"><div class="state-load">Load a location to draw the map.</div></div>
           <div class="regmap-detail" id="regMapDetail" aria-live="polite"></div>
         </div>
-        <details class="src-fold"><summary>Sources</summary><div class="source-note">Station reports: aviationweather.gov (latest) and Iowa Environmental Mesonet (25-hour history). Forecasts, including rain and snow amounts: NWS digital forecast. Alerts: NWS. Storm reports and NWS observer reports: Iowa Environmental Mesonet. Volunteer rain and snow reports: CoCoRaHS (cocorahs.org). Rainfall: NWS river forecast centre analysis. Model values: GribStream. Market prices: Kalshi public data, not advice. The colour field blends the plotted values and is not an analysis. Town names on the map: GeoNames (CC BY 4.0) and US Census Bureau; tap a label for the station's own name. County and state lines: US Census Bureau. Terrain shading: USGS The National Map. Interstates: U.S. Census Bureau TIGER/Line 2025. US routes: Natural Earth.</div></details>
+        <details class="src-fold"><summary>Sources</summary><div class="source-note">Station reports: aviationweather.gov (latest) and Iowa Environmental Mesonet (25-hour history). Forecasts, including rain and snow amounts: NWS digital forecast. Alerts: NWS. Storm reports and NWS observer reports: Iowa Environmental Mesonet. Volunteer rain and snow reports: CoCoRaHS (cocorahs.org). Rainfall: NWS river forecast centre analysis. Model values: GribStream. The colour field blends the plotted values and is not an analysis. Town names on the map: GeoNames (CC BY 4.0) and US Census Bureau; tap a label for the station's own name. County and state lines: US Census Bureau. Terrain shading: USGS The National Map. Interstates: U.S. Census Bureau TIGER/Line 2025. US routes: Natural Earth.</div></details>
         <div id="regStationsBlock">
         <h2 class="section-label" style="margin-top:var(--s5);">Nearest observation stations<span class="sec-age" data-age="regional"></span></h2>
         <div id="regionalContainer">
@@ -2187,6 +2187,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.214.0" defer></script>
+<script src="/app.js?v=3.216.0" defer></script>
 </body>
 </html>

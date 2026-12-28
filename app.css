@@ -1883,9 +1883,6 @@ td { padding: 10px var(--s3); }
 .regmap-slider input { flex: 1; min-width: 90px; accent-color: var(--ac); height: 28px; }
 .regmap-slider output { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); color: var(--text-1); min-width: 124px; }
 .regmap-stage.is-loading { opacity: .55; transition: opacity .15s; }
-.regmap-kal { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-micro); color: var(--text-2); }
-.regmap-kal b { color: #F2B33D; font-weight: 600; }
-.regmap-kal i { font-style: normal; color: var(--text-1); }
 @media (pointer: coarse) { .regmap-slider input { height: 40px; } }
 
 /* OUTLOOK MAPS (v3.6.0) */

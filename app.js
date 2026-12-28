@@ -7697,7 +7697,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.214.0';
+var APP_VERSION = '3.216.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -7708,7 +7708,6 @@ var SRC = (function () {
     ['wpc',        'Weather Prediction Center',    'Rainfall, winter and surface forecasts'],
     ['cpc',        'Climate Prediction Center',    '6 to 10 day, 8 to 14 day and seasonal outlooks'],
     ['iem',        'Iowa Environmental Mesonet',   'NEXRAD mosaic, climate reports, station history, storm and snow reports'],
-    ['kalshi',     'Kalshi',                       'Public market prices for settlement stations'],
     ['goes',       'NOAA GOES imagery',            'Satellite sectors'],
     ['openmeteo',  'Open-Meteo',                   'Air quality, UV, climate history, normals'],
     ['gribstream', 'GribStream',                   'Numerical model guidance'],
@@ -7732,7 +7731,6 @@ var SRC = (function () {
     if (u.indexOf('/p/cpc/') === 0 || /cpc\.ncep/.test(u)) return 'cpc';
     if (u.indexOf('/p/awc/') === 0 || /aviationweather/.test(u)) return 'awc';
     if (u.indexOf('/p/ndfd/') === 0 || u.indexOf('/p/nwsmap/') === 0) return 'nws';
-    if (u.indexOf('/p/kalshi/') === 0) return 'kalshi';
     if (u.indexOf('/p/star/') === 0) return 'goes';
     if (u.indexOf('/p/geo/') === 0 || /nominatim|geocoding-api/.test(u)) return 'geocode';
     if (u.indexOf('/api/cams') === 0 || /(^|[\/.])windy\.com/.test(u)) return 'windy';
@@ -11029,7 +11027,6 @@ document.addEventListener('DOMContentLoaded', function () {
    - Storm reports and 7 AM observer snow: Iowa Environmental Mesonet.
    - Rainfall: NWS river forecast centre precipitation analysis image (/p/nwsmap).
    - Model values: GribStream, many points per request.
-   - Market ladders: Kalshi public market data (/p/kalshi).
    - Boundaries: /geo/us-counties-10m.json (us-atlas, Census cartographic lines).
    The colour field under station values is an inverse-distance blend of the
    plotted numbers, clipped to land. It is a picture of the stations, not an
@@ -12125,13 +12122,10 @@ var REGMAP = (function () {
   var REFRESH_MS = 10 * 60000, MAX_AGE_MS = 100 * 60000, HOUR = 36e5;
   var DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
   var IEM = 'https://mesonet.agron.iastate.edu';
-  /* Kalshi daily temperature series by settlement station (from the public series list, Nov 2026). */
-  var KALSHI = { KAUS: ['KXHIGHAUS', 'KXLOWTAUS'], KMDW: ['KXHIGHCHI', 'KXLOWTCHI'], KDEN: ['KXHIGHDEN', 'KXLOWTDEN'], KLAX: ['KXHIGHLAX', 'KXLOWTLAX'],
-    KMIA: ['KXHIGHMIA', 'KXLOWTMIA'], KNYC: ['KXHIGHNY', 'KXLOWTNYC'], KATL: ['KXHIGHTATL', 'KXLOWTATL'], KBOS: ['KXHIGHTBOS', 'KXLOWTBOS'],
-    KDFW: ['KXHIGHTDAL', 'KXLOWTDAL'], KDCA: ['KXHIGHTDC', 'KXLOWTDC'], KHOU: ['KXHIGHTHOU', 'KXLOWTHOU'], KLAS: ['KXHIGHTLV', 'KXLOWTLV'],
-    KMSP: ['KXHIGHTMIN', 'KXLOWTMIN'], KMSY: ['KXHIGHTNOLA', 'KXLOWTNOLA'], KOKC: ['KXHIGHTOKC', 'KXLOWTOKC'], KPHX: ['KXHIGHTPHX', 'KXLOWTPHX'],
-    KSAN: ['KXHIGHTSAN', 'KXLOWTSAN'], KSAT: ['KXHIGHTSATX', 'KXLOWTSATX'], KSDF: ['KXHIGHTSDF', 'KXLOWTSDF'], KSEA: ['KXHIGHTSEA', 'KXLOWTSEA'],
-    KSFO: ['KXHIGHTSFO', 'KXLOWTSFO'], KTTN: ['KXHIGHTTTN', 'KXLOWTTTN'], KPHL: ['KXHIGHPHIL', 'KXLOWTPHIL'], KEWR: ['KXHIGHTEWR', 'KXLOWTEWR'] };
+  /* The big cities’ climate airports: named first when a map has no room for every station. (To v3.214.0 this list held their Kalshi
+     markets, and the maps carried a price tag at each; taken off the maps in v3.216.0. Kalshi has its own tab, under More.) */
+  var MAJOR = {};
+  'KAUS KMDW KDEN KLAX KMIA KNYC KATL KBOS KDFW KDCA KHOU KLAS KMSP KMSY KOKC KPHX KSAN KSAT KSDF KSEA KSFO KTTN KPHL KEWR'.split(' ').forEach(function (id) { MAJOR[id] = 1; });
   var FIPS = { '01':'AL','02':'AK','04':'AZ','05':'AR','06':'CA','08':'CO','09':'CT','10':'DE','11':'DC','12':'FL','13':'GA','15':'HI','16':'ID','17':'IL','18':'IN','19':'IA',
     '20':'KS','21':'KY','22':'LA','23':'ME','24':'MD','25':'MA','26':'MI','27':'MN','28':'MS','29':'MO','30':'MT','31':'NE','32':'NV','33':'NH','34':'NJ','35':'NM','36':'NY',
     '37':'NC','38':'ND','39':'OH','40':'OK','41':'OR','42':'PA','44':'RI','45':'SC','46':'SD','47':'TN','48':'TX','49':'UT','50':'VT','51':'VA','53':'WA','54':'WV','55':'WI','56':'WY' };
@@ -12243,7 +12237,7 @@ var REGMAP = (function () {
   }
   var D = fresh('');
 
-  function fresh(key) { return { key: key, stn: null, at: 0, hist: null, histP: null, ndfd: null, ndfdP: null, alerts: null, alertsP: null, lsr: {}, snow: {}, rain: {}, rainLegend: null, model: {}, kal: {}, kalP: {}, wx: {}, riv: {}, svc: {} }; }
+  function fresh(key) { return { key: key, stn: null, at: 0, hist: null, histP: null, ndfd: null, ndfdP: null, alerts: null, alertsP: null, lsr: {}, snow: {}, rain: {}, rainLegend: null, model: {}, wx: {}, riv: {}, svc: {} }; }
   function loadState() {
     var o = {};
     try { o = JSON.parse(lsGet('nws_regmap', '{}')) || {}; } catch (e) { o = {}; }
@@ -12376,7 +12370,7 @@ var REGMAP = (function () {
   /* ════ loaders ════ */
   // One slow or failed answer should not blank the map: each request gets 9 seconds, then two more tries.
   function srcName(url) { var u = String(url); return /awc|aviationweather/.test(u) ? 'Station reports (aviationweather.gov)' : /mesonet\.agron/.test(u) ? 'Iowa Mesonet' : /ndfd|digital\.weather/.test(u) ? 'NWS forecast grid' :
-    /nwsmap|mapservices/.test(u) ? 'NWS map service' : /kalshi/.test(u) ? 'Kalshi' : /api\.weather\.gov/.test(u) ? 'NWS' : 'A data source'; }
+    /nwsmap|mapservices/.test(u) ? 'NWS map service' : /api\.weather\.gov/.test(u) ? 'NWS' : 'A data source'; }
   function tryFetch(url, opts, tries) {
     var o = {}, k; for (k in (opts || {})) o[k] = opts[k];
     if (window.AbortSignal && AbortSignal.timeout) o.signal = AbortSignal.timeout(9000);
@@ -12409,8 +12403,8 @@ var REGMAP = (function () {
         var rec = parseMetar(String(m.rawOb), at); if (rec.t == null) return;
         rec.cover = m.cover || ''; rec.wx = m.wxString || ''; rec.slp = m.slp != null && isFinite(+m.slp) ? +m.slp : null;   // for the surface map (v3.67.0)
         var id = String(m.icaoId || ''), nm = cleanName(m.name, id);
-        var tier = KALSHI[id] ? 4 : /\bIntl\b|International/i.test(m.name || '') ? 3 : /\bRgnl\b|Regional/i.test(m.name || '') ? 2 : 1;
-        if (!best[id] || at > best[id].rec.at) best[id] = { id: id, city: nm.city, alt: nm.alt, lat: +m.lat, lon: +m.lon, tier: tier, k: KALSHI[id] || null, rec: rec, elev: m.elev != null && isFinite(+m.elev) ? +m.elev : null };   // elev, metres: the surface analysis maps (v3.141.0)
+        var tier = MAJOR[id] ? 4 : /\bIntl\b|International/i.test(m.name || '') ? 3 : /\bRgnl\b|Regional/i.test(m.name || '') ? 2 : 1;
+        if (!best[id] || at > best[id].rec.at) best[id] = { id: id, city: nm.city, alt: nm.alt, lat: +m.lat, lon: +m.lon, tier: tier, rec: rec, elev: m.elev != null && isFinite(+m.elev) ? +m.elev : null };   // elev, metres: the surface analysis maps (v3.141.0)
       });
       return { stn: Object.keys(best).map(function (k) { return best[k]; }), newest: newest };
     });
@@ -12470,8 +12464,8 @@ var REGMAP = (function () {
             var rec = nwsRec(pr, at); if (rec.t == null) return;
             rec.cover = (pr.cloudLayers || []).length ? String(pr.cloudLayers[pr.cloudLayers.length - 1].amount || '') : (/clear|fair/i.test(pr.textDescription || '') ? 'CLR' : '');
             rec.wx = (pr.presentWeather || []).map(function (w) { return w.rawString || ''; }).join(' ').trim(); rec.slp = null;
-            var nm = cleanName(String(x.name || '').replace(/,\s*/, '/'), x.id), tier = KALSHI[x.id]   // "Milwaukee, General Mitchell International Airport" read as the airport feed's "Milwaukee/Mitchell Intl" ? 4 : /\bIntl\b|International/i.test(x.name || '') ? 3 : /\bRgnl\b|Regional/i.test(x.name || '') ? 2 : 1;
-            out.push({ id: x.id, city: nm.city, alt: nm.alt, lat: x.lat, lon: x.lon, tier: tier, k: KALSHI[x.id] || null, rec: rec, elev: x.elev != null && isFinite(+x.elev) ? +x.elev : null, nws: true });
+            var nm = cleanName(String(x.name || '').replace(/,\s*/, '/'), x.id), tier = MAJOR[x.id] ? 4 : /\bIntl\b|International/i.test(x.name || '') ? 3 : /\bRgnl\b|Regional/i.test(x.name || '') ? 2 : 1;
+            out.push({ id: x.id, city: nm.city, alt: nm.alt, lat: x.lat, lon: x.lon, tier: tier, rec: rec, elev: x.elev != null && isFinite(+x.elev) ? +x.elev : null, nws: true });
           }, function () { /* that station stays off the map */ }).then(one);
       };
       return Promise.all([one(), one(), one(), one(), one(), one()]).then(function () { NWSF = { key: key, at: Date.now(), list: out }; return merge(out); });
@@ -12684,52 +12678,6 @@ var REGMAP = (function () {
       if (!Object.keys(by).length) throw new Error(key === 'hrrr' && leadNow() > 18 ? 'the HRRR does not reach that hour on its latest runs (18 hours; 48 hours four times a day)' : key === 'rap' && leadNow() > 18 ? 'the RAP does not reach that hour on its latest runs (21 hours; 51 hours four times a day)' : M.label + ' returned no values for that hour');
       d.model[ck] = by;
     });
-  }
-
-  /* Kalshi ladders for the settlement stations in view. Public market data; no key. */
-  function loadKalshi(o) {
-    var d = D;
-    (o.k || []).forEach(function (series) {
-      if (d.kal[series] && Date.now() - d.kal[series].at < 120000) return;
-      if (d.kalP[series]) return;
-      d.kalP[series] = getJSON(px('https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=' + series + '&status=open&limit=60')).then(function (j) {
-        var ev = {};
-        (j.markets || []).forEach(function (m) {
-          var bid = parseFloat(m.yes_bid_dollars), ask = parseFloat(m.yes_ask_dollars), last = parseFloat(m.last_price_dollars);
-          var px2 = isFinite(bid) && isFinite(ask) && ask > 0 ? (bid + ask) / 2 : isFinite(last) ? last : null;
-          var lab = String(m.yes_sub_title || m.subtitle || '').replace(/(\d+)° to (\d+)°/, '$1–$2°').replace(/(\d+)° or above/, '≥$1°').replace(/(\d+)° or below/, '≤$1°');
-          (ev[m.event_ticker] || (ev[m.event_ticker] = [])).push({ lab: lab, px: px2, floor: m.floor_strike, cap: m.cap_strike });
-        });
-        Object.keys(ev).forEach(function (k) { ev[k].sort(function (a, b) { return (a.floor != null ? a.floor : a.cap - 100) - (b.floor != null ? b.floor : b.cap - 100); }); });
-        d.kal[series] = { at: Date.now(), ev: ev }; delete d.kalP[series];
-        if (d === D && view) draw();
-      }).catch(function () { delete d.kalP[series]; });
-    });
-  }
-  function kalEvent(series) {   // today's event at the location, else the earliest open one
-    var k = D.kal[series]; if (!k) return null;
-    var keys = Object.keys(k.ev).sort(function (a, b) { return evDate(a) - evDate(b); }); if (!keys.length) return null;
-    var ld = new Date(gsLocal(Date.now()).localMs), today = Date.UTC(ld.getUTCFullYear(), ld.getUTCMonth(), ld.getUTCDate());
-    var pick = keys.filter(function (x) { return evDate(x) === today; })[0] || keys[0];
-    return { key: pick, date: evDate(pick), rows: k.ev[pick] };
-  }
-  function evDate(t) { var m = /-(\d{2})([A-Z]{3})(\d{2})$/.exec(t); if (!m) return 0; return Date.UTC(2000 + +m[1], 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(m[2]) / 3, +m[3]); }
-  function kalTag(o, which) {
-    if (!o.k) return null;
-    var e = kalEvent(o.k[which]); if (!e) return null;
-    var fav = null; e.rows.forEach(function (r) { if (r.px != null && (!fav || r.px > fav.px)) fav = r; });
-    return fav ? fav.lab + ' ' + R(fav.px * 100) + '¢' : null;
-  }
-  function kalDetail(o) {
-    if (!o.k) return '';
-    var h = '';
-    o.k.forEach(function (series, i) {
-      var e = kalEvent(series); if (!e) return;
-      var d = new Date(e.date);
-      h += '<div class="regmap-kal"><b>Kalshi ' + (i ? 'low' : 'high') + ', ' + (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '</b> ' +
-        e.rows.map(function (r) { return '<span>' + esc(r.lab) + ' <i>' + (r.px != null ? R(r.px * 100) + '¢' : 'n/a') + '</i></span>'; }).join('') + '</div>';
-    });
-    return h;
   }
 
   /* ════ colour ════ */
@@ -14194,7 +14142,7 @@ var REGMAP = (function () {
         r.ceil != null ? ['Ceiling', R(r.ceil).toLocaleString('en-US') + ' ft'] : null,
         r.alt != null ? ['Pressure', r.alt.toFixed(2) + ' inHg'] : null]) +
       (note ? '<div class="rg-note">' + note + (/[.!?]$/.test(note.replace(/<[^>]+>/g, '')) ? '' : '.') + '</div>' : '') + (more || '') +
-      '<div class="regmap-raw">' + esc(r.raw) + '</div>' + kalDetail(o);
+      '<div class="regmap-raw">' + esc(r.raw) + '</div>';
   }
   /* ════ surface analysis (v3.141.0) ════
      Three of the maps forecasters read for where storms will start, worked out here from this frame's own station reports, as
@@ -14334,7 +14282,7 @@ var REGMAP = (function () {
       var temps = D.stn.map(function (o) { var r = cur(o); return r ? r.t : null; }).filter(function (v) { return v != null; }).sort(function (a, b) { return a - b; });
       var med = temps.length ? temps[Math.floor(temps.length / 2)] : 60, mode = med <= 50 ? 'chill' : med >= 80 ? 'heat' : '';
       var v = obsLayer(mode === 'chill' ? 'Temperature and wind chill' : mode === 'heat' ? 'Temperature and heat index' : 'Temperature', function (o, r) {
-        return { v: r.t, main: String(R(r.t)), badge: mode === 'chill' ? String(R(r.chill)) : mode === 'heat' ? String(R(r.heat)) : null, tag: kalTag(o, 0) }; });
+        return { v: r.t, main: String(R(r.t)), badge: mode === 'chill' ? String(R(r.chill)) : mode === 'heat' ? String(R(r.heat)) : null }; });
       v.field = { stops: RAMP_T, band: 2, unit: '°' }; return v; } },
     dew: { label: 'Dew point', slider: true, build: function () {
       var v = obsLayer('Dew point and humidity', function (o, r) { return r.d == null ? null : { v: r.d, main: String(R(r.d)), badge: r.rh != null ? R(r.rh) + '%' : null }; });
@@ -14450,7 +14398,7 @@ var REGMAP = (function () {
         });
         if (hi == null) return;
         times.push(a[a.length - 1].at);
-        pts.push({ o: o, v: hi, main: String(R(hi)), badge: String(R(lo)), tag: kalTag(o, 0),
+        pts.push({ o: o, v: hi, main: String(R(hi)), badge: String(R(lo)),
                    detail: stnDetail(o, o.rec, '. Since midnight standard time: high <b>' + hi.toFixed(1) + '°</b> (' + esc(clock(hiAt)) + ' report), low <b>' + lo.toFixed(1) + '°</b> (' + esc(clock(loAt)) + ' report)') });
       });
       return { title: 'High and low so far today', pts: pts, times: times, sub2: 'from hourly and special reports since midnight standard time; the official climate report can differ by a degree or two', field: { stops: RAMP_T, band: 2, unit: '°' } }; } },
@@ -14462,8 +14410,8 @@ var REGMAP = (function () {
         if (!P) return { title: 'NWS forecast', pts: [], empty: 'The NWS forecast service returned no periods.' };
         D.stn.forEach(function (o) {
           var f = D.ndfd.by[o.id], v = f && f[P.kind][P.i]; if (v == null) return;
-          pts.push({ o: o, v: v, main: String(R(v)), tag: kalTag(o, P.kind === 'hi' ? 0 : 1),
-                     detail: head(o, 'NWS forecast, ' + esc(P.label) + ': <b>' + R(v) + '°</b> · now ' + o.rec.t.toFixed(1) + '°') + hiloTable(f, P) + kalDetail(o) });
+          pts.push({ o: o, v: v, main: String(R(v)),
+                     detail: head(o, 'NWS forecast, ' + esc(P.label) + ': <b>' + R(v) + '°</b> · now ' + o.rec.t.toFixed(1) + '°') + hiloTable(f, P) });
         });
         var d = new Date(gsLocal(P.t).localMs);
         return { title: 'Forecast ' + (P.kind === 'hi' ? 'high' : 'low') + ', ' + gsLocal(P.t).wd + ' ' + (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + (P.kind === 'lo' ? ' night' : ''), pts: pts,
@@ -14592,10 +14540,10 @@ var REGMAP = (function () {
         D.stn.forEach(function (o) {
           var m = by[o.id]; if (!m) return; run = run || m.run;
           var ch = m.w != null ? windChill(m.t, m.w) : m.t;
-          pts.push({ o: o, v: m.t, main: String(R(m.t)), badge: m.t <= 50 && m.w != null ? String(R(ch)) : null, tag: kalTag(o, 0),
+          pts.push({ o: o, v: m.t, main: String(R(m.t)), badge: m.t <= 50 && m.w != null ? String(R(ch)) : null,
                      detail: head(o, MODELS[st.model].label + ' forecast for ' + esc(clock(m.vt)) + ' ' + esc(gsLocal(m.vt).wd)) + kv([
                        ['Temperature', '<b>' + m.t.toFixed(1) + '°F</b>'], m.w != null ? ['Wind', R(m.w) + ' mph'] : null,
-                       m.w != null && R(ch) < R(m.t) ? ['Wind chill', R(ch) + '°'] : null, ['Observed now', o.rec.t.toFixed(1) + '°']]) + kalDetail(o) });
+                       m.w != null && R(ch) < R(m.t) ? ['Wind chill', R(ch) + '°'] : null, ['Observed now', o.rec.t.toFixed(1) + '°']]) });
         });
         return { title: MODELS[st.model].label + ' temperature, ' + gsLocal(off || V).wd + ' ' + clock(off || V), pts: pts,
                  subText: 'Model forecast' + (run ? ', run ' + clock(Date.parse(run)) : '') + (off ? ' · its nearest step to ' + clock(V) + ', an hour this model has no map for' : '') + ' · ' + pts.length + ' points',
@@ -14607,9 +14555,9 @@ var REGMAP = (function () {
         var vals = []; keys.forEach(function (k) { var m = D.model[k + ':' + V][o.id]; if (m) vals.push([MODELS[k].label, m.t]); });
         if (vals.length < 2) return;
         var ts = vals.map(function (x) { return x[1]; }), mx = Math.max.apply(null, ts), mn = Math.min.apply(null, ts), mean = ts.reduce(function (a, x) { return a + x; }, 0) / ts.length;
-        pts.push({ o: o, v: mx - mn, main: String(R(mx - mn)), badge: String(R(mean)), tag: kalTag(o, 0),
+        pts.push({ o: o, v: mx - mn, main: String(R(mx - mn)), badge: String(R(mean)),
                    detail: head(o, 'Model temperatures for ' + esc(clock(V)) + ' ' + esc(gsLocal(V).wd)) +
-                           kv(vals.map(function (x) { return [x[0], x[1].toFixed(1) + '°']; }).concat([['Average', mean.toFixed(1) + '°'], ['Spread', '<b>' + (mx - mn).toFixed(1) + '°</b>']])) + kalDetail(o) });
+                           kv(vals.map(function (x) { return [x[0], x[1].toFixed(1) + '°']; }).concat([['Average', mean.toFixed(1) + '°'], ['Spread', '<b>' + (mx - mn).toFixed(1) + '°</b>']])) });
       });
       return { title: 'Model spread, ' + gsLocal(V).wd + ' ' + clock(V), pts: pts, subText: keys.length + ' models · ' + pts.length + ' points' + (offs.length ? ' · nearest step used for ' + offs.join(', ') : ''),
                sub2: 'degrees between the warmest and coldest of ' + keys.map(function (k) { return MODELS[k].label; }).join(', ') + '; badge is the average', field: { stops: RAMP_SP, band: 1, unit: '°' } }; } }
@@ -15294,8 +15242,7 @@ var REGMAP = (function () {
     if (view.overlay) { try { ctx.globalAlpha = 0.88; ctx.drawImage(view.overlay, 0, 0, W, H); ctx.globalAlpha = 1; } catch (e) { ctx.globalAlpha = 1; } }   // radar on the surface map (v3.67.0)
     if (plain) { var vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, W * 0.66); vg.addColorStop(0, 'rgba(5,8,16,0)'); vg.addColorStop(1, 'rgba(5,8,16,0.42)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
 
-    var onAir = typeof TVM !== 'undefined' && TVM.on(), kalOf = function (o) { return onAir ? null : o.k; };   // v3.163.3: no market tags on Terminal TV
-    // stations to label: the one nearest the loaded point, then settlement stations and larger airports, then nearest the centre
+    // stations to label: the one nearest the loaded point, then the big cities’ and larger airports, then nearest the centre
     var bw = small ? 98 : 118, bh = small ? 76 : 72, picks = [], cx = W / 2, cy = H / 2;
     if (pts[0] && pts[0].nameOnly) { bw = small ? 86 : 100; bh = 40; }
     else if (pts.some(function (p) { return p.wide && p.badge; })) bw = small ? 132 : 158;
@@ -15337,14 +15284,13 @@ var REGMAP = (function () {
       var nmW = wOf('600 12px ', pnm, pnm.length * 6.9) + pnm.length * 0.2, valW = !pval ? 0 : wOf('700 14.5px ', pval + (wordU ? '' : pun), pval.length * 8.7 + (pun && !wordU ? 6 : 0)) + (wordU ? wOf('600 11px ', pun, pun.length * 6) : 0);
       var pw = Math.ceil(nmW + (pval ? valW + 7 : 0) + 8), ph = 18, gap = 10, dup = {};
       picks.forEach(function (p) { dup[p.o.city] = (dup[p.o.city] || 0) + 1; });
-      var boxesOf = function (p) {   // a neighbour's boxes: its number line (arrow, number, second value), and its name beneath; a name alone is centred on its dot; a settlement station has a frame and a chip
+      var boxesOf = function (p) {   // a neighbour's boxes: its number line (arrow, number, second value), and its name beneath; a name alone is centred on its dot
         var nm2 = dup[p.o.city] > 1 ? p.o.alt : p.o.city, hw = String(nm2 || '').length * 3.7 + 4;
         if (p.nameOnly) return [[p.x - hw, p.y - 8, p.x + hw, p.y + 28]];
-        if (kalOf(p.o)) hw = Math.max(hw + 8, String(p.tag || 'Kalshi').length * 3.45 + 6);
         var mn = String(p.main == null ? '' : p.main), fs2 = !/^[\d.+\u2212-]+$/.test(mn) ? 22 : p.wide ? 26 : 32, nw = mn.length * fs2 * 0.6;
         var mx2 = p.badge ? p.x + 4 : p.x + nw / 2, left = mx2 - nw - 3, right = p.badge ? p.x + 8 + String(p.badge).length * 9.5 + 12 + 3 : mx2 + 3;
         if (p.arrow != null) left = Math.min(left, p.x - 34 - (mn.length > 1 ? 14 : 0) - (mn.length > 3 ? (mn.length - 3) * 9 : 0) - 8);   // v3.141.0: past a longer value (−0.4)
-        return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + (kalOf(p.o) ? 50 : 28)]]; };
+        return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + 28]]; };
       var gapTo = function (q0, b) {   // the clear distance between the label at q0 and a box, or minus the depth of their overlap
         var gx = Math.max(b[0] - (q0[0] + pw), q0[0] - b[2]), gy = Math.max(b[1] - (q0[1] + ph), q0[1] - b[3]);
         return gx > 0 || gy > 0 ? Math.hypot(Math.max(gx, 0), Math.max(gy, 0)) : Math.max(gx, gy); };
@@ -15375,7 +15321,6 @@ var REGMAP = (function () {
       if (spot) tagAt = { x: R(spot[0]), y: R(spot[1]), w: pw, h: ph, name: pnm, val: pval, unit: pun, word: wordU };
     }
     var seen = {}; picks.forEach(function (p) { seen[p.o.city] = (seen[p.o.city] || 0) + 1; });
-    picks.forEach(function (p) { if (kalOf(p.o)) loadKalshi(p.o); });
 
     var F = "Inter, system-ui, sans-serif", M = F, s = [], taps = [], more = [], tapO = [];
     s.push('<svg class="regmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(view.title) + '">');
@@ -15426,7 +15371,7 @@ var REGMAP = (function () {
     }
     picks.forEach(function (p) {
       var o = p.o, x = R(p.x), y = R(p.y), main = p.main, badge = p.badge || null, arrow = '';
-      var label = seen[o.city] > 1 ? o.alt : o.city, lw = Math.max(44, label.length * 7.4 + 16);
+      var label = seen[o.city] > 1 ? o.alt : o.city;
       taps.push(p.detail || ''); var ti = taps.length - 1; if (p.more) more[ti] = p.more; tapO[ti] = o;
       var tvTemp = st.layer === 'temp' && typeof TVM !== 'undefined' && TVM.on() && !p.nameOnly && /^-?\d+$/.test(main) ?
         ' data-tv-temp="' + main + '" data-tv-town="' + esc(label) + '"' : '';
@@ -15444,14 +15389,7 @@ var REGMAP = (function () {
       s.push('<text filter="url(#mapSh)" x="' + R(mx) + '" y="' + y + '" style="font:750 ' + fs + 'px ' + F + ';fill:#fff;text-anchor:end;paint-order:stroke;stroke:rgba(6,10,18,0.72);stroke-width:3px;stroke-linejoin:round;font-variant-numeric:tabular-nums;letter-spacing:-0.3px">' + esc(main) + '</text>');
       if (badge) s.push('<rect x="' + (x + 8) + '" y="' + (y - 20) + '" width="' + R(bwid) + '" height="20" rx="10" style="fill:rgba(8,13,24,0.74)"></rect>' +   // v3.90.0: the second value as a quiet pill
                         '<text x="' + R(x + 8 + bwid / 2) + '" y="' + (y - 5.4) + '" style="font:650 13.5px ' + F + ';fill:#BFE2FF;text-anchor:middle;font-variant-numeric:tabular-nums">' + esc(badge) + '</text>');
-      var kal = kalOf(o);
-      s.push((kal ? '<rect x="' + R(x + 4 - lw / 2) + '" y="' + (y + 8) + '" width="' + R(lw) + '" height="21" rx="2" style="fill:rgba(14,23,44,0.88);stroke:#F2B33D;stroke-width:1.6"></rect>' : '') +   // v3.70.0: names sit on the map, haloed, not in boxes
-             '<text ' + (kal ? '' : 'filter="url(#mapSh)" ') + 'x="' + (x + 4) + '" y="' + (y + (kal ? 23 : 21)) + '" style="font:' + (kal ? '500 13px ' : '600 12.5px ') + F + ';fill:' + (kal ? '#E6EEF6' : '#F2F6FB;letter-spacing:0.2px;paint-order:stroke;stroke:rgba(6,10,18,0.5);stroke-width:2.2px;stroke-linejoin:round') + ';text-anchor:middle">' + esc(label) + '</text>');
-      if (kal) {   // settlement station: amber outline, and the market favourite once it has loaded
-        var tag = p.tag || 'Kalshi', tw2 = tag.length * 6.9 + 12;
-        s.push('<rect x="' + R(x + 4 - tw2 / 2) + '" y="' + (y + 31) + '" width="' + R(tw2) + '" height="17" rx="2" style="fill:#F2B33D"></rect>' +
-               '<text x="' + (x + 4) + '" y="' + (y + 43.5) + '" style="font:600 11px ' + M + ';fill:#1A1205;text-anchor:middle">' + esc(tag) + '</text>');
-      }
+      s.push('<text filter="url(#mapSh)" x="' + (x + 4) + '" y="' + (y + 21) + '" style="font:600 12.5px ' + F + ';fill:#F2F6FB;letter-spacing:0.2px;paint-order:stroke;stroke:rgba(6,10,18,0.5);stroke-width:2.2px;stroke-linejoin:round;text-anchor:middle">' + esc(label) + '</text>');   // v3.70.0: names sit on the map, haloed, not in boxes
       s.push('</g>');
     });
     if (symHits.length) s.push(symHits.join(''));
