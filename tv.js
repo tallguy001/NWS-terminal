@@ -4194,7 +4194,7 @@ var TVM = (function () {
     function caption(p) {
       var x = p.x, c = x.c, el = C.box.querySelector('.cam-cap'), t = c.title || 'Camera', tn = c.town || '';
       var lk = CAMS.look ? CAMS.look(c) : null; if (lk && lk.turns) lk = null;   // v3.211.0: which way it looks
-      el.innerHTML = '<p class="cam-t"><em class="tv-live">Live</em><b>' + esc(t) + '</b></p><p class="cam-w">' + (lk ? '<strong class="cam-lk">' + CAMS.dial(lk) + esc(lk.text) + '</strong>' : '') + (x.at || tn ? '<span>' + esc(x.at || tn) + '</span>' : '') + (x.now ? '<b>' + esc(x.now) + '</b>' : '') + '</p>'; C.box.querySelector('.cam-by').textContent = credit(c);
+      el.innerHTML = '<p class="cam-t"><em class="tv-live">Live</em><b>' + esc(t) + '</b></p><p class="cam-w">' + (lk ? '<strong class="cam-lk">' + CAMS.dial(lk) + esc(lk.text) + '</strong>' : '') + (x.no ? '<i class="cam-no">Storm ' + x.no + '</i>' : '') + (x.at || tn ? '<span>' + esc(x.at || tn) + '</span>' : '') + (x.now ? '<b>' + esc(x.now) + '</b>' : '') + '</p>'; C.box.querySelector('.cam-by').textContent = credit(c);
       el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
     }
     function air(p) {
@@ -4252,7 +4252,24 @@ var TVM = (function () {
   function camSeen(x) { var k = camKey(x.c); CAMSEEN[k] = (CAMSEEN[k] || 0) + 1; }
   function camArea(live) { var R = [15, 25, 40]; for (var i = 0; i < R.length; i++) { var L = live.filter(function (x) { return x.d <= R[i]; }); if (L.length >= 3) return L; } return live; }
   function camCount(a) { return CFG.mode === 'cams' ? (a <= 4 ? a : Math.min(10, 4 + Math.ceil((a - 4) / 2))) : a <= 2 ? a : Math.min(5, 2 + Math.floor((a - 1) / 4)); }
-  function camCountStorm(a) { return CFG.mode === 'cams' ? (a <= 3 ? a : Math.min(6, 3 + Math.ceil((a - 3) / 2))) : a >= 5 ? 3 : Math.min(2, a); }
+  /* v3.217.0: a storm's cameras. Until then only the first story had any on National, three at most, whatever its size.
+       camCountStorm  how many: a = its cameras with its weather in front of them, k = its place among the stories (0 first), of = how many stories.
+                      National: the first story all of up to three, then one more for every four, six at most, or eight when it is the only story;
+                      the second up to three; the third and fourth up to two. The Cameras channel: the first as many as a place gets (camCount, ten
+                      at most), the others up to six
+       camPickStorm   which: the strongest first (STORMZ.tv.cams says how strong), then each next one weighed down by how near it is to those already
+                      chosen and by how often it has been on, so a round goes across the storm and the next round shows other places. The rest stand by */
+  function camCountStorm(a, k, of) {
+    if (CFG.mode === 'cams') return a <= 3 ? a : k ? Math.min(6, 3 + Math.ceil((a - 3) / 2)) : camCount(a);
+    return k ? Math.min(k === 1 ? 3 : 2, a) : a <= 3 ? a : Math.min(of === 1 ? 8 : 6, 3 + Math.ceil((a - 3) / 4));
+  }
+  function camPickStorm(L, n) {
+    var out = [], left = L.slice(), worth = function (x) {
+      var v = x.s - 6 * (CAMSEEN[camKey(x.c)] || 0);
+      out.forEach(function (y) { var d = haversine(x.c.lat, x.c.lon, y.c.lat, y.c.lon); v -= (d < 5 ? 8 : d < 40 ? 5 : d < 100 ? 2 : 0) + (x.c.town && x.c.town === y.c.town ? 4 : 0); }); return v; };
+    while (out.length < n && left.length) { var b = 0, bv = -1e9; left.forEach(function (x, i) { var v = worth(x); if (v > bv) { bv = v; b = i; } }); out.push(left.splice(b, 1)[0]); }
+    var w = left.map(function (x) { return [worth(x), x]; }).sort(function (p, q) { return q[0] - p[0]; }); return out.concat(w.map(function (p) { return p[1]; }));
+  }
   function camEach(n) { return n > 4 ? 12 : 15; }
   function camAt(x) {   // "In New York, 2.6 mi away", "Weehawken, 3.3 mi from New York"; until v3.207.0 the first was "New York, 2.6 mi from New York"
     var town = String(x.c.town || '').replace(/,\s*[A-Z]{2}$/, ''), mi = (x.d < 10 ? x.d.toFixed(1) : Math.round(x.d)) + ' mi ';
@@ -5978,8 +5995,8 @@ var TVM = (function () {
      read again every two minutes, so the order is always today's and a storm that grows moves up. The rundown is built from them:
        The nation      the country's radar with the fronts and the list of what is happening; then the radar in motion
        The storms      the biggest story gets its map (the counties under each alert, the radar, the fronts and the low, the reports),
-                       the cities in it with what each has now and what the forecast gives it, the reports so far, and a live camera
-                       inside it; the second its map and, by turns, its cities or its reports; the third and fourth their maps
+                       the cities in it with what each has now and what the forecast gives it, the reports so far, and live cameras
+                       inside it; the second its map, by turns its cities or its reports, and cameras; the third and fourth their maps and cameras
        Looking ahead   the outlooks that belong to today's stories (where severe storms, flooding rain or heavy snow are expected next),
                        then the 6 to 10 day temperature outlook
        Back home       the opening screen for the place, so the channel never loses sight of it
@@ -6105,19 +6122,21 @@ var TVM = (function () {
     function camsOf(key) {
       var s = find(key), k = N.cam[key]; if (!s || !STORMZ.tv.cams) return Promise.resolve([]);
       if (k && Date.now() - k.at < 8 * MIN) return k.p;
-      k = N.cam[key] = { at: Date.now(), n: null, p: STORMZ.tv.cams(s, 10).then(function (L) { k.n = L.length; return L; }, function () { k.n = 0; return []; }) }; return k.p;
+      k = N.cam[key] = { at: Date.now(), n: null, p: STORMZ.tv.cams(s, 200).then(function (L) { k.n = L.length; return L; }, function () { k.n = 0; return []; }) }; return k.p;
     }
     function camReady(key) { var s = find(key); return s ? zone(s).then(function () { return camsOf(key); }).then(function (L) { return L.length > 0; }) : false; }
+    function number(key) {   // v3.217.0: the storm's number on the map of the country, which has at most four (segNational); 0 when it has none
+      var L = typeof EVENTS !== 'undefined' ? EVENTS.list() || [] : [], rv = STORMZ.tv.rivers ? STORMZ.tv.rivers() : null, most = rv && rv.n >= 10 ? 3 : 4; for (var i = 0, n = 0; i < L.length && n < most; i++) if (L[i] && L[i].name) { n++; if (L[i].key === key) return n; } return 0;
+    }
     function camLine(x) { return [camNow(x.ob), x.ev ? cap(low(x.ev)) + (x.end ? ' until ' + evWhen(x.end) : '') : ''].filter(Boolean).join(' \u00B7 '); }
     function showCam(key, st) {
       var s = find(key); if (!s) return false; var my = S.seq;
       return camsOf(key).then(function (L) {
         if (my !== S.seq || !L.length) return false;
-        var n = camCountStorm(L.length), r = L.length > n ? (N.camRot || 0) % L.length : 0,   // v3.207.0: more of them where the storm has more
-            order = L.slice(r).concat(L.slice(0, r)); N.camRot = r + n;
+        var t4 = top().map(function (x) { return x.key; }), k = Math.max(0, t4.indexOf(key)), no = number(key), n = camCountStorm(L.length, k, t4.length), order = camPickStorm(L, n);   // v3.217.0
         var towns = []; order.slice(0, n).forEach(function (x) { var t = x.c.town || x.c.title; if (t && towns.indexOf(t) < 0) towns.push(t); });   // v3.178.1: two cameras in one town said "Buffalo, NY and Buffalo, NY"
-        head('Live from the storm', nm(s)); lead(towns.length > 4 ? towns.slice(0, 3).join(', ') + ' and ' + (towns.length - 3) + ' more' : andList(towns));
-        CAMTV.show(st, order.map(function (x) { return { c: x.c, at: x.c.town || '', now: camLine(x) }; }), { want: n, each: camEach(n), slate: 'Live from the storm' });
+        head('Live from the storm', nm(s) + (L.length > n ? ': ' + n + ' of the ' + L.length + ' live cameras in its weather now' : '')); lead(towns.length > 4 ? towns.slice(0, 3).join(', ') + ' and ' + (towns.length - 3) + ' more' : andList(towns));
+        CAMTV.show(st, order.map(function (x) { return { c: x.c, no: no, at: x.c.town || '', now: camLine(x) }; }), { want: n, each: camEach(n), slate: no ? 'Live from storm ' + no : 'Live from the storm', air: camSeen, lost: function (x) { camSeen(x); camSeen(x); } });
       }, function () { return false; });
     }
     /* the outlooks, on the app's own outlook maps (OLMAP's cards, borrowed like the radar's and put back) */
@@ -6221,7 +6240,7 @@ var TVM = (function () {
       if (CFG.mode === 'models') return MDL.list();   // v3.206.0
       var L = ['nat-index', 'nationalRadar'], st4 = top(), odd = (S.cycle || 0) % 2, tw = CHASE.top(1)[0];   // the radar in motion is My Weather's own screen of it
       if (tw && tw.ev === 'Tornado Warning') L.splice(1, 0, 'ch-live-' + CHASE.key(tw));   // v3.182.0: go to the tornado
-      st4.forEach(function (s, k) { (k === 0 ? ['map', 'cities', 'reports', 'cam'] : k === 1 ? ['map', odd ? 'reports' : 'cities'] : ['map']).forEach(function (p) { L.push('nat-' + p + '-' + s.key); }); });
+      st4.forEach(function (s, k) { (k === 0 ? ['map', 'cities', 'reports', 'cam'] : k === 1 ? ['map', odd ? 'reports' : 'cities', 'cam'] : ['map', 'cam']).forEach(function (p) { L.push('nat-' + p + '-' + s.key); }); });
       if (st4.length) L.push('nat-here', 'nat-travel');   // v3.182.0
       outlooks(st4).forEach(function (p) { L.push('nat-ol-' + p); });
       L.push('nat-home');
@@ -7019,6 +7038,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _natmap:NATMAP, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _natmap:NATMAP, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

@@ -49,7 +49,7 @@ async function national(browser,base) {
 
     // 2. the rundown three storms make, and the second story's screens taking turns
     let ids=await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-map-C','nat-here','nat-travel','nat-ol-ero1','nat-ol-win11','nat-ol-610t','nat-home']);
+    assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-cam-B','nat-map-C','nat-cam-C','nat-here','nat-travel','nat-ol-ero1','nat-ol-win11','nat-ol-610t','nat-home']);
     assert.deepEqual(await p.evaluate(()=>{ TVM._S.cycle=1; const l=TVM._rundown().map(s=>s.id); TVM._S.cycle=0; return l.slice(6,8); }),['nat-map-B','nat-reports-B']);
     assert.deepEqual(await p.evaluate(()=>[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]),['nation','stories','ahead','home']);
     // v3.180.0: every National screen says why it is on, and a story's screens say where the storm ranks

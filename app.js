@@ -7697,7 +7697,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.216.0';
+var APP_VERSION = '3.217.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10546,8 +10546,8 @@ var CAMS = (function () {
      YouTube cameras streaming now (/api/livecams) and the stations' Weather Vision cameras. Kept 15 minutes. Road cameras are
      stills and not live, so they are not here. */
   var tvStateC = {};
-  function tvState(ab) {   // v3.203.0: the same for a whole state, for a camera inside a storm (STORMZ.tv.cams)
-    var k = tvStateC[ab]; if (k && Date.now() - k.at < 15 * 60000) return k.p;
+  function tvState(ab, keep) {   // keep: minutes an answer stands, 15 unless said   // v3.203.0: the same for a whole state, for a camera inside a storm (STORMZ.tv.cams)
+    var k = tvStateC[ab]; if (k && Date.now() - k.at < (keep || 15) * 60000) return k.p;
     var yt = Promise.race([netFetch('/api/livecams?st=' + ab, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { cams: [] }; }).then(function (j) { return liveCams(j).filter(function (c) { return c.live !== false; }); }, function () { return []; }),
       new Promise(function (res) { setTimeout(function () { res([]); }, 12000); })]);
     var p = yt.then(function (ys) { return ys.concat(OWNCAMS.filter(function (c) { return playsHere(c) && new RegExp(',\\s*' + ab + '$').test(c.town || ''); })); });
@@ -27173,7 +27173,7 @@ var STORMZ = (function () {
   /* v3.203.0, for Terminal TV: live cameras with the storm's weather in front of them now. A camera counts when one of the storm's alerts for rain, snow,
      ice, wind or thunder is in force where it stands (not one still to come, nor one for the tide or surf), and the nearest airport, within 25 miles, reports
      something falling or a gust of 35 mph in its last 90 minutes. Until then any camera inside the storm's box would do, nearest its largest
-     city first: on 25 December 2026 that was San Diego's harbor, in sun, as "Live from the storm". The states with the most such airports are asked first. */
+     city first: on 25 December 2026 that was San Diego's harbor, in sun, as "Live from the storm". */
   var FALLING = /SN|SG|PL|FZ|GR|GS|UP|RA|DZ|TS|SQ|IC/;
   function skyAlert(st, la, lo) {
     var f = countyAt(st, lo, la), r = f && S.byC[f], now = Date.now(), b = null; if (!r) return null;
@@ -27185,26 +27185,35 @@ var STORMZ = (function () {
     if (FALLING.test(w)) n = /TS|FZ|\+/.test(w) ? 5 : /-/.test(w) ? 2 : 4;
     return (/BLSN/.test(w) ? n + 2 : n) + (g >= 50 ? 3 : g >= 35 ? 2 : 0);
   }
+  /* v3.217.0: the whole storm is searched. Until then its four wettest states were asked one after the other and the search stopped at the first
+     twenty cameras, so on 28 December 2026 a storm over fifteen states, with 152 live cameras in its weather, was shown by the same ten for as long
+     as it lasted, seven of them in New York. Now up to ten states (each kept half an hour: a stream that has ended since is passed over on the air).
+     A camera's worth: the alert it stands under, what the nearest airport reports, how near that airport is, a storm report close by in the last six
+     hours, and daylight, since most cameras show little after dark. Which of them air, and in what order, is camPickStorm's in tv.js. */
+  function sunUp(la, lo) {   // is it light there now: the sun no lower than 4 degrees under the horizon (within a degree, which is enough)
+    var d = Date.now() / 864e5 - 10957.5, r = Math.PI / 180, g = (357.529 + 0.98560028 * d) * r, l = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, e = 23.439 * r;
+    var dec = Math.asin(Math.sin(e) * Math.sin(l)), ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)), h = (280.46062 + 360.98564737 * d + lo) * r - ra;
+    return Math.asin(Math.sin(la * r) * Math.sin(dec) + Math.cos(la * r) * Math.cos(dec) * Math.cos(h)) / r > -4;
+  }
   function tvCams(st, n) {
     n = n || 4; if (typeof CAMS === 'undefined' || !CAMS.tvState) return Promise.resolve([]);
     var Z = zone(st); return Promise.resolve(need('obs', TTL.obs, function () { return loadObs(st); }, false, Z)).catch(function () {}).then(function () {
-      var fresh = Date.now() - 90 * MIN, obs = (Z.d.obs || []).filter(function (o) { return o.t > fresh && o.id !== 'KMWN'; }), by = {};
+      var fresh = Date.now() - 90 * MIN, obs = (Z.d.obs || []).filter(function (o) { return o.t > fresh && o.id !== 'KMWN'; }), by = {}, out = [];
+      var rep = (Z.d.lsr || []).filter(function (r) { return r.t > Date.now() - 6 * HOUR && r.k && r.k[1] !== 'other'; });
       obs.forEach(function (o) { var v = showy(o), f = v && skyAlert(st, o.la, o.lo) ? countyAt(st, o.lo, o.la) : null, c = f && S.cty[f]; if (c) by[c.st] = (by[c.st] || 0) + v; });
-      var order = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 4), out = [];
-      var step = function (i) {
-        if (i >= order.length || out.length >= n * 2) return out;
-        return CAMS.tvState(order[i]).then(function (L) {
-          L.forEach(function (c) {
-            var a = skyAlert(st, c.lat, c.lon), ob = null, bd = 25; if (!a) return;
-            obs.forEach(function (o) { var d = miles(c.lat, c.lon, o.la, o.lo); if (d < bd) { bd = d; ob = o; } });
-            var v = ob ? showy(ob) : 0; if (!v) return;
-            out.push({ c: c, ev: a.ev, end: a.end || null, s: a.w * 2 + v, ob: { name: ob.name, tf: ob.tf != null ? R(ob.tf) : null, wx: ob.wx, cover: ob.cover, mph: ob.kt != null ? R(ob.kt * 1.15078) : null, gust: Math.max(ob.gust || 0, ob.pk || 0) ? R(Math.max(ob.gust || 0, ob.pk || 0) * 1.15078) : null, t: ob.t } });
-          });
-          return step(i + 1);
+      var order = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 10), i = 0;
+      var take = function (L) {
+        L.forEach(function (c) {
+          var a = skyAlert(st, c.lat, c.lon), ob = null, bd = 25; if (!a) return;
+          obs.forEach(function (o) { var d = miles(c.lat, c.lon, o.la, o.lo); if (d < bd) { bd = d; ob = o; } });
+          var v = ob ? showy(ob) : 0; if (!v) return;
+          var hit = rep.some(function (r) { return miles(c.lat, c.lon, r.lat, r.lon) <= 10; });
+          out.push({ c: c, ev: a.ev, end: a.end || null, s: a.w * 2 + v + (bd <= 8 ? 1 : 0) + (hit ? 2 : 0) + (sunUp(c.lat, c.lon) ? 3 : 0), ob: { name: ob.name, tf: ob.tf != null ? R(ob.tf) : null, wx: ob.wx, cover: ob.cover, mph: ob.kt != null ? R(ob.kt * 1.15078) : null, gust: Math.max(ob.gust || 0, ob.pk || 0) ? R(Math.max(ob.gust || 0, ob.pk || 0) * 1.15078) : null, t: ob.t } });
         });
       };
-      return Promise.resolve(step(0)).then(function (L) {   // the best first, and a second camera in a town only after every town has had one
-        var seen = {}; L.sort(function (a, b) { return b.s - a.s; }).forEach(function (x) { var t = x.c.town || x.c.title; seen[t] = (seen[t] || 0) + 1; x.k = seen[t]; });
+      var next = function () { return i < order.length ? Promise.resolve(CAMS.tvState(order[i++], 30)).then(take, function () {}).then(next) : null; };   // three states at a time; one that fails is left out
+      return Promise.race([Promise.all([next(), next(), next()]), new Promise(function (ok) { setTimeout(ok, 20000); })]).then(function () {   // the best first, and a second camera in a town only after every town has had one
+        var seen = {}, L = out.slice(); L.sort(function (a, b) { return b.s - a.s; }).forEach(function (x) { var t = x.c.town || x.c.title; seen[t] = (seen[t] || 0) + 1; x.k = seen[t]; });
         return L.sort(function (a, b) { return a.k - b.k || b.s - a.s; }).slice(0, n);
       });
     });
