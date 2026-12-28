@@ -5495,14 +5495,17 @@ var TVM = (function () {
      The owner's own songs and nothing else (v3.168.2, at his word): "Warm Rhodes Ballad" and, from v3.203.0, "In No Rush". To add a song, put
      the MP3 (192 kb/s, under 25 MB) in music/ and its name in TRACKS; nothing else changes. They play shuffled with a crossfade: every song
      once in a new order each time round, never the same one twice running, and a visit does not start with the song the last one started with.
-     A song alone comes round again. A warning immediately silences both sides of the crossfade, even on iPad. */
+     A song alone comes round again. A warning immediately silences both sides of the crossfade, even on iPad.
+     v3.214.1: two players take turns, and an iPad lets a script start only a player that a finger has started once. The second had never been,
+     so the music stopped after one song. The first tap now makes both ready (prime), the second with the next song in it. A player refused all
+     the same leaves the song to the one that is playing, which takes it up at its end, without a crossfade. */
   var MUSIC = (function () {
     var TRACKS = ['/music/tv-jazz-2.mp3', '/music/in-no-rush.mp3'];
     var FADE = 4, M = { on: P.get('music') === '0' ? false : lsGet('tv_music', '1') === '1', vol: Math.max(0.05, Math.min(1, +lsGet('tv_vol', '0.55') || 0.55)), ducked: false,
       els: [], cur: 0, order: [], at: 0, started: false, fadeT: null, level: 0 };
     function el(i) {
       if (!M.els[i]) { var a = new Audio(); a.preload = 'auto'; a.volume = 0; a.addEventListener('timeupdate', function () { if (M.els[M.cur] === a && a.duration && a.duration - a.currentTime < FADE && !a._handed) { a._handed = true; next(); } });
-        a.addEventListener('ended', function () { if (M.els[M.cur] === a && !a._handed) next(); }); a.addEventListener('error', function () { setTimeout(function () { if (M.els[M.cur] === a && a.error) next(); }, 3000); }); M.els[i] = a; }
+        a.addEventListener('ended', function () { if (M.els[M.cur] !== a) return; if (a._again) play(a, take()); else if (!a._handed) next(); }); a.addEventListener('error', function () { setTimeout(function () { if (M.els[M.cur] === a && a.error) next(); }, 3000); }); M.els[i] = a; }
       return M.els[i];
     }
     function pick() {
@@ -5512,6 +5515,16 @@ var TVM = (function () {
         if (!M.last) lsSet('tv_first', L[0]); M.order = L;
       }
       return M.last = M.order.shift();
+    }
+    function cue() { return M.next || (M.next = pick()); }   // the song that comes next
+    function take() { var t = cue(); M.next = null; return t; }
+    function prime() {   // inside a tap: start and stop, without a sound, each player the browser has not let us start yet
+      [M.cur, 1 - M.cur].forEach(function (i) {
+        var a = el(i); if (a._ok || !a.paused) return;
+        if (!a.src) { a.src = i === M.cur ? take() : cue(); a._cued = i !== M.cur; }
+        a._ok = true; a.muted = true; var p = a.play(); a.pause();
+        if (p && p.catch) p.catch(function (e) { if (e && e.name === 'NotAllowedError') a._ok = false; });   // not an event it accepts: at the next one
+      });
     }
     // iOS may ignore HTMLMediaElement.volume. Connect both decks to their own
     // gain nodes on the first gesture. Keep native playback if Web Audio is unavailable.
@@ -5546,8 +5559,11 @@ var TVM = (function () {
     function unlock() {
       if (!M.on && !VOICE.wanted()) return;
       if (!M.context || M.context.state !== 'running') context(true);
-      if (M.on && !M.started && !M.ducked) start(true);
+      if (!M.on) return;
+      if (!M.ducked && !going()) start(true); else prime();
     }
+    function going() { var a = M.els[M.cur]; return !!(M.started && a && !a.paused); }
+    function back() { if (M.on && M.started && !M.ducked && !going()) play(M.els[M.cur]); }   // the page is looked at again, and the system had stopped the music
     function prompt() { var b = q('#tvEl .tv-tap'); if (b) b.classList.toggle('hidden', !((M.blocked && M.on && !M.ducked) || VOICE.waiting())); }
     function ramp(a, to, secs, then) {
       var from = a._level || 0, t0 = Date.now(), ms = secs * 1000; clearInterval(a._ramp);
@@ -5556,17 +5572,21 @@ var TVM = (function () {
         else try { a.volume = a._level; } catch (e) { /* device volume */ }
         if (k >= 1) { clearInterval(a._ramp); if (then) then(); } }, 100);
     }
-    function play(a, src) {
-      connect(a); a.muted = false; a._handed = false; if (src) a.src = src;
+    function play(a, src, refused) {
+      connect(a); a.muted = false; a._handed = a._again = a._cued = false; if (src) a.src = src;
       var p = a.play();
-      if (p && p.then) p.then(function () { ask(false); M.started = true; }, function (e) { if (e && e.name === 'NotAllowedError') ask(true); });   // no sound until the page is touched
+      if (p && p.then) p.then(function () { a._ok = true; ask(false); M.started = true; }, function (e) { if (!e || e.name !== 'NotAllowedError') return; a._ok = false; if (refused) refused(); else ask(true); });   // no sound until the page is touched
       ramp(a, target(), FADE);
     }
     function next() {
       if (!M.on || M.ducked) return;
-      var old = M.els[M.cur]; M.cur = 1 - M.cur; var a = el(M.cur);
+      var old = M.els[M.cur]; M.cur = 1 - M.cur; var a = el(M.cur), song = take();
       if (old) ramp(old, 0, FADE, function () { old.pause(); });
-      play(a, pick());
+      play(a, a._cued && !a.error ? null : song, old && function () {
+        if (M.els[M.cur] !== a || !M.on || M.ducked) return;
+        M.cur = 1 - M.cur; M.next = song; clearInterval(a._ramp); a._level = 0;
+        if (old.paused || old.ended || old.error) play(old, take()); else { old._again = true; ramp(old, target(), 0.5); }
+      });
     }
     function ask(v) { M.blocked = !!v; prompt(); }
     function label() { var b = q('#tvEl [data-tv="music"]'); if (b) b.textContent = M.on ? 'Music off' : 'Music on'; }
@@ -5574,8 +5594,9 @@ var TVM = (function () {
       label(); if (!M.on && !user) return;
       if (user && !M.on) { M.on = true; lsSet('tv_music', '1'); label(); }
       if (user) context(true);
-      var a = el(M.cur); if (!a.src) a.src = pick();
+      var a = el(M.cur); if (!a.src) a.src = take();
       if (!M.ducked) play(a); else ask(false);
+      if (user) prime();
     }
     function toggle() {
       M.on = !M.on; lsSet('tv_music', M.on ? '1' : '0'); label();
@@ -5586,7 +5607,7 @@ var TVM = (function () {
       if (v) { silence(); ask(false); } else play(a);
     }
     function vol(d) { M.vol = Math.max(0.05, Math.min(1, M.vol + d)); lsSet('tv_vol', M.vol.toFixed(2)); var a = M.els[M.cur]; if (a && M.on && !M.ducked) ramp(a, target(), 0.3); }
-    return { start: start, toggle: toggle, duck: duck, vol: vol, talk: talk, context: context, unlock: unlock, prompt: prompt, _M: M, _tracks: TRACKS, _next: next, _pick: pick };
+    return { start: start, toggle: toggle, duck: duck, vol: vol, talk: talk, context: context, unlock: unlock, back: back, prompt: prompt, _M: M, _tracks: TRACKS, _next: next, _pick: pick };
   })();
 
   /* ════ my places (v3.167.0) ════
@@ -6972,7 +6993,7 @@ var TVM = (function () {
       return cov >= 0.95 * (b - a) ? total(ser, a, b) : null;
     }); setInterval(tickClock, 1000); MUSIC.start(false);
     ['pointerup', 'touchend', 'click', 'keydown'].forEach(function (t) { document.addEventListener(t, MUSIC.unlock, { capture: true, passive: true }); });   // v3.168.1: the events a browser accepts from a finger as well as a mouse
-    document.addEventListener('visibilitychange', function () { var x = MUSIC.context(); if (!document.hidden && x && x.state !== 'running') MUSIC.context(true); });
+    document.addEventListener('visibilitychange', function () { var x = MUSIC.context(); if (document.hidden) return; if (x && x.state !== 'running') MUSIC.context(true); MUSIC.back(); });
     var loc = CFG.loc || lsGet('nws_last', '') || (typeof getFavorites === 'function' && getFavorites()[0]) || '';
     if (!loc) { pickPlace(); return; }
     CFG.loc = loc; tuneWeather(loc);
