@@ -27187,7 +27187,7 @@ var STORMZ = (function () {
   }
   /* v3.217.0: the whole storm is searched. Until then its four wettest states were asked one after the other and the search stopped at the first
      twenty cameras, so on 28 December 2026 a storm over fifteen states, with 152 live cameras in its weather, was shown by the same ten for as long
-     as it lasted, seven of them in New York. Now up to twelve states (each kept half an hour: a stream that has ended since is passed over on the air).
+     as it lasted, seven of them in New York. Now up to sixteen states (each kept half an hour: a stream that has ended since is passed over on the air).
      A camera's worth: the alert it stands under, what the nearest airport reports, how near that airport is, a storm report close by in the last six
      hours, and daylight, since most cameras show little after dark. Which of them air, and in what order, is camPickStorm's in tv.js. */
   function sunUp(la, lo) {   // is it light there now: the sun no lower than 4 degrees under the horizon (within a degree, which is enough)
@@ -27202,7 +27202,7 @@ var STORMZ = (function () {
       var rep = (Z.d.lsr || []).filter(function (r) { return r.t > Date.now() - 6 * HOUR && r.k && r.k[1] !== 'other'; });
       obs.forEach(function (o) { var v = showy(o), got = {}; if (!v) return;   // counted for every state it is within 25 miles of: Washington's airport is in Virginia
         st.counties.forEach(function (f) { var c = S.cty[f]; if (c && !got[c.st] && miles(o.la, o.lo, c.la, c.lo) <= 25) { got[c.st] = 1; by[c.st] = (by[c.st] || 0) + v; } }); });
-      var order = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 12), i = 0;
+      var order = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 16), i = 0;
       var take = function (L) {
         L.forEach(function (c) {
           var a = skyAlert(st, c.lat, c.lon), ob = null, bd = 25; if (!a) return;
