@@ -3,6 +3,7 @@
 #
 #   tests/run.sh                 quick: the files agree, the live-camera code, every map frame for 5 places at desktop and phone widths, the app end to end  (about 25 minutes on two cores)
 #   tests/run.sh cams            a release that changes only the cameras: what depends on them, after making sure nothing else changed  (about 3 minutes)
+#   tests/run.sh tv              a release that changes only Terminal TV (tv.js, tv.css): every check of it, after making sure nothing else changed  (about 10 minutes)
 #   tests/run.sh full            every map frame for 14 places at desktop, tablet and phone widths, every state's map at 12 sizes, the app for two places  (about 20)
 #   tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default origin/main, quick, 1100 px), with pictures
 #   tests/run.sh live [url]      after a push: the live site reports this version and works end to end; it asks GribStream only for what a check reads
@@ -38,6 +39,54 @@ step() {   # step "name" command...   0 = pass, 3 = nothing could be tested (a s
   else note "FAIL        $name"; FAILED=1; fi
 }
 
+par() {   # a step beside another, two at a time; what it printed and its result come out in order from gather
+  local n=${#PNAME[@]}; PNAME+=("$1"); shift; PCMD+=("$(printf '%q ' "$@")")
+  while [ "$(jobs -rp | wc -l)" -ge $((${#PIDS[@]} + 2)) ]; do sleep 0.3; done
+  ( "$@" > "$OUT/par-$n.log" 2>&1; echo $? > "$OUT/par-$n.rc" ) &
+  PJOB+=("$!")
+}
+gather() {   # a step that failed beside another is run again by itself, and that run counts: some of them time what they see
+  local n rc; for n in "${!PNAME[@]}"; do
+    wait "${PJOB[$n]}" 2>/dev/null; rc="$(cat "$OUT/par-$n.rc" 2>/dev/null || echo 1)"
+    if [ "$rc" = 0 ]; then echo; echo "== ${PNAME[$n]}"; cat "$OUT/par-$n.log"; note "PASS        ${PNAME[$n]}"; else PAGAIN+=("$n"); fi
+  done
+  for n in "${PAGAIN[@]:-}"; do [ -n "$n" ] || continue; echo; echo "-- failed beside another step, now by itself:"; grep -E "FAIL|Error" "$OUT/par-$n.log" | head -5; step "${PNAME[$n]}" bash -c "${PCMD[$n]}"; done
+}
+tv_steps() {   # everything Terminal TV is checked by; the same list for quick and tv
+  PNAME=(); PCMD=(); PJOB=(); PAGAIN=(); rm -f "$OUT"/par-*
+  par "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
+  par "Terminal TV 2.0 presets, rotation, maps and music (local fixtures)" node "$ROOT/tests/check_tv_studio.cjs" "$BASE"
+  par "Terminal TV 2.1 Pro forecast graphics (local fixtures)" node "$ROOT/tests/check_tv_pro.cjs" "$BASE"
+  par "Terminal TV Pro and Storm (local fixtures)" node "$ROOT/tests/check_tv_desks.cjs" "$BASE"
+  par "Terminal TV Storm editions and fallback rules (local fixtures)" node "$ROOT/tests/check_tv_coverage.cjs" "$BASE"
+  par "Terminal TV weather startup, retry and NWS fallback (local fixtures)" node "$ROOT/tests/check_tv_weather.cjs" "$BASE"
+  par "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
+  par "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
+  par "Terminal TV maps and the week's headline (local fixtures)" node "$ROOT/tests/check_tv_maps.cjs" "$BASE"
+  par "Terminal TV warnings as the hazard they are for (local fixtures)" node "$ROOT/tests/check_tv_hazards.cjs" "$BASE"
+  par "Terminal TV under a tornado warning: nothing else on (made-up warnings)" node "$ROOT/tests/check_tv_tornado.cjs" "$BASE"
+  par "Terminal TV under the other warnings that cannot wait, and a storm heading this way (made-up warnings)" node "$ROOT/tests/check_tv_takeover.cjs" "$BASE"
+  par "Terminal TV narrator (made-up recordings)" node "$ROOT/tests/check_tv_voice.cjs" "$BASE"
+  par "Terminal TV my places (made-up answers)" node "$ROOT/tests/check_tv_places.cjs" "$BASE"
+  par "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
+  par "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
+  par "Terminal TV stories that begin and end, and a reason on every screen (made-up evenings)" node "$ROOT/tests/check_tv_story.cjs" "$BASE"
+  par "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
+  par "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
+  par "Terminal TV's map of the country: rain and snow told apart, the ground to every edge, the stories numbered where they are, and a storm close up (made-up weather)" node "$ROOT/tests/check_tv_natmap.cjs" "$BASE"
+  par "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
+  par "Terminal TV after dark: tonight once the sun is down, the overnight screen left alone, rivers in flood, whole sentences, no lake-effect requests (made-up evenings)" node "$ROOT/tests/check_tv_evening.cjs" "$BASE"
+  par "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+  par "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
+  par "Terminal TV's script desk: the dictionary, and every line of My Weather's screens through its check (made-up days)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_script.cjs" "$BASE"
+  par "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
+  par "Terminal TV's Marquee look: the frame, the cards and the ident at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the cards (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
+  par "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
+  par "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
+  par "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
+  par "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
+  gather
+}
 preflight() {   # a machine without the tools is not a failed build: say what is missing and test nothing
   command -v node > /dev/null || { echo "Node is not installed, so nothing was tested."; exit 2; }
   python3 -c 'import requests' 2> /dev/null || { echo "Python 3 with the requests package is needed (pip install requests), so nothing was tested."; exit 2; }
@@ -67,8 +116,8 @@ live_version() {   # the live site must be running the version in this checkout,
   [ "$same" -ge 3 ]
 }
 
-case "$MODE" in quick|full|compare|live|cams) preflight ;; esac
-case "$MODE" in quick|full|cams) fonts ;; esac
+case "$MODE" in quick|full|compare|live|cams|tv) preflight ;; esac
+case "$MODE" in quick|full|cams|tv) fonts ;; esac
 case "$MODE" in
   cams)
     if [ "$SITE" = "$ROOT" ]; then git -C "$ROOT" fetch -q origin main || { echo "main could not be read, so nothing was tested."; exit 2; }; fi
@@ -79,6 +128,13 @@ case "$MODE" in
     step "Live cams by state: nearest first, and a new place opens its own state (no network)" node "$ROOT/tests/check_livecams_page.cjs" "$BASE" "$SITE"
     step "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
     step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+    ;;
+  tv)
+    if [ "$SITE" = "$ROOT" ]; then git -C "$ROOT" fetch -q origin main || { echo "main could not be read, so nothing was tested."; exit 2; }; fi
+    node "$ROOT/tests/check_scope.cjs" tv "${2:-origin/main}" || { echo "RESULT: FAIL. The short tests do not cover this build. Run tests/run.sh."; exit 1; }
+    step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
+    serve "$SITE"
+    tv_steps
     ;;
   quick)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"
@@ -105,39 +161,9 @@ case "$MODE" in
     step "Map frames, phone width (5 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode quick --width 390 --json "$OUT/frames-390.json"
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "A new warning, watch and discussion on every screen, timed (made-up alerts)" node "$ROOT/tests/check_alerts.cjs" "$BASE"
-    step "Terminal TV titles, tickers and alerts (local fixtures)" node "$ROOT/tests/check_tv.cjs" "$BASE"
-    step "Terminal TV 2.0 presets, rotation, maps and music (local fixtures)" node "$ROOT/tests/check_tv_studio.cjs" "$BASE"
-    step "Terminal TV 2.1 Pro forecast graphics (local fixtures)" node "$ROOT/tests/check_tv_pro.cjs" "$BASE"
-    step "Terminal TV Pro and Storm (local fixtures)" node "$ROOT/tests/check_tv_desks.cjs" "$BASE"
-    step "Terminal TV Storm editions and fallback rules (local fixtures)" node "$ROOT/tests/check_tv_coverage.cjs" "$BASE"
-    step "Terminal TV weather startup, retry and NWS fallback (local fixtures)" node "$ROOT/tests/check_tv_weather.cjs" "$BASE"
-    step "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
-    step "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
     step "The maps carry weather only, no market tags (local fixtures)" node "$ROOT/tests/check_map_tags.cjs" "$BASE"
-    step "Terminal TV maps and the week's headline (local fixtures)" node "$ROOT/tests/check_tv_maps.cjs" "$BASE"
-    step "Terminal TV warnings as the hazard they are for (local fixtures)" node "$ROOT/tests/check_tv_hazards.cjs" "$BASE"
-    step "Terminal TV under a tornado warning: nothing else on (made-up warnings)" node "$ROOT/tests/check_tv_tornado.cjs" "$BASE"
-    step "Terminal TV under the other warnings that cannot wait, and a storm heading this way (made-up warnings)" node "$ROOT/tests/check_tv_takeover.cjs" "$BASE"
     step "The severe portal: storms, timeline, radar (22 December 2026 replayed, no network)" node "$ROOT/tests/check_severe.cjs" "$BASE"
-    step "Terminal TV narrator (made-up recordings)" node "$ROOT/tests/check_tv_voice.cjs" "$BASE"
-    step "Terminal TV my places (made-up answers)" node "$ROOT/tests/check_tv_places.cjs" "$BASE"
-    step "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
-    step "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
-    step "Terminal TV stories that begin and end, and a reason on every screen (made-up evenings)" node "$ROOT/tests/check_tv_story.cjs" "$BASE"
-    step "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
-    step "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
-    step "Terminal TV's map of the country: rain and snow told apart, the ground to every edge, the stories numbered where they are, and a storm close up (made-up weather)" node "$ROOT/tests/check_tv_natmap.cjs" "$BASE"
-    step "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
-    step "Terminal TV after dark: tonight once the sun is down, the overnight screen left alone, rivers in flood, whole sentences, no lake-effect requests (made-up evenings)" node "$ROOT/tests/check_tv_evening.cjs" "$BASE"
-    step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
-    step "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
-    step "Terminal TV's script desk: the dictionary, and every line of My Weather's screens through its check (made-up days)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_script.cjs" "$BASE"
-    step "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
-    step "Terminal TV's Marquee look: the frame, the cards and the ident at four screen sizes, alerts and tornado warnings left alone, the news bar clear of the cards (made-up evenings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_marquee.cjs" "$BASE"
-    step "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
-    step "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
-    step "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
-    step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
+    tv_steps
     ;;
   full)
     step "The release's files agree with each other" node "$ROOT/tests/check_static.cjs" "$SITE"

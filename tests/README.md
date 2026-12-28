@@ -5,6 +5,7 @@ Checks to run on a build before it is pushed to `main`, where it goes live. They
 ```
 tests/run.sh                 quick, about 25 minutes on two cores
 tests/run.sh cams            a release that changes only the cameras, about 3 minutes
+tests/run.sh tv              a release that changes only Terminal TV, about 10 minutes
 tests/run.sh full            thorough, about 10 minutes
 tests/run.sh compare [ref] [quick|full] [width]   what this build draws differently from another (default: origin/main, quick, 1100 px)
 tests/run.sh live [url]      after a push: the live site reports this version and works
@@ -15,7 +16,9 @@ The last line it prints is the answer: `RESULT: PASS`, `RESULT: FAIL. Do not pus
 
 The short run is for adding or mending cameras. It first compares the build with `main` (`tests/check_scope.cjs`) and refuses if any changed line lies outside the camera code: the `CAMS` module in `app.js`, `CAMTV` in `tv.js`, the channel and camera lists in `_worker.js`, the two camera sections of `index.html`, the version numbers and the `frame-src` line. Which cameras a visit to Terminal TV airs (`camPick` and its neighbours) is not in that list. What it gives up: every map, the radar, the alerts and the rest of Terminal TV are not looked at.
 
-`quick`, `full` and `cams` stop at once when the machine lacks Barlow Condensed or Public Sans, which the Terminal TV layout checks measure with. `tests/fonts.sh install` puts them in.
+The `tv` run is for a change to `tv.js` or `tv.css` alone, which `tests/check_scope.cjs tv` makes sure of. The app loads those two files only on TV's own address (`loadTV` in `app.js`), so the map frames and the app end to end, most of the full run's time, cannot be changed by them. It holds every Terminal TV check, the same list as `quick`, two at a time; one that fails beside another is run again by itself, and that run counts.
+
+`quick`, `full`, `cams` and `tv` stop at once when the machine lacks Barlow Condensed or Public Sans, which the Terminal TV layout checks measure with. `tests/fonts.sh install` puts them in.
 
 ## What is checked
 

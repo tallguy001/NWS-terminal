@@ -487,7 +487,7 @@ var TVM = (function () {
      on 28 December 2026 The Wildwoods, New Jersey, aired on the Cameras channel under "Hampton Beach, NH". While such a camera is on, the header says
      where it is. It says so for as long as its picture is on the stage, the wait for the next screen included. */
   function placeLine() { var p = q('#tvEl .tv-place'), t = S.where || (place() ? String(place()).replace(/,\s*US$/, '') : ''); if (p && p.textContent !== t) p.textContent = t; }
-  function setWhere(t) { S.where = t || ''; placeLine(); }
+  function setWhere(t) { S.where = t || ''; placeLine(); bug(); }   // v3.219.1: home's temperature goes while another place's name is up (43\u00B0 beside St. Michaels, MD, was Hampton Beach's); the camera's own is in its caption
   /* v3.219.0: a channel chosen by the viewer. The lit button changes at once, and the screen before it stayed on until the new channel's first screen was
      ready, up to 20 seconds: one channel's camera under another's name. Now the new channel's name has the screen for that time. Between the screens
      of one channel the picture still stays on (v3.158.0: no blank air). */
@@ -1428,7 +1428,7 @@ var TVM = (function () {
   function bug() {   // the current temperature, on screen all the time (Right now shows it large instead)
     var o = typeof _nowObs !== 'undefined' ? _nowObs : null, t = q('#tvEl .tv-bug-t'), box = q('#tvEl .tv-bug-now'); if (!t) return;
     var ot = o && o.x && o.x.obsT, old = ot && Date.now() - ot > 90 * MIN;
-    var key = o && o.tempF != null && !old ? o.tempF + '|' + (o.desc || '') + '|' + skyFor().night : '';   // v3.151.0: a stale report is not shown as the temperature now
+    var key = !S.where && o && o.tempF != null && !old ? o.tempF + '|' + (o.desc || '') + '|' + skyFor().night : '';   // v3.151.0: a stale report is not shown as the temperature now
     if (key === S.bugKey) return; S.bugKey = key; box.classList.toggle('none', !key); if (!key) return;
     t.textContent = o.tempF + '°'; t.style.color = tcol(o.tempF);
     q('#tvEl .tv-bug-ic').innerHTML = typeof wxColor === 'function' ? wxColor(o.desc, skyFor().night) : '';
