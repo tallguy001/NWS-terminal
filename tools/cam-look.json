@@ -187,6 +187,7 @@
 "sbay-south": {"look": "S", "by": "said", "from": "its owner", "note": "South View"},
 "sbp-north": {"look": "N", "by": "said", "from": "its owner", "note": "Camera North"},
 "sbp-south": {"look": "S", "by": "said", "from": "its owner", "note": "Camera South"},
+"sctv-beach": {"look": "SE", "by": "seen", "from": "live picture", "note": "the ocean at the left, the waterline running away to the south at the right"},
 "sbush-allyns": {"look": "turns", "by": "seen", "from": "live pictures", "note": "its pictures over two hours on 26 December 2026 look different ways"},
 "sbush-gate": {"look": "S", "by": "sun", "from": "live picture", "note": "sun just right of centre"},
 "sbush-heaven": {"look": "turns", "by": "seen", "from": "live pictures", "note": "its pictures over two hours on 26 December 2026 look different ways"},

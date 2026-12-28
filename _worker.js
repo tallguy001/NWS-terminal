@@ -19,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.214.0';
+const VERSION = '3.215.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -797,6 +797,7 @@ const LIVE_CHANNELS = {
   shr: { id: 'UCJId-kbfsO5K4kU9cKE_TqA', name: 'Steel Highway Railcams', url: 'https://www.youtube.com/channel/UCJId-kbfsO5K4kU9cKE_TqA', about: 'Springfield railcams', kind: 'railcam' },   // v3.106.0
   bll: { id: 'UCuPitbTiTln7xvauj_DP-Bg', name: 'Branson Lake Lodge', url: 'https://www.youtube.com/channel/UCuPitbTiTln7xvauj_DP-Bg', about: 'a Table Rock Lake camera', kind: 'cam' },   // v3.106.0
   sbp: { id: 'UC1sRvHkvcwUkVipMpCv2mjQ', name: 'Salisbury Beach Pavilion Cameras', url: 'https://www.youtube.com/channel/UC1sRvHkvcwUkVipMpCv2mjQ', about: 'Salisbury Beach cameras', kind: 'cam', also: true },   // v3.107.0
+  sctv: { id: 'UCLTJqRct-d4ZbACg_jIVbXg', name: 'SCTV (Salisbury Community TV & Media Center)', url: 'https://www.youtube.com/channel/UCLTJqRct-d4ZbACg_jIVbXg', about: 'the SCTV Beach Cam', kind: 'cam' },   // v3.215.0
   // v3.198.0: more of Wisconsin, found through SeeTheView.com's directory and read here from each operator's own channel
   wifl: { id: 'UCi10dXWs-pdQ9aIbtH5vAWA', name: 'Michael Street', url: 'https://www.youtube.com/channel/UCi10dXWs-pdQ9aIbtH5vAWA', about: 'Washington Island ferry and Gills Rock cameras', kind: 'cam' },
   edgew: { id: 'UCSq-wlHOJuQDdREUIEvQH2w', name: 'Edgewater Resort', url: 'https://www.youtube.com/channel/UCSq-wlHOJuQDdREUIEvQH2w', about: 'a camera on Eagle Harbor, Ephraim', kind: 'cam' },
@@ -1201,6 +1202,8 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   // v3.107.0: Salisbury Beach, MA (the pavilion's two cameras, south and north), at the pavilion on Broadway (OpenStreetMap, 2 Dec 2026).
   { key: 'sbp-south', ch: 'sbp', venue: 'Salisbury Beach Pavilion', title: 'Salisbury Beach, looking south', match: 'Camera South', tag: 'Camera South', town: 'Salisbury Beach', st: 'MA', lat: 42.84247, lon: -70.81656, vid: 'by7PwZvV_CU', look: 'S' },
   { key: 'sbp-north', ch: 'sbp', venue: 'Salisbury Beach Pavilion', title: 'Salisbury Beach, looking north', match: 'Camera North', tag: 'Camera North', town: 'Salisbury Beach', st: 'MA', lat: 42.84247, lon: -70.81656, vid: '870YJO-cr_w', look: 'N' },
+  // v3.215.0: the SCTV Beach Cam at GroundSwell, 25 Broadway (US Census geocoder, 28 Dec 2026), by SCTV's written permission: YouTube's own player, credit to SCTV and a link to the stream; SCTV may withdraw it, and then this line and its channel come out.
+  { key: 'sctv-beach', ch: 'sctv', venue: 'GroundSwell', title: 'Salisbury Beach from GroundSwell', match: 'Beach Cam', tag: 'SCTV Beach Cam', town: 'Salisbury Beach', st: 'MA', lat: 42.84265, lon: -70.81701, vid: 'HCGmwso1Afs', look: 'SE' },
   /* v3.198.0: Wisconsin, 30 more. Titles, channels and embedding read from YouTube, and each picture seen, on 25 December 2026.
      SeeTheView's own positions are not used (its Milwaukee RiverWalk is 39 miles north of Milwaukee): each is the venue's, from
      OpenStreetMap or the Census geocoder (Yacht Works: its marina listing); Junction City's is the village's Main Street. Left out:
