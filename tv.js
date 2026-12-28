@@ -49,8 +49,8 @@ var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
   var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', look: P.get('look') === 'classic' ? 'classic' : '', ident: P.get('ident') !== '0', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
-  var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'cams', 'models'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['cams', 'Cameras'], ['models', 'Models']];
-  function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'cams' || CFG.mode === 'models'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
+  var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'watch', 'cams', 'models'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['watch', 'Watches'], ['cams', 'Cameras'], ['models', 'Models']];
+  function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'watch' || CFG.mode === 'cams' || CFG.mode === 'models'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
   var requested = P.get('mode') || lsGet('tv_program', 'local');
   CFG.mode = MODES.indexOf(requested) < 0 ? 'local' : requested;
   var detail = CFG.mode === 'pro' || (CFG.mode !== 'local' && lsGet('tv_detail', '0') === '1');   // v3.177.0: kept while another channel is on, so My Weather comes back as it was left
@@ -365,7 +365,7 @@ var TVM = (function () {
     if (MODES.indexOf(mode) < 0 || homeUrgent()) return;
     CFG.mode = mode; CFG.seg = ''; lsSet('tv_program', mode);
     if (mode === 'local' || mode === 'pro') { detail = mode === 'pro'; lsSet('tv_detail', detail ? '1' : '0'); }
-    if (mode === 'models') MDL.load(); else if (away()) { NAT.load(true); CHASE.load(true); }   // v3.206.0: the storms of the other channels are not on this one
+    CHASE.rest(true); if (mode === 'models') MDL.load(); else if (away()) { NAT.load(true); CHASE.load(true); if (mode === 'watch') WATCHD.load(true); }   // v3.206.0: the storms of the other channels are not on this one
     P.set('mode', mode); P.delete('seg');
     if (typeof _lastLoc !== 'undefined' && _lastLoc) P.set('loc', _lastLoc);
     address(); if (S.few) modesRow(true); markMode(); S.cycle = 0; S.prev = null; S.warm = null;
@@ -434,12 +434,12 @@ var TVM = (function () {
     c.style.width = width + 'px'; c.style.height = h + 'px'; c.style.top = bar + high / 2 + 'px';
     c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(5) + ')';
     if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail());
-    modesRow((tall ? 474 : 500) * k / CHANNELS.length < 41);
+    modesRow((tall ? 474 : 560) * k / CHANNELS.length < 41);
     fitHead(); fitStory(); fitCtl();
   }
   /* v3.182.0: five channels where each button can be a finger's width. On a phone there is room for three: My Weather, National, and a
-     third that is Storm, Chase, Cameras or Models (v3.206.0), whichever is on (Storm otherwise); tapped while it is on, it steps to the next of them. */
-  var ROVE = ['storm', 'chase', 'cams', 'models'];
+     third that is Storm, Chase, Watches (v3.220.0), Cameras or Models (v3.206.0), whichever is on (Storm otherwise); tapped while it is on, it steps to the next of them. */
+  var ROVE = ['storm', 'chase', 'watch', 'cams', 'models'];
   function modesRow(few) {
     var el = q('#tvEl .tv-modes'); if (!el) return; S.few = !!few;
     var cur = CFG.mode === 'pro' ? 'local' : CFG.mode, third = ROVE.indexOf(cur) >= 0 ? cur : 'storm', name = function (id) { return CHANNELS.filter(function (c) { return c[0] === id; })[0][1]; };
@@ -513,6 +513,7 @@ var TVM = (function () {
   function rail() { return q('#tvEl .tv-rail'); }
   function layout(kind) { q('#tvEl .tv-main').setAttribute('data-l', kind); }
   function park(next) {   // the borrowed cards go back to the TV's own drawer when another segment takes the stage
+    CHASE.leave();   // v3.220.0
     var pk = q('#tvEl .tv-park'); ['hrMap-radar', 'hrMap-satellite', 'regMapCard', 'olMap-spc', 'olMap-wpc', 'olMap-cpc'].forEach(function (id) { var e = $(id); if (e && e.parentNode !== pk && e.closest('#tvEl')) pk.appendChild(e); });
     if (typeof HRMAP !== 'undefined' && !(next && next.id === 'satellite' && S.warm && S.warm.id === 'satellite')) HRMAP.leave('satellite');   // v3.152.0
     if (S.warm && (!next || S.warm.id !== next.id)) S.warm = null;
@@ -3333,14 +3334,14 @@ var TVM = (function () {
   ];
   var UPDATE = { id: 'update', title: 'Local update', show: segOpen, len: 10 };
   var ALERT = { id: 'alert', title: 'Warning', show: segAlert, len: 20 };
-  function byId(id) { return id === 'night' ? NIGHT : id === 'since' ? SINCESEG : id === 'heading' ? HEADING : /^(nat|ch|mdl)-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
+  function byId(id) { return id === 'night' ? NIGHT : id === 'since' ? SINCESEG : id === 'heading' ? HEADING : /^(nat|ch|mdl|wd)-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
   /* v3.158.0: the acts. A storm day under way or near opens with The storm; then Now (what is happening: conditions, radar,
      satellite, the region, the surface map), Next 24 hours, The week, More. The rail at the top says which act is on. After the
      first full pass the rundown tightens: the core every time, the extras by turns, so the cycle does not repeat itself whole. */
-  var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth', places: 'My places', nation: 'The nation', stories: 'The storms', ahead: 'Looking ahead', home: 'Back home', mlead: 'The weather now', mhere: 'The models here', mmap: 'On the map', msure: 'How sure', mfc: 'The forecast' };
+  var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth', places: 'My places', nation: 'The nation', stories: 'The storms', ahead: 'Looking ahead', home: 'Back home', wnow: 'In force', wwat: 'Watches', wdis: 'Discussions', woff: 'Local offices', mlead: 'The weather now', mhere: 'The models here', mmap: 'On the map', msure: 'How sure', mfc: 'The forecast' };
   var EXTRAS = ['temps', 'surface', 'forecaster', 'cams', 'almanac', 'national', 'regional', 'nationalRadar'];
   function actOf(id) {
-    if (/^(nat|ch|mdl)-/.test(id) || NAT.on()) return NAT.act(id);
+    if (/^(nat|ch|mdl|wd)-/.test(id) || NAT.on()) return NAT.act(id);
     if (/^visit-/.test(id)) return 'places';
     if (/^(confidence|guidance)$/.test(id)) return 'analysis';
     if (id === 'moisture' || id === 'changes' || (id === 'turn' && storyBlock().indexOf('turn') < 0)) return 'more';
@@ -3608,10 +3609,11 @@ var TVM = (function () {
       var ord = program(mood());   // v3.149.0: the mood's order (a segment not in it, after the mood changed, starts the rundown over)
       /* v3.178.0: on National a story's screens go by the storm's key, and a storm can change its key (two states' names) or drop out of the
          first four between one screen and the next. The rundown carries on from where it stood; it starts over only on coming to the channel. */
-      if (at < 0 && cur && NAT.on()) at = /^(nat|ch|mdl)-/.test(cur.id) && S.i != null ? Math.min(S.i, list.length - 1) : -1;
+      if (at < 0 && cur && NAT.on()) at = /^(nat|ch|mdl|wd)-/.test(cur.id) && S.i != null ? Math.min(S.i, list.length - 1) : -1;
       else if (at < 0 && cur) at = ord.indexOf(cur.id) < 0 ? -1 : list.filter(function (s) { return ord.indexOf(s.id) < ord.indexOf(cur.id); }).length - 1;
       if (CFG.mode === 'models' && !CFG.seg && step > 0 && MDL.turned()) at = -1;   // v3.212.0: something new leads the Models channel (an alert just issued, or the alerts read after the first screen): to its act now, not at the end of the round
       var ni = ((at + (step == null ? 1 : step)) % list.length + list.length) % list.length; if ((step == null || step > 0) && at >= 0 && ni <= at && (list.length > 1 || TAKE.live())) { S.cycle = (S.cycle || 0) + 1; turned = !!automatic; if (TAKE.live()) { TAKE.end(); return; } }   // v3.158.0: a pass round the rundown; v3.189.0: which is where a take ends
+      var now1 = !CFG.seg && step > 0 && (CHASE.due(list) || WATCHD.due(list)); if (now1) ni = list.indexOf(now1);   // v3.220.0: a graver warning than any before it, or a watch or discussion just issued
       S.i = ni; seg = list[S.i]; S.prev = seg; S.since++; S.sinceB = (S.sinceB == null ? 2 : S.sinceB + 1);
     }
     /* v3.158.0: no blank air. A segment that fetches (the surface map, Future radar, the models) is made ready first, while the one
@@ -4653,7 +4655,48 @@ var TVM = (function () {
       if (R) radarIn(q('.nm-radar', st), F, R);
       return { el: q('.tv-us', st), radar: R, cities: nc, figures: nf, evs: D.evs, F: F };
     }
-    return { load: load, draw: draw, art: art, closeUp: closeUp, closeLoad: closeLoad, TILES: TILES, FLOOD: FLOOD, BOX: BOX, CORE: CORE, _ramp: ramp, RAIN: RAIN, SNOW: SNOW };
+    /* v3.220.0: watches, discussions and warnings on the same ground, the country's or gone in to one of them (fit). Each shape: { rings, or sets (many
+       outlines filled as one ground: a watch's counties); c its colour; n a number to put on it; w how thick its line is; dash; bare: the line alone }.
+       False where this ground does not reach (Alaska, Hawaii, Puerto Rico), so the caller can draw it another way. */
+    function shapes(st, o) {
+      var my = S.seq;
+      return Promise.all([LAST ? Promise.resolve(LAST) : load(), REGMAP.geo()]).then(function (z) {
+        if (my !== S.seq) return true; var m = z[0].m, geo = z[1], proj = m.V.proj, core = CORE, KEY = 54;
+        if (!o.us) { var f = o.fit, b = [1e9, 1e9, -1e9, -1e9]; if (!lower48((f[1] + f[3]) / 2, (f[0] + f[2]) / 2)) return false;
+          for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++) { var p = proj(f[0] + (f[2] - f[0]) * i / 4, f[1] + (f[3] - f[1]) * j / 4); b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; }
+          if (b[0] < BOX[0] || b[1] < BOX[1] || b[2] > BOX[2] || b[3] > BOX[3]) return false; var px = 0.12 * (b[2] - b[0]) + 3, py = 0.12 * (b[3] - b[1]) + 3; core = [b[0] - px, b[1] - py, b[2] + px, b[3] + py]; }
+        var F = frame(st, core, KEY, o.us ? 0 : 96), far = function () { var a = m.radar ? art(m.radar, z[0].G) : null; return a ? { cv: a.cv, kinds: a.kinds, box: [0, 0, m.W, m.H], t: m.radar.t } : null; };
+        if (o.us) { paintShapes(st, o, m, geo, F, far()); return true; }
+        var late = near(F, m); return Promise.race([late, new Promise(function (r) { setTimeout(function () { r(undefined); }, 3500); })]).then(function (R) {
+          if (my !== S.seq) return true; paintShapes(st, o, m, geo, F, R || far()); if (R === undefined) late.then(function (N) { var h = N && q('.nm-radar', st); if (h && my === S.seq) radarIn(h, F, N); }); return true; });
+      });
+    }
+    function paintShapes(st, o, m, geo, F, R) {
+      var proj = m.V.proj, u = F.u, f1 = function (n) { return n.toFixed(2); }, ten = function (lo, la) { var p = proj(lo, la); return [p[0] * 10, p[1] * 10]; }, X1 = F.x + F.w, ground = '', low = '', top = [], pins = '';
+      if (F.K > 2.2) for (var r = 0; r < TILES.rows; r++) for (var c = 0; c < TILES.cols; c++) { var tx = TILES.x + c * TILES.w, ty = TILES.y + r * TILES.h; if (tx < X1 && tx + TILES.w > F.x && ty < F.y + F.h && ty + TILES.h > F.y) ground += '<img class="nm-tile" alt="" src="/geo/us-close/' + c + '-' + r + '.webp" style="' + F.pos([tx, ty, tx + TILES.w, ty + TILES.h]) + '">'; }
+      var ll = o.us ? null : around(m, F, 1), inV = function (sh) { return !ll || !(sh.b[2] < ll[0] || sh.b[0] > ll[2] || sh.b[3] < ll[1] || sh.b[1] > ll[3]); }, line = function (g) { return g.map(function (p, i) { var a = proj(p[0], p[1]); return (i ? 'L' : 'M') + f1(a[0]) + ',' + f1(a[1]); }).join('') + 'Z'; };
+      if (!o.us && F.w < 190) low += '<g transform="scale(.1)"><path d="' + OLMAP.path(geo, geo.counties, ten, inV) + '" class="nm-cty" style="stroke-width:' + (u(1) * 10).toFixed(2) + '"/></g>';
+      var over = o.us ? '<path d="' + m.landD + '" class="nm-st" style="stroke-width:' + u(1.7).toFixed(2) + '"/>' : '<g transform="scale(.1)"><path d="' + OLMAP.path(geo, geo.states, ten, inV) + '" class="nm-st" style="stroke-width:' + (u(1.9) * 10).toFixed(2) + '"/></g>';
+      (o.shapes || []).forEach(function (s) {
+        if (s.sets) { low += '<path d="' + s.sets.map(function (x) { return x.map(line).join(''); }).join('') + '" fill="' + s.c + '" fill-opacity=".34" stroke="' + s.c + '" stroke-opacity=".5" stroke-width="' + f1(u(1)) + '"/>'; return; }
+        var d = s.rings.map(line).join(''), w = s.w || 3.4; if (!s.bare) low += '<path d="' + d + '" fill="' + s.c + '" fill-opacity="' + (o.us ? '.34' : '.2') + '"/>';
+        top.push('<path class="nm-shp" d="' + d + '" fill="none" stroke="#06112B" stroke-opacity=".75" stroke-width="' + f1(u(w + 3)) + '" stroke-linejoin="round"/><path d="' + d + '" fill="none" stroke="' + s.c + '" stroke-width="' + f1(u(w)) + '" stroke-linejoin="round"' + (s.dash ? ' stroke-dasharray="' + f1(u(12)) + ' ' + f1(u(8)) + '"' : '') + '/>');
+        if (s.n) { var big = s.rings.slice().sort(function (a, b) { return b.length - a.length; })[0], x = 0, y = 0, A = 0; big.forEach(function (p, i) { var a = proj(p[0], p[1]), n = big[(i + 1) % big.length], b = proj(n[0], n[1]), k = a[0] * b[1] - b[0] * a[1]; A += k; x += (a[0] + b[0]) * k; y += (a[1] + b[1]) * k; }); x /= 3 * A; y /= 3 * A;
+          if (A && isFinite(x)) { var pw = u(22), ph = u(19), sk = u(5), g = 0, wide1 = Math.sqrt(Math.abs(A) / 2); if (wide1 < u(120)) { var x0 = x, y0 = y, best = null, dd, k2; for (k2 = 0; k2 < 36 && !best; k2++) { dd = u(86 + 46 * Math.floor(k2 / 12)); var an = (-150 + 30 * (k2 % 12)) * Math.PI / 180, qx = x0 + dd * Math.cos(an), qy = y0 + dd * Math.sin(an); if (F.inV(qx, qy, u(26)) && !F.hit([qx - pw, qy - ph, qx + pw, qy + ph])) best = [qx, qy]; }
+            if (best) { x = best[0]; y = best[1]; pins += '<path d="M' + f1(x0) + ',' + f1(y0) + 'L' + f1(x) + ',' + f1(y) + '" stroke="#FFC83D" stroke-width="' + f1(u(3)) + '" fill="none"/><circle cx="' + f1(x0) + '" cy="' + f1(y0) + '" r="' + f1(u(4.5)) + '" fill="#FFC83D"/>'; } }   /* a number on a small area would hide it: it stands beside, with a line to it */
+            while (F.hit([x - pw, y - ph, x + pw, y + ph]) && g++ < 6) y += 2.2 * ph; F.take([x - 1.2 * pw, y - 1.2 * ph, x + 1.2 * pw, y + 1.2 * ph]);
+            pins += '<path class="nm-pin" d="M' + f1(x - pw + sk) + ',' + f1(y - ph) + 'H' + f1(x + pw + sk) + 'L' + f1(x + pw - sk) + ',' + f1(y + ph) + 'H' + f1(x - pw - sk) + 'Z" style="stroke-width:' + u(4).toFixed(2) + '"/><text class="nm-pn" x="' + f1(x) + '" y="' + f1(y + u(11)) + '" style="font-size:' + u(32).toFixed(2) + 'px">' + s.n + '</text>'; } } });
+      if (currentLat && lower48(+currentLat, +currentLon)) { var me = proj(+currentLon, +currentLat); if (F.inV(me[0], me[1], u(14))) { var hn = city(), hw = u(hn.length * 11 + 22), sd = me[0] + hw < X1 ? 1 : -1; F.take([sd > 0 ? me[0] - u(13) : me[0] - hw, me[1] - u(15), sd > 0 ? me[0] + hw : me[0] + u(13), me[1] + u(15)]);
+        pins += '<g class="nm-me"><circle cx="' + f1(me[0]) + '" cy="' + f1(me[1]) + '" r="' + f1(u(10)) + '" style="stroke-width:' + u(3.4).toFixed(3) + '"/><circle cx="' + f1(me[0]) + '" cy="' + f1(me[1]) + '" r="' + f1(u(3.6)) + '" class="in"/>' + F.txt(me[0] + sd * u(17), me[1] + u(8), 'nm-home', 25, esc(hn), ';text-anchor:' + (sd > 0 ? 'start' : 'end')) + '</g>'; } }
+      /* the largest cities, where there is room */
+      var ov = typeof STORMZ !== 'undefined' && STORMZ._S && STORMZ._S.base && STORMZ._S.base.ov, C = (ov && ov.cities && !o.us ? ov.cities.slice().sort(function (a, b) { return b[3] - a[3]; }) : CITY.map(function (c) { return [c[1], c[2], c[3], 1]; })), nc = 0;
+      C.forEach(function (e) { if (nc >= (o.us ? 18 : 15) || (ll && (e[2] < ll[0] || e[2] > ll[2] || e[1] < ll[1] || e[1] > ll[3]))) return; var p = proj(e[2], e[1]), w = u(e[0].length * 9.6 + 14), side = p[0] + w < X1 - u(8) ? 1 : -1, b = side > 0 ? [p[0] - u(8), p[1] - u(13), p[0] + w, p[1] + u(13)] : [p[0] - w, p[1] - u(13), p[0] + u(8), p[1] + u(13)]; if (!F.inV(p[0], p[1], u(12)) || F.hit(b)) return; F.take(b); nc++;
+        pins += '<g class="nm-city"><circle class="nm-spot" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="' + f1(u(4.6)) + '" style="stroke-width:' + u(2.2).toFixed(3) + '"/>' + F.txt(p[0] + side * u(11), p[1] + u(7), 'nm-n', 20, esc(e[0]), ';text-anchor:' + (side > 0 ? 'start' : 'end')) + '</g>'; });
+      st.innerHTML = '<div class="tv-us nat-stage nm-close nm-shapes" role="img" aria-label="Map of the watches and discussions" style="--asp:' + F.asp.toFixed(4) + '"><img class="nm-base" alt="" src="/geo/us-base.webp" style="' + F.pos(BOX) + '">' + ground + F.svg('nm-low', low) + '<div class="nm-radar"></div>' + F.svg('nm-top', over + top.join('') + pins) + '</div>' +
+        '<div class="nm-key">' + (o.key || []).map(function (k) { return '<span><i class="nm-sw" style="--c:' + k[0] + '"></i>' + esc(k[1]) + '</span>'; }).join('') + '<span class="nm-gap"></span>' + barsHtml(R) + '</div>';
+      if (R) radarIn(q('.nm-radar', st), F, R);
+    }
+    return { load: load, draw: draw, art: art, shapes: shapes, closeUp: closeUp, closeLoad: closeLoad, TILES: TILES, FLOOD: FLOOD, BOX: BOX, CORE: CORE, _ramp: ramp, RAIN: RAIN, SNOW: SNOW };
   })();
 
   /* ---- Across the country: radar, fronts and the events the US map lists ---- */
@@ -4863,7 +4906,7 @@ var TVM = (function () {
     /* ---------- the words ---------- */
     function said(w, k) { var m = new RegExp('(?:^|\\n)\\s*' + k + '\\.\\.\\.([\\s\\S]*?)(?:\\n\\s*\\n|$)').exec(String(w.desc || '')); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; }
     function times(t) { return String(t).replace(/\b(\d{1,2})(\d\d) ([AP]M)\b/g, '$1:$2 $3'); }
-    function place1() { var m = /(?:^|\n)\s*\*?\s*(At \d{3,4} [AP]M[\s\S]*?)(?:\n\s*\n|$)/.exec(String(C.w.desc || '')); return m ? times(m[1].replace(/\s+/g, ' ').trim()) : ''; }
+    function place1(w) { var m = /(?:^|\n)\s*\*?\s*(At \d{3,4} [AP]M[\s\S]*?)(?:\n\s*\n|$)/.exec(String((w || C.w).desc || '')); return m ? times(m[1].replace(/\s+/g, ' ').trim()).replace(/^(At [^,]{4,16}, )(We|The|An|A|Local|Emergency) /, function (z, a, b) { return a + b.toLowerCase() + ' '; }) : ''; }
     function kind(w) { return w.tdt === 'CATASTROPHIC' ? 'emergency' : w.tdt === 'CONSIDERABLE' ? 'pds' : (w.tags || []).some(function (t) { return /TORNADO OBSERVED/.test(t[0]); }) ? 'seen' : 'radar'; }
     function rnd(v) { return v < 1 ? 'less than a mile' : Math.round(v) === 1 ? '1 mile' : Math.round(v) + ' miles'; }
     /* the office's own latest sentence, when it puts the storm over or near this place: "At 651 PM CST, a confirmed ... tornado was located over Buna" */
@@ -5001,7 +5044,7 @@ var TVM = (function () {
       crawl(); clearTimeout(S.timer); S.timer = setTimeout(function () { if (C.ended && S.cur === TORNADO) go(1); }, CFG.fast ? 6000 : 20000);
     }
     function hide() { if (!C.on) return; C.on = false; C.ended = null; clearInterval(C.tick); C.view.close(); C.el.hidden = true; $('tvEl').classList.remove('tornado', 'tor-near', 'tor-emer'); $('tvEl').removeAttribute('data-cover'); TORNADO.title = 'Tornado Warning'; crawl(); }
-    return { look: look, tuned: tuned, take: take, lock: lock, show: show, hide: hide, next: next, on: function () { return C.on; }, settle: settle, strip: strip, heading: heading, headDue: headDue, why: function () { var w = cur(); return !w ? '' : C.hit ? city() + ' is inside this ' + K(w).a : 'A ' + K(w).a + ' ' + rnd(C.mi) + ' away and coming'; }, kindOf: K, rnd: rnd, longDir: longDir, _C: C, _t: { approach: approach, edge: edge, pick: pick, said: said, where: where } };
+    return { look: look, tuned: tuned, take: take, lock: lock, show: show, hide: hide, next: next, on: function () { return C.on; }, settle: settle, strip: strip, heading: heading, headDue: headDue, why: function () { var w = cur(); return !w ? '' : C.hit ? city() + ' is inside this ' + K(w).a : 'A ' + K(w).a + ' ' + rnd(C.mi) + ' away and coming'; }, kindOf: K, rnd: rnd, longDir: longDir, known: known, latest: place1, said: said, rain: rainSaid, _C: C, _t: { approach: approach, edge: edge, pick: pick, said: said, where: where } };
   })();
 
   /* "Heading this way" (v3.179.0): the arrival clock, the storm and the place drawn to scale with the warning and rings 10 miles apart, and
@@ -5948,27 +5991,56 @@ var TVM = (function () {
   };
   VOICED.push('day');
 
-  /* ════ v3.182.0: Chase ════
+  /* ════ v3.182.0: Chase; built out in v3.220.0 ════
      A channel that stays on the most dangerous warned storm in the country. The warnings are the five kinds that cannot wait (tornado,
-     extreme wind, severe thunderstorm, flash flood, snow squall), read every minute and put in order of danger by the rule the Severe
+     extreme wind, severe thunderstorm, flash flood, snow squall), read every quarter minute and put in order of danger by the rule the Severe
      page uses (SEVL._rankOf: a tornado emergency first, then a considerable tornado, an observed one, a radar-indicated one, extreme wind,
      a catastrophic flash flood, a destructive thunderstorm, and so on). Of two equally dangerous, the older keeps its place, so the
-     channel does not jump to every new warning: it moves when something worse is issued or the storm it is on ends.
-     Its screens: the board (the six most dangerous, where, what, until when, how far from home), then the three most dangerous each
-     on radar (the mosaic 120 miles across, centred on where the warning puts the storm, the warning's outline, the next hour of its
-     track, the towns), then the country's radar. With no warning in force it says so, and shows the day's stories and where storms are
-     expected next. National goes to the first of these when it is a tornado warning ("go to the tornado"). */
+     channel does not jump to every new warning: it goes at once to one that is graver than any before it (due), and else moves when the
+     storm it is on ends.
+     Mike, 28 December 2026, with a picture of the severe page on a flash flood at Guayama, Puerto Rico: "Cant we get the info shown here? I
+     want Chase built out." Until then a storm here was a national radar picture round a dot, with five short facts; and at Guayama, which that
+     picture does not reach, nothing at all. Now:
+       ch-board     the six most dangerous: what, where, how long is left, how far from home. Under them, or in their place, the country's
+                    biggest storms (a blizzard is no less a storm for not being one of the five kinds)
+       ch-live-     one storm on the nearest radar's own data, sweep by sweep (Storm view's engine), then its rain beside its wind when it is a
+                    thunderstorm; beside it the time left, what the warning says is known, where it is going, the towns in its path with times or
+                    the places inside it, and what it has done so far; under it the office's own latest words
+       ch-words-    the most dangerous one's warning in the forecaster's words, with every warning, change and report of the storm (the severe
+                    page's own reckoning of which warnings are one storm: severe.js)
+       then, when none of the five is a serious threat (serious), the biggest storm in the country: its map, cities, reports and a camera.
+     Two decks of radar take turns (DECK), so the next storm's sweeps are in before its screen is. Where a radar does not answer, the
+     national picture stands in as before. National goes to the first of these when it is a tornado warning ("go to the tornado"). */
+  /* what both Chase and Watches put at the head of their rail: the kind, the time left and the bar it runs along */
+  function evCol(ev) {   // an alert's colour where it stands beside words
+    var L = [[/Hurricane|Typhoon|Storm Surge/, '#E0418F'], [/Tropical Storm/, '#C0504D'], [/Blizzard/, '#FF7A45'], [/Ice Storm|Freezing/, '#D06CF0'], [/Winter|Snow|Lake Effect/, '#6FB8FF'], [/Flash Flood/, '#3DD68C'], [/Coastal|Lakeshore|Surf/, '#5FBFE0'], [/Flood/, '#2DD4BF'], [/Wind|Gale|Storm W/, '#E8C547'], [/Fire|Red Flag/, '#FF8FA3'], [/Cold|Chill|Freeze|Frost/, '#8FD8FF'], [/Heat/, '#FF9A5A'], [/Tornado/, '#FF4D4D'], [/Thunderstorm/, '#FFD23F']];
+    var x = L.filter(function (l) { return l[0].test(ev || ''); })[0]; return x ? x[1] : '#9FB9D3';
+  }
+  function leftText(ms) { var m = Math.max(0, Math.ceil(ms / MIN)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : ''); }
+  function there(ms, z) {   // the same time where the storm is, when its clocks are not home's
+    if (!z || z.off == null || !/^[A-Z]/i.test(z.ab || '')) return ''; var d = new Date(ms + z.off * HOUR), h = d.getUTCHours(), m = d.getUTCMinutes(), t = (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'AM' : 'PM');
+    return t === clock(ms) ? '' : t + ' ' + z.ab + ' there';
+  }
+  function hero(o) {
+    var now = Date.now(), d = o.b - o.a, w = d > 0 ? Math.max(0, Math.min(1, (now - o.a) / d)) * 100 : 0, th = there(o.b, o.z);
+    return '<div class="cw-hero" style="--c:' + esc(o.col || '#ffcf5f') + '"><span class="ch-k" data-k="' + esc(o.k) + '">' + esc(o.tag) + '</span><b>' + esc(leftText(o.b - now)) + '</b><i>left, until ' + esc(evWhen(o.b).replace(/ today$/, '')) + (th ? ' (' + esc(th) + ')' : '') + '</i><u><s style="width:' + w.toFixed(1) + '%"></s></u></div>';
+  }
+  function cell(k, v, n, hot, cls) { return '<div class="' + (hot ? 'hot' : '') + (cls ? ' ' + cls : '') + '"><span>' + esc(k) + '</span><b>' + esc(v) + '</b>' + (n ? '<i>' + esc(n) + '</i>' : '') + '</div>'; }
+  function trimTo(box, sel) {   // the last of these go until the rest fit
+    var n = 0; while (box && box.scrollHeight > box.clientHeight + 2 && n++ < 40) { var l = box.querySelectorAll(sel); if (!l.length) break; var x = l[l.length - 1], p = x.parentNode; x.remove(); if (p && p !== box && !p.children.length && p.parentNode) { var sec = p.closest('section'); (sec && box.contains(sec) ? sec : p).remove(); } }
+  }
   var CHASE = (function () {
-    var C = { list: [], at: 0, p: null, err: '' }, D2R = Math.PI / 180;
+    var C = { list: [], at: 0, p: null, err: '', said: null, on: null }, D2R = Math.PI / 180, SERIOUS = 40;
     function ok() { return typeof WARNG !== 'undefined' && typeof SEVL !== 'undefined' && !!WARNG.load && !!SEVL._rankOf; }
     function rank(l) { var now = Date.now(); return (l || []).filter(function (w) { return w && w.end > now + MIN && w.act !== 'EXP' && w.act !== 'CAN' && (w.rings || []).length; })
       .map(function (w) { return { w: w, r: SEVL._rankOf(w) }; }).sort(function (a, b) { return b.r - a.r || a.w.sent - b.w.sent; }).map(function (x) { return x.w; }); }
     function load(force) {
-      if (!ok()) return Promise.resolve([]); if (C.p) return C.p; if (!force && C.at && Date.now() - C.at < 50000) return Promise.resolve(C.list);
-      C.p = WARNG.load(true).then(function (l) { C.list = rank(l || C.list); C.at = Date.now(); C.err = ''; C.p = null; return C.list; }, function (e) { C.err = (e && e.message) || 'no answer'; C.p = null; C.at = Date.now() - 30000; C.list = rank(C.list); return C.list; });
+      if (!ok()) return Promise.resolve([]); if (C.p) return C.p; if (!force && C.at && Date.now() - C.at < 13000) return Promise.resolve(C.list);
+      C.p = WARNG.load(true).then(function (l) { C.list = rank(l || C.list); C.at = Date.now(); C.err = ''; C.p = null; news(); return C.list; }, function (e) { C.err = (e && e.message) || 'no answer'; C.p = null; C.at = Date.now() - 5000; C.list = rank(C.list); return C.list; });
       return C.p;
     }
     function top(n) { return rank(C.list).slice(0, n || 3); }
+    function serious(w) { return SEVL._rankOf(w) >= SERIOUS; }
     function key(w) { return String(w.key || '').replace(/[^A-Za-z0-9]/g, '').slice(-40); }
     function find(k) { var l = rank(C.list); for (var i = 0; i < l.length; i++) if (key(l[i]) === k) return l[i]; return null; }
     function spot(w) { var s = SEVL._stormNow(w, Date.now()); if (s && isFinite(s[0]) && isFinite(s[1])) return [s[1], s[0]]; var b = w.b; return b ? [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2] : null; }
@@ -5976,53 +6048,383 @@ var TVM = (function () {
     function moving(w) { var m = w.mot; return m && m.kt ? 'moving ' + degName(m.to) + ' at ' + Math.round(m.kt * 1.15078 / 5) * 5 + ' mph' : ''; }
     function place(w) { var n = typeof STORMV !== 'undefined' && STORMV._t ? STORMV._t.named(w) : [], a = String(w.area || '').split(';').map(function (x) { return x.trim(); }).filter(Boolean);
       return { town: n[0] ? n[0].name : '', area: a.slice(0, 2).join(' and ') + (a.length > 2 ? ' and ' + (a.length - 2) + ' more' : ''), towns: n.slice(0, 5).map(function (x) { return x.name; }) }; }
+    var COL = { tor: '#FF3B3B', svr: '#FFB02E', ew: '#E05AD6', ff: '#35D07F', sq: '#A99BFF' };   // each kind's colour, the same on the radar, in the rail and on the severe page
+    function col(w) { return COL[TORN.kindOf(w).k] || w.col; }
+    function office(w) { return String(w.office || '').replace(/^NWS\s+/, ''); }
     function what(w) {   // the hazard in a few words, from the warning's own tags
       var hail = '', gust = '', seen = false; (w.tags || []).forEach(function (t) { var h = /^HAIL ([\d.]+) IN/.exec(t[0]), g = /^WIND (.+)/.exec(t[0]); if (h) hail = h[1] + ' in hail'; if (g) gust = g[1].replace(/\s*MPH/i, ' mph'); if (/TORNADO OBSERVED/.test(t[0])) seen = true; });
       var k = TORN.kindOf(w).k;
       if (k === 'tor') return (w.tdt === 'CATASTROPHIC' ? 'Tornado emergency' : seen ? 'Tornado confirmed' : 'Rotation on radar') + (w.tdt === 'CONSIDERABLE' ? ', considerable damage threat' : '');
-      if (k === 'ff') return w.fdt === 'CATASTROPHIC' ? 'Flash flood emergency' : w.fdt === 'CONSIDERABLE' ? 'Considerable flash flooding' : 'Flash flooding';
+      if (k === 'ff') { var R = TORN.rain(w); return (w.fdt === 'CATASTROPHIC' ? 'Flash flood emergency' : w.fdt === 'CONSIDERABLE' ? 'Considerable flash flooding' : 'Flash flooding') + (R.fell ? ', ' + R.fell + ' in of rain so far' : ''); }
       if (k === 'sq') return 'Whiteout in a burst of snow';
       return [gust ? gust + ' wind' : k === 'ew' ? 'Wind over 115 mph' : '', hail, w.sdt === 'DESTRUCTIVE' ? 'destructive' : ''].filter(Boolean).join(', ') || 'Damaging wind or hail';
     }
-    function from(w) { var p = spot(w), la = +currentLat, lo = +currentLon; if (!p || !isFinite(la)) return ''; var mi = miles(la, lo, p[0], p[1]); return mi < 15 ? 'at ' + city() : Math.round(mi / (mi > 100 ? 10 : 1)) * (mi > 100 ? 10 : 1) + ' miles ' + degName(bearing(la, lo, p[0], p[1])) + ' of ' + city(); }
+    function from(w) { var p = spot(w); return p ? off(p[0], p[1]) : ''; }
+    function off(a, o) { var la = +currentLat, lo = +currentLon; if (!isFinite(la) || !currentLat) return ''; var mi = miles(la, lo, a, o); return mi < 15 ? 'at ' + city() : Math.round(mi / (mi > 100 ? 10 : 1)) * (mi > 100 ? 10 : 1) + ' miles ' + degName(bearing(la, lo, a, o)) + ' of ' + city(); }
     function counts() { var by = {}, l = rank(C.list); l.forEach(function (w) { by[w.ev] = (by[w.ev] || 0) + 1; });
       return ['Tornado Warning', 'Extreme Wind Warning', 'Severe Thunderstorm Warning', 'Flash Flood Warning', 'Snow Squall Warning'].filter(function (e) { return by[e]; }).map(function (e) { return by[e] + ' ' + e.toLowerCase() + (by[e] === 1 ? '' : 's'); }); }
-    function showBoard(st) {
-      var l = rank(C.list), six = l.slice(0, 6), c = counts(); layout('full');
-      head(l.length ? 'The most dangerous storms now' : 'No storm under a warning', 'National Weather Service warnings, read ' + (C.at ? ago(C.at) : 'now') + (C.err ? '. The last reading failed: ' + C.err : ''));
-      lead(l.length ? cap(SAY.list(c)) + ' in force' : 'No tornado, severe thunderstorm, flash flood or snow squall warning is in force anywhere in the country');
-      st.innerHTML = '<div class="ch-board">' + (six.length ? six.map(function (w, i) { var P = place(w), K = TORN.kindOf(w);
-        return '<div class="ch-row' + (i === 0 ? ' top' : '') + '"><span class="ch-n">' + (i + 1) + '</span><span class="ch-k" data-k="' + K.k + '">' + esc(K.T.replace(/ Warning$/, '')) + '</span><span class="ch-w"><b>' + esc(P.town || P.area || w.office || '') + '</b><small>' + esc(P.town && P.area ? P.area : 'National Weather Service ' + String(w.office || '').replace(/^NWS\s+/, '')) + '</small></span>' +
-          '<span class="ch-h"><b>' + esc(what(w)) + '</b><small>' + esc([moving(w), 'until ' + clock(w.end)].filter(Boolean).join(', ')) + '</small></span><span class="ch-f">' + esc(cap(from(w))) + '</span></div>'; }).join('')
-        : '<div class="tv-msg">When a warning is issued, this channel goes to it within a minute.</div>') + (l.length > 6 ? stamp('And ' + (l.length - 6) + ' more. The order is by danger; of two alike, the one issued first.') : '') + '</div>';
+
+    /* ---------- something graver than anything before it: the channel goes there now ---------- */
+    function news() {
+      var t = top(1)[0], r = t ? SEVL._rankOf(t) : 0, was = C.said; C.said = { k: t ? key(t) : '', r: r };
+      if (was && t && r >= SERIOUS && r > was.r && was.k !== C.said.k) { C.go = C.said.k; if (S.on && CFG.mode === 'chase' && !CFG.seg && !S.paused && !homeUrgent() && S.cur !== ALERT && S.cur !== TORNADO && C.on !== C.go) go(1, false); }
     }
+    function due(list) { var k = C.go; C.go = ''; return k && CFG.mode === 'chase' && find(k) && C.on !== k ? list.filter(function (s) { return s.id === 'ch-live-' + k; })[0] || null : null; }
+
+    /* ---------- the board ---------- */
+    function showBoard(st) {
+      var l = rank(C.list), six = l.slice(0, 6), c = counts(), big = NAT.big(l.length ? Math.min(3, 6 - six.length) : 4), b0 = big[0]; layout('full');
+      head(l.length ? 'The most dangerous storms now' : big.length ? 'The biggest storms now' : 'No storm under a warning', 'National Weather Service warnings, read ' + (C.at ? ago(C.at) : 'now') + (C.err ? '. The last reading failed: ' + C.err : ''));
+      lead(l.length ? cap(SAY.list(c)) + ' in force' + (b0 && !l.some(serious) ? '. The biggest storm: ' + b0.name : '') : 'No tornado, severe thunderstorm, flash flood or snow squall warning is in force anywhere in the country');
+      st.innerHTML = '<div class="ch-board' + (six.length + big.length < 4 ? ' few' : '') + '">' + six.map(function (w, i) { var P = place(w), K = TORN.kindOf(w), hot = i === 0 && serious(w);
+        return '<div class="ch-row' + (hot ? ' top' : '') + '"><span class="ch-n">' + (i + 1) + '</span><span class="ch-k" data-k="' + K.k + '">' + esc(K.T.replace(/ Warning$/, '')) + '</span><span class="ch-w"><b>' + esc(P.town || P.area || w.office || '') + '</b><small>' + esc(P.town && P.area ? P.area : 'National Weather Service ' + office(w)) + '</small></span>' +
+          '<span class="ch-h"><b>' + esc(what(w)) + '</b><small>' + esc([moving(w), 'until ' + clock(w.end)].filter(Boolean).join(', ')) + '</small></span><span class="ch-t"><b>' + esc(leftText(w.end - Date.now())) + '</b><small>left</small></span><span class="ch-f">' + esc(cap(from(w))) + '</span></div>'; }).join('') +
+        (l.length > 6 ? stamp('And ' + (l.length - 6) + ' more. The order is by danger; of two alike, the one issued first.') : '') +
+        (big.length ? (six.length ? '<h3 class="ch-sub">The biggest storms in the country</h3>' : '') + big.map(function (s) {
+          return '<div class="ch-row big' + (s.gust ? '' : ' nog') + '"><span class="ch-n"><i style="--c:' + esc(s.col) + '"></i></span><span class="ch-k" data-k="big" style="--c:' + esc(s.col) + '">' + esc(s.ev.replace(/ Warning$/, '')) + '</span><span class="ch-w"><b>' + esc(s.name) + '</b><small>' + esc(s.region) + '</small></span><span class="ch-h"><b>' + esc(s.say) + '</b><small>' + esc(s.also) + '</small></span>' + (s.gust ? '<span class="ch-t"><b>' + s.gust + ' mph</b><small>top gust now</small></span>' : '') + '<span class="ch-f">' + esc(s.from) + '</span></div>'; }).join('')
+        : six.length ? '' : '<div class="tv-msg">When a warning is issued, this channel goes to it within a minute.</div>') + '</div>';
+      trimTo(q('.ch-board', st), '.ch-row.big');
+    }
+
+    /* ---------- the radar: two decks of Storm view's engine, one on air and one getting ready ---------- */
+    var DECK = [], SEV = { _S: { list: [], d: { warn: [], lsr: [] }, follow: null, note: '' } }, LS = { at: 0 };
+    function scaleNow() { var c = q('#tvEl .tv-c'), r = c && c.getBoundingClientRect(); return r && c.offsetWidth ? r.width / c.offsetWidth : 1; }
+    function mk1() {
+      var box = document.createElement('div'), d = { el: box, key: '', at: 0, on: false, shot: 'wide' }; box.className = 'chx-stv';
+      d.view = STORMV.make({ root: box, sev: SEV, opt: { panes: 'ref', srv: true, cells: true, lsr: true, ltg: false, others: true, trk: true },
+        k: function () { return $('tvEl').classList.contains('upright') ? 2.4 : 2; }, res: function () { return scaleNow() * Math.min(window.devicePixelRatio || 1, 2); }, skip: function () { return ''; },
+        frame: function (w, pos) { return frame(d, w, pos); }, cap: function (el, name, f, V) { caption(d, el, name, f, V); }, changed: function () { if (d.on) side(); } });
+      return d;
+    }
+    function wait() { var w = q('#tvEl .chx-wait'); if (!w) { w = document.createElement('div'); w.className = 'chx-wait'; w.setAttribute('aria-hidden', 'true'); q('#tvEl .tv-c').appendChild(w); } return w; }
+    function deck(k, make) {   // the deck that has this storm; else one that is free: not on air, and not holding a storm that is about to be
+      var i, now = Date.now(); for (i = 0; i < DECK.length; i++) if (DECK[i].key === k && DECK[i].view.on()) return DECK[i]; if (!make) return null;
+      if (DECK.length < 2) { DECK.push(mk1()); return DECK[DECK.length - 1]; }
+      var free = DECK.filter(function (d) { return !d.on && (make === 'now' || !d.key || now - d.at > 100000 || !find(d.key)); })[0]; return free || null;
+    }
+    function feed() { var l = C.list.map(function (w) { var x = Object.assign({}, w); x.col = col(w); return x; }); SEV._S.list = l; SEV._S.d.warn = l; DECK.forEach(function (d) { if (d.view.on()) d.view.data(); }); }
+    function reports() { if (Date.now() - LS.at < MIN) return; LS.at = Date.now(); SEVL._lsr().then(function (l) { SEV._S.d.lsr = l || []; feed(); side(); }, function () { /* the storm is shown without them */ }); }
+    function open(d, w) { d.key = key(w); d.at = Date.now(); d.shot = 'wide'; if (!d.on) wait().appendChild(d.el); feed(); d.view._S.opt.panes = 'ref'; d.view.open(w.key); }
+    function rest(all) { DECK.forEach(function (d) { if (all || !d.on) { if (d.view.on()) d.view.close(); d.key = ''; } }); }
+    function frame(d, w, pos) {
+      var b = w.b, half = 9, c = pos || [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; if (d.shot === 'close') return { ctr: c, half: 13 };
+      if (pos && w.mot && w.mot.kt) { var a = dest(pos[1], pos[0], w.mot.to, Math.min(22, w.mot.kt * 1.15078 * 0.4)); b = [Math.min(b[0], a[1], pos[0]), Math.min(b[1], a[0], pos[1]), Math.max(b[2], a[1], pos[0]), Math.max(b[3], a[0], pos[1])]; }   // where it is and where it will be in 25 minutes
+      var m = q('.stv-pane:not([hidden]) .stv-map', d.el), asp = m && m.clientHeight ? m.clientWidth / m.clientHeight : 1.7, ctr = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], kx = 69.05 * Math.cos(ctr[1] * D2R);
+      return { ctr: ctr, half: Math.max(half, Math.min(110, Math.max((b[2] - b[0]) / 2 * kx, (b[3] - b[1]) / 2 * 69.05 * asp) * 1.22)) };
+    }
+    function old(s) { return s < 90 ? s + ' seconds ago' : Math.round(s / 60) + ' minutes ago'; }
+    function caption(d, el, name, f, V) {
+      var last = V.frames[V.frames.length - 1], live = f && f === last, age = f ? Math.round((Date.now() - f.t) / 1000) : 0, id = V.site ? V.site.id.toUpperCase() : '';
+      el.innerHTML = '<b>' + (name === 'REF' ? 'Rain' : 'Wind') + '</b>' + (f ? '<i class="' + (live && age < 420 ? 'on' : '') + '">' + (!live ? 'Loop' : age < 420 ? 'Latest' : 'Delayed') + '</i><span>' + esc(id + ', ' + clock(f.t) + (live ? ', ' + old(age) : '')) + '</span>' : '<span>' + esc(id) + '</span>') + (name === 'REF' ? '' : '<small>Green blows toward the radar, red away</small>');
+    }
+    function prep(k) {
+      return load().then(function () {
+        var w = find(k); if (!w) return false; hist(w); reports(); if (typeof STORMV === 'undefined' || !STORMV.make) return true; var d = deck(k, true);
+        if (!d) { setTimeout(function () { if (S.preps) delete S.preps['ch-live-' + k + '|' + placeKey()]; }, 50); return true; }   // both decks are spoken for: asked again when the screen before it is on
+        if (d.key !== k || !d.view.on()) open(d, w);
+        return new Promise(function (res) { var t0 = Date.now(), lim = CFG.fast ? 1500 : 12000; (function look() { var V = d.view._S; if (d.key !== k || V.frames.length > 1 || (V.frames.length && Date.now() - t0 > 5000) || Date.now() - t0 > lim) { res(true); return; } setTimeout(look, 200); })(); });
+      });
+    }
+
+    /* ---------- what the storm has done: its warnings, their changes, and the reports ---------- */
+    var H = {}, js = null;
+    function portal() {   // severe.js holds the rule for which warnings are one storm; only the file is fetched, nothing of it opens
+      if (typeof SEVERE !== 'undefined') return Promise.resolve(); return js || (js = new Promise(function (res, rej) { var s = document.createElement('script'); s.src = '/severe.js?v=' + APP_VERSION; s.onload = res; s.onerror = function () { js = null; rej(new Error('severe.js')); }; document.head.appendChild(s); }));
+    }
+    function hist(w) {
+      var k = key(w), h = H[k] || (H[k] = { at: 0, sent: 0, p: null, l: null, n: 1 }); if (h.p || (h.sent === w.sent && Date.now() - h.at < 4 * MIN)) return h.p || Promise.resolve(h);
+      Object.keys(H).forEach(function (x) { if (x !== k && Date.now() - H[x].at > 2 * HOUR && !H[x].p) delete H[x]; });
+      if (!h.l) read(h, w, []);   // its own message at once; the rest when it comes
+      var sts = {}; String(w.area || '').split(';').forEach(function (a) { var m = /,\s*([A-Z]{2})\s*$/.exec(a); if (m) sts[m[1]] = 1; });
+      var t0 = Math.min(w.issued, h.back || Infinity, Date.now() - 3 * HOUR) - 10 * MIN, iso = function (t) { return new Date(t).toISOString().slice(0, 19) + 'Z'; };
+      var kinds = /Tornado|Thunderstorm/.test(w.ev) ? 'Tornado Warning,Severe Thunderstorm Warning' : w.ev;
+      var u = 'https://api.weather.gov/alerts?status=actual&limit=500&event=' + encodeURIComponent(kinds) + (Object.keys(sts).length ? '&area=' + Object.keys(sts).join(',') : '') + '&start=' + iso(t0) + '&end=' + iso(Date.now() + 5 * MIN);
+      h.p = Promise.all([netFetch(u, { headers: { Accept: 'application/geo+json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }), portal()]).then(function (r) { read(h, w, (r[0] && r[0].features) || []); }, function (e) { console.warn('[TV] the storm\u2019s earlier warnings: ' + ((e && e.message) || e)); read(h, w, []); })
+        .then(function () { h.p = null; h.at = Date.now(); h.sent = w.sent; if (h.first && h.first < t0 && !h.back) { h.back = h.first; h.at = 0; return hist(w); } side(); return h; });   // a warning extended for hours names only its last messages: asked again from its first
+      return h.p;
+    }
+    function read(h, w, fs) {
+      var T = typeof SEVERE !== 'undefined' && /^[a-z]{4}-[a-z]{2}w-\d+$/.test(w.key) ? SEVERE._t : null, out = [], keys = [w.key], by = {}; by[w.key] = { ms: [w] };
+      if (T) { var B = T.book(); fs.forEach(function (f) { try { T.take(B, f); } catch (e) { /* one it cannot read is left out */ } }); T.put(B, w); T.link(B); by = B.by; var s = B.own[w.key]; if (s) { keys = s.keys; h.t0 = s.t0; var P = s.nodes || [], mi = 0; for (var i = 1; i < P.length; i++) mi += T.miles(P[i - 1].p, P[i].p); h.mi = mi; } }
+      keys.forEach(function (k) {
+        var e = by[k], was = null, last = null; if (!e) return;
+        e.ms.forEach(function (x, i) {
+          if (k === w.key && x.issued && (!h.first || x.issued < h.first)) h.first = x.issued;
+          var hd = T ? T.threat(x).head : TORN.kindOf(x).T, r = SEVL._rankOf(x), ar = String(x.area || '').split(';').slice(0, 2).join(' and ').trim(), longer = was && x.end - was.end > 5 * MIN, ext = longer ? 'extended to ' + clock(x.end) : '', row = { t: x.sent, col: col(x), k: TORN.kindOf(x).k, s: ar };
+          if (!i) { row.h = x.ev + (x.upd ? '' : ' issued'); row.t = x.issued || x.sent; }
+          else if (r > was.r + 4) row.h = 'Raised to ' + hd.toLowerCase() + (ext ? ', ' + ext : ''); else if (r < was.r - 4) row.h = cap(ext || 'updated') + ', now ' + (/^Tornado/.test(hd) ? hd.toLowerCase() : hd.toLowerCase() + ' without the damage tag'); else if (ext) row.h = cap(ext); else { was = { r: r, end: x.end }; last = { t: x.sent, col: col(x), k: row.k, h: 'Still in force: updated', s: ar }; return; }
+          was = { r: r, end: x.end }; last = null; out.push(row); });
+        if (last && k === w.key) out.push(last);
+        if (e.can && e.ms.length && e.can > e.ms[e.ms.length - 1].sent && e.can < e.ms[e.ms.length - 1].end) out.push({ t: e.can, col: '#8FA1B8', h: e.ms[0].ev + ' cancelled', s: '' }); });
+      h.n = keys.length; h.l = out.sort(function (a, b) { return b.t - a.t; });
+    }
+    function lsrOf(w) {   // the reports from inside the warning since a little before it was issued
+      return (SEV._S.d.lsr || []).filter(function (r) { return r.t > w.issued - 25 * MIN && (w.rings || []).some(function (g) { return inRing(r.lo, r.la, g); }); }).map(function (r) {
+        return { t: r.t, col: r.k[2], rep: r.k[1], h: cap(String(r.text || '').toLowerCase().replace(/\btstm\b/g, 'thunderstorm').replace(/\bwnd\b/g, 'wind').replace(/\bgst\b/g, 'gust').replace(/\bdmg\b/g, 'damage')) + (+r.mag ? ', ' + r.mag + ' ' + String(r.unit || '').toLowerCase().replace(/^inch.*/, 'in') : ''), s: [lsrTown(r.city), r.st].filter(Boolean).join(', '), more: r.remark || '' }; });
+    }
+    function since(w) { var h = H[key(w)]; return Math.min(w.issued, (h && h.first) || Infinity); }
+    function log(w) { var h = H[key(w)]; return ((h && h.l) || []).concat(lsrOf(w)).sort(function (a, b) { return b.t - a.t; }); }
+    function logHtml(l, more) { return '<ol class="cw-log">' + l.map(function (x) { return '<li style="--c:' + esc(x.col || '#fff') + '"><time>' + esc(clock(x.t)) + '</time><i' + (x.rep ? ' class="rep"' : '') + '>' + esc(x.rep || '') + '</i><div><b>' + esc(x.h) + '</b>' + (x.s ? '<span>' + esc(x.s) + '</span>' : '') + (more && x.more ? '<em>' + esc(clip(String(x.more).replace(/\s+/g, ' '), 150)) + '</em>' : '') + '</div></li>'; }).join('') + '</ol>'; }
+
+    /* ---------- one storm ---------- */
+    function people(d, w) {
+      var A = d && d.view._S.A; if (!A || !A.places || !A.places.length) return null; if (d.pop && d.pop.k === w.key + w.sent) return d.pop.n; var n = 0, b = w.b;
+      A.places.forEach(function (c) { if (c[2] >= b[0] && c[2] <= b[2] && c[1] >= b[1] && c[1] <= b[3] && w.rings.some(function (g) { return inRing(c[2], c[1], g); })) n += (+c[3] || 0) * 1000; }); d.pop = { k: w.key + w.sent, n: n }; return n;
+    }
+    function round2(n) { if (n < 1000) return String(Math.round(n / 10) * 10); var p = Math.pow(10, Math.floor(Math.log(n) / Math.LN10) - 1); return (Math.round(n / p) * p).toLocaleString('en-US'); }
+    function sideHtml(w, d) {
+      var K = TORN.kindOf(w), P = place(w), mv = moving(w), n = people(d, w), path = d && K.k !== 'ff' && d.view.on() ? d.view.pathTowns(w).slice(0, 4) : [], L = log(w), h = H[key(w)], a = [];
+      a.push(hero({ k: K.k, tag: K.T, col: col(w), a: since(w), b: w.end, z: w.z }));
+      a.push('<div class="tor-known cw-known">' + TORN.known(w) + (mv ? cell('Moving', cap(degName(w.mot.to)), 'At ' + Math.round(w.mot.kt * 1.15078 / 5) * 5 + ' mph') : '') + (n ? cell('Towns inside', 'About ' + round2(n), 'People') : '') + '</div>');
+      if (path.length) a.push('<section class="cw-path"><h3>In its path</h3><ol>' + path.map(function (x) { return '<li><b>' + esc(x.name) + '</b><span>' + (x.eta <= 1 ? 'Now' : esc(clock(Date.now() + x.eta * MIN))) + '</span></li>'; }).join('') + '</ol></section>');
+      else if (P.towns.length > 1) a.push('<section class="cw-in"><h3>In the warning</h3><p>' + esc(andList(P.towns)) + '</p></section>');
+      if (L.length) a.push('<section><h3>So far' + (h && h.n > 1 ? ': ' + h.n + ' warnings' + (h.mi > 15 ? ', about ' + Math.round(h.mi / 5) * 5 + ' miles' : '') : '') + '</h3>' + logHtml(L.slice(0, 6)) + '</section>');
+      a.push('<p class="tv-stamp">' + esc([cap(from(w)), 'issued by ' + office(w)].filter(Boolean).join('; ')) + '</p>'); return a.join('');
+    }
+    function side() {   // the rail and the words under the radar, drawn again when something in them has changed
+      var w = C.on && find(C.on), r = rail(), b = r && q('.cw-rail', r); if (!w || !b) return; var d = deck(C.on), h = sideHtml(w, d); if (b._h === h) return; b._h = h; b.innerHTML = h;
+      trimTo(b, '.cw-log li, .cw-in'); trimTo(b, '.cw-path li, .cw-in'); trimTo(b, '.cw-known > div');
+      var s = q('.chx-say', stage()), t = words(w); if (s && s._h !== t) { s._h = t; s.innerHTML = !t ? '' : '<b>' + esc('National Weather Service ' + office(w) + ', ' + clock(w.sent)) + '</b><p>' + esc(t) + '</p>'; }
+    }
+    function words(w) { var t = TORN.latest(w) || TORN.said(w, 'HAZARD') || (String(w.desc || '').split(/\n\s*\n/).map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(function (x) { return x.length > 40 && !/^\*|locations impacted|^[A-Z]{6}$/i.test(x); })[0] || ''); return clip(t, 430); }
+    function titleOf(w) {   // a warning far from home says where in its title: "Tornado Warning" alone reads as home's
+      var P = place(w), st2 = (/,\s*([A-Z]{2})\s*$/.exec(String(w.area || '').split(';')[0]) || [])[1] || ''; return TORN.kindOf(w).T + (P.town ? ' near ' + P.town + (st2 ? ', ' + st2 : '') : P.area ? ' for ' + String(w.area).split(';')[0].trim() : '');
+    }
+    function names(w) { var P = place(w), mv = moving(w); head(titleOf(w), 'Until ' + clock(w.end) + ', National Weather Service ' + office(w) + '. Times are ' + city() + '\u2019s'); lead(cap((P.town ? 'Near ' + P.town : P.area) + (mv ? ', ' + mv : '') + ': ' + what(w).charAt(0).toLowerCase() + what(w).slice(1))); }
+    function twoShots(w) { return /^(tor|svr|ew)$/.test(TORN.kindOf(w).k); }
     function showLive(k, st, r) {
-      var w = find(k), p = w && spot(w); if (!p || typeof HRMAP === 'undefined' || !HRMAP.tvMosaic) return false;
-      var my = S.seq, K = TORN.kindOf(w), P = place(w), mv = moving(w);
-      var st2 = (/,\s*([A-Z]{2})\s*$/.exec(String(w.area || '').split(';')[0]) || [])[1] || '';   // a warning far from home says where in its title: "Tornado Warning" alone reads as home's
-      layout('map'); head(K.T + (P.town ? ' near ' + P.town + (st2 ? ', ' + st2 : '') : P.area ? ' for ' + String(w.area).split(';')[0].trim() : ''), 'Until ' + clock(w.end) + ', National Weather Service ' + String(w.office || '').replace(/^NWS\s+/, '') + '. Times are ' + city() + '\u2019s');
-      lead(cap((P.town ? 'Near ' + P.town : P.area) + (mv ? ', ' + mv : '') + ': ' + what(w).toLowerCase()));
-      railNotes(r, [['Where', P.area], ['The danger', what(w)], mv ? ['Moving', cap(mv.replace(/^moving /, ''))] : null, P.towns.length > 1 ? [K.k === 'ff' ? 'In the warning' : 'In its path', P.towns.slice(0, 4).join(', ')] : null, ['From home', cap(from(w))]].filter(Boolean));
+      var w = find(k), p = w && spot(w); if (!p) return false; var my = S.seq, d = typeof STORMV !== 'undefined' && STORMV.make ? deck(k, 'now') : null, V = d && d.view._S;
+      layout('map'); names(w); hist(w); C.on = k; r.innerHTML = '<div class="cw-rail"></div>'; st.innerHTML = '<div class="chx"><div class="chx-map"></div><div class="chx-say"></div></div>';
+      var beat = function () { if (my !== S.seq || C.on !== k) { clearInterval(C.tick); return; } var x = find(k), hr = q('.cw-hero', r); if (!x) return; if (hr) { var H2 = hero({ k: TORN.kindOf(x).k, tag: TORN.kindOf(x).T, col: col(x), a: since(x), b: x.end, z: x.z }); if (hr._h !== H2) { hr.insertAdjacentHTML('afterend', H2); hr.nextSibling._h = H2; hr.remove(); } }
+        if (d && d.on && twoShots(x) && !S.paused && d.shot === 'wide' && V.frames.some(function (f) { return f.mom && f.mom.VEL; }) && Date.now() - d.air > (CFG.fast ? 3000 : 25000)) shoot(d, 'close');
+        if (d && d.on) [].forEach.call(d.el.querySelectorAll('.stv-pane:not([hidden])'), function (e) { var c = e.querySelector('.stv-cap'); if (c) caption(d, c, e.getAttribute('data-m'), V.frames[V.idx], V); }); };
+      clearInterval(C.tick); C.tick = setInterval(beat, 1000);
+      if (d && (d.key !== k || !d.view.on())) { d.on = true; open(d, w); }   // it was not made ready: its sweeps come in while it is on
+      var go1 = function () { q('.chx-map', st).appendChild(d.el); d.on = true; d.at = d.air = Date.now(); shoot(d, 'wide'); side(); };
+      if (d && (V.frames.length || !HRMAP.tvMosaic)) { go1(); return true; }
+      return mosaic(k, st, w, p).then(function (ok) { if (my !== S.seq) return; if (ok === false) { if (d) { go1(); return; } C.on = null; return false; } side(); });
+    }
+    function shoot(d, kind) { d.shot = kind; d.el.setAttribute('data-shot', kind); d.view.shot(kind === 'close' ? 'both' : 'ref', true); }
+    /* the national picture, 120 miles across: for a storm whose radars do not answer */
+    function mosaic(k, st, w, p) {
+      if (typeof HRMAP === 'undefined' || !HRMAP.tvMosaic) return Promise.resolve(false); var my = S.seq;
       return HRMAP.tvMosaic(0, p).then(function (d) {
         if (my !== S.seq) return; if (!d) return false;
         var pr = d.V.proj, path = (w.rings || []).map(function (ring) { return ring.map(function (c, i) { var q2 = pr(c[0], c[1]); return (i ? 'L' : 'M') + q2[0].toFixed(1) + ',' + q2[1].toFixed(1); }).join('') + 'Z'; }).join(''), tr = '';
         if (w.mot && w.mot.kt) { var mph = w.mot.kt * 1.15078, a30 = dest(p[0], p[1], w.mot.to, mph / 2), a60 = dest(p[0], p[1], w.mot.to, mph), q0 = pr(p[1], p[0]), q3 = pr(a30[1], a30[0]), q6 = pr(a60[1], a60[0]);
           tr = '<path d="M' + q0[0].toFixed(1) + ',' + q0[1].toFixed(1) + 'L' + q6[0].toFixed(1) + ',' + q6[1].toFixed(1) + '" class="ch-track"/>' + [[q3, 30], [q6, 60]].map(function (x) { return '<circle cx="' + x[0][0].toFixed(1) + '" cy="' + x[0][1].toFixed(1) + '" r="7" class="ch-tick"/><text x="' + (x[0][0] + 12).toFixed(1) + '" y="' + (x[0][1] - 10).toFixed(1) + '" class="ch-tt">' + esc(clock(Date.now() + x[1] * MIN)) + '</text>'; }).join(''); }
-        st.innerHTML = '<div class="ch-live">' + watchMap(d, false, '<path d="' + path + '" class="ch-poly" style="stroke:' + esc(w.col || '#ff5a5a') + '"/>' + tr + radarNames(d, [[482, 302, 518, 338]]), 'chase') + '<p class="ch-cap">Radar ' + esc(clock(d.at)) + ' \u00B7 the ring is 25 miles from ' + (w.mot && w.mot.kt ? 'where the warning puts the storm' : 'the middle of the warning') + '</p></div>';
+        q('.chx-map', st).innerHTML = '<div class="ch-live">' + watchMap(d, false, '<path d="' + path + '" class="ch-poly" style="stroke:' + esc(w.col || '#ff5a5a') + '"/>' + tr + radarNames(d, [[482, 302, 518, 338]]), 'chase') + '<p class="ch-cap">Radar ' + esc(clock(d.at)) + ' \u00B7 the ring is 25 miles from ' + (w.mot && w.mot.kt ? 'where the warning puts the storm' : 'the middle of the warning') + '</p></div>';
       }, function () { if (my === S.seq) return false; });
     }
+    function leave() { if (!C.on) return; C.on = null; clearInterval(C.tick); DECK.forEach(function (d) { if (!d.on) return; d.on = false; if (S.preps) delete S.preps['ch-live-' + d.key + '|' + placeKey()]; d.key = ''; d.view.close(); wait().appendChild(d.el); }); }   // the screen comes down: its radar stops, and is made ready anew next time
+
+    /* ---------- the warning's own words, and the storm's whole story ---------- */
+    function paras(w) {
+      var t = String(w.desc || '').replace(/\r/g, ''), o = [], L = TORN.latest(w); if (L) o.push(['', L, 1]);
+      [['HAZARD', 'Hazard'], ['SOURCE', 'How it is known'], ['IMPACT', 'What it can do']].forEach(function (x) { var s = TORN.said(w, x[0]); if (s) o.push([x[1], s.replace(/\s+/g, ' ')]); });
+      var n = STORMV._t.named(w).map(function (x) { return x.name; }); if (n.length) o.push(['In the warning', andList(n.slice(0, 14)) + (n.length > 14 ? ', and ' + (n.length - 14) + ' more' : '') + '.']);
+      var ins = String(w.instr || '').split(/\n\s*\n/).map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(function (x) { return x && !/^&&|^\$\$/.test(x); }); ins.slice(0, 2).forEach(function (x, i) { o.push([i ? '' : 'What to do', x]); });
+      if (!o.length && t) o.push(['', t.replace(/\s+/g, ' '), 1]); return o;
+    }
+    function showWords(k, st) {
+      var w = find(k); if (!w || typeof STORMV === 'undefined') return false; var h = H[k], P = place(w), L = log(w); layout('full');
+      head('In the forecaster\u2019s words', TORN.kindOf(w).T + ' from the National Weather Service ' + office(w) + ', ' + clock(w.sent) + ', until ' + clock(w.end)); lead((P.town ? 'Near ' + P.town + ', ' : '') + P.area + ': ' + leftText(w.end - Date.now()) + ' left');
+      var t0 = Math.min(h && h.t0 ? h.t0 : Infinity, since(w));
+      st.innerHTML = '<div class="cw-two"><div class="cw-text">' + paras(w).map(function (p) { return '<p' + (p[2] ? ' class="big"' : '') + '>' + (p[0] ? '<b>' + esc(p[0]) + '</b>' : '') + esc(p[1]) + '</p>'; }).join('') + '</div><div class="cw-story"><h3>The storm so far</h3><p class="cw-sum">' + esc((h && h.n > 1 ? h.n + ' warnings' : 'One warning') + ' in ' + leftText(Date.now() - t0) + (h && h.mi > 15 ? ', about ' + Math.round(h.mi / 5) * 5 + ' miles' : '')) + '</p>' + (L.length ? logHtml(L.slice(0, 12), true) : '') + '</div></div>';
+      trimTo(q('.cw-text', st), 'p'); trimTo(q('.cw-story', st), '.cw-log li');
+    }
+
     function list() {
-      var t = top(3), L = ['ch-board'].concat(t.map(function (w) { return 'ch-live-' + key(w); }), ['nationalRadar']);
+      var t = top(3), big = NAT.big(2), grave = t.some(serious), L = ['ch-board'], live = function (w) { L.push('ch-live-' + key(w)); };
+      if (t[0]) { live(t[0]); L.push('ch-words-' + key(t[0])); }
+      if (!grave && t.length) big.forEach(function (s, i) { ((i ? ['map'] : ['map', 'cities', 'reports', 'cam'])).forEach(function (p) { L.push('nat-' + p + '-' + s.key); }); });
+      t.slice(1).forEach(live); L.push('nationalRadar');
       if (!t.length) L = L.concat(NAT.quiet());
-      return L.map(function (id) { return /^(nat|ch|mdl)-/.test(id) ? NAT.seg(id) : byId(id); }).filter(Boolean);
+      return L.map(function (id) { return /^(nat|ch|mdl|wd)-/.test(id) ? NAT.seg(id) : byId(id); }).filter(Boolean);
     }
     function mk(id) {
-      if (id === 'ch-board') return { id: id, title: 'The most dangerous storms now', voice: '', show: showBoard, len: 16, prep: function () { return load().then(function () { return true; }); }, why: function () { var n = rank(C.list).length; return n ? 'Every warning that cannot wait, by danger' : 'Nothing is under a warning: the day\u2019s stories follow'; } };
-      var m = /^ch-live-(.+)$/.exec(id); if (!m) return null; var k = m[1];
-      return { id: id, title: 'Live on the storm', voice: '', show: function (st, r) { return showLive(k, st, r); }, len: 28, when: function () { return !!find(k); },
+      if (id === 'ch-board') return { id: id, title: 'The most dangerous storms now', voice: '', show: showBoard, len: 18, prep: function () { return Promise.all([load(), NAT.load().catch(function () {})]).then(function () { return true; }); }, why: function () { var n = rank(C.list).length; return n ? 'Every warning that cannot wait, by danger' : 'Nothing is under a warning: the day\u2019s stories follow'; } };
+      var m = /^ch-(live|words)-(.+)$/.exec(id); if (!m) return null; var k = m[2];
+      if (m[1] === 'words') return { id: id, title: 'In the forecaster\u2019s words', voice: '', show: function (st) { return showWords(k, st); }, len: 26, when: function () { return !!find(k); }, prep: function () { var w = find(k); return w ? Promise.race([hist(w), new Promise(function (r) { setTimeout(r, 6000); })]).then(function () { return true; }) : false; }, why: function () { return 'The warning itself, and what the storm has done'; } };
+      return { id: id, title: 'Live on the storm', voice: '', show: function (st, r) { return showLive(k, st, r); }, len: function () { var w = find(k); return w && twoShots(w) ? 46 : 34; }, prep: function () { return prep(k); }, when: function () { return !!find(k); },
         why: function () { var l = rank(C.list), i = l.map(key).indexOf(k); return i < 0 ? '' : i === 0 ? 'The most dangerous warning in the country now' : ['Second', 'Third', 'Fourth'][i - 1] + ' most dangerous of ' + l.length + ' warnings in force'; } };
     }
-    return { load: load, top: top, key: key, find: find, list: list, mk: mk, what: what, from: from, counts: counts, _C: C, _rank: rank };
+    return { load: load, top: top, key: key, find: find, list: list, mk: mk, what: what, from: from, off: off, counts: counts, round: round2, leave: leave, rest: rest, due: due, serious: serious, log: log, _C: C, _H: H, _deck: DECK, _rank: rank, _hist: hist, _read: read, _news: news };
+  })();
+
+  /* ════ v3.220.0: the Watches channel ════
+     Mike, 28 December 2026: "Could we also build a channel for watches, mesoscale discussions". What the national centers and the local offices
+     expect in the next hours and days, before the warnings: Chase has those.
+       wd-board     every tornado and severe thunderstorm watch and every mesoscale discussion in force, numbered on the country's radar
+       wd-w         a watch close up: its counties, the warnings inside it now, the odds the Storm Prediction Center gives it (its probability
+                    table), the largest hail and strongest wind it expects, the time left and the forecaster's summary
+       wd-md, wd-mpd  a discussion close up: the Storm Prediction Center's (severe storms, heavy snow, ice, blizzards) and the Weather Prediction
+                    Center's (heavy rain and flash flooding): what it is about, the area, the chance of a watch, its summary
+       wd-say       the forecaster's reasoning, in full, for the two that matter most
+       wd-nws       the watches of the local offices: winter storm, flood, high wind, fire weather, tropical and the rest, with where and when
+       then the outlooks the day calls for, and home.
+     Outlines and numbers from the shared reader (ALDESK, IEM), looked at every quarter minute here; the texts from IEM's archive of NWS text. One just
+     issued is gone to at once, once. A number or a chance the text does not give is not shown. */
+  var WATCHD = (function () {
+    var D = { items: [], at: 0, p: null, err: '', nws: [], had: null, go: '', txt: {}, segs: {}, on: '' };
+    var AFOS = IEMA + '/cgi-bin/afos/retrieve.py?fmt=text&limit=1&pil=', KIND = { watch: 0, md: 1, mpd: 2 };
+    function stamp1(s) { return Date.parse(s) || 0; }
+    function ringsOf(g) { return !g ? [] : g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : g.type === 'Polygon' ? [g.coordinates[0]] : []; }
+    function severeMd(x) { return /SEVERE|TORNADO|HAIL|WIND/i.test(x.about || '') && !/WINTER|SNOW|BLIZZARD/i.test(x.about || ''); }
+    function load(force) {
+      if (typeof ALDESK === 'undefined') return Promise.resolve([]); if (D.p) return D.p; if (!force && D.at && Date.now() - D.at < 13000) return Promise.resolve(D.items);
+      var none = function (k) { return function (e) { bad.push(k); return null; }; }, bad = [];
+      D.p = Promise.all([ALDESK.desk('watch').catch(none('watches')), ALDESK.desk('md').catch(none('discussions')), ALDESK.desk('mpd').catch(none('heavy-rain discussions')), ALDESK.all().catch(none('the local offices\u2019 watches')), ALDESK.watches().catch(function () { return []; })]).then(function (r) {
+        var out = [], keep = function (k) { return D.items.filter(function (x) { return x.kind === k; }); };
+        if (r[0]) r[0].forEach(function (f) { var p = f.properties, b = stamp1(p.utc_expired); if (!f.geometry || b < Date.now() + MIN) return; out.push({ id: 'w' + p.num, kind: 'watch', num: +p.num, tor: p.type === 'TOR', sel: p.sel || 'SEL' + (+p.num % 10), t: stamp1(p.utc_issued), exp: b, rings: ringsOf(f.geometry), col: p.type === 'TOR' ? '#FF4D4D' : '#FFD23F' }); }); else out = out.concat(keep('watch'));
+        [['md', r[1], '#4FA3FF'], ['mpd', r[2], '#D59BFF']].forEach(function (k) { if (!k[1]) { out = out.concat(keep(k[0])); return; }
+          k[1].forEach(function (f) { var p = f.properties, b = stamp1(p.expire); if (!f.geometry || b < Date.now() + MIN) return; out.push({ id: k[0] + p.num, kind: k[0], num: +p.num, pid: p.product_id, t: stamp1(p.issue), exp: b, about: p.concerning || '', conf: p.watch_confidence, rings: ringsOf(f.geometry), col: k[2] }); }); });
+        out.forEach(function (x) { if (x.kind === 'watch') x.cty = (r[4] || []).filter(function (w) { return w.num === x.num && !w.outline; }).map(function (w) { return w.rings; }); box(x); });
+        if (r[3]) D.nws = offices(r[3]); D.err = bad.length ? 'Not read just now: ' + andList(bad) : ''; D.items = order(out); D.at = Date.now(); D.p = null; D.items.slice(0, 8).forEach(text); fresh(); return D.items;
+      }, function (e) { D.err = (e && e.message) || 'no answer'; D.p = null; return D.items; });
+      return D.p;
+    }
+    function box(x) { var b = [180, 90, -180, -90]; x.rings.forEach(function (g) { g.forEach(function (c) { b = [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])]; }); }); x.b = b; }
+    /* tornado watches, the ones called particularly dangerous first; severe thunderstorm watches; then discussions, those likeliest to end in a watch
+       first, then severe weather, then the newest */
+    function order(l) {
+      var v = function (x) { var T = D.txt[x.id] || {}; return x.kind === 'watch' ? 1000 + (T.pds ? 300 : 0) + (x.tor ? 200 : 0) + (T.odds && T.odds.tor || 0) : x.kind === 'md' ? 300 + (x.conf || 0) + (severeMd(x) ? 50 : 0) : 300; };
+      return l.slice().sort(function (a, b) { return v(b) - v(a) || b.t - a.t; });
+    }
+    function find(id) { return D.items.filter(function (x) { return x.id === id && x.exp > Date.now(); })[0] || null; }
+    function live() { return order(D.items.filter(function (x) { return x.exp > Date.now() + MIN; })); }
+    /* one that was not there at the last look and was issued in the last quarter hour */
+    function fresh() {
+      var ids = {}, was = D.had; D.items.forEach(function (x) { ids[x.id] = 1; }); D.had = ids; if (!was) return;
+      var n = live().filter(function (x) { return !was[x.id] && Date.now() - x.t < 15 * MIN; })[0]; if (!n) return; D.go = n.id;
+      if (S.on && CFG.mode === 'watch' && !CFG.seg && !S.paused && !homeUrgent() && S.cur !== ALERT && S.cur !== TORNADO) text(n).then(function () { if (D.go === n.id && CFG.mode === 'watch' && !S.paused) go(1, false); });
+    }
+    function due(list) { var k = D.go; D.go = ''; return k && CFG.mode === 'watch' ? list.filter(function (s) { return s.id === 'wd-' + k; })[0] || null : null; }
+
+    /* ---------- the texts ---------- */
+    function get(u) { return netFetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }); }
+    function flat(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+    function text(x) {
+      var T = D.txt[x.id]; if (T && (T.p || T.ok || Date.now() - T.at < 45000)) return T.p || Promise.resolve(T); T = D.txt[x.id] = { at: Date.now(), p: null, ok: false };
+      T.p = (x.kind !== 'watch' ? ALDESK.text(x.pid).then(function (t) { disc(T, t); T.ok = !!T.sum; })
+        : Promise.all([get(AFOS + x.sel).catch(function () { return ''; }), get(AFOS + 'WWP' + (x.num % 10)).catch(function () { return ''; })]).then(function (r) { watchText(T, r[0], x.num); odds(T, r[1], x.num); T.ok = !!(T.sum && T.odds); }))
+        .catch(function (e) { console.warn('[TV] ' + x.id + ': ' + e.message); }).then(function () { T.p = null; T.at = Date.now(); return T; });
+      return T.p;
+    }
+    function disc(T, t) {
+      t = String(t || '').replace(/\r/g, ''); var P = parseDisc(t), m = /DISCUSSION\.\.\.([\s\S]+?)(?=\n\s*\.\.[A-Z]|\n\s*\.\.\.Please see|\n\s*ATTN|\n\s*LAT\.\.\.LON|$)/i.exec(t), pk = function (n) { var z = new RegExp('MOST PROBABLE PEAK ' + n + '\\.\\.\\.(.+)').exec(t); return z ? flat(z[1]).toLowerCase().replace(/\bmph\b/, 'mph').replace(/\bin$/, 'in') : ''; };
+      T.areas = titleArea(P.areas); T.about = P.concerning; T.sum = P.summary; T.conf = P.watch ? +P.watch : null; T.tor = pk('TORNADO INTENSITY'); T.gust = pk('WIND GUST'); T.hail = pk('HAIL SIZE');
+      T.why = m ? m[1].split(/\n\s*\n/).map(flat).filter(function (p) { return p && (/[.!?)]$/.test(p) || p.length > 60); }) : [];
+    }
+    function titleArea(s) { var x = flat(s).replace(/\.\.\./g, ', ').replace(/\s*[-\u2013]\s+/g, ', ').replace(/[.\s]+$/, '').replace(/^(?:portions|parts) of (?:the )?/i, ''); return x.charAt(0).toUpperCase() + x.slice(1); }
+    function watchText(T, t, num) {
+      t = String(t || '').replace(/\r/g, ''); if (!new RegExp('Watch Number 0*' + num + '\\b').test(t)) return;   // the file is named by the number's last figure, so the newest one can be another watch's
+      var a = /Watch for portions of\s*\n([\s\S]+?)\n\s*\n/i.exec(t), th = /Primary threats include\.*\s*\n([\s\S]+?)\n\s*\n/i.exec(t), s = /SUMMARY\.\.\.([\s\S]+?)\n\s*\n/i.exec(t);
+      T.areas = a ? andList(a[1].split('\n').map(flat).filter(Boolean)) : ''; T.threats = th ? th[1].replace(/\n {3,}/g, ' ').split('\n').map(flat).filter(Boolean) : []; T.sum = s ? flat(s[1]) : ''; T.pds = /PARTICULARLY DANGEROUS SITUATION/i.test(t);
+    }
+    function odds(T, t, num) {
+      t = String(t || ''); if (!new RegExp('W[ST] 0*' + num + '\\b').test(t)) return; var g = function (re) { var m = new RegExp(re + '[^:\\n]*:\\s*([<>]?)\\s*(\\d+)').exec(t); return m ? (m[1] === '<' ? Math.max(1, +m[2] - 1) : +m[2]) : null; };
+      T.odds = { tor: g('2 OR MORE TORNADOES'), strong: g('1 OR MORE STRONG'), wind: g('10 OR MORE SEVERE WIND'), big: g('WIND EVENTS >= 65'), hail: g('10 OR MORE SEVERE HAIL'), huge: g('HAIL EVENTS >= 2') };
+      var h = /MAX HAIL \/INCHES\/\s*:\s*([\d.]+)/.exec(t), w = /MAX WIND GUSTS SURFACE \/KNOTS\/\s*:\s*(\d+)/.exec(t); if (h) T.hail = +h[1]; if (w) T.gust = Math.round(+w[1] * 1.15078 / 5) * 5; if (/PARTICULARLY DANGEROUS SITUATION\s*:\s*YES/.test(t)) T.pds = true;
+    }
+
+    /* ---------- the local offices' watches ---------- */
+    var ABBR = null;
+    function offices(fs) {
+      var by = {}, now = Date.now(); fs.forEach(function (f) { var p = f.properties || {}, ev = p.event || ''; if (!/ Watch$/.test(ev) || /^(Tornado|Severe Thunderstorm) Watch$/.test(ev) || p.messageType === 'Cancel') return;
+        var e = by[ev] || (by[ev] = { ev: ev, z: {}, st: {}, a: Infinity, b: 0, off: {} }), on = stamp1(p.onset || p.effective), end = stamp1(p.ends || p.expires);
+        ((p.geocode && p.geocode.UGC) || []).forEach(function (u) { if (e.z[u]) return; e.z[u] = 1; var s = u.slice(0, 2); e.st[s] = (e.st[s] || 0) + 1; }); if (on && on < e.a) e.a = on; if (end > e.b) e.b = end; if (p.senderName) e.off[p.senderName] = 1; });
+      var RK = [/Hurricane|Typhoon|Storm Surge/, /Tropical Storm/, /Blizzard|Ice Storm/, /Winter Storm|Lake Effect/, /Flash Flood/, /High Wind/, /Flood/, /Fire/, /Cold|Heat|Freeze/];
+      return Object.keys(by).map(function (k) { var e = by[k], r = RK.findIndex(function (x) { return x.test(k); }); return { ev: k, n: Object.keys(e.z).length, st: Object.keys(e.st).sort(function (a, b) { return e.st[b] - e.st[a]; }), a: Math.max(now, e.a), going: e.a <= now, b: e.b, off: Object.keys(e.off).length, r: r < 0 ? 20 : r }; }).sort(function (a, b) { return a.r - b.r || b.n - a.n; });
+    }
+    var NAMES = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'Washington, DC', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming', PR: 'Puerto Rico', VI: 'the Virgin Islands', GU: 'Guam', AS: 'American Samoa' };
+    function wheres(l) { var n = l.map(function (s) { return NAMES[s]; }).filter(Boolean), sea = l.length - n.length; return n.length ? (n.length > 6 ? n.slice(0, 5).join(', ') + ' and ' + (n.length - 5) + ' more' : andList(n)) + (sea ? ', and at sea' : '') : 'At sea'; }
+
+    /* ---------- in words ---------- */
+    function name(x) { return x.kind === 'watch' ? (x.tor ? 'Tornado Watch ' : 'Severe Thunderstorm Watch ') + x.num : x.kind === 'md' ? 'Mesoscale Discussion ' + x.num : 'Heavy-rain Discussion ' + x.num; }
+    function about(x) { var t = titleCase((D.txt[x.id] || {}).about || x.about); return t.replace(/^Severe potential, (.+)$/i, function (m, a) { return 'Severe storms possible, ' + a; }).replace(/^(tornado|severe thunderstorm) watch (\d.*)$/i, function (m, a, n) { return 'Update on ' + (/^t/i.test(a) ? 'Tornado' : 'Severe Thunderstorm') + ' Watch ' + n; }); }
+    function shortOf(x) { var T = D.txt[x.id] || {}; return x.kind === 'watch' ? T.areas || '' : T.areas || ''; }
+    function whose(x) { return x.kind === 'mpd' ? 'Weather Prediction Center' : 'Storm Prediction Center'; }
+    function mid(x) { return [(x.b[1] + x.b[3]) / 2, (x.b[0] + x.b[2]) / 2]; }
+    function homeRel(x) { if (!currentLat) return ''; var r = relTo({ type: 'MultiPolygon', coordinates: x.rings.map(function (g) { return [g]; }) }); if (r.over) return city() + ' is in it'; var m = mid(x); return CHASE.off(m[0], m[1]).replace(/^at /, 'near ') + (r.mi < 200 ? ', ' + Math.round(r.mi) + ' to its edge' : ''); }
+    function warnsIn(x) { return CHASE._rank(CHASE._C.list).filter(function (w) { var b = w.b, lo = (b[0] + b[2]) / 2, la = (b[1] + b[3]) / 2; return x.rings.some(function (g) { return inRing(lo, la, g); }); }); }
+    /* the towns inside it: the largest, and how many people live in all of them */
+    function towns(x) {
+      if (x.pl) return Promise.resolve(x.pl); if (typeof usPlaces !== 'function') return Promise.resolve(null);
+      return usPlaces().then(function (r) { var n = 0, t = [], b = x.b; ((r && r.places) || []).forEach(function (c) { if (c[2] < b[0] || c[2] > b[2] || c[1] < b[1] || c[1] > b[3] || !x.rings.some(function (g) { return inRing(c[2], c[1], g); })) return; n += (+c[3] || 0) * 1000; t.push(c); });
+        t.sort(function (a, c) { return c[3] - a[3]; }); return (x.pl = { n: n, top: t.slice(0, 6).map(function (c) { return c[0]; }) }); }, function () { return null; });
+    }
+    function meter(k, v) { return v == null ? '' : '<li><span>' + esc(k) + '</span><b>' + esc(v + '%') + '</b><u><s style="width:' + Math.min(100, v) + '%"></s></u></li>'; }
+
+    /* ---------- the screens ---------- */
+    function showBoard(st, r) {
+      var l = live(), my = S.seq, n = { watch: 0, md: 0, mpd: 0 }; l.forEach(function (x) { n[x.kind]++; }); var pl = function (v, a) { return v + ' ' + a + (v === 1 ? '' : /tch$/.test(a) ? 'es' : 's'); };
+      layout('map'); head(l.length ? 'Watches and discussions now' : 'No watch or discussion in force', 'Storm Prediction Center and Weather Prediction Center, read ' + (D.at ? ago(D.at) : 'now') + (D.err ? '. ' + D.err : ''));
+      lead(l.length ? cap(andList([n.watch ? pl(n.watch, 'watch') : '', n.md ? pl(n.md, 'storm discussion') : '', n.mpd ? pl(n.mpd, 'heavy-rain discussion') : ''].filter(Boolean))) + ' in force' + (n.watch ? '' : '; no tornado or severe thunderstorm watch') : D.nws.length ? 'The local offices have ' + D.nws.length + ' kinds of watch out' : 'The next hours look quiet across the country');
+      r.innerHTML = '<h2 class="tv-rail-h">In force</h2>' + (l.length ? l.slice(0, 6).map(function (x, i) { var w = warnsIn(x), a = shortOf(x);
+        return '<div class="tv-ev"><i class="nm-no" style="--c:' + x.col + '"><u>' + (i + 1) + '</u></i><b>' + esc(x.kind === 'watch' ? name(x) : about(x) || name(x)) + '</b><span>' + esc([a ? clip(a, 70) : '', 'until ' + clock(x.exp), w.length ? w.length + (w.length === 1 ? ' warning' : ' warnings') + ' inside' : ''].filter(Boolean).join('; ')) + '</span></div>'; }).join('') + (l.length > 6 ? stamp('And ' + (l.length - 6) + ' more.') : '') : '<p class="tv-quiet">When a watch or a discussion is issued, this channel goes to it within a minute.</p>');
+      trimTo(r, '.tv-ev');
+      return NATMAP.shapes(st, { us: true, shapes: l.map(function (x, i) { return { rings: x.rings, c: x.col, n: i < 6 ? i + 1 : '' }; }).reverse(), key: keyOf(l) }).then(function (ok) { if (my === S.seq && !ok) return false; });
+    }
+    function keyOf(l) { var k = []; if (l.some(function (x) { return x.kind === 'watch' && x.tor; })) k.push(['#FF4D4D', 'Tornado watch']); if (l.some(function (x) { return x.kind === 'watch' && !x.tor; })) k.push(['#FFD23F', 'Severe thunderstorm watch']); if (l.some(function (x) { return x.kind === 'md'; })) k.push(['#4FA3FF', 'Storm Prediction Center discussion']); if (l.some(function (x) { return x.kind === 'mpd'; })) k.push(['#D59BFF', 'Heavy-rain discussion']); return k; }
+    function sideHtml(x) {
+      var T = D.txt[x.id] || {}, o = T.odds || {}, W = warnsIn(x), a = [hero({ k: x.kind, tag: x.kind === 'watch' ? (T.pds ? 'Dangerous situation' : x.tor ? 'Tornado watch' : 'Severe storm watch') : x.kind === 'md' ? 'SPC discussion' : 'Heavy-rain discussion', col: x.col, a: x.t, b: x.exp })], c = [];
+      if (x.kind === 'watch') {
+        var m = meter('Two or more tornadoes', o.tor) + meter('A strong tornado', o.strong) + meter('Ten or more damaging winds', o.wind) + meter('Wind of 75 mph or more', o.big) + meter('Ten or more reports of large hail', o.hail) + meter('Hail of 2 inches or more', o.huge); if (m) a.push('<section><h3>The chance of</h3><ul class="cw-odds">' + m + '</ul></section>');
+        if (T.gust) c.push(cell('Strongest wind', T.gust + ' mph', 'Gusts')); if (T.hail) c.push(cell('Largest hail', T.hail + ' in', ''));
+      } else {
+        var cf = T.conf != null ? T.conf : x.conf; if (cf != null) a.push('<section><h3>The chance of a watch</h3><ul class="cw-odds">' + meter('In the next hours', cf) + '</ul></section>');
+        c.push(cell('It is about', about(x), '', false, 'wide')); if (T.areas) c.push(cell('Where', clip(T.areas, 110), '', false, 'wide'));
+        if (T.tor) c.push(cell('Peak tornado wind', T.tor, 'If one forms')); if (T.gust) c.push(cell('Peak gust', cap(T.gust), 'Most likely')); if (T.hail) c.push(cell('Largest hail', T.hail, 'Most likely'));
+      }
+      if (W.length || x.kind === 'watch') { var g = {}; W.forEach(function (w) { var k = TORN.kindOf(w).T.replace(/ Warning$/, '').toLowerCase(); g[k] = (g[k] || 0) + 1; }); c.push(cell('Warnings inside it now', W.length ? String(W.length) : 'None yet', Object.keys(g).map(function (k) { return g[k] + ' ' + k; }).join(', '), W.length > 0)); }
+      if (x.pl && x.pl.n >= 1000) c.push(cell('In its towns', 'About ' + CHASE.round(x.pl.n), 'People'));
+      a.push('<div class="tor-known cw-known">' + c.join('') + '</div>'); if (x.pl && x.pl.top.length) a.push('<section class="cw-in"><h3>The largest towns in it</h3><p>' + esc(andList(x.pl.top)) + '</p></section>');
+      var other = live().filter(function (y) { return y !== x; }).slice(0, 4); if (other.length) a.push('<section class="cw-also"><h3>Also in force</h3><ul>' + other.map(function (y) { return '<li style="--c:' + y.col + '"><b>' + esc(y.kind === 'watch' ? name(y) : about(y)) + '</b><span>' + esc([clip(shortOf(y), 60), 'until ' + clock(y.exp)].filter(Boolean).join('; ')) + '</span></li>'; }).join('') + '</ul></section>');
+      a.push('<p class="tv-stamp">' + esc(cap(homeRel(x))) + '</p>'); return a.join('');
+    }
+    function showOne(id, st, r) {
+      var x = find(id); if (!x) return false; var T = D.txt[id] || {}, my = S.seq; layout('map'); D.on = id;
+      head(x.kind === 'watch' ? name(x) : about(x) || name(x), (x.kind === 'watch' ? '' : name(x) + ', ') + whose(x) + ', issued ' + clock(x.t) + ' (' + ago(x.t) + ')'); lead(T.areas ? clip(T.areas, 130) : homeRel(x));
+      r.innerHTML = '<div class="cw-rail">' + sideHtml(x) + '</div>'; trimTo(q('.cw-rail', r), '.cw-also li'); trimTo(q('.cw-rail', r), '.cw-in'); trimTo(q('.cw-rail', r), '.cw-known > div'); trimTo(q('.cw-rail', r), '.cw-odds li');
+      var say = x.kind === 'watch' && T.threats && T.threats.length ? '<ul>' + T.threats.slice(0, 3).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '';
+      st.innerHTML = '<div class="chx"><div class="chx-map"></div>' + (T.sum || say ? '<div class="chx-say">' + (T.sum ? '<b>The forecaster\u2019s summary</b><p>' + esc(clip(T.sum, say ? 330 : 460)) + '</p>' : '<b>What it can do</b>' + say) + '</div>' : '') + '</div>';
+      var W = warnsIn(x), shapes = (x.cty && x.cty.length ? [{ sets: x.cty, c: x.col }] : []).concat([{ rings: x.rings, c: x.col, w: 6, bare: !!(x.cty && x.cty.length) }], live().filter(function (y) { return y !== x; }).map(function (y) { return { rings: y.rings, c: y.col, w: 2, dash: true, bare: true }; }), W.map(function (w) { return { rings: w.rings, c: w.col, w: 3 }; }));
+      var fallback = function () { return outlineMap({ kind: x.kind, wtype: x.tor ? 'TOR' : 'SVR', title: name(x), geom: { type: 'MultiPolygon', coordinates: x.rings.map(function (g) { return [g]; }) } }).then(function (svg) { if (my === S.seq) q('.chx-map', st).innerHTML = '<div class="bl-map">' + svg + '</div>'; }); };
+      return NATMAP.shapes(q('.chx-map', st), { shapes: shapes, fit: x.b, key: [[x.col, x.kind === 'watch' ? (x.tor ? 'Tornado watch' : 'Severe thunderstorm watch') : 'The area it is about']].concat(W.length ? [['#FF5A5A', 'Warnings']] : []) }).then(function (ok) { if (my === S.seq && !ok) return fallback(); }, fallback);
+    }
+    function showSay(id, st) {
+      var x = find(id), T = D.txt[id]; if (!x || !T || !T.why || !T.why.length) return false; layout('full');
+      head('The forecaster\u2019s reasoning', name(x) + ', ' + whose(x) + ', ' + clock(x.t)); lead(about(x) + (T.areas ? ': ' + clip(T.areas, 120) : ''));
+      st.innerHTML = '<div class="cw-why">' + T.why.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>'; var b = q('.cw-why', st), n = b.textContent.length;
+      b.setAttribute('data-long', n > 2300 ? '3' : n > 1300 ? '2' : '1');
+      var z = /\b(\d\d)(?:-\d\d)?z\b/i.exec(b.textContent); if (z) { var d0 = new Date(); d0.setUTCHours(+z[1], 0, 0, 0); st.insertAdjacentHTML('beforeend', '<p class="tv-stamp cw-z">' + esc('Times ending in z are UTC: ' + z[1] + 'z is ' + clock(+d0).replace(':00', '') + ' in ' + city() + '.') + '</p>'); b.classList.add('z'); }
+      var guard = 0; while ((b.scrollWidth > b.clientWidth + 4 || b.scrollHeight > b.clientHeight + 4) && guard++ < 60) { var l = b.lastElementChild; if (!l) break; var s = l.textContent.replace(/\u2026$/, ''), c = s.lastIndexOf('. ', s.length - 2); if (c > 40) l.textContent = s.slice(0, c + 1); else l.remove(); }   // whole sentences go from its end until it fits
+    }
+    function showOffices(st) {
+      var l = D.nws; if (!l.length) return false; layout('full'); var n = l.reduce(function (a, x) { return a + x.n; }, 0);
+      head('The local offices\u2019 watches', 'National Weather Service offices, read ' + ago(D.at) + '. A watch means it could happen; a warning, that it is happening or about to'); lead(l.length === 1 ? l[0].ev + ' in ' + l[0].n + ' counties and zones' : l.length + ' kinds of watch, over ' + n + ' counties and zones');
+      st.innerHTML = '<div class="nat-board cw-off"><div class="nat-row nat-head"><span>Watch</span><span>Where</span><span>When</span><span class="num">Zones</span></div>' + l.slice(0, 7).map(function (x) { var col = evCol(x.ev);
+        return '<div class="nat-row"><span class="nat-alert"><i style="background:' + esc(col) + '"></i><span><b>' + esc(x.ev.replace(/ Watch$/, '')) + '</b></span></span><span class="cw-w">' + esc(cap(wheres(x.st))) + '</span><span class="cw-w">' + esc((x.going ? 'Now' : cap(evWhen(x.a))) + (x.b ? ' to ' + evWhen(x.b) : '')) + '</span><span class="nat-num">' + x.n + '</span></div>'; }).join('') + '</div>';
+      trimTo(q('.nat-board', st), '.nat-row');
+    }
+
+    function ids() {
+      var l = live(), w = l.filter(function (x) { return x.kind === 'watch'; }).slice(0, 4), d = l.filter(function (x) { return x.kind !== 'watch'; }), md = d.filter(function (x) { return x.kind === 'md'; }).slice(0, 4), mp = d.filter(function (x) { return x.kind === 'mpd'; }).slice(0, 2), L = ['wd-board'], said = 0;
+      w.forEach(function (x) { L.push('wd-' + x.id); });
+      md.concat(mp).forEach(function (x) { L.push('wd-' + x.id); if (said < 2 && (x === md[0] || x === mp[0]) && !(D.txt[x.id] && D.txt[x.id].ok && !D.txt[x.id].why.length)) { said++; L.push('wd-say-' + x.id); } });
+      if (D.nws.length) L.push('wd-nws'); NAT._outlooks(NAT._N.storms.slice(0, 4)).filter(function (o) { return o !== '610t'; }).forEach(function (o) { L.push('nat-ol-' + o); }); if (L.indexOf('nat-ol-d1cat') < 0) L.push('nat-ol-d1cat'); L.push('nat-home'); return L;
+    }
+    function list() { return ids().map(function (id) { return NAT.seg(id); }).filter(Boolean); }
+    function mk(id) {
+      if (id === 'wd-board') return { id: id, title: 'Watches and discussions now', voice: '', show: showBoard, len: 20, prep: function () { return Promise.all([load(), NATMAP.load().catch(function () {}), CHASE.load().catch(function () {}), NAT.load().catch(function () {})]).then(function () { return Promise.race([Promise.all(live().slice(0, 6).map(text)), new Promise(function (r) { setTimeout(r, 5000); })]); }).then(function () { return true; }); }, why: function () { return live().length ? 'What the national centers are watching now' : 'Nothing is in force: the outlooks follow'; } };
+      if (id === 'wd-nws') return { id: id, title: 'The local offices\u2019 watches', voice: '', show: showOffices, len: 19, prep: load, when: function () { return D.nws.length > 0; }, why: function () { return 'Watches in force from the local offices'; } };
+      var m = /^wd-(say-)?((?:w|mpd|md)\d+)$/.exec(id); if (!m) return null; var k = m[2], ready = function () { var x = find(k); return x ? Promise.all([text(x), towns(x)]).then(function () { return true; }) : false; };
+      if (m[1]) return { id: id, title: 'The forecaster\u2019s reasoning', voice: '', show: function (st) { return showSay(k, st); }, len: 34, prep: ready, when: function () { return !!find(k); }, why: function () { return 'Why it was issued, in the forecaster\u2019s own words'; } };
+      return { id: id, title: 'In force', voice: '', show: function (st, r) { return showOne(k, st, r); }, len: 28, prep: ready, when: function () { return !!find(k); }, why: function () { var x = find(k); return x ? (x.kind === 'watch' ? 'A watch in force' : 'A discussion in force') + ', issued ' + ago(x.t) : ''; } };
+    }
+    function act(id) { return id === 'wd-board' ? 'wnow' : id === 'wd-nws' ? 'woff' : /^wd-w\d/.test(id) ? 'wwat' : /^wd-/.test(id) ? 'wdis' : /^nat-ol-/.test(id) ? 'ahead' : id === 'nat-home' ? 'home' : 'wnow'; }
+    return { load: load, list: list, mk: mk, act: act, due: due, find: find, live: live, text: text, _D: D, _t: { disc: disc, watchText: watchText, odds: odds, offices: offices, order: order, ids: ids } };
   })();
 
   /* ════ v3.178.0: the National channel ════
@@ -6067,7 +6469,7 @@ var TVM = (function () {
       var names = top().map(nm).filter(Boolean);
       return [[names.length === 1 ? 'The story on it' : 'The stories on it', names.join('; ')], ['At ' + city(), next6().split(' \u00B7 ').slice(0, 2).join(' \u00B7 ')]];
     }
-    function act(id) { return CFG.mode === 'models' ? MDL.act(id) : id === 'nat-index' || id === 'nationalRadar' || id === 'ch-board' ? 'nation' : /^nat-ol-/.test(id) ? 'ahead' : id === 'nat-home' ? 'home' : 'stories'; }
+    function act(id) { return CFG.mode === 'models' ? MDL.act(id) : CFG.mode === 'watch' || /^wd-/.test(id) ? WATCHD.act(id) : id === 'nat-index' || id === 'nationalRadar' || id === 'ch-board' ? 'nation' : /^nat-ol-/.test(id) ? 'ahead' : id === 'nat-home' ? 'home' : 'stories'; }
     function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
     function low(ev) { return String(ev).toLowerCase(); }
     function agoShort(t) { var m = Math.round((Date.now() - t) / MIN); return m < 60 ? Math.max(1, m) + ' min ago' : Math.round(m / 60) + ' h ago'; }
@@ -6244,6 +6646,14 @@ var TVM = (function () {
           return '<div class="nat-trav-row' + (s ? ' in' : '') + '"><b>' + esc(x.code) + '</b><span>' + esc(x.text) + '<small>' + esc(s ? 'In ' + nm(s) : /^[A-Z0-9 \/.-]+$/.test(x.reason || '') ? '' : clip(cap(String(x.reason || '').replace(/^[a-z]+:/i, '')), 60)) + '</small></span></div>'; }).join('') : '<p class="nat-trav-none">' + esc(t.err ? 'The FAA\u2019s status did not load.' : 'No ground stops or delays reported.') + '</p>') + '</div>' +
         '<div class="nat-trav-road"><h3>Interstates under a warning</h3>' + (t.roads.length ? t.roads.slice(0, 4).map(function (r) { return '<div class="nat-trav-row"><span>' + esc(nm(find(r.key))) + '<small>' + esc('I-' + r.routes.slice(0, 6).join(', I-') + (r.routes.length > 6 ? ' and ' + (r.routes.length - 6) + ' more' : '')) + '</small></span></div>'; }).join('') : '<p class="nat-trav-none">None run through a county under a warning.</p>') + '</div></div>';
     }
+    /* v3.220.0: the biggest storms, for Chase's board and rundown */
+    function big(n) {
+      if (typeof STORMZ === 'undefined' || !STORMZ.tv) return [];
+      return top().slice(0, n).map(function (s) {
+        var F = STORMZ.tv.facts(s), t = two(F), many = function (ev) { return low(ev).replace(/y$/, 'ie').replace(/ch$/, 'che') + 's'; }, h = currentLat && STORMZ.tv.home ? STORMZ.tv.home(s, +currentLat, +currentLon) : null; if (!t.length) return null;
+        return { key: s.key, name: nm(s), region: s.region || '', ev: t[0][0], col: evCol(t[0][0]), say: cap(many(t[0][0])) + ' in ' + plural(t[0][1], 'county', 'counties'), also: [t[1] ? many(t[1][0]) + ' in ' + t[1][1] : '', F.end ? 'until ' + evWhen(F.end) : ''].filter(Boolean).join('; '),
+          gust: F.gust && F.gust.mph >= 40 ? F.gust.mph : 0, from: !h ? '' : h.in ? city() + ' is in it' : h.mi + ' miles ' + TORN.longDir(h.dir) + ' of ' + city() }; }).filter(Boolean);
+    }
     function quiet() { return top().map(function (s) { return 'nat-map-' + s.key; }).concat(['nat-ol-d1cat']); }
     function camList() {   // v3.182.0: Cameras goes where the weather is: home when it is falling here, then a camera inside each of the day's stories
       var L = [], wet = wetWx(skyNow()) || !!NOWL.echo(); if (wet) L.push('cams'); top().forEach(function (s) { L.push('nat-cam-' + s.key); }); if (!wet) L.push('cams'); L.push('nat-index');
@@ -6251,6 +6661,7 @@ var TVM = (function () {
     }
     function mk(id) {
       if (/^ch-/.test(id)) return CHASE.mk(id);
+      if (/^wd-/.test(id)) return WATCHD.mk(id);   // v3.220.0
       if (/^mdl-/.test(id)) return MDL.seg(id);   // v3.206.0
       if (id === 'nat-here') return { id: id, title: 'Is it coming here?', voice: '', show: showHere, len: 16, when: function () { var R = hereRows(); return !!(R && R.length); }, why: function () { return 'Where ' + city() + ' and your places stand to the storms'; } };
       if (id === 'nat-travel') return { id: id, title: 'Travel', voice: '', show: showTravel, len: 17, prep: travelLoad, when: function () { return !N.trav || !!travel(); }, why: function () { return 'Airports and interstates inside the storms'; } };
@@ -6272,6 +6683,7 @@ var TVM = (function () {
     }
     function list() {
       if (CFG.mode === 'chase') return CHASE.list();
+      if (CFG.mode === 'watch') return WATCHD.list();
       if (CFG.mode === 'cams') return camList();
       if (CFG.mode === 'models') return MDL.list();   // v3.206.0
       var L = ['nat-index', 'nationalRadar'], st4 = top(), odd = (S.cycle || 0) % 2, tw = CHASE.top(1)[0];   // the radar in motion is My Weather's own screen of it
@@ -6280,9 +6692,9 @@ var TVM = (function () {
       if (st4.length) L.push('nat-here', 'nat-travel');   // v3.182.0
       outlooks(st4).forEach(function (p) { L.push('nat-ol-' + p); });
       L.push('nat-home');
-      return L.map(function (id) { return /^(nat|ch|mdl)-/.test(id) ? seg(id) : byId(id); }).filter(Boolean);
+      return L.map(function (id) { return /^(nat|ch|mdl|wd)-/.test(id) ? seg(id) : byId(id); }).filter(Boolean);
     }
-    return { quiet: quiet, here: hereRows, travel: travel, on: on, load: load, list: list, seg: seg, act: act, radarNotes: radarNotes, first: function () { var s = top()[0]; return s ? nm(s) : ''; }, fix: function (t) { return nm({ name: t }); }, _N: N, _cams: camsOf, _wx: wxWords, _outlooks: outlooks, _lead: mapLead };
+    return { quiet: quiet, big: big, here: hereRows, travel: travel, on: on, load: load, list: list, seg: seg, act: act, radarNotes: radarNotes, first: function () { var s = top()[0]; return s ? nm(s) : ''; }, fix: function (t) { return nm({ name: t }); }, _N: N, _cams: camsOf, _wx: wxWords, _outlooks: outlooks, _lead: mapLead };
   })();
 
   /* ════ v3.206.0: the Models channel ════
@@ -7062,8 +7474,9 @@ var TVM = (function () {
         setTimeout(function () { SINCE.check(); if (SINCE.due() && S.cur && !S.paused) { S.prev = null; go(); } }, 9000); setInterval(SINCE.keep, 5 * MIN);   // v3.183.0
         setTimeout(eventSpread, 15000); setInterval(eventSpread, 10 * MIN);
         setInterval(readExtras, 10 * MIN); setInterval(checkVersion, 10 * MIN);
-        if (CFG.mode === 'models') MDL.load(); else if (away()) { NAT.load(); CHASE.load(); } setInterval(function () { if (away() && CFG.mode !== 'models') NAT.load(); }, 2 * MIN);   // v3.178.0
-        setInterval(function () { if (CFG.mode === 'national' || CFG.mode === 'chase') CHASE.load(); }, MIN);   // v3.182.0
+        if (CFG.mode === 'models') MDL.load(); else if (away()) { NAT.load(); CHASE.load(); if (CFG.mode === 'watch') WATCHD.load(); } setInterval(function () { if (away() && CFG.mode !== 'models') NAT.load(); }, 2 * MIN);   // v3.178.0
+        setInterval(function () { if (CFG.mode === 'national') CHASE.load(); }, MIN);   // v3.182.0
+        setInterval(function () { if (document.hidden) return; if (CFG.mode === 'chase') CHASE.load(); else if (CFG.mode === 'watch') { WATCHD.load(); CHASE.load(); } }, 15000);   // v3.220.0
         if (CFG.seg) setInterval(function () { if (CFG.seg && !S.paused) go(0); }, 5 * MIN);   // one segment only: drawn afresh every 5 minutes
         awake(); document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { awake(); readAlerts(); readFast(); ticker(); if (Date.now() - S.tickAt > 10 * MIN) readTicker(); } });
         go(1);
@@ -7074,6 +7487,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _natmap:NATMAP, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _natmap:NATMAP, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _watchd:WATCHD, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

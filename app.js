@@ -7697,7 +7697,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.219.2';
+var APP_VERSION = '3.220.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {

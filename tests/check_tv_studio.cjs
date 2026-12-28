@@ -35,7 +35,7 @@ async function studio(browser, base) {
     assert.equal(new URLSearchParams(page.url().split('#')[1]).get('mode'),mode);
     assert.equal(await page.locator('.tv-modes [aria-pressed=true]').getAttribute('data-program-choice'),mode==='pro'?'local':mode);
     assert.equal(await page.locator('#tvEl [data-tv="detail"]').getAttribute('aria-pressed'),String(mode==='pro'));
-    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Cameras','Models']);
+    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Watches','Cameras','Models']);
     assert.equal(await page.evaluate(()=>TVM._CFG.seg),'');
     return page.evaluate(()=>TVM._rundown().map(s=>s.id));
   };
@@ -126,6 +126,7 @@ async function studio(browser, base) {
       const over=[...document.querySelectorAll('.tv-ctl button:not(.hidden)'),says], c=r('.tv-c');
       for(const m of document.querySelectorAll('.tv-modes button')) for(const o of over){ const x=r(m), y=r(o); if(x.width<40||x.height<20||(y.left<x.right-1&&y.right>x.left+1&&y.top<x.bottom-1&&y.bottom>x.top+1)) bad.push(m.textContent+' under '+(o===says?'the narrator line':o.textContent)); }
       for(const b of document.querySelectorAll('.tv-ctl button:not(.hidden),.tv-modes button')){ const x=r(b), at=document.elementFromPoint(x.left+x.width/2,x.top+x.height/2); if(at!==b) bad.push(b.textContent+' cannot be tapped'); }
+      for(const m of document.querySelectorAll('.tv-modes button')){ const g=document.createRange(); g.selectNodeContents(m); const t=g.getBoundingClientRect().width, w=r(m).width; if(m.scrollWidth>m.clientWidth+1||t>w+1) bad.push(m.textContent+' is cut'); }   // v3.220.0: seven names, each whole
       if(says.scrollWidth>says.clientWidth+1||r(says).right>innerWidth+1) bad.push('the narrator line is cut');
       if(c.top<bar-1||c.bottom>document.getElementById('tvEl').clientHeight+1||c.left<-1||c.right>innerWidth+1) bad.push('picture '+[c.top,c.bottom].map(Math.round)+' with a bar of '+bar);
       says.textContent=was; return bad;

@@ -78,6 +78,7 @@ tv_steps() {   # everything Terminal TV is checked by; the same list for quick a
   par "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
   par "Terminal TV after dark: tonight once the sun is down, the overnight screen left alone, rivers in flood, whole sentences, no lake-effect requests (made-up evenings)" node "$ROOT/tests/check_tv_evening.cjs" "$BASE"
   par "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+  par "Terminal TV's Watches channel: watches, discussions, the local offices' watches (real products of 22 and 28 December 2026)" node "$ROOT/tests/check_tv_watches.cjs" "$BASE"
   par "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
   par "Terminal TV's script desk: the dictionary, and every line of My Weather's screens through its check (made-up days)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_script.cjs" "$BASE"
   par "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
@@ -129,6 +130,7 @@ case "$MODE" in
     step "Live cams by state: nearest first, and a new place opens its own state (no network)" node "$ROOT/tests/check_livecams_page.cjs" "$BASE" "$SITE"
     step "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
     step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+    step "Terminal TV's Watches channel: watches, discussions, the local offices' watches (real products of 22 and 28 December 2026)" node "$ROOT/tests/check_tv_watches.cjs" "$BASE"
     ;;
   tv)
     if [ "$SITE" = "$ROOT" ]; then git -C "$ROOT" fetch -q origin main || { echo "main could not be read, so nothing was tested."; exit 2; }; fi
@@ -212,6 +214,7 @@ case "$MODE" in
     step "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
     step "Terminal TV after dark: tonight once the sun is down, the overnight screen left alone, rivers in flood, whole sentences, no lake-effect requests (made-up evenings)" node "$ROOT/tests/check_tv_evening.cjs" "$BASE"
     step "Terminal TV Chase and Cameras, and National's travel and coming-here screens (made-up warnings and storms)" node "$ROOT/tests/check_tv_chase.cjs" "$BASE"
+    step "Terminal TV's Watches channel: watches, discussions, the local offices' watches (real products of 22 and 28 December 2026)" node "$ROOT/tests/check_tv_watches.cjs" "$BASE"
     step "Terminal TV editions by the clock, the overnight screen, Since you last looked, the narrator's headline (made-up days)" node "$ROOT/tests/check_tv_edition.cjs" "$BASE"
     step "Terminal TV's script desk: the dictionary, and every line of My Weather's screens through its check (made-up days)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_script.cjs" "$BASE"
     step "Terminal TV's writer: its check on every figure, the Worker's route with a made-up model, the opening on air (made-up mornings)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_writer.cjs" "$BASE"
