@@ -246,18 +246,18 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
       }
       const bad = await get('st=wisconsin');
       must(bad.status === 400, 'a malformed state answered ' + bad.status);
-      const none = await get('st=WY');
+      const none = await get('st=' + 'KS AR WY SD NE'.split(' ').concat('GU').find((x) => !want[x]));   // v3.218.0: one with none, whichever that is (it was WY until WY had 14)
       must(none.status === 200 && none.d.total === 0 && none.d.cams.length === 0, 'a state with no cameras answered ' + JSON.stringify(none.d));
       return Object.keys(want).length + ' states';
     } finally { globalThis.fetch = realFetch; }
   });
 
   // v3.198.0: 30 Wisconsin cameras, with the titles their channels carried on 25 Dec 2026 (Steel Highway's list holds only its first page and its Wisconsin cameras).
-  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111], ['livecams-nyfl-2026-12-25.json', 'New York and Florida (v3.200.0)', ['NY', 'FL'], 116]])
+  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111], ['livecams-nyfl-2026-12-25.json', 'New York and Florida (v3.200.0)', ['NY', 'FL'], 116], ['livecams-us-2026-12-28.json', 'the rest of the country (v3.218.0; titles of 28 Dec)', null, 235]])
   await check('on their channels’ real titles of 25 Dec 2026 each new camera in ' + name + ' finds its own stream, and losing any one stream lets no other camera take a stream', () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')); let n = 0; const wrong = [];
     for (const [k, C] of Object.entries(LIVE_CHANNELS)) {
-      const list = (real[C.id] || []).map((s) => ({ ...s, live: true })), cams = LIVECAMS.filter((c) => c.ch === k && sts.includes(c.st) && list.some((s) => s.vid === c.vid));
+      const list = (real[C.id] || []).map((s) => ({ ...s, live: true })), cams = LIVECAMS.filter((c) => c.ch === k && (!sts || sts.includes(c.st)) && list.some((s) => s.vid === c.vid));
       for (const c of cams) {
         const s = livePick(list, c); if (!s || s.vid !== c.vid) wrong.push(c.key + ' took ' + (s ? s.title : 'nothing')); else n++;
         const t = livePick(list.filter((x) => x.vid !== c.vid), c); if (t) wrong.push(c.key + ' with its stream gone took ' + t.title);
