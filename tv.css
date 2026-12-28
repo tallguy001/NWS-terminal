@@ -1601,6 +1601,9 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .tv-cam1 .cam-f.on { opacity:1; z-index:1; }
 .tv-cam1 .cam-f.off { z-index:2; transition:opacity .7s ease; }
 .tv-cam1 iframe { position:absolute; inset:0; width:100%; height:100%; border:0; pointer-events:none; }
+/* v3.219.0: the channel just chosen, until its first screen is ready */
+.tv-tune { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; gap:16px; text-align:center; }
+.tv-tune b { font:italic 800 76px/1 var(--tv-cond); text-transform:uppercase; color:#fff; } .tv-tune span { font:500 34px/1.2 var(--tv-ui); color:#C7D3EA; }
 .cam-slate { position:absolute; inset:0; z-index:2; display:grid; align-content:center; justify-items:center; gap:16px; text-align:center; background:linear-gradient(160deg,#0A1A3F,#06112B); transition:opacity .5s ease; }
 .cam-slate b { font:italic 800 76px/1 var(--tv-cond); text-transform:uppercase; color:#fff; } .cam-slate span { font:500 34px/1.2 var(--tv-ui); color:#C7D3EA; } .cam-slate .tv-live { margin:0; font-size:30px; }
 .tv-cam1.live .cam-slate { opacity:0; }

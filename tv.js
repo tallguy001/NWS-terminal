@@ -370,7 +370,7 @@ var TVM = (function () {
     if (typeof _lastLoc !== 'undefined' && _lastLoc) P.set('loc', _lastLoc);
     address(); if (S.few) modesRow(true); markMode(); S.cycle = 0; S.prev = null; S.warm = null;
     if (TORN.tuned()) return;   // v3.173.0: a tornado warning within reach of the channel chosen
-    if (S.cur) go();
+    if (S.cur) { S.tuned = 1; go(); }
   }
   function address() {
     var args = P.toString().replace(/^tv=/, 'tv');
@@ -483,11 +483,25 @@ var TVM = (function () {
       }
     });
   }
+  /* v3.219.0: whose picture is on. A camera inside a storm fills the screen and hides the title, so the place in the header was all there was to read:
+     on 28 December 2026 The Wildwoods, New Jersey, aired on the Cameras channel under "Hampton Beach, NH". While such a camera is on, the header says
+     where it is. It says so for as long as its picture is on the stage, the wait for the next screen included. */
+  function placeLine() { var p = q('#tvEl .tv-place'), t = S.where || (place() ? String(place()).replace(/,\s*US$/, '') : ''); if (p && p.textContent !== t) p.textContent = t; }
+  function setWhere(t) { S.where = t || ''; placeLine(); }
+  /* v3.219.0: a channel chosen by the viewer. The lit button changes at once, and the screen before it stayed on until the new channel's first screen was
+     ready, up to 20 seconds: one channel's camera under another's name. Now the new channel's name has the screen for that time. Between the screens
+     of one channel the picture still stays on (v3.158.0: no blank air). */
+  function tuning() {
+    if (S.tuned !== 1) return; S.tuned = 2; var tv = q('#tvEl'), st = stage(), r = rail(), n = CHANNELS.filter(function (c) { return c[0] === (CFG.mode === 'pro' ? 'local' : CFG.mode); })[0];
+    CAMTV.stop(); tv.classList.remove('camfull'); setWhere(''); park(null); r.innerHTML = ''; r.classList.remove('compact', 'out'); st.classList.remove('out'); layout('full'); hideNext();
+    head(n ? n[1] : '', ''); lead(''); var w = q('.tv-why', tv), a = q('.tv-acts', tv); if (w) w.textContent = ''; if (a) a.textContent = '';
+    st.innerHTML = '<div class="tv-tune"><b>' + esc(n ? n[1] : '') + '</b><span>Getting the first screen ready</span></div>'; fitHead();
+  }
   function tickClock() {
     var c = q('#tvEl .tv-clock'), p = q('#tvEl .tv-place'); if (!c) return;
     c.textContent = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() });
     var nc = q('#tvEl .tv-night-clock'); if (nc && nc.textContent !== c.textContent) nc.textContent = c.textContent;
-    p.textContent = place() ? String(place()).replace(/,\s*US$/, '') : '';
+    placeLine();
     q('#tvEl .tv-brand').textContent = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz() });
     bug();
     if (S.radarStandby) S.radarStandby();
@@ -3606,7 +3620,8 @@ var TVM = (function () {
     var first = TAKE.live() && TAKE.roll();   // v3.189.0: a take opens from behind the ident too
     var air = function () { if ((turned || first) && IDENT.fits(seg)) IDENT.play(function () { if (my === S.seq && S.on) airSeg(seg, list, my); }); else airSeg(seg, list, my); };
     if (seg !== ALERT && seg !== BULLETIN && seg.prep) {
-      var pe = prepOf(seg);
+      if (S.tuned && !((S.preps || {})[seg.id + '|' + placeKey()] || {}).done) tuning();   // v3.219.0: before the preparing begins, which may load a map
+      var pe = prepOf(seg); if (S.tuned && !pe.done) tuning();
       if (!pe.done) { pe.p.then(function () { if (my !== S.seq) return; if (pe.ok === false && list.length > 1) { go(1); return; } air(); }); return; }
       if (pe.ok === false && list.length > 1) { S.timer = setTimeout(function () { if (my === S.seq) go(1); }, 30); return; }
     }
@@ -3637,7 +3652,7 @@ var TVM = (function () {
     st.classList.add('out'); r.classList.add('out');
     setTimeout(function () {
       if (my !== S.seq) return;
-      CAMTV.stop(); tv.classList.remove('camfull'); park(seg); st.innerHTML = ''; r.innerHTML = ''; r.classList.remove('compact'); layout('map');
+      S.tuned = 0; setWhere(''); CAMTV.stop(); tv.classList.remove('camfull'); park(seg); st.innerHTML = ''; r.innerHTML = ''; r.classList.remove('compact'); layout('map');
       head(seg.title, ''); lead('');
       var latest = rundown(); acts(latest.indexOf(seg) < 0 ? list : latest, seg);   // the alerts can load between choosing a segment and drawing the rail over it
       showWhy(seg);
@@ -4198,7 +4213,7 @@ var TVM = (function () {
       el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
     }
     function air(p) {
-      var was = C.on; C.on = p; C.next = null; C.left = C.each; C.aired++; if (p.x.c.src === 'yt') C.bad = 0; p.d.classList.add('on'); C.box.classList.add('live'); caption(p); C.box.setAttribute('data-cam', p.x.c.id || p.x.c.vid || p.x.c.uid || '');
+      var was = C.on; C.on = p; C.next = null; C.left = C.each; C.aired++; if (p.x.c.src === 'yt') C.bad = 0; p.d.classList.add('on'); C.box.classList.add('live'); caption(p); C.box.setAttribute('data-cam', p.x.c.id || p.x.c.vid || p.x.c.uid || ''); if (C.o.away) setWhere(p.x.c.town || C.o.away);   // v3.219.0
       if (was) { was.d.classList.remove('on'); was.d.classList.add('off'); setTimeout(function () { was.d.remove(); }, 900); }   // the new one stands whole under the old, which fades off it
       clock(); if (C.o.air) C.o.air(p.x);
     }
@@ -4231,7 +4246,7 @@ var TVM = (function () {
       stop(); o = o || {}; layout('full'); q('#tvEl').classList.add('camfull');
       st.innerHTML = '<div class="tv-cam1"><div class="cam-slate"><em class="tv-live">Live</em><b>' + esc(o.slate || 'Going to the camera') + '</b><span>' + esc(list[0] ? (list[0].c.title || '') : '') + '</span></div><div class="cam-cap"></div><p class="cam-by"></p></div>';
       C = { my: S.seq, box: st.firstChild, list: list, o: o, want: Math.min(o.want || 2, list.length), each: dur(o.each || EACH), used: 0, aired: 0, lost: 0, bad: 0, on: null, next: null, left: 0, t: Date.now(), iv: 0 };
-      window.addEventListener('message', hear); C.next = spare(); C.iv = setInterval(tick, 250);
+      setWhere(o.away); window.addEventListener('message', hear); C.next = spare(); C.iv = setInterval(tick, 250);
     }
     function play() { if (!C || C.my !== S.seq || !C.on) return false; clock(); return true; }   // v3.207.0: Play after Pause gives a camera the time it had left, not the whole screen's
     return { show: show, stop: stop, play: play, secs: function () { return secs() + 6; }, _C: function () { return C; } };   // six seconds for the first to start; the screen's length is set again when each comes on
@@ -6136,7 +6151,7 @@ var TVM = (function () {
         var t4 = top().map(function (x) { return x.key; }), k = Math.max(0, t4.indexOf(key)), no = number(key), n = camCountStorm(L.length, k, t4.length), order = camPickStorm(L, n);   // v3.217.0
         var towns = []; order.slice(0, n).forEach(function (x) { var t = x.c.town || x.c.title; if (t && towns.indexOf(t) < 0) towns.push(t); });   // v3.178.1: two cameras in one town said "Buffalo, NY and Buffalo, NY"
         head('Live from the storm', nm(s) + (L.length > n ? ': ' + n + ' of the ' + L.length + ' live cameras in its weather now' : '')); lead(towns.length > 4 ? towns.slice(0, 3).join(', ') + ' and ' + (towns.length - 3) + ' more' : andList(towns));
-        CAMTV.show(st, order.map(function (x) { return { c: x.c, no: no, at: x.c.town || '', now: camLine(x) }; }), { want: n, each: camEach(n), slate: no ? 'Live from storm ' + no : 'Live from the storm', air: camSeen, lost: function (x) { camSeen(x); camSeen(x); } });
+        CAMTV.show(st, order.map(function (x) { return { c: x.c, no: no, at: x.c.town || '', now: camLine(x) }; }), { want: n, each: camEach(n), slate: no ? 'Live from storm ' + no : 'Live from the storm', away: no ? 'Storm ' + no : 'Inside the storm', air: camSeen, lost: function (x) { camSeen(x); camSeen(x); } });
       }, function () { return false; });
     }
     /* the outlooks, on the app's own outlook maps (OLMAP's cards, borrowed like the radar's and put back) */
