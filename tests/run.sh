@@ -72,6 +72,7 @@ tv_steps() {   # everything Terminal TV is checked by; the same list for quick a
   par "Terminal TV plan your day (made-up forecasts)" node "$ROOT/tests/check_tv_day.cjs" "$BASE"
   par "Terminal TV My Weather: the opening and rundown follow the weather (made-up evenings)" node "$ROOT/tests/check_tv_live.cjs" "$BASE"
   par "Terminal TV stories that begin and end, and a reason on every screen (made-up evenings)" node "$ROOT/tests/check_tv_story.cjs" "$BASE"
+  par "Terminal TV: no two screens disagree; the forecasters' fog, the week's title, the station's normals, the moon, a storm's top report (made-up evenings)" node "$ROOT/tests/check_tv_agree.cjs" "$BASE"
   par "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
   par "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
   par "Terminal TV's map of the country: rain and snow told apart, the ground to every edge, the stories numbered where they are, and a storm close up (made-up weather)" node "$ROOT/tests/check_tv_natmap.cjs" "$BASE"

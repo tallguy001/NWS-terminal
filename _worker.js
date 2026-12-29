@@ -19,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.220.0';
+const VERSION = '3.221.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -2494,7 +2494,7 @@ async function records(request, ctx) {
   const u = new URL(request.url), lat = Number(u.searchParams.get('lat') || NaN), lon = Number(u.searchParams.get('lon') || NaN), md = u.searchParams.get('md') || '';
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 75 || Math.abs(lon) > 180 || !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(md)) return json({ error: 'lat, lon and md=MM-DD required' }, 400);
   if (md === '02-29') return json({ error: 'No station record is kept here for 29 February.' }, 404, { 'Cache-Control': 'public, max-age=3600' });
-  const la = lat.toFixed(2), lo = lon.toFixed(2), cache = caches.default, key = new Request(`https://cache.nws-terminal/records/v1/${la}/${lo}/${md}`), hit = await cache.match(key);
+  const la = lat.toFixed(2), lo = lon.toFixed(2), cache = caches.default, key = new Request(`https://cache.nws-terminal/records/v2/${la}/${lo}/${md}`), hit = await cache.match(key);
   if (hit) return hit;
   const dLa = REC_MI / 69, dLo = REC_MI / (69 * Math.max(0.2, Math.cos(lat * Math.PI / 180))), year = new Date().getUTCFullYear();
   const meta = await acis('StnMeta', { bbox: [lon - dLo, lat - dLa, lon + dLo, lat + dLa].map((x) => x.toFixed(3)).join(','), elems: 'maxt,mint', meta: 'name,sids,valid_daterange,ll' });
@@ -2516,13 +2516,16 @@ async function records(request, ctx) {
   for (const { s, mi, thr } of list) {
     const sid = s.sids[0], first = +s.valid_daterange[0][0].slice(0, 4), E = [{ name: 'maxt', interval: [1, 0, 0], add: 't' }, { name: 'mint', interval: [1, 0, 0], add: 't' }];
     const ask = (d) => acis('StnData', { sid, sdate: Math.max(1870, first) + '-' + d, edate: (year) + '-' + d, elems: E, meta: 'name' });
-    const [a, b] = await Promise.all([ask(md), ask(nx)]);
+    /* v3.221.0: the station's own 1991 to 2020 normals for the date (NOAA's, which ACIS holds). The grid's, averaged day by day with nothing smoothed, gave
+       Oconomowoc a normal high of 33 on 28 December 2026 and 28 four days before; the town's station has 30. A station without them says nothing here. */
+    const nrm = acis('StnData', { sid, date: year + '-' + md, elems: [{ name: 'maxt', normal: '91' }, { name: 'mint', normal: '91' }], meta: 'name' }).then((j) => ((j.data || [])[0] || []).slice(1).map((v) => (/^-?\d+(\.\d+)?$/.test(String(v)) ? Math.round(+v) : null)), () => []);
+    const [a, b, n91] = await Promise.all([ask(md), ask(nx), nrm]);
     // this year's own reading of the date is not yet a record of it
     const past = (j, k) => (j.data || []).map((r) => [r[0], r[k]]).filter((r) => +r[0].slice(0, 4) < year);
     const high = recBest(past(a, 1), past(b, 1).map((r) => (md === '12-31' ? [String(+r[0].slice(0, 4) - 1) + r[0].slice(4), r[1]] : r)), 1), low = recBest(past(a, 2), [], -1);
     if (!high || !low || high.n < REC_YEARS || low.n < REC_YEARS) continue;
     const name = String(s.name || '').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Wwtp|Wfo|Ap|Ne|Nw|Se|Sw|Ssw|Sse|Nnw|Nne|Ene|Ese|Wnw|Wsw|[A-Z]{2}thr)\b/g, (c) => c.toUpperCase()).replace(/ AP$/, ' Airport');
-    const out = json({ v: 1, station: name, sid, mi: Math.round(mi * 10) / 10, joined: !!thr, first, n: Math.min(high.n, low.n), md, high: { v: high.v, years: high.years }, low: { v: low.v, years: low.years }, source: 'NOAA station archive through RCC ACIS' }, 200, { 'Cache-Control': 'public, max-age=43200, s-maxage=86400' });
+    const out = json({ v: 1, station: name, sid, mi: Math.round(mi * 10) / 10, joined: !!thr, first, n: Math.min(high.n, low.n), md, high: { v: high.v, years: high.years }, low: { v: low.v, years: low.years }, normal: n91[0] != null && n91[1] != null ? { high: n91[0], low: n91[1] } : null, source: 'NOAA station archive through RCC ACIS' }, 200, { 'Cache-Control': 'public, max-age=43200, s-maxage=86400' });
     ctx.waitUntil(cache.put(key, out.clone()));
     return out;
   }

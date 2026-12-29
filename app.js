@@ -871,7 +871,7 @@ function renderPeriod(p) {
       '</div><dl class="nm-figs">' + figs + '</dl>' +
       (departure != null ? '<p class="nm-dep">' + (departure === 0 ? 'The forecast ' + (isDay ? 'high' : 'low') + ' of ' + fcstTemp + '° is right at normal (0° from normal).' :
         'The forecast ' + (isDay ? 'high' : 'low') + ' of ' + fcstTemp + '° is <b>' + Math.abs(departure) + '° ' + (departure > 0 ? 'above' : 'below') + '</b> normal.') + '</p>' : '') +
-      '<p class="nm-src">' + (cn.recStation ? 'Records: ' + (cn.recStation.joined ? 'the official record for ' + esc(cn.recStation.name) + ', ' : esc(cn.recStation.name) + ' weather station, ' + (cn.recStation.mi < 1 ? 'under a mile' : Math.round(cn.recStation.mi) + ' mi') + ' away, ') + cn.recStation.n + ' years of this date since ' + cn.recStation.first + ' (NOAA, through ACIS). Normals: 1991–2020 at this spot, ERA5 reanalysis.' :
+      '<p class="nm-src">' + (cn.recStation ? 'Records: ' + (cn.recStation.joined ? 'the official record for ' + esc(cn.recStation.name) + ', ' : esc(cn.recStation.name) + ' weather station, ' + (cn.recStation.mi < 1 ? 'under a mile' : Math.round(cn.recStation.mi) + ' mi') + ' away, ') + cn.recStation.n + ' years of this date since ' + cn.recStation.first + ' (NOAA, through ACIS). Normals: 1991–2020, ' + (cn.normStation ? 'the same station.' : 'at this spot, ERA5 reanalysis.') :
         cn.years + ' years of ERA5 reanalysis (' + (cn.firstYear || 1970) + '–' + (cn.lastYear || '') + '). Normals are 1991–2020. Records are gridded estimates, not station records.') + '</p></div>';
   }
 
@@ -2488,7 +2488,7 @@ async function fetchNormalsAndRecords(lat, lon, seq) {
    there since 1893, has 57. The grid's stay until the station's are in, and where no station within 25 miles has 40 years. */
 async function stationRecords(lat, lon, mmdd, seq) {
   try {
-    var mine = climateNormals, ck = 'nws_rec1_' + Number(lat).toFixed(2) + '_' + Number(lon).toFixed(2) + '_' + mmdd, j = null;
+    var mine = climateNormals, ck = 'nws_rec2_' + Number(lat).toFixed(2) + '_' + Number(lon).toFixed(2) + '_' + mmdd, j = null;
     try { j = JSON.parse(localStorage.getItem(ck) || 'null'); } catch (e) { j = null; }
     if (!j) {
       var r = await netFetch('/api/records?lat=' + Number(lat).toFixed(2) + '&lon=' + Number(lon).toFixed(2) + '&md=' + mmdd);
@@ -2499,6 +2499,7 @@ async function stationRecords(lat, lon, mmdd, seq) {
     if ((seq != null && seq !== _fetchSeq) || climateNormals !== mine || !mine) return;
     mine.recordHigh = { value: j.high.v, year: j.high.years.join(', ') }; mine.recordLow = { value: j.low.v, year: j.low.years.join(', ') };
     mine.recStation = { name: j.station, mi: j.mi, joined: j.joined, first: j.first, n: j.n };
+    if (j.normal && isFinite(j.normal.high) && isFinite(j.normal.low)) { mine.avgHigh = j.normal.high; mine.avgLow = j.normal.low; mine.normStation = j.station; if (typeof NOWX !== 'undefined') setTimeout(NOWX.draw, 0); }   // v3.221.0
     if (forecastPeriods.length > 0 && forecastPeriods[activeTab]) renderPeriod(forecastPeriods[activeTab]);
   } catch (e) { /* the grid's records stay, and say what they are */ }
 }
@@ -7697,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.220.0';
+var APP_VERSION = '3.221.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -22129,7 +22130,7 @@ var NOWX = (function () {
       }
       if (!h) h = '<p class="nw-muted">This discussion has no key messages or update section.</p>';
       h += '<p class="nw-meta">' + esc(wfo ? 'NWS ' + wfo.trim() : office) + ', ' + esc(fmtIssued(prod.issuanceTime)) + '. <button type="button" class="nw-link" onclick="switchSection(\'afd\')">Read the full discussion</button></p>';
-      el.innerHTML = h; el.dataset.ok = '1'; S.afdKey = id;
+      el.innerHTML = h; el.dataset.ok = '1'; el.dataset.at = Date.parse(prod.issuanceTime) || ''; S.afdKey = id;
     } catch (e) {
       if (seq !== _fetchSeq) return;
       el.innerHTML = '<p class="nw-muted">The forecast discussion did not load (' + esc(e.message) + '). <button type="button" class="nw-link" onclick="switchSection(\'afd\')">Open Discussion</button></p>';
@@ -26803,9 +26804,7 @@ var STORMZ = (function () {
     else t.push(tile('Lowest pressure reported', '—', Z.err.obs ? 'airport reports did not load' : Z.d.obs ? 'no sea-level pressure in the reports' : 'loading…'));
     var gst = obs.filter(function (o) { return o.t > fresh && (o.gust || o.pk); }).map(function (o) { return { o: o, v: Math.max(o.gust || 0, o.pk || 0) * 1.15078 }; }).sort(function (a, b) { return b.v - a.v; })[0];
     t.push(gst ? tile('Strongest gust now', R(gst.v) + ' <small>mph</small>', esc(gst.o.name) + ', ' + esc(tf(gst.o.t)), gst.v >= 58 ? 'warn' : '') : tile('Strongest gust now', '—', Z.d.obs ? 'no gusts in the last 90 minutes' : Z.err.obs ? 'airport reports did not load' : 'loading…'));
-    var big = function (k) { return lsr.filter(function (r) { return r.k[1] === k && r.mag != null; }).sort(function (a, b) { return b.mag - a.mag; })[0]; };
-    var sn = big('snow'), rn = big('rain'), wg = big('wind'), ic = big('ice');
-    var pick = st.kind === 'winter' ? (sn || ic || wg) : st.kind === 'flood' ? (rn || wg) : (wg || rn || sn);
+    var pick = topReport(st, lsr);
     if (pick) t.push(tile('Top report, 24 h', esc(pick.magnitude) + ' <small>' + esc(String(pick.unit).toLowerCase().replace('inch', 'in')) + '</small>', esc(pick.k[4]) + ', ' + esc(pick.city) + ', ' + esc(pick.st)));
     else t.push(tile('Top report, 24 h', '—', Z.err.lsr ? 'storm reports did not load' : Z.d.lsr ? 'no measured reports yet' : 'loading…'));
     return t.join('');
@@ -27111,8 +27110,11 @@ var STORMZ = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   function bootKey() { var h = location.hash; return /^#storms(=|$)/.test(h) ? decodeURIComponent(h.slice(8).replace(/^=/, '')) : null; }
   /* v3.135.0: the storms as the events list wants them, found afresh when the alerts are older than their four minutes */
+  /* v3.221.0: a storm is named from WPC's summary when there is one, so the list waits for the summaries (six seconds at most) before it names any. It did
+     not, and on 28 December 2026 one storm was "Flooding, New York and Pennsylvania" on My Weather and "New England and Mid Atlantic Nor'easter" on Chase. */
+  function sccSoon() { return Promise.race([Promise.resolve(need('scc', TTL.scc, loadScc)).catch(function () {}), new Promise(function (ok) { setTimeout(ok, 6000); })]); }
   function events(force) {
-    var go = S.on ? Promise.resolve() : Promise.all([base(), need('alerts', TTL.alerts, loadAlerts, force)]).then(function () { if (S.d.alerts) { detect(); badge(); S.badgeAt = Date.now(); } });
+    var go = S.on ? Promise.resolve() : Promise.all([base(), need('alerts', TTL.alerts, loadAlerts, force), sccSoon()]).then(function () { if (S.d.alerts) { detect(); badge(); S.badgeAt = Date.now(); } });
     return go.then(function () { return S.storms.map(function (st) {
       return { key: st.key, name: st.name, kind: st.kind, region: st.region, b: st.b.slice(), la: st.la, lo: st.lo, score: st.score, col: (FAM[st.kind] || ['', '#A9B2C3'])[1],
                top: (st.evOrder || []).slice(0, 3).map(function (ev) { return [ev, st.ev[ev].n]; }), hot: Object.keys(st.ev).some(function (ev) { return HZ[ev] && HZ[ev][0] >= 5; }) }; }); });
@@ -27146,6 +27148,15 @@ var STORMZ = (function () {
     S.lay = { alerts: true, radar: true, fronts: true, track: true, lsr: true, cities: true, cams: false }; S.ov = 'none';
     try { drawMap(stage, viewFor(st), st, u || 1.5); } finally { S.lay = lay; S.ov = ov; S.taps = taps; S.mapV = mv; }
   }
+  /* v3.221.0: the report a storm is told by: the one that stands out most for its kind, not the first kind on a list. On 28 December 2026 a nor'easter
+     with flood warnings in 66 counties counted as flooding, so its top report was 3.5 inches of rain, beside a map with 27 inches of snow on it.
+     Each is measured against what is much of it: 8 inches of snow, a quarter inch of ice, 3 inches of rain, a gust of 65 mph. The storm's own kind has a
+     little weight (a quarter more), which settles near ties. The storm page and Terminal TV both ask here. */
+  function topReport(st, lsr) {
+    var much = { snow: 8, ice: 0.25, rain: 3, wind: 65 }, own = { winter: ['snow', 'ice'], flood: ['rain'] }[st.kind] || ['wind'], best = null, bw = 0;
+    (lsr || []).forEach(function (r) { var k = r.k && r.k[1]; if (!much[k] || r.mag == null || !(r.mag > 0)) return; var w = r.mag / much[k] * (own.indexOf(k) >= 0 ? 1.25 : 1); if (w > bw) { bw = w; best = r; } });
+    return best;
+  }
   function tvFacts(st) {   // the page's headline numbers for a storm
     var Z = zone(st), obs = Z.d.obs || [], lsr = Z.d.lsr || [], fresh = Date.now() - 90 * MIN, out = { warn: st.warn, watch: st.watch, adv: st.adv, states: Object.keys(st.states).length };
     out.warns = st.evOrder.filter(function (e) { return kind(e) === 'warn'; }).map(function (e) { return [e, st.ev[e].n]; });   // evOrder: the most dangerous first, then the most counties
@@ -27153,8 +27164,7 @@ var STORMZ = (function () {
     if (st.low) out.low = { p: st.low.p, where: placeText(st.low.la, st.low.lo), motion: st.track ? motionText(st.track) : '', valid: st.low.valid, la: st.low.la, lo: st.low.lo };
     var gst = obs.filter(function (o) { return o.t > fresh && (o.gust || o.pk) && o.id !== 'KMWN' && near(st, o.la, o.lo, 60); }).map(function (o) { return { o: o, v: Math.max(o.gust || 0, o.pk || 0) * 1.15078 }; }).sort(function (a, b) { return b.v - a.v; })[0];   // in or within 60 km of one of the storm's counties: its box can span a dozen states. Not the Mount Washington summit observatory (KMWN), where 60 mph is an ordinary day
     if (gst) out.gust = { mph: R(gst.v), name: gst.o.name, t: gst.o.t };
-    var big = function (k) { return lsr.filter(function (r) { return r.k[1] === k && r.mag != null && r.mag > 0; }).sort(function (a, b) { return b.mag - a.mag; })[0]; };
-    var pick = st.kind === 'winter' ? (big('snow') || big('ice') || big('wind')) : st.kind === 'flood' ? (big('rain') || big('wind')) : (big('wind') || big('rain') || big('snow'));
+    var pick = topReport(st, lsr);
     if (pick) out.report = { mag: pick.magnitude, unit: String(pick.unit || '').toLowerCase().replace(/^inch$/, 'in'), what: pick.k[4], city: pick.city, st: ST[pick.st] ? pick.st : '', t: pick.t };
     var endW = null; st.alerts.forEach(function (a) { if (a.w >= 3 && a.end && (!endW || a.end > endW)) endW = a.end; }); out.end = endW;
     out.obsAt = Z.at.obs || 0; out.lsrN = lsr.length;
@@ -27222,6 +27232,7 @@ var STORMZ = (function () {
   function tvReports(st, n) {   // the measured reports of the last 24 hours that say most about this kind of storm, the largest first, one a town
     var Z = zone(st), L = (Z.d.lsr || []).filter(function (r) { return r.k[1] !== 'other'; });
     var order = { winter: ['snow', 'ice', 'wind'], flood: ['rain', 'flood', 'wind'], severe: ['tor', 'hail', 'wind', 'flood'], wind: ['wind', 'snow', 'rain'], coastal: ['flood', 'wind', 'rain', 'snow'], tropical: ['wind', 'rain', 'flood', 'tor'] }[st.kind] || ['wind', 'rain', 'snow'];
+    var tp = topReport(st, L), tk = tp && tp.k[1]; if (tk && order.indexOf(tk) !== 0) order = [tk].concat(order.filter(function (k) { return k !== tk; }));   // v3.221.0: the board opens with the kind the top report is
     var out = [], seen = {}, counts = {};
     L.forEach(function (r) { counts[r.k[1]] = (counts[r.k[1]] || 0) + 1; });
     order.forEach(function (k, oi) {
@@ -27320,7 +27331,7 @@ var STORMZ = (function () {
       return { key: st.key, all: of(st.counties), warn: of(st.counties.filter(function (f) { return top[f] >= 3; })), rest: of(st.counties.filter(function (f) { return top[f] < 3; })), at: best ? [best.lo, best.la] : [st.lo, st.la] };
     }), rivers: of(rv) };
   }
-  return { events: events, tv: { rivers: tvRivers, areas: tvAreas, box: tvBox, close: tvClose, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  return { events: events, _top: topReport, tv: { rivers: tvRivers, areas: tvAreas, box: tvBox, close: tvClose, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.

@@ -128,6 +128,8 @@ var TVM = (function () {
       ['a span\u2019s day said twice', /\b(\d{1,2}(?::\d\d)? [AP]M|noon|midnight) (today|tonight|tomorrow|this evening|[A-Z][a-z]+day) to (\d{1,2}(?::\d\d)? [AP]M|noon|midnight) \2\b/g, '$1 to $3 $2'],
       ['tonight twice', /(\b\d{1,2}(?::\d\d)? [AP]M tonight\b[^.;:]*?\b\d{1,2}(?::\d\d)? AM) tonight\b/g, '$1'],   // v3.203.0: "heaviest until 7 PM tonight, ending around 1 AM tonight"
       ['five o\u2019clock tonight', /\b(5(?::\d\d)?) PM tonight\b/g, '$1 PM today'],
+      /* v3.221.0: "East wind around 0 mph" (the week ahead, 28 December 2026) is the forecast office's software saying calm */
+      ['a wind of nothing', /\b(?:(?:north|south|east|west)(?:north|south|east|west)*\s+)?winds? (?:around|near) 0 mph\b/gi, function (m) { return /^[A-Z]/.test(m) ? 'Calm wind' : 'calm wind'; }],
       ['stamp', /(^|\s)\d{3,4} (?:AM|PM) [A-Z]{2,4} (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2} \d{4}\s*/g, '$1'],
       ['source twice', /,? by the National Weather Service forecast(?=[.;]|$)/g, ''],
       ['twice', /\b([A-Za-z][\w'\u2019\u00B0%.]*(?:,? [\w'\u2019\u00B0%.]+){0,3}?)((?:,| and|,? then)? )\1(?![\w\u00B0%])/gi, once],
@@ -149,6 +151,7 @@ var TVM = (function () {
       ['possible, of what is falling', /\b(?:possible|likely) now\b/i],
       ['"in" for inches in a sentence', /\d in of (?:snow|rain|water|ice|sleet)\b/],
       ['a for an', /\ba (?:8|11|18|8\d)(?:[^\d.]|$)/i],
+      ['a wind of 0 mph', /(?:^|[^\d.])0 mph\b/],
       ['punctuation', /\s[,;:](?=\s|$)|\.\.(?!\.)|,,|\(\s*\)|\s\.(?=\s|$)/]
     ];
     var WET = ['snow', 'rain', 'storms', 'ice', 'sleet', 'a wintry mix', 'freezing rain'];
@@ -1497,7 +1500,23 @@ var TVM = (function () {
     return has(/sleet|freezing|wintry|ice pellets/i) ? 'a wintry mix' : snow ? (has(/rain|drizzle/i) ? 'rain and snow' : 'snow') :
       has(/thunder|t-?storm/i) ? 'storms and rain' : has(/drizzle/i) && !has(/rain|shower/i) ? 'drizzle' : 'rain';
   }
-  function weekLine(fp) {   // "Dry through Monday, then storms and rain Tuesday and Wednesday; warmest Wednesday at 72°"
+  function weekDays(fp) {   // the seven days the board of The week ahead has
+    var days = [];
+    for (var i = 0; i < fp.length && days.length < 7; i++) {
+      var p = fp[i];
+      if (p.isDaytime) { var n = fp[i + 1] && !fp[i + 1].isDaytime ? fp[i + 1] : null; days.push({ d: p, n: n, i: i }); if (n) i++; }
+      else if (i === 0) days.push({ d: null, n: p, i: 0 });
+    }
+    return days;
+  }
+  /* v3.221.0: only of the days the board shows. On the evening of 28 December 2026 the title was "Mostly dry through Sunday, then rain Monday" over a
+     board that ended with Sunday. When the first wet day is just past the board's end the line says how far the dry days go, not "all week". */
+  function weekLine(all) {
+    var B = weekDays(all), on = []; B.forEach(function (x) { if (x.d) on.push(x.d); if (x.n) on.push(x.n); });
+    var past = all.filter(function (p) { return on.indexOf(p) < 0 && on.length && Date.parse(p.startTime) > Date.parse(on[on.length - 1].startTime); }).slice(0, 2).some(function (p) { return pop(p) >= 40; });
+    return weekLineOf(on.length ? on : all, past);
+  }
+  function weekLineOf(fp, past) {   // "Dry through Monday, then storms and rain Tuesday and Wednesday; warmest Wednesday at 72°"
     var days = [], seen = {};
     fp.forEach(function (p) { var k = ymd(Date.parse(p.startTime)); if (!seen[k]) { seen[k] = { k: k, t: Date.parse(p.startTime), d: null, n: null }; days.push(seen[k]); } if (p.isDaytime) seen[k].d = p; else seen[k].n = seen[k].n || p; });
     var wet = function (x) { return Math.max(pop(x.d), pop(x.n)) >= 40; }, what = wetWord;
@@ -1505,7 +1524,7 @@ var TVM = (function () {
     var damp = function (l) { return l.some(function (x) { return Math.max(pop(x.d), pop(x.n)) >= 15; }) ? 'Mostly dry' : 'Dry'; };
     var first = -1; for (var i = 0; i < days.length; i++) if (wet(days[i])) { first = i; break; }
     var out;
-    if (first < 0) out = damp(days) + ' all week';
+    if (first < 0) out = damp(days) + (past && days.length > 1 ? ' through ' + dn(days[days.length - 1]) : ' all week');
     else { var last = first; while (last + 1 < days.length && wet(days[last + 1])) last++;
       var span = first === last ? dn(days[first]) : last === first + 1 ? dn(days[first]) + ' and ' + dn(days[last]) : dn(days[first]) + ' through ' + dn(days[last]);
       var w0 = what(days.slice(first, last + 1)); out = first === 0 ? cap(w0) + ' ' + span : damp(days.slice(0, first)) + ' through ' + dn(days[first - 1]) + ', then ' + w0 + ' ' + span; }
@@ -1728,9 +1747,78 @@ var TVM = (function () {
     } catch (er) { /* a reading that fails leaves the rundown as it was */ }
     return [];
   }
+  /* ════ v3.221.0: the forecasters' own words reach the rest of the show ════
+     On the evening of 28 December 2026 the Milwaukee office's key message was "Patchy fog and low clouds will be possible again overnight into early
+     Tuesday morning. Some freezing fog may cause slick spots on roads." The station had 33° with a dew point of 32°, clear and calm. TV opened with
+     "Cloudy tonight, low 28°", its planner said "Clear going" for the morning commute, and the warning came on the ninth screen. TV looked for fog only
+     in the hourly forecast's two or three words for each hour, which had none.
+     DISC reads the key messages and the update for fog: which sentence, when (the days and parts of days it names, from the discussion's own time), and
+     whether it can freeze or make roads slick. A sentence that says it will lift, end or not form is not fog to come. A sentence with no time of its own
+     takes the time of the one before it. fogAhead() puts that beside the hourly forecast and the station's own report; the opening, the planner, the
+     ticker's one line and the narrator all ask it, so they say one thing. */
+  function atLocal(ref, day, h) {   // the moment it is h o'clock at the place, `day` days after ref's date there
+    var base = ref + day * 864e5, k = ymd(base), t = Math.floor(base / HOUR) * HOUR - hzHour(base) * HOUR + (h % 24) * HOUR;
+    for (var i = -2; i <= 2; i++) if (hzHour(t + i * HOUR) === h % 24 && ymd(t + i * HOUR) === k) { t += i * HOUR; break; }
+    return h >= 24 ? t + 24 * HOUR : t;
+  }
+  var DISC = (function () {
+    var WD = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], C = { key: '', out: null };
+    function when(s, t0) {   // [from, to] of the parts of days a sentence names, or null
+      var x = ' ' + s.toLowerCase().replace(/\s+/g, ' ') + ' ', out = [], h0 = hzHour(t0), add = function (a, b) { out.push([Math.max(a, t0 - HOUR), b]); };
+      var wd0 = WD.indexOf(locDTF({ weekday: 'long' }).format(new Date(t0)).toLowerCase()), ahead = function (w) { var i = w === 'tomorrow' ? 1 : (WD.indexOf(w) - wd0 + 7) % 7; return i; };
+      if (/\bthis morning\b/.test(x)) add(t0, atLocal(t0, h0 >= 12 ? 1 : 0, 10)); if (/\bthis evening\b/.test(x)) add(atLocal(t0, 0, 17), atLocal(t0, 0, 23));
+      if (/\b(tonight|overnight|late night)\b/.test(x)) { var n = h0 < 6 ? 0 : 1; add(h0 < 6 ? t0 : atLocal(t0, 0, /\bovernight\b/.test(x) ? 21 : 18), atLocal(t0, n, 7)); }
+      x.replace(/\b(early |late )?(tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)( morning| afternoon| evening| night)?\b/g, function (m, el, w, part) {
+        var d = ahead(w), p = (part || '').trim(); el = (el || '').trim(); if (w !== 'tomorrow' && d === 0 && p === 'morning' && h0 >= 12) d = 7;
+        if (p === 'morning' || (el === 'early' && !p)) add(atLocal(t0, d, 3), atLocal(t0, d, 9)); else if (p === 'night') add(atLocal(t0, d, 18), atLocal(t0, d + 1, 7)); else if (p === 'evening') add(atLocal(t0, d, 17), atLocal(t0, d, 23)); else if (p === 'afternoon') add(atLocal(t0, d, 12), atLocal(t0, d, 18));
+        else add(atLocal(t0, d, 6), atLocal(t0, d, 18)); return m; });
+      if (!out.length) return null; return [Math.min.apply(null, out.map(function (o) { return o[0]; })), Math.max.apply(null, out.map(function (o) { return o[1]; }))];
+    }
+    var NO = /\b(no|not|without|little|unlikely|isn['\u2019]t|won['\u2019]t)\b[^.;]*\bfog\b|\bfog\b[^.;]*\b(not expected|unlikely|dissipat\w*|lift\w*|burn\w* off|erod\w*|diminish\w*|clears?|clearing|end(?:s|ed|ing)?|improv\w*|no longer|over by)\b/i;
+    function read(list, t0) {   // list: the texts, in order
+      var fog = null, off = false;
+      list.forEach(function (txt) {
+        var last = null; (String(txt || '').replace(/\s+/g, ' ').match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*/g) || []).forEach(function (s) {
+          s = s.trim(); if (!s) return; var w = when(s, t0) || last; last = w; if (!/\bfog(?:gy)?\b/i.test(s)) return;
+          if (NO.test(s)) { if (/no longer|not expected|has (?:ended|lifted|cleared|dissipated)|threat [^.]*(?:over|ended)/i.test(s)) off = true; return; }
+          if (!w || w[1] <= w[0]) return; if (fog && (w[0] > fog.b + 6 * HOUR || w[1] < fog.a - 6 * HOUR)) return;   // the first night named
+          if (!fog) fog = { a: w[0], b: w[1], freezing: false, dense: false, patchy: false, sure: false, slick: false, text: '' };
+          fog.a = Math.min(fog.a, w[0]); fog.b = Math.max(fog.b, w[1]); if (/freezing fog/i.test(s)) fog.freezing = true; if (/dense fog/i.test(s)) fog.dense = true; if (/patchy/i.test(s)) fog.patchy = true;
+          if (/\b(slick|slippery|icy|black ice|glaze)\b/i.test(s)) fog.slick = true; if (/\b(likely|expected|will (?:form|develop|spread|continue))\b/i.test(s) && !/\bpossible\b/i.test(s)) fog.sure = true; fog.text += (fog.text ? ' ' : '') + s; });
+      });
+      return fog && !off ? fog : null;
+    }
+    function now() {
+      if (CFG.demo) return null; var a; try { a = afdItems(); } catch (e) { return null; } var b = $('nwAfdBody'), t0 = +(b && b.dataset.at) || Date.now(), key = placeKey() + '|' + t0 + '|' + a.items.join('|') + '|' + a.upd;
+      if (Date.now() - t0 > 30 * HOUR) return null; if (C.key !== key) { C.key = key; try { C.out = read(a.items.concat(a.upd ? [a.upd] : []), t0); } catch (e) { C.out = null; } }
+      return C.out && C.out.b > Date.now() ? C.out : null;
+    }
+    return { now: now, read: read, when: when };
+  })();
+  /* The fog there is or is to come within `h` hours (18): from when to when, freezing or not, and who says so. Null when nobody does. */
+  function fogAhead(h) {
+    var now = Date.now(), lim = now + (h || 18) * HOUR, d = DISC.now(), here = /\bfog\b/.test(skyNow()) && !/vicinity/.test(skyNow()), rows = hours(36).filter(function (p) { return /\bfog\b/i.test(p.shortForecast || ''); }), out = null;
+    if (rows.length) { var a = Date.parse(rows[0].startTime), b = Date.parse(rows[0].endTime); rows.forEach(function (p) { var s = Date.parse(p.startTime); if (s - b <= 2 * HOUR) b = Date.parse(p.endTime); }); var w = rows.map(function (p) { return p.shortForecast; }).join(' ');
+      out = { a: Math.max(a, now), b: b, freezing: /freezing fog/i.test(w), dense: /dense fog/i.test(w), patchy: /patchy/i.test(w), slick: /freezing fog/i.test(w), sure: true, src: 'hourly' }; }
+    if (d && d.a <= lim) out = out && out.a <= d.b && out.b >= d.a ? { a: Math.min(out.a, Math.max(d.a, now)), b: Math.max(out.b, d.b), freezing: out.freezing || d.freezing, dense: out.dense || d.dense, patchy: out.patchy || d.patchy, slick: out.slick || d.slick, sure: true, src: 'both', text: d.text }
+      : out && out.a < d.a ? out : { a: Math.max(d.a, now), b: d.b, freezing: d.freezing, dense: d.dense, patchy: d.patchy, slick: d.slick, sure: d.sure, src: 'discussion', text: d.text };
+    if (here) { var fz = /freezing fog/.test(skyNow()); out = out && out.a <= now + 3 * HOUR ? Object.assign(out, { a: now, here: true, freezing: out.freezing || fz, slick: out.slick || fz, sure: true }) : { a: now, b: now + 2 * HOUR, freezing: fz, dense: false, patchy: false, slick: fz, sure: true, here: true, src: 'station' }; }
+    return out && out.a <= lim && out.b > now ? out : null;
+  }
+  function fogWhen(f) {   // "overnight", "Tuesday morning", "until about 9 AM"
+    var now = Date.now(); if (f.here || f.a <= now + 30 * MIN) return f.src === 'station' ? 'now' : 'until about ' + evWhen(f.b).replace(/ today$/, '');
+    var h = hzHour(f.a), eh = hzHour(f.b); if ((h >= 18 || h < 3) && eh >= 5 && eh <= 11 && f.b - f.a <= 16 * HOUR) return f.a - now <= 14 * HOUR ? 'overnight' : dayPhrase(f.a);
+    return dayPhrase(f.a);
+  }
+  function fogStory(f) {   // the opening's two lines for it
+    var w = f.dense ? 'Dense fog' : f.freezing ? 'Freezing fog' : f.patchy ? 'Patchy fog' : 'Fog', at = fogWhen(f), end = evWhen(f.b).replace(/ today$/, '');
+    return { h: w + (f.sure ? '' : ' possible') + ' ' + at, n: f.slick || f.freezing ? 'It could leave slick spots on roads' + (/until|now/.test(at) ? '.' : ' until about ' + end + '.') : /until|now/.test(at) ? '' : 'It can last until about ' + end + '.' };
+  }
+  function fogIn(a, b) { var f = fogAhead(42); return f && f.a < b && f.b > a ? f : null; }
   function quietLine(fp) {
     var near = fp.slice(0, 3), cn = typeof climateNormals !== 'undefined' ? climateNormals : null, txt = function (p) { return (p.shortForecast || '') + ' ' + (p.detailedForecast || ''); };
     var lows = function (ps) { return ps.length === 1 ? 'low ' + tF(ps[0]) + '\u00B0' : 'lows ' + andList(ps.map(function (p) { return tF(p) + '\u00B0'; })); };
+    var fa = fogAhead(18); if (fa) return Object.assign(fogStory(fa), { topic: 'fog' });   // v3.221.0: the discussion's fog as well as the forecast's
     var fog = near.filter(function (p) { return /fog/i.test(p.shortForecast || ''); });
     if (fog.length) { var fw = ((fog[0].shortForecast.match(/(dense |patchy |areas of |widespread )?(freezing )?fog/i) || ['fog'])[0]).toLowerCase(); return { h: cap(fw) + ' ' + andList(fog.slice(0, 2).map(pname)), n: '' }; }
     var fr = near.filter(function (p) { return !p.isDaytime && /frost/i.test(p.shortForecast || ''); });
@@ -1794,6 +1882,7 @@ var TVM = (function () {
     else { var ql = quietLine(fp); if (ql) { h = ql.h; note = ql.n; S.topic = /frost/i.test(ql.h) ? 'frost' : /freeze/i.test(ql.h) ? 'freeze' : /fog/i.test(ql.h) ? 'fog' : /windy/i.test(ql.h) ? 'wind' : 'temp'; }
       else if (fp[0]) h = DESK.wx(fp[0].shortForecast) + ' ' + pname(fp[0]) + (fp[0].isDaytime ? ', high ' : ', low ') + tF(fp[0]) + '\u00B0'; }
     if (evLive && tier === 'soon' && !al && !cr) note = 'Coming up: ' + evWord(ev).toLowerCase() + ' ' + partSpan(ev.a, ev.b, 'into') + (evAmtHead(ev) ? ', ' + evAmtHead(ev) : '') + (ev.phase === 'outlook' ? ' in an early forecast' : '') + '.';
+    if (!al && S.topic !== 'fog' && !/fog|freez|\bic[ey]\b/i.test(h + note) && note.length < 100) { var fgN = fogAhead(18); if (fgN && (fgN.freezing || fgN.slick)) note = (note ? note + ' ' : '') + 'Freezing fog could make roads slick ' + fogWhen(fgN) + '.'; }   // v3.221.0
     if (!al && !note && !/32\u00B0|freez/i.test(h)) { var fzN = frozeSince(); if (fzN && fzN.wet) note = frozeLine(fzN); }   // v3.180.0: said under a headline that has no line of its own; a "Coming up" line keeps its place (the ticker's one line carries the freeze then)
     var cn = typeof climateNormals !== 'undefined' ? climateNormals : null, day = fp.slice(0, 2).filter(function (p) { return p.isDaytime; })[0];
     /* v3.189.1: once the day is all but over its high is behind it, and the note speaks of the next day's. At 4:54 PM on 24 December 2026,
@@ -1828,8 +1917,13 @@ var TVM = (function () {
     function rand() { seed = seed * 16807 % 2147483647; return seed / 2147483647; }
     var i;
     if (night && !cloud) for (i = 0; i < 115; i++) a.push('<circle fill="white" cx="' + Math.round(rand()*1800) + '" cy="' + Math.round(rand()*355) + '" r="' + (rand()+0.35).toFixed(2) + '"/>');
-    a.push('<g opacity="' + (cloud ? .35 : 1) + '"><circle cx="1435" cy="205" r="315" fill="url(#tv-light)" opacity=".66"/>');
-    if (!cloud) a.push('<circle cx="1435" cy="205" r="' + (night ? 45 : 81) + '" fill="' + light + '"/>');
+    var moon = night ? sky.moon : null, up = !night || (moon && moon.up && moon.lit >= 0.02), ly = moon && moon.up ? Math.round(385 - Math.min(1, moon.alt / 60) * 235) : 205, shine = moon ? 0.35 + 0.65 * moon.lit : 1;
+    a.push('<g opacity="' + (cloud ? .35 : 1) + '">' + (up ? '<circle cx="1435" cy="' + ly + '" r="315" fill="url(#tv-light)" opacity="' + (.66 * shine).toFixed(2) + '"/>' : ''));
+    if (!cloud && !night) a.push('<circle cx="1435" cy="205" r="81" fill="' + light + '"/>');
+    if (!cloud && night && up) {   // its lit side only, the rest just showing
+      var mr = 45, mk = Math.cos(moon.phase * Math.PI / 180), wax = moon.phase < 180, mx = Math.max(.01, Math.abs(mk) * mr).toFixed(2);
+      a.push('<g class="tv-moon" data-lit="' + moon.lit.toFixed(2) + '"' + (+currentLat < 0 ? ' transform="translate(2870 0) scale(-1 1)"' : '') + '><circle cx="1435" cy="' + ly + '" r="' + mr + '" fill="' + light + '" opacity=".1"/><path fill="' + light + '" d="M1435 ' + (ly - mr) + 'A' + mr + ' ' + mr + ' 0 0 ' + (wax ? 1 : 0) + ' 1435 ' + (ly + mr) + 'A' + mx + ' ' + mr + ' 0 0 ' + (mk > 0 ? (wax ? 0 : 1) : (wax ? 1 : 0)) + ' 1435 ' + (ly - mr) + 'Z"/></g>');
+    }
     a.push('</g><g class="tv-vapor" fill="' + (cloud ? '#dce7ef' : '#fff') + '" opacity="' + (night ? .09 : .29) + '">');
     for (i = 0; i < (cloud ? 11 : 4); i++) {
       var x = Math.round(840+rand()*1020), y = Math.round(45+rand()*280);
@@ -1842,7 +1936,7 @@ var TVM = (function () {
       a.push('<path fill="' + ['#47628a','#21456c','#102d50'][i] + '" d="' + ridge + 'V466H0Z"/>');
     }
     a.push('<g class="tv-ripples" stroke="' + light + '" stroke-linecap="round">');
-    for (i = 0; i < 100; i++) {
+    for (i = 0; i < (up ? 100 : 26); i++) {   // no moon, little light on the water
       var v = rand(), px = Math.round(1430 + (rand()-.5)*(190+v*520));
       a.push('<path opacity="' + (.12+rand()*.48).toFixed(2) + '" d="M' + px + ' ' + Math.round(468+v*v*244) + 'h' + Math.round(5+rand()*57) + '"/>');
     }
@@ -1864,13 +1958,17 @@ var TVM = (function () {
     var fp = periods(), i = fp.findIndex(function (p) { return !p.isDaytime; });
     return i >= 0 && fp[i+1] && fp[i+1].isDaytime ? fp.slice(i, i+2) : [];
   }
+  function windSay(p) {   // v3.221.0: a period's wind: "Calm", "N, 5 mph or less", "NW 10 to 15 mph"
+    var n = String(p.windSpeed || '').match(/\d+/g); if (!n) return ''; var hi = +n[n.length - 1], lo = +n[0], d = p.windDirection || '';
+    return hi === 0 ? 'Calm' : lo === 0 ? (d ? d + ', ' : '') + hi + ' mph or less' : [d, p.windSpeed].filter(Boolean).join(' ');
+  }
   function segOutlook(st) {
     var pair = nextPair(); if (!pair.length) return false;
     layout('full');
     head(pair[0].name + ' and ' + pair[1].name, 'National Weather Service forecast for ' + city());
     st.innerHTML = '<div class="tv-duo">' + pair.map(function (p) {
       var pp = p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value;
-      var wind = [p.windDirection, p.windSpeed].filter(Boolean).join(' ');
+      var wind = windSay(p);
       return '<section><h2>' + esc(p.name) + '</h2><div class="tv-duo-temp">' +
         (typeof wxColor === 'function' ? wxColor(p.shortForecast, !p.isDaytime, pop(p)) : '') +
         '<div><b>' + (p.isDaytime ? 'High' : 'Low') + '</b>' + tF(p) + '°</div></div>' +
@@ -3454,9 +3552,10 @@ var TVM = (function () {
       else if (fs && fs.wet && now - fs.at <= 3 * HOUR) out.push([now, 'Below freezing: wet roads can be icy']);
       if (nx && nx.a - now <= 36 * HOUR) out.push([nx.a, cap(spellWord(nx)) + ' from about ' + evWhen(nx.a)]);
       out.sort(function (a, b) { return a[0] - b[0]; }); out = out.slice(0, 2).map(function (x) { return x[1]; });
-      if (!out.length) { var far = spells(156)[0], fp = periods()[0], hp = hours(156), last = hp[hp.length - 1], dn = last ? Math.floor((Date.parse(last.startTime) + HOUR - now) / 864e5) : 0;
+      var fgT = fogAhead(18); if (fgT && out.length < 2) { var fsT = fogStory(fgT).h; out.push(fsT); }   // v3.221.0
+      if (!out.length || (out.length === 1 && fgT)) { var far = spells(156)[0], fp = periods()[0], hp = hours(156), last = hp[hp.length - 1], dn = last ? Math.floor((Date.parse(last.startTime) + HOUR - now) / 864e5) : 0;
         out.push(far ? 'Dry until ' + dayPhrase(far.a) : dn >= 5 ? (hp.some(function (p) { return pop(p) >= 15; }) ? 'Mostly dry' : 'Dry') + ' the next ' + dn + ' days' : last ? 'Dry through ' + evDay(Date.parse(last.startTime)) : 'Dry');   // v3.204.0: a count, not a weekday: "Dry through Friday" on a Friday meant the one after. "Mostly" when some hour has a slight chance (15% or more), as the opening then says
-        if (cr) out.push(cr.lo.temp + '\u00B0 by ' + evClock(cr.lo.at)); else if (fp) out.push((fp.isDaytime ? 'High ' : 'Low ') + tF(fp) + '\u00B0 ' + pname(fp)); }
+        if (out.length >= 2) { /* the fog and how long it is dry */ } else if (cr) out.push(cr.lo.temp + '\u00B0 by ' + evClock(cr.lo.at)); else if (fp) out.push((fp.isDaytime ? 'High ' : 'Low ') + tF(fp) + '\u00B0 ' + pname(fp)); }
       else if (out.length === 1 && cr && !/32|freez/i.test(out[0])) out.push(cr.lo.temp + '\u00B0 by ' + evClock(cr.lo.at));
       return out;
     }
@@ -3519,6 +3618,33 @@ var TVM = (function () {
       (a.reps.length ? '<div class="tv-after-reps"><h3>Reported nearby</h3>' + a.reps.map(function (x) { return '<p><b>' + esc(cap(String(x.type || 'report').toLowerCase()) + (x.mag ? ' ' + x.mag + (x.unit ? ' ' + String(x.unit).toLowerCase() : '') : '')) + '</b> ' + esc((x.city ? x.city + ', ' : '') + Math.round(x.mi) + ' miles away, ' + ago(x.t)) + '</p>'; }).join('') + '</div>' : '') + '</div>';
   }
 
+  /* ════ v3.221.0: no two screens disagree ════
+     Every screen is held, as it comes on, against what the others say, by the same readings they use. What is wrong is logged once ("[TV] disagree:"); a
+     screen that says a road is clear when the forecasters warn of ice on it, or gives another normal than the almanac, is passed over, since a
+     screen left out misleads nobody. The opening, an alert and the warnings' own screens are never passed over: for those it is only the log.
+     check(id, words) gives the list of faults; tests/check_tv_agree.cjs puts every screen of made-up days through it. */
+  var AGREE = (function () {
+    var told = {}, names = {}, KEEP = /^(open|update|alert|tornado|heading|bulletin|night|since|now|nat-home)$/;
+    function check(id, x) {   // x: { head, lead, body, days: the names on the week's board }
+      var out = [], all = [x.head, x.lead, x.body].join(' \n '), cn = typeof climateNormals !== 'undefined' ? climateNormals : null, m, home = !/^(nat|ch|wd|mdl|visit)-/.test(id) || id === 'nat-home';
+      if (/(?:^|[^\d.])0 mph\b/.test(all)) out.push('a wind of 0 mph');
+      if (home && cn && cn.avgHigh != null) { var re = /\bnormal(?: high)?(?: of)? (-?\d+)\u00B0/g; while ((m = re.exec(all))) if (+m[1] !== cn.avgHigh && +m[1] !== cn.avgLow) out.push('a normal of ' + m[1] + '\u00B0 where the almanac has ' + cn.avgHigh + '\u00B0'); }
+      if (id === 'forecast' && x.days && x.days.length) (String(x.lead).match(/\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b/g) || []).forEach(function (d) { if (x.days.indexOf(d) < 0) out.push(d + ' in the title and not on the board'); });
+      if (id === 'day') { var f = null, D = dayPlan(); if (D && D.am) f = fogIn(D.am.r[0].t, D.am.r[D.am.r.length - 1].t + HOUR); if (f && (f.freezing || f.slick) && D.am.lo <= 34 && /^clear going/i.test((x.first || '').trim())) out.push('a clear commute under a word of freezing fog'); }
+      if (id === 'open' || id === 'nat-home' || id === 'update') { var g = fogAhead(18); if (g && (g.freezing || g.slick) && !S.alerts.length && !/fog|freez|\bic[ey]\b|slick/i.test(x.lead + ' ' + x.story)) out.push('the forecasters\u2019 freezing fog is not in the opening'); }
+      if (x.key && x.head) { var w = names[x.key]; if (w && w.n !== x.head && Date.now() - w.t < 10 * MIN) out.push('a storm called ' + w.n + ' a moment ago and ' + x.head + ' now'); names[x.key] = { n: x.head, t: Date.now() }; }
+      return out;
+    }
+    function look(seg) {   // the screen that is up: true when it may stay
+      var st = stage(), tx = function (s) { var e = q(s, st); return e ? e.textContent : ''; }, faults = [];
+      try { faults = check(seg.id, { head: q('#tvEl .tv-h').textContent, lead: q('#tvEl .tv-lead').textContent, body: /^(ch|wd)-|^bulletin$|^alert$|^forecaster$/.test(seg.id) ? '' : st.innerText || '', story: tx('.tv-story'), first: tx('.tv-plan-c b'), key: /^nat-map-/.test(seg.id) ? seg.id : '',
+        days: Array.prototype.map.call(st.querySelectorAll('.tv-day-n'), function (e) { return e.textContent; }) }); } catch (e) { return true; }
+      faults.forEach(function (f) { var k = seg.id + '|' + f; if (told[k]) return; told[k] = 1; try { console.warn('[TV] disagree: ' + seg.id + ': ' + f); } catch (e) { /* no console */ } });
+      return !faults.length || KEEP.test(seg.id) || !!CFG.seg;
+    }
+    return { check: check, look: look, _told: told };
+  })();
+
   /* ════ v3.180.0: why this screen is on ════
      One short line under the acts, on every screen: the story it belongs to, the weather that called for it, or that it comes round every
      time or by turns. A screen with no reason does not belong in a rundown, and tests/check_tv_story.cjs fails on one. */
@@ -3527,7 +3653,7 @@ var TVM = (function () {
     var e = event(); if (e && evTier(e) === 'lead' && e.phase !== 'after') return evWord(e).toLowerCase() + ' ' + (e.phase === 'ongoing' ? 'under way' : dayPhrase(e.a));
     return '';
   }
-  var WHY_ROUND = { now: 'the latest report', radar: 'the radar', radar2: 'the radar', satellite: 'the clouds from above', hourly: 'the next 24 hours', outlook: 'tonight and tomorrow', forecast: 'the week ahead', day: 'the hours for your plans', future: 'where the radar goes next' };
+  var WHY_ROUND = { now: 'the latest report', radar: 'the radar', radar2: 'the radar', satellite: 'the clouds from above', hourly: 'the next 12 hours', outlook: 'tonight and tomorrow', forecast: 'the week ahead', day: 'the hours for your plans', future: 'where the radar goes next' };
   function everyRound(id) { return id === 'forecaster' && CFG.mode === 'local' ? 'the forecasters\u2019 own words' : WHY_ROUND[id]; }   // v3.185.0: on My Weather they follow the week ahead, every time
   var WHY_TURNS = { temps: 'The region\u2019s temperatures', surface: 'Fronts and pressure', regional: 'The region\u2019s radar', nationalRadar: 'The country\u2019s radar', national: 'The country\u2019s weather', forecaster: 'The forecasters\u2019 own words', cams: 'A look outside', almanac: 'Records and normals' };
   var WHY_DESK = { tracks: 'where each storm is headed', six: 'the next six hours', velocity: 'the wind inside the storms', xsec: 'a slice through the strongest storm', swaths: 'where rotation and hail have been',
@@ -3667,6 +3793,7 @@ var TVM = (function () {
         if (ok === false) {   // nothing to show: on to the next (a single segment asked for says so and tries again in a minute)
           if (list.length === 1) { park(null); layout('full'); st.innerHTML = '<div class="tv-msg">Nothing to show here for ' + esc(city()) + ' right now. Trying again in a minute.</div>'; }
           S.timer = setTimeout(function () { go(list.length > 1 ? 1 : 0); }, list.length > 1 ? 400 : 60000); return; }
+        if (!AGREE.look(seg) && list.length > 1) { S.timer = setTimeout(function () { if (my === S.seq) go(1); }, 30); return; }   // v3.221.0
         S.at = Date.now(); S.dur = dur(typeof seg.len === 'function' ? seg.len() : seg.len); S.dur = Math.max(S.dur, VOICE.cue(seg)); TAKE.mark(seg);
         if (seg === UPDATE || seg.id === 'open') S.lastLocal = S.at;
         fitHead(); fitStory(); buildIn(st, r);
@@ -4118,12 +4245,7 @@ var TVM = (function () {
   function segWeek(st) {
     var fp = periods(); if (!fp.length) return false;
     layout('full');
-    var days = [];
-    for (var i = 0; i < fp.length && days.length < 7; i++) {
-      var p = fp[i];
-      if (p.isDaytime) { var n = fp[i + 1] && !fp[i + 1].isDaytime ? fp[i + 1] : null; days.push({ d: p, n: n, i: i }); if (n) i++; }
-      else if (i === 0) days.push({ d: null, n: p, i: 0 });
-    }
+    var days = weekDays(fp);
     var first = fp[0], hiDays = days.filter(function (x) { return x.d; });
     if (hiDays.length >= 3) {
       var nm = function (x) { return days.indexOf(x) === 0 ? 'today' : locDTF({ weekday: 'long' }).format(new Date(x.d.startTime)); };
@@ -4146,7 +4268,7 @@ var TVM = (function () {
         '<span class="tv-day-p' + (pp >= 15 ? '' : ' dry') + '">' + (pp >= 15 ? chance : 'Dry') + '</span>' +
         '<span class="tv-day-c">' + esc(DESK.wx(m.shortForecast)) + '</span></div>';
     }).join('') + '</div>' +
-      (first && first.detailedForecast ? '<p class="tv-week-lead"><b>' + esc(first.name) + '</b>' + esc(clip(first.detailedForecast, 230)) + '</p>' : '') +
+      (first && first.detailedForecast ? '<p class="tv-week-lead"><b>' + esc(first.name) + '</b>' + esc(DESK.air(clip(first.detailedForecast, 230), 'the first period')) + '</p>' : '') +
       (typeof _secStamp !== 'undefined' && _secStamp.hourly ? stamp('National Weather Service forecast, issued ' + clock(_secStamp.hourly.ts)) : stamp('National Weather Service forecast'));
   }
   /* v3.204.0: as many whole sentences from the start as fit in n characters, or '' when the first one does not. A point after "St" or "Mt" ends
@@ -4375,7 +4497,9 @@ var TVM = (function () {
     var o = typeof _nowObs !== 'undefined' ? _nowObs : null, x = (o && o.x) || {}, d = String((o && o.desc) || ''), sd = window._solarToday, now = Date.now(), M30 = 30 * 60000;
     var rise = sd && +sd.sunrise, set = sd && +sd.sunset, night = rise && set ? (now < rise - M30 || now > set + M30) : !!x.night;
     var glow = rise && set ? (Math.abs(now - rise) < 50 * 60000 || Math.abs(now - set) < 50 * 60000) : false;
-    return { night: night, glow: glow, cloud: /cloud|overcast|fog|mist|haze|snow|rain|drizzle|storm|sleet/i.test(d) && !/partly|few|mostly clear/i.test(d), snow: /snow|flurr/i.test(d), rain: !/snow/i.test(d) && /rain|drizzle|shower|storm/i.test(d) };
+    var mo = null;   // v3.221.0: the moon in the picture is the moon there is: where it is up, how high and how much of it is lit. It was always full and always up
+    try { if (night && typeof ASTRO !== 'undefined' && isFinite(+currentLat) && isFinite(+currentLon)) { var mp = ASTRO.moonPosition(now, +currentLat, +currentLon), mi = ASTRO.moonIllumination(now); mo = { up: mp.alt > 2, alt: mp.alt, lit: mi.fraction, phase: mi.phaseAngle }; } } catch (e) { mo = null; }
+    return { moon: mo, night: night, glow: glow, cloud: /cloud|overcast|fog|mist|haze|snow|rain|drizzle|storm|sleet/i.test(d) && !/partly|few|mostly clear/i.test(d), snow: /snow|flurr/i.test(d), rain: !/snow/i.test(d) && /rain|drizzle|shower|storm/i.test(d) };
   }
 
   /* v3.150.0: the radar and the Weather maps load before their turn. While the segment before them is on air, the card that the
@@ -4445,7 +4569,7 @@ var TVM = (function () {
     if (sd && sd.sunrise && sd.sunset) { var m = Math.round((+sd.sunset - +sd.sunrise) / MIN); sun.push(['Daylight', Math.floor(m / 60) + ' h ' + (m % 60) + ' min', '']); }
     st.innerHTML = '<div class="tv-alm"><div class="tv-alm-col">' + rows.map(function (x) { return fact(x[0], x[1], x[2]); }).join('') + '</div>' +
       '<div class="tv-alm-col sun">' + sun.map(function (x) { return fact(x[0], x[1], x[2]); }).join('') + '</div></div>' +
-      (cn && cn.recStation ? stamp('Records: ' + cn.recStation.name + ' weather station, since ' + cn.recStation.first + ' (NOAA). Normals: this spot, 1991 to 2020, from ERA5 reanalysis') : cn && cn.firstYear ? stamp('Normals and records for this spot from ERA5 reanalysis (Open-Meteo), ' + cn.firstYear + ' to ' + (cn.lastYear || 'now') + '. Official station records can differ.') : '');
+      (cn && cn.recStation ? stamp('Records: ' + cn.recStation.name + ' weather station, since ' + cn.recStation.first + ' (NOAA). Normals: 1991 to 2020, ' + (cn.normStation ? 'the same station' : 'this spot, from ERA5 reanalysis')) : cn && cn.firstYear ? stamp('Normals and records for this spot from ERA5 reanalysis (Open-Meteo), ' + cn.firstYear + ' to ' + (cn.lastYear || 'now') + '. Official station records can differ.') : '');
   }
 
   /* ════ NATMAP (v3.209.0): the map of Across the country ════
@@ -5818,9 +5942,10 @@ var TVM = (function () {
       /* v3.183.0: when there is a story, the narrator says its headline before the forecast: "Sharply colder this evening, 24 degrees by 5 AM."
          Without the temperature now, so the words last as long as the forecast does and a recording can fit them. */
       var hs = ''; try { var e0 = event(), isStory = !!crashStory() || (!!e0 && evTier(e0) === 'lead' && e0.phase !== 'after'); if (isStory && !S.alerts.length) hs = String(story().h || '').replace(/-?\d+\u00B0 now, /, '').replace(/(-?\d+)\u00B0/g, '$1 degrees').replace(/:\s+/, ', ').replace(/\s+/g, ' ').trim(); } catch (er) { hs = ''; }
+      if (!hs && !S.alerts.length) { try { var fgV = fogAhead(18), fsV = fgV && fogStory(fgV); if (fsV) hs = (fsV.h + '. ' + fsV.n).replace(/\.\s*$/, ''); } catch (er2) { hs = ''; } }   // v3.221.0
       t = 'Here is your local forecast. ' + al.concat(hs ? [hs + '.'] : [], fp.slice(0, 2).map(periodSay)).join(' ');
     } else if (id === 'forecast') {
-      var wk = weekLine(fp).split(';')[0], day = fp.slice(0, 14).filter(function (p) { return p.isDaytime; }), ngt = fp.slice(0, 14).filter(function (p) { return !p.isDaytime; });
+      var wk = weekLine(fp).split(';')[0], wb = weekDays(fp), day = wb.map(function (x) { return x.d; }).filter(Boolean), ngt = wb.map(function (x) { return x.n; }).filter(Boolean);   /* v3.221.0: of the days on the board */
       if (day.length < 3 || ngt.length < 3) return '';
       var hi = day.reduce(function (a, b) { return tF(b) > tF(a) ? b : a; }), lo = ngt.reduce(function (a, b) { return tF(b) < tF(a) ? b : a; });
       t = 'The week ahead. ' + cap(wk) + '. The warmest day is ' + pname(hi).replace(/^this .*/, 'today') + ', ' + SAY.deg(tF(hi)) + '. The coldest night is ' + pname(lo) + ', ' + SAY.deg(tF(lo)) + '.';
@@ -5936,8 +6061,8 @@ var TVM = (function () {
      An hour outside is Good when it is dry, light enough in wind and feels between 35 and 88; Poor when it is likely wet, icy, thundery,
      over 28 mph or feels below 10 or above 98; Fair between. Best hours are the best the day has, said as they are. */
   function dayHours() {
-    var now = Date.now(), all = hours(42).map(function (p) { var t = Date.parse(p.startTime), w = mphOf(p), T = tF(p), rh = (p.relativeHumidity || {}).value, wc = windChillF(T, w), hi = T >= 80 ? heatIndexF(T, rh) : null, ty = pop(p) >= 15 ? typeAt(t + 1, p) : '';
-      return { t: t, h: hzHour(t), k: ymd(t), T: T, f: Math.round(wc != null ? Math.min(T, wc) : hi != null ? Math.max(T, hi) : T), pop: pop(p), w: w || 0, ty: ty, sf: p.shortForecast || '', fog: /fog/i.test(p.shortForecast || '') }; });
+    var now = Date.now(), fg = fogAhead(42), all = hours(42).map(function (p) { var t = Date.parse(p.startTime), w = mphOf(p), T = tF(p), rh = (p.relativeHumidity || {}).value, wc = windChillF(T, w), hi = T >= 80 ? heatIndexF(T, rh) : null, ty = pop(p) >= 15 ? typeAt(t + 1, p) : '';
+      return { t: t, h: hzHour(t), k: ymd(t), T: T, f: Math.round(wc != null ? Math.min(T, wc) : hi != null ? Math.max(T, hi) : T), pop: pop(p), w: w || 0, ty: ty, sf: p.shortForecast || '', fog: /fog/i.test(p.shortForecast || '') || !!(fg && fg.a < t + HOUR && fg.b > t), slick: !!(fg && (fg.freezing || fg.slick) && fg.a < t + HOUR && fg.b > t) }; });   // v3.221.0: the discussion's fog too
     if (all.length < 24) return null; var tomorrow = hzHour(now) >= 17, key = tomorrow ? ymd(now + 864e5) : ymd(now), day = all.filter(function (x) { return x.k === key; });
     return day.length < 4 ? null : { all: all, day: day, key: key, tomorrow: tomorrow, noon: day[Math.floor(day.length / 2)].t };
   }
@@ -5950,7 +6075,8 @@ var TVM = (function () {
     var p = Math.max.apply(null, rows.map(function (x) { return x.pop; })), wet = rows.filter(function (x) { return x.pop >= 40 && x.ty; }).map(function (x) { return x.ty; }), a = rows[0].t - 6 * HOUR, b = rows[rows.length - 1].t + HOUR, g = EX.grid || {}, sn = total(g.snow, Math.max(a, Date.now() - HOUR), b) || 0, ic = total(g.ice, Math.max(a, Date.now() - HOUR), b) || 0, lo = Math.min.apply(null, rows.map(function (x) { return x.T; }));
     if (ic >= 0.01 || wet.indexOf('ice') >= 0) return { w: 'Icy roads', n: 'Leave much more time, or wait', bad: 2 };
     if (sn >= 2) return { w: 'Snow-covered roads', n: 'Leave much more time', bad: 2 }; if (wet.indexOf('snow') >= 0 || wet.indexOf('mix') >= 0 || sn >= 0.3) return { w: 'Slick in spots', n: 'Leave some extra time', bad: 1 };
-    if (wet.indexOf('thunder') >= 0) return { w: 'Storms', n: 'Downpours can slow things', bad: 1 }; if (rows.some(function (x) { return x.fog; })) return { w: 'Fog', n: p >= 40 ? 'And wet roads' : 'Leave some extra time', bad: 1 };
+    if (wet.indexOf('thunder') >= 0) return { w: 'Storms', n: 'Downpours can slow things', bad: 1 }; if (rows.some(function (x) { return x.slick; }) && lo <= 34) return { w: 'Slick in spots', n: 'Freezing fog possible', bad: 1 };
+    if (rows.some(function (x) { return x.fog; })) return { w: 'Fog', n: p >= 40 ? 'And wet roads' : 'Leave some extra time', bad: 1 };
     if (lo <= 31 && (total(g.qpf, rows[0].t - 12 * HOUR, rows[0].t) || 0) >= 0.02) return { w: 'Watch for ice', n: 'Wet roads can freeze', bad: 1 };
     if (wet.length) return { w: p >= 60 ? 'Wet roads' : 'Could be wet', n: p + '% chance of rain', bad: p >= 60 || lo <= 32 ? 1 : 0 }; if (rows.some(function (x) { return x.w > 28; })) return { w: 'Windy', n: 'Gusts across open roads', bad: 1 };
     return p >= 25 ? { w: 'Mostly dry', n: p + '% chance of ' + (rows.some(function (x) { return x.ty === 'snow'; }) ? 'snow' : 'rain'), bad: 0 } : { w: 'Clear going', n: 'No rain or snow expected', bad: 0 }; }
@@ -7487,6 +7613,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _natmap:NATMAP, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _watchd:WATCHD, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _natmap:NATMAP, _agree:AGREE, _disc:DISC, _fog:fogAhead, _fogStory:fogStory, _weekLine:weekLine, _day0:dayPlan, _windSay:windSay, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _watchd:WATCHD, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

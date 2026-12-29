@@ -102,13 +102,14 @@ async function page(browser, base, w, h) {
       if (!far) st.push({ name: 'SMALLTOWN WWTP', sids: ['476200 2'], ll: [-88.504, 43.1], valid_daterange: [['1893-01-01', today], ['1893-01-01', today]] });
       return new Response(JSON.stringify({ meta: st }));
     }
+    if (b.date) return new Response(JSON.stringify({ meta: {}, data: [[b.date, far ? 'M' : '29.6', far ? 'M' : '14.8']] }));   // v3.221.0: the station's own normals; the joined record has none here
     // highs: every year 30, read at 7 AM; 1955's 58 was read on the morning of the 25th (the afternoon of the 24th); 2015's 61 on the morning of the 24th (the 23rd's); this year's 70 is not a record of the date yet
     const d = b.sdate.slice(5), rows = []; for (let y = +b.sdate.slice(0, 4); y <= Y; y++) { let hi = '30', lo = '15'; if (d === '12-25' && y === 1955) hi = '58'; if (d === '12-24' && y === 2015) hi = '61'; if (d === '12-24' && y === 1983) lo = '-22'; if (d === '12-24' && y === 1901) hi = 'M'; if (y === Y) hi = '70'; rows.push([y + '-' + d, [hi, b.sid === 'BIGthr 9' ? 24 : 7], [lo, 7]]); }
     return new Response(JSON.stringify({ meta: {}, data: rows }));
   };
   const W = (await import('file://' + mod)).default, ask = async q => { const r = await W.fetch(new Request('https://nws.test/api/records?' + q, { headers: { 'Sec-Fetch-Site': 'same-origin' } }), {}, { waitUntil: x => x }); return { s: r.status, j: await r.json() }; };
-  let a = await ask('lat=43.11&lon=-88.50&md=12-24'); assert.equal(a.s, 200); assert.equal(a.j.station, 'Smalltown WWTP'); assert.deepEqual([a.j.high, a.j.low], [{ v: 58, years: [1955] }, { v: -22, years: [1983] }], 'a high read at 7 AM belongs to the day before'); assert.ok(a.j.first === 1893 && a.j.n > 100);
-  far = true; a = await ask('lat=43.11&lon=-88.50&md=12-24'); assert.equal(a.j.station, 'Big City Area'); assert.equal(a.j.joined, true, 'no station in town: the city\'s official joined record'); assert.equal(a.j.high.v, 61, 'read at midnight, the date is its own');
+  let a = await ask('lat=43.11&lon=-88.50&md=12-24'); assert.equal(a.s, 200); assert.equal(a.j.station, 'Smalltown WWTP'); assert.deepEqual([a.j.high, a.j.low], [{ v: 58, years: [1955] }, { v: -22, years: [1983] }], 'a high read at 7 AM belongs to the day before'); assert.ok(a.j.first === 1893 && a.j.n > 100); assert.deepEqual(a.j.normal, { high: 30, low: 15 }, 'the station\'s normals'); assert.ok(asked.some(x => x[1].date && x[1].elems.every(e => e.normal === '91')));
+  far = true; a = await ask('lat=43.11&lon=-88.50&md=12-24'); assert.equal(a.j.station, 'Big City Area'); assert.equal(a.j.normal, null, 'no normals at the station: none said'); assert.equal(a.j.joined, true, 'no station in town: the city\'s official joined record'); assert.equal(a.j.high.v, 61, 'read at midnight, the date is its own');
   assert.equal((await ask('lat=43.11&lon=-88.50&md=13-40')).s, 400); assert.equal((await ask('lat=&lon=-88.50&md=12-24')).s, 400); assert.equal((await ask('lat=43.11&lon=-88.50&md=02-29')).s, 404);
   ok('The day\'s records from the town\'s own station', 'morning readings filed under the day before; the city\'s joined record when the town has none');
   console.log('  ' + n + ' checks passed');
