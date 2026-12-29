@@ -46,7 +46,7 @@ function mapPage(place, hash) {
     'var HRMAP = {_geom:(function(){' + projection + 'return {albers,invAlbers};})()};\n' +
     mod('STATEPLACES') + mod('ROADLOOK') + mod('ZONEMAP') + mod('BACK') +
     part('function writeHash() {', '/* v3.142.0: Terminal TV') +
-    'var geo, geoP;' + part('  function loadGeo() {', '  /* equirectangular') + 'var REGMAP={geo:loadGeo};' +
+    'var geo, geoP;' + part('  function topo(t) {', '  /* equirectangular') + 'var REGMAP={geo:loadGeo};' +
     'var isOn=false, intent, warm=true, _fetchSeq=1;' + land +
     'var LAND={on:()=>isOn,off(){ZONEMAP.off(); isOn=false;},open};', c);
   async function navigate(url) {
