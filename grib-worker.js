@@ -125,8 +125,9 @@ function finder(g) {
 }
 function reader(f, near) {   // value(lat, lon)
   var g = f.g, v = f.v, F = finder(g), nx = g.nx, ny = g.ny;
+  var j0 = f.j0 || 0; if (f.rows) ny = f.rows;   // v3.228.0: a field read in part holds rows j0 to j0 + rows
   return function (lat, lon) {
-    var p = F.at(lat, lon), x = p[0], y = p[1];
+    var p = F.at(lat, lon), x = p[0], y = p[1] - j0;
     if (!(y >= -0.5 && y <= ny - 0.5) || (!F.wrap && !(x >= -0.5 && x <= nx - 0.5))) return NaN;
     if (near) { var a = Math.round(x), c = Math.min(ny - 1, Math.max(0, Math.round(y))); if (F.wrap) a = (a + nx) % nx; else a = Math.min(nx - 1, Math.max(0, a)); return v[c * nx + a]; }
     y = Math.min(ny - 1, Math.max(0, y)); if (!F.wrap) x = Math.min(nx - 1, Math.max(0, x));
@@ -174,6 +175,28 @@ function field(q) {
     return fetch(q.url, { headers: { Range: 'bytes=' + r[0] + '-' + r[1] } }).then(function (a) { if (a.status !== 206) throw fail('HTTP ' + a.status, a.status === 200 ? 500 : a.status); return a.arrayBuffer(); });   // a server that ignores the range would send the whole file, half a gigabyte
   }).then(function (ab) { var f = decode(new Uint8Array(ab)); f.bytes = ab.byteLength; e.n = f.v.length; trim(e); return f; }).catch(function (x) { FIELDS = FIELDS.filter(function (y) { return y !== e; }); throw x; }));
 }
+/* v3.228.0: a field packed plainly (template 5.0), read only for the rows a map needs: every value takes the same number of bits, so a row's place in the file
+   is known. NOAA's RTMA (the analysis of what stations report, 2.5 km) is 6 MB a field; a map 240 miles across needs a tenth of it. */
+function headOf(b) {   // the parts before the values, from the first bytes of a message
+  if (u32(b, 0) !== 0x47524942 || b[7] !== 2) throw new Error('not a GRIB2 field'); var p = 16, g = null, s5 = 0;
+  while (p < b.length - 5) { var L = u32(b, p), s = b[p + 4]; if (L < 5) break; if (s === 3) g = gridOf(b, p); else if (s === 5) s5 = p; else if (s === 6 && b[p + 5] === 0) throw new Error('a field with holes is not read in part'); else if (s === 7) { if (!g || !s5 || u16(b, s5 + 9) !== 0 || g.scan & 0x10) throw new Error('not a field to read in part'); return { g: g, at: p + 5, R: f32(b, s5 + 11), E: Math.pow(2, s16(b, s5 + 15)), D: Math.pow(10, -s16(b, s5 + 17)), nb: b[s5 + 19] }; } p += L; }
+  throw new Error('the field\u2019s head is longer than was read');
+}
+function rowsFor(g, q) {   // the first and last row a lattice or a list of places touches
+  var F = finder(g), a = 1e9, z = -1e9, see = function (la, lo) { var y = F.at(la, lo)[1]; if (y < a) a = y; if (y > z) z = y; };
+  if (q.pts) q.pts.forEach(function (p) { see(p[0], p[1]); }); else { var G = q.grid; for (var i = 0; i < G.nx; i++) { see(G.lat0, G.lon0 + i * G.step); see(G.lat0 + (G.ny - 1) * G.step, G.lon0 + i * G.step); } for (var j = 0; j < G.ny; j++) { see(G.lat0 + j * G.step, G.lon0); see(G.lat0 + j * G.step, G.lon0 + (G.nx - 1) * G.step); } }
+  a = Math.max(0, Math.floor(a) - 1); z = Math.min(g.ny - 1, Math.ceil(z) + 1); if (z <= a) throw new Error('the place is off the grid'); return [a, z];
+}
+function plainRows(h, b, off, a, z) {   // rows a to z out of bytes that begin `off` bytes into the values
+  var n = (z - a + 1) * h.g.nx, v = new Float32Array(n), r = bitsOf(b, 0), skip = a * h.g.nx * h.nb - off * 8, i; if (skip) r.get(skip);
+  for (i = 0; i < n; i++) v[i] = (h.R + (h.nb ? r.get(h.nb) : 0) * h.E) * h.D; return { v: v, g: h.g, j0: a, rows: z - a + 1, tpl: 0 };
+}
+function partOf(q) {
+  var get = function (a, z) { return fetch(q.url, { headers: { Range: 'bytes=' + a + '-' + z } }).then(function (r) { if (r.status !== 206) throw fail('HTTP ' + r.status, r.status === 200 ? 500 : r.status); return r.arrayBuffer(); }).then(function (x) { return new Uint8Array(x); }); };
+  return list(q.idx).then(function (t) { var r = rangeOf(t, q.want); if (!r) throw fail('the file has no such field', 404);
+    return get(r[0], r[0] + 1023).then(function (b) { var h = headOf(b), w = rowsFor(h.g, q), per = h.g.nx * h.nb, off = Math.floor(w[0] * per / 8), end = Math.ceil((w[1] + 1) * per / 8);
+      return get(r[0] + h.at + off, r[0] + h.at + end).then(function (d) { var f = plainRows(h, d, off, w[0], w[1]); f.bytes = d.length + 1024; return f; }); }); });
+}
 /* ---- a file of many periods, one message after another (NDFD) ---- */
 var SETS = [];
 function u64(b, o) { return u32(b, o) * 4294967296 + u32(b, o + 4); }
@@ -203,9 +226,11 @@ function pickSet(d, q) {   // the period with the same end, for each asked, or w
 if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof module === 'undefined') self.onmessage = function (ev) {
   var q = ev.data, t0 = Date.now();
   if (q.op === 'list') { list(q.idx).then(function () { self.postMessage({ id: q.id, ok: true }); }, function (e) { self.postMessage({ id: q.id, ok: false, err: e.message, status: e.status || 0 }); }); return; }
+  if (q.op === 'part') { partOf(q).then(function (f) { var v = sample(f, q); self.postMessage({ id: q.id, ok: true, v: v, bytes: f.bytes, ms: Date.now() - t0 }, [v.buffer]); })
+    .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); }); return; }
   if (q.op === 'set') { whole(q.url).then(function (d) { var o = pickSet(d, q); self.postMessage({ id: q.id, ok: true, v: o.v, has: o.has, bytes: d.told ? 0 : d.b.length, ms: Date.now() - t0 }, o.v.filter(Boolean).map(function (x) { return x.buffer; })); d.told = 1; })
     .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); }); return; }
   field(q).then(function (f) { var v = sample(f, q); self.postMessage({ id: q.id, ok: true, v: v, bytes: f.bytes, ms: Date.now() - t0 }, [v.buffer]); })
     .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); });
 };
-if (typeof module !== 'undefined') module.exports = { decode: decode, sample: sample, reader: reader, rangeOf: rangeOf, periods: periods, pickSet: pickSet, gaussLats: gaussLats };
+if (typeof module !== 'undefined') module.exports = { decode: decode, sample: sample, reader: reader, rangeOf: rangeOf, periods: periods, pickSet: pickSet, gaussLats: gaussLats, headOf: headOf, rowsFor: rowsFor, plainRows: plainRows };

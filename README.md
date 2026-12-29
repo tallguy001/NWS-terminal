@@ -16,6 +16,10 @@ To go back to an earlier release, revert the commit on `main`; the revert deploy
 
 `tools/turbines.py <uswtdbCSV.zip>` rebuilds `geo/turbines.json`, where the country's wind turbines stand, from the U.S. Geological Survey's U.S. Wind Turbine Database (https://energy.usgs.gov/uswtdb/, public domain). The radar screens take wind farms off by it (the note at `CLUT` in `app.js` says how, and what else is taken off as not weather). The file in use is version 9.1 of 28 September 2026; the Survey puts out a new one about four times a year, and a wind farm built since then shows on the radar until the file is rebuilt.
 
+`tools/shapes.py <cb_YYYY_us_county_500k.zip>` rebuilds `geo/shapes/`, the county and state lines the regional maps draw up close (one file a state, 10 to 90 KB on the wire; a map asks only for the states in its frame), from the Census Bureau's 1:500,000 county file (https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html). `geo/us-counties-10m.json` stays for the country's map and as the fallback.
+
+The observed regional maps (v3.228.0) are shaded from NOAA's RTMA (`noaa-rtma-pds`, 2.5 km, every 15 minutes, about 17 minutes behind): `GRIBF.rtma` reads only the rows of the frame. The numbers are the stations' own. The surface map's isobars take their shape from the newest RAP and are moved to the stations' pressures (`sfmPress` in `app.js`). All free.
+
 `tools/star_offsets.py --check` re-measures how far NOAA's cloud-type and fire satellite pictures sit from where they belong, against the table the radar screen corrects them by (`ST_FIX` in `app.js`), and exits 1 if NOAA has changed them. Run it now and then, and whenever those pictures look out of place against the map's lines.
 
 ## The severe portal
