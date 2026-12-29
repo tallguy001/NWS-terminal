@@ -6,7 +6,7 @@
 
    Asked: { id, url, idx, want, run, grid: { lon0, lat0, step, nx, ny } | pts: [[lat, lon], ...], near }
      url   the GRIB2 file; idx its list ('.idx' text from NOAA, '.index' lines of JSON from ECMWF)
-     want  NOAA: the list's own words, "REFD:1000 m above ground:6 hour fcst"; ECMWF: { param, levelist }
+     want  NOAA: the list's own words, "REFD:1000 m above ground:6 hour fcst", with ":prob >50" after them for odds (v3.227.0); ECMWF: { param, levelist }
      grid  lat0 is the southern edge; rows come back from the north. near: the nearest value, not a blend of the four around
    Answers: { id, ok, v: Float32Array (NaN where the model has nothing), bytes, ms } or { id, ok: false, err, status }
 
@@ -158,7 +158,8 @@ function rangeOf(txt, want) {   // -> [first byte, last byte or '']
       if (r.param === want.param && (want.levelist == null || String(r.levelist) === String(want.levelist))) return [r._offset, r._offset + r._length - 1]; }
     return null;
   }
-  var N = txt.split('\n'); for (var k = 0; k < N.length; k++) { var p = N[k].split(':'); if (p.length < 6 || p.slice(3, 6).join(':') !== want || p[6]) continue;   /* v3.212.0: "prob >0.254", "10% level", "ens std dev" after the hour: another field of the same name (the NBM) */ var o = +p[1], nx = 0, z = k; if (k && +(N[k - 1].split(':')[1]) === o) return null;   // the second field of a shared message, which decode does not read
+  var W4 = want.split(':'), more = W4[3] || ''; want = W4.slice(0, 3).join(':');   // v3.227.0: a fourth part asks for one of a field's odds: "...:18-24 hour acc fcst:prob >0.152" (the REFS)
+  var N = txt.split('\n'); for (var k = 0; k < N.length; k++) { var p = N[k].split(':'); if (p.length < 6 || p.slice(3, 6).join(':') !== want || (p[6] || '').trim() !== more) continue;   /* v3.212.0: "prob >0.254", "10% level", "ens std dev" after the hour: another field of the same name (the NBM) */ var o = +p[1], nx = 0, z = k; if (k && +(N[k - 1].split(':')[1]) === o) return null;   // the second field of a shared message, which decode does not read
     while (++z < N.length && !((nx = +(N[z].split(':')[1] || 0)) > o)) { /* the same message, or the list's last line */ } return [o, nx > o ? nx - 1 : '']; }
   return null;
 }

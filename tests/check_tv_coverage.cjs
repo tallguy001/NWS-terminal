@@ -183,9 +183,11 @@ async function coverage(browser,base) {
     const S=TVM._S, H=3600000, out=[];
     for(const [event,onset] of [['Tornado Warning',-H],['Flood Warning',-H],['Winter Storm Warning',40*H]]) {
       S.alerts=[{id:event,event,status:'Actual',onset:Date.now()+onset,ends:Date.now()+60*H,area:'Exercise'}];
-      TVM._CFG.seg='';S.warnShown=1;S.since=0;S.sinceB=0;S.cur=null;S.prev=TVM._rundown()[0];let most=0;   // a screen with nothing to show passes itself over, so read TV's own count
-      for(let n=0;n<14;n++) { TVM.go(1); await new Promise(r=>setTimeout(r,20)); if(S.since===0) break; most=Math.max(most,S.since); }
-      out.push(most);
+      TVM._CFG.seg='';S.warnShown=1;S.since=0;S.sinceB=0;S.cur=null;S.prev=TVM._rundown()[0];let most=0,at=0;
+      /* a screen with nothing to show passes itself over, sometimes only once its source has failed, and the warning may be the next: so TV's own count is watched as it is set, not read now and then */
+      Object.defineProperty(S,'since',{configurable:true,enumerable:true,get:()=>at,set:(v)=>{at=v;most=Math.max(most,v);}});
+      for(let n=0;n<18;n++) { TVM.go(1); await new Promise(r=>setTimeout(r,20)); if(S.since===0) break; }
+      out.push(most); Object.defineProperty(S,'since',{configurable:true,enumerable:true,writable:true,value:0});
     }
     S.alerts=[];return out;
   });

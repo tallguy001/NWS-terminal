@@ -474,7 +474,8 @@ var TVM = (function () {
     var root = $('tvEl'), c = q('#tvEl .tv-ctl'), box = q('#tvEl .tv-c'), slab = q('#tvEl .tv-slab'), top = q('#tvEl .tv-top'); if (!root || !c || !box || !top) return;
     var k = box.getBoundingClientRect().width / (box.offsetWidth || W) || 1, n = c.querySelectorAll('button:not(.hidden)').length || 1, gap = 8, pad = 8;
     var plan = function (w, h, per) { var rows = Math.ceil(n / per), bw = (w - 2 * pad - (per - 1) * gap) / per, row = h == null ? Math.max(60, 46 / k) : (h - 2 * pad - (rows - 1) * gap) / rows; return { per: per, row: row, w: w, f: Math.max(20, Math.min(17 / k, bw / 8.2, row * 0.42)) }; };
-    var head = slab && slab.offsetWidth > 400 && !root.classList.contains('tornado') ? plan(slab.offsetWidth, slab.offsetHeight - 8, 5) : null, sheet = !head || head.row * k < 40 || head.f * k < 14, m, left, y;
+    var b1 = q('#tvEl .tv-modes button'), room = slab ? Math.min(slab.offsetWidth, b1 && root.classList.contains('upright') ? Math.floor((b1.getBoundingClientRect().left - slab.getBoundingClientRect().left) / k) - 4 : 9999) : 0;   // v3.227.0: upright, a row of five channel buttons reaches into the title's column
+    var head = slab && room > 400 && !root.classList.contains('tornado') ? plan(room, slab.offsetHeight - 8, 5) : null, sheet = !head || head.row * k < 40 || head.f * k < 14, m, left, y;
     if (sheet) { var wide = box.offsetWidth - 2 * (root.classList.contains('upright') ? 27 : 44), says = q('#tvEl .tv-says'), sh = says && says.textContent ? says.offsetHeight + 8 : 0;
       m = plan(wide, null, wide * k < 520 ? 3 : 5); left = (box.offsetWidth - wide) / 2; y = top.offsetHeight + 8 + sh; }
     else { m = head; left = slab.offsetLeft; y = 4; }
@@ -751,17 +752,17 @@ var TVM = (function () {
     var eventLead = m === 'wevent' || m === 'revent', pro = CFG.mode === 'pro';
     if (m === 'storm' || S.alerts.some(stormWarn) || CFG.mode === 'storm') {
       var kind=coverage(m);
-      if (kind==='winter') return first.concat(['now','radar','future','phase','band','changeover','event','snow','snowOdds',
+      if (kind==='winter') return first.concat(['now','radar','future','phase','band','changeover','event','snow','snowOdds','mdl-refs',
         'impacts','reports','regional','winter','hourly','outlook','forecast','column','satellite','models','forecaster']);
       if (kind==='flood') return first.concat(['now','radar','rainfall','rainTiming','future','runoff','water','regional','event',
-        'hourly','outlook','rain','rainOdds','forecast','satellite','models','forecaster']);
+        'hourly','outlook','rain','rainOdds','mdl-refs','forecast','satellite','models','forecaster']);
       // With no storm and nothing falling or near, velocity and the cross-section are over a minute of empty scan. They come
       // back with the first echo, and a link to either still opens it.
       var idle = kind==='local' && !wetNear();
       /* v3.184.0: the cross-section is the Storm channel's alone, and there only when there is a storm to slice (xsWorth, and the depth test in
          segXsec). On My Weather it went to the strongest echo within 75 miles, which at Oconomowoc in light snow was a wind farm. */
       return first.concat(['now', 'radar', 'future', 'tracks', 'six', 'regional'], idle ? [] : CFG.mode === 'storm' ? ['velocity', 'xsec', 'swaths'] : ['velocity', 'swaths'], ['satellite', 'hourly', 'outlook',
-        'storms', 'winter', 'snow', 'forecast', 'event', 'rain', 'models', 'forecaster']);
+        'storms', 'mdl-refs', 'winter', 'snow', 'forecast', 'event', 'rain', 'models', 'forecaster']);
     }
     if (eventLead) first.push('event', m === 'wevent' ? 'snow' : 'rain');
     var blk = storyBlock(); if (blk.length) local = ['now', 'radar'].concat(blk, ['satellite']);   // v3.177.0
@@ -3476,7 +3477,7 @@ var TVM = (function () {
   var ACT_NAME = { analysis: 'Analysis', storm: 'The storm', now: 'Now', next: 'Next 24 hours', week: 'The week', more: 'In depth', places: 'My places', nation: 'The nation', stories: 'The storms', ahead: 'Looking ahead', home: 'Back home', wnow: 'In force', wwat: 'Watches', wdis: 'Discussions', woff: 'Local offices', mlead: 'The weather now', mhere: 'The models here', mmap: 'On the map', msure: 'How sure', mfc: 'The forecast' };
   var EXTRAS = ['temps', 'surface', 'forecaster', 'cams', 'almanac', 'national', 'regional', 'nationalRadar'];
   function actOf(id) {
-    if (/^(nat|ch|mdl|wd)-/.test(id) || NAT.on()) return NAT.act(id);
+    if (/^(nat|ch|wd)-/.test(id) || (/^mdl-/.test(id) && CFG.mode === 'models') || NAT.on()) return NAT.act(id);
     if (/^visit-/.test(id)) return 'places';
     if (/^(confidence|guidance)$/.test(id)) return 'analysis';
     if (id === 'moisture' || id === 'changes' || (id === 'turn' && storyBlock().indexOf('turn') < 0)) return 'more';
@@ -6980,6 +6981,7 @@ var TVM = (function () {
      "More detail" shows. The screens:
        mdl-hrrr, mdl-near  the two close-ups: NOAA's 2-mile HRRR, hour by hour, in the fields the weather calls for (EL): temperature, wind chill, heat
                            index, gusts, snow, ice, rain, visibility, cloud, fuel for storms, rotating storms, smoke
+       mdl-refs            v3.227.0: the odds of it, from NOAA's fourteen 2-mile forecasts
        mdl-four            the storm's own total from the NBM (every 1.6 miles), HRRR, GFS and ECMWF, one map each
        mdl-lines           hour by hour at the place, a line for each model and the official forecast's, of the thing that matters most
        mdl-highs           four days of highs (of lows, when the cold leads) by the NBM
@@ -7029,7 +7031,7 @@ var TVM = (function () {
     function inches(v) { return v >= 9.95 ? Math.round(v) + '' : v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/0$/, ''); }
     function from(a, b, f) { var x = f(a), y = f(b); return x === y ? x : x + ' to ' + y; }
     function deg(v) { return Math.round(v) + '\u00B0'; }
-    function many(n) { return ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][n] || String(n); }
+    function many(n) { return ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen'][n] || String(n); }
     function runOf(t) { return clock(t) + ' ' + wd(t, 'short'); }
 
     /* ════ the week by model ════ */
@@ -7369,10 +7371,13 @@ var TVM = (function () {
     function panel() { var m = q('#tvEl .tv-main'), w = m ? m.offsetWidth : 1920, h = m ? m.offsetHeight : 780, cw = (w - 72 - 20) / 2, ch = (h - 40 - 20 - 44) / 2; return { mi: 150, H: Math.round(Math.max(360, Math.min(1100, 1000 * ch / cw)) / 20) * 20, w: cw }; }
     function fourLoad() {
       var f = fourOf(); if (!f || !onMap()) return Promise.reject(new Error('no storm to compare')); var H6 = 6 * HR;
-      return once(fourKey(), 60 * MIN, function (old) { var P2 = DEEP ? panel() : one1(), need = Math.min(264, Math.max(24, Math.ceil((f.b - Date.now()) / H6) * 6 + 12)), none = function () { return null; };
+      return once(fourKey(), 20 * MIN, function (old) { var P2 = DEEP ? panel() : one1(), need = Math.min(264, Math.max(24, Math.ceil((f.b - Date.now()) / H6) * 6 + 12)), none = function () { return null; };
         return Promise.all([GRIBF.run('nbm', need).catch(none), GRIBF.run('gfs', need).catch(none), GRIBF.run('ecmwf', Math.min(240, need > 144 ? Math.ceil(need / 12) * 12 : need)).catch(none), GRIBF.run('hrrr', 48).catch(none), REGMAP.tvReady({ mi: P2.mi, H: P2.H })]).then(function (R) {
           var a = Math.max.apply(null, [f.a].concat(R.slice(0, 3).filter(Boolean).map(function (r) { return Math.ceil(r / H6) * H6; }))), b = Math.min(f.b, a + 72 * HR), L = REGMAP.tvLattice({ mi: P2.mi, H: P2.H }, DEEP ? 14000 : 22000), key4 = [R.slice(0, 4), a, b, P2.H].join(); L.F = { mi: P2.mi, H: P2.H }; if (b - a < H6) throw new Error('the storm is nearly over');
-          if (old && old.key === key4 && settled(old)) return old; var K4 = {}, blocks = []; for (var t = a + H6; t <= b; t += H6) blocks.push(t);
+          /* v3.227.0: in a storm under way the models counted from the six-hour mark behind, up to six hours before the official forecast's first hour, and read that much higher than it. The first
+             six hours now count only for the hours still ahead, their share of the amount, as the official forecast's own six-hour amounts are cut (hourRows); every hour that goes by takes its share off, with nothing read again. */
+          var s0 = Math.max(a, Math.floor(Date.now() / HR) * HR), left = Math.max(0, (a + H6 - s0) / H6), same4 = old && old.key === key4 && settled(old); if (same4 && old.a === s0) return old;
+          var K4 = {}, blocks = []; for (var t = a + H6; t <= b; t += H6) blocks.push(t);
           /* v3.226.0: every model six hours at a time, so what it has by each mark is known as well as its total: the chart of how it adds up (ownLines) and the maps are then one set of figures */
           var K1 = 1 / 25.4, hrs = function (r) { return blocks.map(function (t) { return (t - r) / HR; }); }, six = function (h, w) { return h - 6 + '-' + h + ' hour ' + w + ' fcst'; };
           var steps = function (src, r, w, k, to) { return Promise.all([(a - r) / HR].concat(hrs(r).filter(function (h) { return !to || h <= to; })).map(function (h) { return h > 0 ? rd(src, r, h, w, acc(h), L) : null; })).then(function (z) { return z.slice(1).map(function (v, n) { return vals(v, function (x, i) { return Math.max(0, x - (z[n] ? z[n][i] : 0)) * k; }); }); }); };   // from amounts since the run began
@@ -7382,9 +7387,11 @@ var TVM = (function () {
             ['GFS', 'NOAA, every 15 miles', R[1], function (r) { return Promise.all(hrs(r).map(function (h) { return Promise.all([rd('gfs', r, h, 'APCP:surface', six(h, 'acc'), L), f.kind === 'rain' ? null : rd('gfs', r, h, (f.kind === 'snow' ? 'CSNOW' : 'CFRZR') + ':surface', six(h, 'ave'), L), f.kind === 'snow' ? rd('gfs', r, h, T2, null, L) : null]).then(function (z) { return vals(z[0], function (v, i) { return v * (z[1] ? z[1][i] : 1) * (z[2] ? fluff(z[2][i]) : 1) * K1; }); }); })); }],
             ['Euro', 'Europe, every 7 miles', f.kind === 'ice' ? null : R[2], function (r) { var hs = [(a - r) / HR].concat(hrs(r));
               return Promise.all([ecAt(r, hs, f.kind === 'snow' ? 'sf' : 'tp', L, K4), f.kind === 'snow' ? ecAt(r, hs.slice(1), '2t', L, K4) : null]).then(function (y) { return y[0].slice(1).map(function (v, n) { return vals(v, function (x, i) { return Math.max(0, x - (y[0][n] ? y[0][n][i] : 0)) * (y[1] ? fluff(y[1][n][i]) : 1) * 1000 / 25.4; }); }); }); }]];
-          var some = R[3] && b > R[3] + 48 * HR && a >= R[3] && a + 2 * H6 <= R[3] + 48 * HR ? steps('hrrr', R[3], f.kind === 'snow' ? 'ASNOW:surface' : f.kind === 'ice' ? 'FRZR:surface' : 'APCP:surface', f.kind === 'snow' ? 39.37 : K1, 48).then(function (q) { var n = 0; return { m: 'HRRR', r: R[3], part: true, c: [0].concat(q.map(function (o) { return (n += hereOf(L, o)); })) }; }).catch(function () { return null; }) : Promise.resolve(null);   // a run that ends before the storm does: on the chart as far as it goes, never in a total
-          return some.then(function (part) { return Promise.all(J.map(function (j) { return j[2] == null ? null : j[3](j[2]).then(function (q) { var v = new Float32Array(q[0].length), c = [0]; q.forEach(function (o) { for (var i = 0; i < v.length; i++) v[i] += o[i]; c.push(hereOf(L, v)); }); return { m: j[0], by: j[0] === 'Euro' && K4.fine === false ? 'Europe, every 15 miles' : j[1], r: j[2], v: v, c: c, h: hereOf(L, v), top: townMost(L, v) }; }).catch(function (e) { console.warn('[TV] models, four, ' + j[0] + ': ' + (e && e.message || e)); return null; }); })).then(function (M) { M = M.filter(function (m) { return m && m.h != null; }); if (M.length < 2) throw new Error('fewer than two models'); if (M.length === 2 && f.kind !== 'ice') throw new Error('fewer than three models');
-            var px = glass(P2.w), any = M.some(function (m) { return m.h >= (f.kind === 'snow' ? 0.1 : 0.01) || (m.top && m.top.v >= (f.kind === 'snow' ? 0.5 : f.kind === 'ice' ? 0.01 : 0.1)); }), d = { key: key4, fine: K4.fine, at: Date.now(), kind: f.kind, a: a, b: b, L: L, M: M, T: [a].concat(blocks), nws: f.a >= a && b >= f.b ? f.nws : nwsIn(f.kind, a, b), cut: b < f.b, any: any, part: part }; if (!any) return d;
+          var some = R[3] && b > R[3] + 48 * HR && a >= R[3] && a + 2 * H6 <= R[3] + 48 * HR ? steps('hrrr', R[3], f.kind === 'snow' ? 'ASNOW:surface' : f.kind === 'ice' ? 'FRZR:surface' : 'APCP:surface', f.kind === 'snow' ? 39.37 : K1, 48).then(function (q) { var n = 0; return { m: 'HRRR', r: R[3], part: true, c: [0].concat(q.map(function (o, i) { return (n += hereOf(L, o) * (i ? 1 : left)); })) }; }).catch(function () { return null; }) : Promise.resolve(null);   // a run that ends before the storm does: on the chart as far as it goes, never in a total
+          var put = function (m, by, r, q) { var v = new Float32Array(q[0].length), c = [0]; q.forEach(function (o, n) { var w = n ? 1 : left; for (var i = 0; i < v.length; i++) v[i] += o[i] * w; c.push(hereOf(L, v)); }); return { m: m, by: by, r: r, q: q, v: v, c: c, h: hereOf(L, v), top: townMost(L, v) }; };
+          if (same4) { K4.fine = old.fine; L = old.L; }
+          return some.then(function (part) { return Promise.all(same4 ? old.M.map(function (m) { return put(m.m, m.by, m.r, m.q); }) : J.map(function (j) { return j[2] == null ? null : j[3](j[2]).then(function (q) { return put(j[0], j[0] === 'Euro' && K4.fine === false ? 'Europe, every 15 miles' : j[1], j[2], q); }).catch(function (e) { console.warn('[TV] models, four, ' + j[0] + ': ' + (e && e.message || e)); return null; }); })).then(function (M) { M = M.filter(function (m) { return m && m.h != null; }); if (M.length < 2) throw new Error('fewer than two models'); if (M.length === 2 && f.kind !== 'ice') throw new Error('fewer than three models');
+            var px = glass(P2.w), any = M.some(function (m) { return m.h >= (f.kind === 'snow' ? 0.1 : 0.01) || (m.top && m.top.v >= (f.kind === 'snow' ? 0.5 : f.kind === 'ice' ? 0.01 : 0.1)); }), d = { key: key4, fine: K4.fine, at: same4 ? old.at : Date.now(), kind: f.kind, a: s0, b: b, L: L, M: M, T: [s0].concat(blocks), nws: f.a >= a && b >= f.b ? f.nws : nwsIn(f.kind, s0, b), cut: b < f.b, any: any, part: part }; if (!any) return d;
             return inTurn(M, function (m) { return DEEP ? film(L, f.kind, m.v, px, [560 / P2.w * 1000, 58 / P2.w * 1000]) : film(L, f.kind, m.v, px); }).then(function (F) { M.forEach(function (m, i) { m.F = F[i]; }); if (old) spool(old.M.map(function (m) { return m.F || {}; })); return d; }); }); }); }); }).then(function (d) { var mine = idOf(fourKey()); Object.keys(C).forEach(function (k) { if (/^four1?\|/.test(k) && k !== mine && C[k].d) { spool(C[k].d.M.map(function (m) { return m.F || {}; })); delete C[k]; } }); return d; });
     }
     function sayFour(d) {
@@ -7654,6 +7661,55 @@ var TVM = (function () {
         stamp((rest.length ? SAY.list(rest.map(function (r) { return r.m[1]; })).replace(/^./, function (c) { return c.toUpperCase(); }) + ': ' + from(rest[0].miss, rest[rest.length - 1].miss, function (v) { return v.toFixed(1); }) + '\u00B0 off  \u00B7  ' : '') + 'Temperature only. Forecasts kept by Open-Meteo; station readings from the Iowa Environmental Mesonet') + '</div>';
     }
 
+    /* ════ v3.227.0: the odds, from fourteen forecasts ════
+       NOAA's REFS (REFSO in app.js has the files, and how far round a place a percentage reaches). What leads picks the hazard. Snow and rain: the 24 hours with the most of
+       it in the official forecast, one map an amount, from the largest that is likely at the place to the next two, with the whole ladder beside them. Storms, wind and freezing
+       rain come an hour at a time: up to three six-hour stretches, one map each, by their likeliest hour. Every figure says how many miles round the place it covers (none, for snow and rain). With
+       nothing worth showing (under 10% here and under 30% at any town) the screen is passed over. Free; 1 to 3 MB, snow 5 to 11, once a run. */
+    var ODS = { snow: 'heavy snow', rain: 'heavy rain', storm: 'strong storms', wind: 'high wind', ice: 'freezing rain' };
+    function refsOf() {
+      var s = scene(), f = fourOf(), g = most(outside(), 'gust'), k = s.id === 'severe' ? 'storm' : s.id === 'wind' ? 'wind' : f ? f.kind : null; if (!k) return null;
+      return { kind: k, a: Math.max(Date.now(), k === 'storm' || k === 'wind' ? s.a : f.a), b: k === 'storm' || k === 'wind' ? s.b : f.b, amt: k === 'storm' ? 'z50' : k === 'ice' ? 'zr' : k === 'wind' ? (g && g.gust >= 72 ? 'w58' : g && g.gust >= 56 ? 'w46' : 'w35') : '' };
+    }
+    function refsKey() { var o = refsOf(); return kind1('refs') + '|' + (o ? [o.kind, o.amt, Math.floor(o.a / (6 * HR)), Math.ceil(o.b / (6 * HR))].join() : ''); }
+    function refsLen(o, run) { return o.kind === 'snow' && Math.min(o.b, run + 60 * HR) - o.a > 30 * HR ? 48 : 24; }   // a snowstorm longer than a day: two days of it
+    function refsWins(run, o) {   // the periods to show: a day or two of a snow or rain storm, up to three stretches of the rest
+      var W1 = REFSO.windows(run, o.kind, refsLen(o, run)), lap = function (w) { return Math.min(w.b, o.b) - Math.max(w.a, o.a); }; W1 = W1.filter(function (w) { return lap(w) > 0; }); if (!W1.length) return []; if (o.kind === 'snow') { var full = W1.filter(function (w) { return w.h1 <= 54; }); if (full.length) W1 = full; }   // past hour 54 half of the forecasts have ended
+      if (REFSO.K[o.kind].hourly) return W1.slice(0, 3); var best = null; W1.forEach(function (w) { var n = nwsIn(o.kind, Math.max(w.a, Math.floor(Date.now() / HR) * HR), w.b), v = [n == null ? -1 : n, lap(w)]; if (!best || v[0] > best.v[0] + 0.005 || (Math.abs(v[0] - best.v[0]) <= 0.005 && v[1] > best.v[1])) best = { w: w, v: v }; }); return [best.w];
+    }
+    function refsLoad() {
+      var o = refsOf(); if (!o || !onMap()) return Promise.reject(new Error('nothing to give odds of'));
+      return once(refsKey(), 20 * MIN, function (old) { var P2 = one1(); return Promise.all([REFSO.run(), REGMAP.tvReady({ mi: P2.mi, H: P2.H })]).then(function (x) {
+        var run = x[0], W1 = refsWins(run, o), px = glass(P2.w), key5 = [run, W1.map(function (w) { return w.id; }), P2.H, px].join(); if (!W1.length) throw new Error('the storm is past the sixty hours'); if (old && old.key === key5) return old;
+        var L = REGMAP.tvLattice({ mi: P2.mi, H: P2.H }, 22000), K5 = REFSO.K[o.kind], me = { pts: [[+currentLat, +currentLon]] }, none = function () { return null; }; L.F = { mi: P2.mi, H: P2.H };
+        var extra = o.kind === 'storm' ? ['spin', 'u75'] : o.kind === 'rain' ? ['flood', 'ffg'] : null, XW = !extra ? [] : extra[0] === 'spin' ? W1 : REFSO.windows(run, 'flood', 6).filter(function (w) { return w.b > o.a && w.a < o.b; });
+        return Promise.all([Promise.all(W1.map(function (w) { return REFSO.load(run, o.kind, refsLen(o, run), w, L, o.amt || K5.def); })), Promise.all(XW.map(function (w) { return REFSO.load(run, extra[0], 6, w, me, extra[1]).then(function (z) { return z.v[extra[1]][0]; }, none); }))]).then(function (z) {
+          var R = [], d = { key: key5, run: run, kind: o.kind, L: L, w: W1, near: K5.near, n: z[0][z[0].length - 1].n }, row = function (v, w, a) { var t = townMost(L, v); return { v: v, w: w, a: a, h: hereOf(L, v) || 0, top: topOf(v), t: t }; };
+          if (K5.hourly) R = W1.map(function (w, i) { return row(z[0][i].v[o.amt], w, o.amt); }); else R = REFSO.amounts(o.kind, refsLen(o, run)).filter(function (a) { return z[0][0].v[a]; }).map(function (a) { return row(z[0][0].v[a], W1[0], a); });
+          if (z[0][0].m) { var G5 = REFSO.range(z[0][0].m.map(function (m) { return hereOf(L, m); })); d.g = [G5.lo, G5.mid, G5.hi]; }
+          var ok = R.some(function (r) { return r.h >= 10 || (r.t && r.t.v >= 30); }), I = [], k = 0; d.R = R; d.any = ok; if (!ok) return d;
+          if (K5.hourly) I = R.map(function (r, i) { return i; }); else { R.forEach(function (r, i) { if (r.h >= 50) k = i; }); I = [k, k + 1, k + 2].filter(function (i) { return R[i] && (i === k || R[i].top >= 10); }); if (I.length < 2 && k) I.unshift(k - 1); d.lo = Math.max(0, Math.min(R.length - 4, I[0] === k ? k - 1 : k - 2)); }
+          d.I = I; if (extra && z[1].some(function (v) { return v != null; })) d.x = [extra[0], Math.max.apply(null, z[1].map(function (v) { return v == null ? 0 : v; }))];
+          return inTurn(I, function (i) { return film(L, 'odds', R[i].v, px, [(K5.hourly ? 460 : 300) / P2.w * 1000, 100 / P2.w * 1000]); }).then(function (F) { d.F = F; R.forEach(function (r) { r.v = null; }); if (old && old.F) spool(old.F); return d; }); }); }); })
+        .then(function (d) { var mine = idOf(refsKey()); Object.keys(C).forEach(function (k) { if (/^refs1?\|/.test(k) && k !== mine && C[k].d) { spool(C[k].d.F); delete C[k]; } }); return d; });
+    }
+    function stretch(w) { var h = function (t) { return clock(t).replace(':00', '').replace(/^12 AM$/, 'midnight').replace(/^12 PM$/, 'noon'); }; return (key(w.a) === key(Date.now()) ? 'Today' : wd(w.a, 'short')) + ' ' + h(w.a) + ' to ' + h(w.b); }   // "Wed 10 PM to 4 AM"
+    function sayPc(v) { var t = REFSO.say(v); return t === '0%' ? 'next to nothing' : t.replace('<', 'under ').replace('>', 'over '); }
+    function amtName(kind, a) { return REFSO.K[kind].amt[a][1].replace(/ of (snow|rain or melted snow)/, '').replace(/^half an inch/, '\u00BD inch').replace(/^a quarter inch/, '\u00BC inch'); }   // "12 inches or more"
+    function sayRefs(d, nws) {
+      var where = d.near ? ' within ' + d.near + ' miles of ' + city() : ' at ' + city(), R = d.R;
+      if (REFSO.K[d.kind].hourly) { var b = R.reduce(function (p, q) { return q.h > p.h + 2 ? q : p; }), what = REFSO.K[d.kind].amt[b.a][1]; return 'The chance of ' + what + where + (b.h < 4 ? ': ' + sayPc(b.h) + (b.t ? '; better around ' + b.t.at : '') : ': up to ' + sayPc(b.h) + ', ' + stretch(b.w).replace('Today', 'today')); }
+      var i = d.I[d.I.length > 1 && R[d.I[0]].h > 96 && R[d.I[1]].h >= 50 ? 1 : 0], n = R[i + 1]; return 'The chance of ' + amtName(d.kind, R[i].a) + where + ': ' + sayPc(R[i].h) + (n ? '; of ' + amtName(d.kind, n.a).replace(/ (inch|inches) or more$/, '') + ', ' + sayPc(n.h) : '') + (nws == null ? '' : '. The NWS forecast: ' + (d.kind === 'snow' ? inS : inQ)(nws));
+    }
+    function segRefs(st, r) {
+      var d = got(refsKey()); if (!d || !d.any || !d.F) return false; r = r || rail(); var H1 = REFSO.K[d.kind].hourly, R = d.R, w = d.w[0], sp = evSpan(w.a, d.w[d.w.length - 1].b), nws = H1 ? null : nwsIn(d.kind, Math.max(w.a, Math.floor(Date.now() / HR) * HR), w.b), f = d.kind === 'snow' ? inS : inQ;
+      layout('map'); head('The odds of ' + ODS[d.kind], (d.near ? 'Within ' + d.near + ' miles' : 'At each spot') + '  \u00B7  ' + sp + '  \u00B7  ' + d.n + ' forecasts'); lead(sayRefs(d, nws)); st.innerHTML = one2(d);
+      var L1 = R.map(function (x, i) { return { n: H1 ? stretch(x.w) : cap(amtName(d.kind, x.a)), v: esc(REFSO.say(x.h)), k: i }; }); if (d.lo != null) L1 = L1.slice(d.lo, d.lo + 4); if (nws != null) L1.unshift({ n: 'NWS forecast', v: f(nws), nws: 1 });   // four of the ladder: with the official amount and one note that is what the panel holds on a wide screen
+      rows2(r, (d.near ? 'Within ' + d.near + ' miles of ' : 'At ') + city(), L1, [d.g && ['The ' + many(d.n) + ' forecasts', from(d.g[0], d.g[2], function (v) { return inS(v).replace(' in', ''); }) + ' in', 'The middle one ' + inS(d.g[1]) + '; lowest and highest tenth left out'], d.x && [d.x[0] === 'spin' ? 'Rotating storms' : 'Flash-flood rain', REFSO.say(d.x[1]), d.x[0] === 'spin' ? 'Within 25 miles; most make no tornado' : 'Within 25 miles, by ' + evWhen(d.run + 18 * HR)]]);
+      var sm = q('.tv-stamp', r); if (sm) sm.textContent = NOTE + (d.g ? '  \u00B7  NOAA\u2019s REFS, run of ' : '  \u00B7  Counted by NOAA (REFS), run of ') + agoRun(d.run) + (H1 ? '. The likeliest hour of each stretch' : '');
+      run2(st, d.F, d.F.length > 2 ? 5600 : 7000, function (k) { var x = R[d.I[k]], a = REFSO.K[d.kind].amt[x.a]; q('.mdp-clock', st).textContent = H1 ? stretch(x.w) : a[0].replace('+', ' or more'); pinSay(st, esc(REFSO.say(x.h))); lit(r, d.I[k]); });
+    }
+
     /* ════ the bottom line ════
        The official forecast of the thing that matters most, where each model puts it, whether they agree, and three facts: the chance of rain or snow, the
        least certain day of the week, and how new the runs are. */
@@ -7698,6 +7754,7 @@ var TVM = (function () {
       { id: 'mdl-hrrr', title: 'Close up', voice: '', show: segClose(0), len: 24, prep: has(function () { return closeLoad(0); }, closeOk(0)), when: function () { return onMap() && !!scene().els[0]; }, why: function () { return closeWhy(0); } },
       { id: 'mdl-near', title: 'Close up', voice: '', show: segClose(1), len: 22, prep: has(function () { return closeLoad(1); }, closeOk(1)), when: function () { return onMap() && !!scene().els[1]; }, why: function () { return closeWhy(1); } },
       { id: 'mdl-four', title: 'Four models, one storm', voice: 'models', show: segFour, len: 22, prep: has(fourLoad, function () { var d = got(fourKey()); return !!d && d.any; }), when: function () { return onMap() && !!fourOf(); }, why: function () { return 'The same storm in NOAA\u2019s detailed models and the two world models'; } },
+      { id: 'mdl-refs', title: 'The odds', voice: '', show: segRefs, len: 22, prep: has(refsLoad, function () { var d = got(refsKey()); return !!(d && d.any && d.F); }), when: function () { return onMap() && !!refsOf(); }, why: function () { return 'How many of NOAA\u2019s detailed forecasts have it'; } },   // v3.227.0
       { id: 'mdl-lines', title: 'Hour by hour, by model', voice: 'guidance', show: segLines, len: 20, prep: has(linesLoad, lines2), why: function () { var id = lineOf().id; return id === 'temp' ? 'Each model at ' + city() + ', hour by hour' : 'What matters most here now, model by model: ' + LN[id].t.replace(/ so far$/, '').toLowerCase(); } },
       { id: 'mdl-highs', title: 'The highs ahead, close up', voice: '', show: segHighs, len: 20, prep: has(highsLoad, function () { var d = got(highsKey()); return !!(d && d.F); }), when: function () { return onMap(); }, why: function () { return 'The sharpest model there is for the days ahead, a point every 1.6 miles'; } },
       { id: 'mdl-jet', title: 'The jet stream', voice: '', show: segJet, len: 22, prep: has(jetLoad), why: function () { return 'What steers the week\u2019s weather'; } },
@@ -7717,10 +7774,10 @@ var TVM = (function () {
     function plan() {
       var s = scene(), id = s.id, wet = /^(snow|ice|mix|rain)$/.test(id), P1, sure = ['msure', ['mdl-odds', 'mdl-moved', 'mdl-score']], last = ['mfc', ['forecaster', 'forecast']];
       if (id === 'quiet') P1 = [['mhere', ['mdl-week', 'mdl-lines', 'models']], ['mmap', ['mdl-hrrr', 'mdl-near', 'mdl-highs', 'mdl-rain', 'mdl-snow', 'future', 'mdl-temps', 'mdl-jet', 'mdl-duel']]];
-      else if (id === 'ahead') P1 = [['mlead', ['models', 'mdl-four', 'mdl-lines']], ['mhere', ['mdl-week']], ['mmap', ['mdl-duel', 'mdl-jet', 'mdl-rain', 'mdl-snow', 'future', 'mdl-hrrr', 'mdl-near', 'mdl-highs', 'mdl-temps']]];
-      else if (wet) P1 = [['mlead', ['models', 'mdl-hrrr', 'mdl-four', 'mdl-lines', 'future']], ['mhere', ['mdl-week']], ['mmap', ['mdl-near', 'mdl-snow', 'mdl-rain', 'mdl-duel', 'mdl-jet', 'mdl-highs', 'mdl-temps']]];
-      else if (id === 'severe') P1 = [['mlead', ['mdl-hrrr', 'mdl-near', 'future', 'mdl-lines']], ['mhere', ['mdl-week', 'models']], ['mmap', ['mdl-four', 'mdl-duel', 'mdl-jet', 'mdl-rain', 'mdl-highs', 'mdl-temps']]];
-      else P1 = [['mlead', ['mdl-hrrr', 'mdl-lines', 'mdl-near']], ['mhere', ['mdl-week', 'models']], ['mmap', ['mdl-four', 'future'].concat(id === 'cold' || id === 'heat' ? ['mdl-highs'] : [], ['mdl-snow', 'mdl-rain', 'mdl-jet', 'mdl-duel'], id === 'cold' || id === 'heat' ? [] : ['mdl-highs'], ['mdl-temps'])]];
+      else if (id === 'ahead') P1 = [['mlead', ['models', 'mdl-four', 'mdl-refs', 'mdl-lines']], ['mhere', ['mdl-week']], ['mmap', ['mdl-duel', 'mdl-jet', 'mdl-rain', 'mdl-snow', 'future', 'mdl-hrrr', 'mdl-near', 'mdl-highs', 'mdl-temps']]];
+      else if (wet) P1 = [['mlead', ['models', 'mdl-hrrr', 'mdl-four', 'mdl-refs', 'mdl-lines', 'future']], ['mhere', ['mdl-week']], ['mmap', ['mdl-near', 'mdl-snow', 'mdl-rain', 'mdl-duel', 'mdl-jet', 'mdl-highs', 'mdl-temps']]];
+      else if (id === 'severe') P1 = [['mlead', ['mdl-hrrr', 'mdl-refs', 'mdl-near', 'future', 'mdl-lines']], ['mhere', ['mdl-week', 'models']], ['mmap', ['mdl-four', 'mdl-duel', 'mdl-jet', 'mdl-rain', 'mdl-highs', 'mdl-temps']]];
+      else P1 = [['mlead', ['mdl-hrrr', 'mdl-lines', 'mdl-near'].concat(id === 'wind' ? ['mdl-refs'] : [])], ['mhere', ['mdl-week', 'models']], ['mmap', ['mdl-four', 'future'].concat(id === 'wind' ? [] : ['mdl-refs'], id === 'cold' || id === 'heat' ? ['mdl-highs'] : [], ['mdl-snow', 'mdl-rain', 'mdl-jet', 'mdl-duel'], id === 'cold' || id === 'heat' ? [] : ['mdl-highs'], ['mdl-temps'])]];
       P1[0][1].splice(briefAt(), 0, 'mdl-brief'); if (!DEEP) P1.forEach(function (a) { if (onMap()) a[1] = a[1].filter(function (x) { return x !== 'models'; }); });   // v3.226.0: its totals are the storm's own maps and the bottom line now; where there are no such maps (Alaska, Hawaii) it stays
       return P1.concat([sure, last]);
     }
@@ -7733,7 +7790,7 @@ var TVM = (function () {
     function act(id) { var a = plan().filter(function (x) { return x[1].indexOf(id) >= 0; })[0]; return a ? a[0] : 'mfc'; }
     function why(id) { return id === 'forecaster' ? 'What the forecasters make of the models' : id === 'forecast' ? 'The official forecast, after the models have had their say' : ''; }
     function load() { [briefLoad, linesLoad, function () { return closeLoad(0); }].forEach(function (f) { f().catch(function () { /* said in the console */ }); }); }   // the first two screens' figures, asked for on coming to the channel
-    return { deep: deep, list: list, seg: seg, act: act, why: why, load: load, plan: plan, scene: scene, turned: turned, _C: C, _t: { brief: brief, bandOf: bandOf, sayBand: sayBand, ownLines: ownLines, nwsIn: nwsIn, agreeOf: agreeOf, EL: EL, closeKey: closeKey, fourOf: fourOf, fourKey: fourKey, sayFour: sayFour, lines: lines2, lineOf: lineOf, sayLines: sayLines, sayHighs: sayHighs, sayJet: sayJet, bend: bend, twice: twice2, force: function (t) { FORCED = t || ''; SC = null; }, week: week, sayWeek: sayWeek, sayDuel: sayDuel, sayRain: sayRain, sayTemps: sayTemps, odds: odds, sayOdds: sayOdds, moved: moved, sayMoved: sayMoved, score: score, sayScore: sayScore, alike: alike, centres: centres, val: val, LA: LA, LQ: LQ, MI: MI, station: station } };
+    return { deep: deep, list: list, seg: seg, act: act, why: why, load: load, plan: plan, scene: scene, turned: turned, _C: C, _t: { brief: brief, bandOf: bandOf, sayBand: sayBand, ownLines: ownLines, nwsIn: nwsIn, agreeOf: agreeOf, EL: EL, closeKey: closeKey, fourOf: fourOf, fourKey: fourKey, refsOf: refsOf, refsKey: refsKey, refsLoad: refsLoad, sayRefs: sayRefs, sayFour: sayFour, lines: lines2, lineOf: lineOf, sayLines: sayLines, sayHighs: sayHighs, sayJet: sayJet, bend: bend, twice: twice2, force: function (t) { FORCED = t || ''; SC = null; }, week: week, sayWeek: sayWeek, sayDuel: sayDuel, sayRain: sayRain, sayTemps: sayTemps, odds: odds, sayOdds: sayOdds, moved: moved, sayMoved: sayMoved, score: score, sayScore: sayScore, alike: alike, centres: centres, val: val, LA: LA, LQ: LQ, MI: MI, station: station } };
   })();
 
   /* ════ start ════ */

@@ -170,6 +170,7 @@ case "$MODE" in
     step "The maps carry weather only, no market tags (local fixtures)" node "$ROOT/tests/check_map_tags.cjs" "$BASE"
     step "The source's own grid under the regional maps (made-up fields)" node "$ROOT/tests/check_fine.cjs" "$BASE"
     step "The ensemble snow map: its cost, its range, one run (made-up storm)" node "$ROOT/tests/check_ens.cjs" "$BASE"
+    step "Storm odds: the fourteen forecasts counted, the miles they cover, what is asked for (made-up files)" node "$ROOT/tests/check_refs.cjs" "$BASE"
     step "The severe portal: storms, timeline, radar (22 December 2026 replayed, no network)" node "$ROOT/tests/check_severe.cjs" "$BASE"
     tv_steps
     ;;
@@ -204,6 +205,7 @@ case "$MODE" in
     step "The maps carry weather only, no market tags (local fixtures)" node "$ROOT/tests/check_map_tags.cjs" "$BASE"
     step "The source's own grid under the regional maps (made-up fields)" node "$ROOT/tests/check_fine.cjs" "$BASE"
     step "The ensemble snow map: its cost, its range, one run (made-up storm)" node "$ROOT/tests/check_ens.cjs" "$BASE"
+    step "Storm odds: the fourteen forecasts counted, the miles they cover, what is asked for (made-up files)" node "$ROOT/tests/check_refs.cjs" "$BASE"
     step "Terminal TV maps and the week's headline (local fixtures)" node "$ROOT/tests/check_tv_maps.cjs" "$BASE"
     step "Terminal TV warnings as the hazard they are for (local fixtures)" node "$ROOT/tests/check_tv_hazards.cjs" "$BASE"
     step "Terminal TV under a tornado warning: nothing else on (made-up warnings)" node "$ROOT/tests/check_tv_tornado.cjs" "$BASE"

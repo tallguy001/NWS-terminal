@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.226.0';
+var APP_VERSION = '3.227.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11875,6 +11875,7 @@ var GRIBF = (function () {
   function p2(x) { return ('0' + x).slice(-2); } function p3(x) { return ('00' + x).slice(-3); }
   function ymd(t) { return new Date(t).toISOString().slice(0, 10).replace(/-/g, ''); } function hh(t) { return p2(new Date(t).getUTCHours()); }
   var ECB = ['https://storage.googleapis.com/ecmwf-open-data/', 'https://data.ecmwf.int/forecasts/'];
+  function refsAt(r, h, set) { return ['https://noaa-rrfs-ops-pds.s3.amazonaws.com/refs.' + ymd(r) + '/' + hh(r) + '/ensprod/refs.t' + hh(r) + 'z.' + set + '.f' + p2(h) + '.conus.grib2', '.idx']; }
   function gfsAt(r, h, res) { return ['https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.' + ymd(r) + '/' + hh(r) + '/atmos/gfs.t' + hh(r) + 'z.pgrb2.' + res + '.f' + p3(h), '.idx']; }
   var SRC = {
     hrrr: { label: 'HRRR', every: 1, back: 9, reach: function (r) { return new Date(r).getUTCHours() % 6 ? 18 : 48; }, step: function () { return 1; },
@@ -11893,12 +11894,18 @@ var GRIBF = (function () {
            url: function (r, h) { return ['https://noaa-rap-pds.s3.amazonaws.com/rap.' + ymd(r) + '/rap.t' + hh(r) + 'z.awp130pgrbf' + p2(h) + '.grib2', '.idx']; } },
     gfs5: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '0p50'); } },   // v3.206.0: the same run on half-degree and one-degree grids,
     gfs1: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '1p00'); } },   // a quarter and a tenth of the size: enough for a map of the country
+    refs: { label: 'REFS', every: 6, back: 36, reach: function () { return 60; }, step: function () { return 1; }, url: function (r, h) { return refsAt(r, h, 'prob'); } },   // v3.227.0: the odds from NOAA's fourteen 2-mile forecasts (REFSO, below)
+    refseas: { label: 'REFS', every: 6, back: 36, reach: function () { return 60; }, step: function () { return 1; }, url: function (r, h) { return refsAt(r, h, 'eas'); } },
+    refsffri: { label: 'REFS', every: 6, back: 36, reach: function () { return 20; }, step: function () { return 1; }, url: function (r, h) { return refsAt(r, h, 'ffri'); } },
     ecmwf: { label: 'ECMWF', every: 12, back: 36, reach: function () { return 240; }, step: function (h) { return h <= 144 ? 3 : 6; }, homes: 2,
              url: function (r, h, i) { return [ECB[i || 0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p25/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc', '.index', '.grib2']; } },
     /* v3.225.0: the same runs at a tenth of a degree, two hours behind: what is at the ground is in files of its own. 1.4 to 3.6 MB a field. */
     ecmwf1: { label: 'ECMWF', every: 12, back: 36, reach: function () { return 240; }, step: function (h) { return h <= 144 ? 3 : 6; },
               url: function (r, h) { return [ECB[0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p1/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc-sfc', '.index', '.grib2']; } }
   };
+  /* v3.227.0: the REFS's forecasts one by one (REFSO counts them): the RRFS (rrfs0) and its five members, 60 hours each */
+  [0, 1, 2, 3, 4, 5].forEach(function (m) { SRC['rrfs' + m] = { label: 'RRFS', every: 6, back: 36, reach: function () { return 60; }, step: function () { return 1; },
+    url: function (r, h) { var z = hh(r), B = 'https://noaa-rrfs-ops-pds.s3.amazonaws.com/'; return [m ? B + 'rrfsens.' + ymd(r) + '/' + z + '/m00' + m + '/rrfs.t' + z + 'z.m00' + m + '.2dfldnomads.3km.f' + p3(h) + '.conus.grib2' : B + 'rrfs.' + ymd(r) + '/' + z + '/rrfs.t' + z + 'z.2dfld.3km.f' + p3(h) + '.conus.grib2', '.idx']; } }; });
   function workers() {
     if (W) return W; W = [];
     try { for (var i = 0; i < 2; i++) (function (k) { var w = new Worker('/grib-worker.js?v=' + APP_VERSION); w.onmessage = function (ev) { var f = wait[ev.data.id]; delete wait[ev.data.id]; if (f) f.done(ev.data); };
@@ -11962,6 +11969,87 @@ var EC01 = (function () {
     return go(best).then(function (r) { if (!r || !r.length) throw new Error('nothing came back'); return { rows: r, id: best }; }).catch(function (e) { if (/Rate limit|Invalid token/.test(e && e.message || '')) throw e; return go(id).then(function (r) { return { rows: r, id: id }; }); });
   }
   return { get: get, points: points, ID: ID };
+})();
+
+/* ══════════════════════════════════════════════════════════════════
+   REFSO, storm odds from the REFS (v3.227.0)
+   NOAA's RRFS Ensemble Forecast System, operational since 3 November 2026: fourteen forecasts at about 2 miles over the lower 48 (six of the RRFS and one of
+   the HRRR from the newest run, and the same seven from the run six hours before), out to 60 hours, four times a day. NOAA counts them and publishes the
+   odds ready-made on Amazon's open-data bucket noaa-rrfs-ops-pds, free, no key, 2 to 3.6 hours after the run's time; the forecasts themselves are there too.
+   The HRRR stops at 48 hours and the members at 60, so fewer are left for the last hours (members()).
+
+   What a percentage covers is not the same for every hazard, and a map has to say so. NOAA gives no figure for it with the REFS, so it was measured on
+   the files of 27 to 29 December 2026, from marks left by a single square of a single forecast (sum of the odds over one forecast's share):
+     storms, rotation, flash flooding   537 squares, a disc of 25 miles (the 40 km of its predecessor, the HREF)
+     wind                               13 squares, exactly a disc of 2 squares: 4 miles
+     rain (the 'eas' set)               the odds at the spot, smoothed over 6 to 60 miles as the forecasts agree or not
+     freezing rain                      the odds at the spot
+     snow                               113 squares, exactly a disc of 6 squares: 11 miles. NOT USED: beside mountains it is the peaks' odds. The fourteen counted here
+                                        for the same day give NOAA's own field back (0.03 points off on average), and at Reno, 29 December 2026, 6 inches or more was
+                                        100% within 11 miles and 21% at Reno. So snow is counted here from the fourteen, at the spot, which also gives the range of
+                                        their amounts: two fields a forecast, 5 to 11 MB a period.
+   Radar echo, wind and rotation are each hour's highest (matched to the HRRR's and RRFS's own hourly highs); freezing rain is what falls on the hour.
+     REFSO.run()                    -> the newest run with all 60 hours in
+     REFSO.windows(run, kind, len)  -> the periods still ahead: [{ id (its start), a, b, h0, h1 }], six hours apart
+     REFSO.load(run, kind, len, w, L, amt)  -> { v: { amount: values on L }, n: forecasts counted, hr: [each hour's, for the hourly kinds], m: [each forecast's inches, for snow] }
+     REFSO.range(m values)          -> { lo, mid, hi }: the 10th percentile, the middle and the 90th
+   For the hourly kinds a period's odds are its highest hour's: the chance that it happens at some time in the period is somewhat greater.
+   ══════════════════════════════════════════════════════════════════ */
+var REFSO = (function () {
+  var HR = 36e5;
+  // amt: id -> [on a button, in a sentence, the list's own words]; near: miles round the spot, 0 the spot itself
+  var K = {
+    snow: { name: 'Snow', own: true, near: 0, lens: [6, 12, 24, 48], len: 24, def: 's6', amt: { s1: ['1 in+', '1 inch of snow or more', 1], s3: ['3 in+', '3 inches of snow or more', 3], s6: ['6 in+', '6 inches of snow or more', 6], s12: ['12 in+', '12 inches of snow or more', 12], s18: ['18 in+', '18 inches of snow or more', 18, 12], s24: ['24 in+', '24 inches of snow or more', 24, 24], s36: ['36 in+', '36 inches of snow or more', 36, 24], s48: ['48 in+', '48 inches of snow or more', 48, 48] } },
+    rain: { name: 'Rain', src: 'refseas', f: 'APCP:surface', near: 0, lens: [6, 12, 24], len: 24, def: 'r100', amt: { r25: ['\u00BC in+', 'a quarter inch or more of rain or melted snow', '>6.35'], r50: ['\u00BD in+', 'half an inch or more of rain or melted snow', '>12.7'], r100: ['1 in+', '1 inch or more of rain or melted snow', '>25.4'], r200: ['2 in+', '2 inches or more of rain or melted snow', '>50.8'], r300: ['3 in+', '3 inches or more of rain or melted snow', '>76.2'], r500: ['5 in+', '5 inches or more of rain or melted snow', '>127', 12] } },
+    flood: { name: 'Flash flood', src: 'refsffri', f: 'APCP:surface', near: 25, lens: [6], len: 6, max: 18, def: 'ffg', amt: { ffg: ['Flood guidance', 'enough rain for flash flooding', '>6', 0, 'PPFFG:surface'], y10: ['10-year rain', 'a 10-year rain', '>10'], y100: ['100-year rain', 'a 100-year rain', '>100'] } },
+    storm: { name: 'Strong storms', src: 'refs', f: 'MAXREF:1000 m above ground', near: 25, hourly: true, def: 'z50', amt: { z40: ['Any storm', 'a thunderstorm or a downpour', '>40'], z50: ['Strong', 'a strong storm', '>50'] } },
+    spin: { name: 'Rotating storms', src: 'refs', f: 'MXUPHL:5000-2000 m above ground', near: 25, hourly: true, def: 'u75', amt: { u75: ['Rotating', 'a rotating storm', '>75'], u150: ['Strongly', 'a strongly rotating storm', '>150'] } },
+    wind: { name: 'Wind', src: 'refs', f: 'WIND:10 m above ground', near: 4, hourly: true, def: 'w46', amt: { w35: ['35 mph+', 'wind of 35 mph or more', '>15.4'], w46: ['46 mph+', 'wind of 46 mph or more', '>20.6'], w58: ['58 mph+', 'wind of 58 mph or more', '>25.72'] } },
+    ice: { name: 'Freezing rain', src: 'refs', f: 'CFRZR:surface', near: 0, hourly: true, def: 'zr', amt: { zr: ['Falling', 'freezing rain', '>=1 <0'] } }
+  };
+  function span(a, b) { return a % 24 === 0 && b % 24 === 0 ? a / 24 + '-' + b / 24 + ' day acc fcst' : a + '-' + b + ' hour acc fcst'; }
+  function run() { return GRIBF.run('refs', 60); }
+  function guess() { return Math.floor((Date.now() - 3.7 * HR) / (6 * HR)) * 6 * HR; }   // before the archive has answered
+  function lenOf(kind, len) { var k = K[kind]; return k.hourly ? 6 : k.lens.indexOf(+len) >= 0 ? +len : k.len; }
+  function windows(r, kind, len) {
+    var k = K[kind], n = lenOf(kind, len), now = Date.now(), at = Math.max(0, Math.floor((now - r) / (6 * HR)) * 6), out = [];
+    for (var b = 6; b <= (k.max || 60); b += 6) if (b - n >= at && r + b * HR > now + 30 * 6e4) out.push({ id: String(r + (b - n) * HR), a: r + (b - n) * HR, b: r + b * HR, h0: b - n, h1: b });
+    return out;
+  }
+  function amounts(kind, len) { var k = K[kind], n = lenOf(kind, len); return Object.keys(k.amt).filter(function (a) { return !(k.amt[a][3] > n); }); }
+  function members(r, h) {   // the forecasts that reach hour h of run r: [the file's name, its run, hours to add, the list's word for the member]
+    var M = []; [[r, 0], [r - 6 * HR, 6]].forEach(function (x) { if (h + x[1] <= 48) M.push(['hrrr', x[0], x[1], '']); M.push(['rrfs0', x[0], x[1], '']); if (h + x[1] <= 60) for (var m = 1; m <= 5; m++) M.push(['rrfs' + m, x[0], x[1], ':ENS=+' + m]); }); return M;
+  }
+  function count(h) { return h <= 42 ? 14 : h <= 48 ? 13 : h <= 53 ? 12 : 6; }   // how many are in NOAA's own odds, by its lists; from hour 54 only the newest run's six
+  function few(L, n, f) { var i = 0, out = [], go = function () { if (i >= L.length) return Promise.resolve(); var k = i++; return f(L[k]).then(function (x) { out[k] = x; }, function () { out[k] = null; }).then(go); }, P = []; while (n--) P.push(go()); return Promise.all(P).then(function () { return out; }); }   // n at a time, so each has its own forty seconds; null for one that failed
+  function snow(r, len, w, q) {
+    var M = members(r, w.h1), J = []; M.forEach(function (m, i) { J.push([m, w.h1 + m[2], i]); if (w.h0 + m[2] > 0) J.push([m, w.h0 + m[2], i]); });
+    return few(J, 8, function (j) { return GRIBF.get(j[0][0], j[0][1], j[1], 'ASNOW:surface', q, (j[1] % 24 ? '0-' + j[1] + ' hour' : '0-' + j[1] / 24 + ' day') + ' acc fcst' + j[0][3]).then(function (f) { return f.v; }); }).then(function (F) {
+      var by = M.map(function () { return []; }), V, o = {}; J.forEach(function (j, k) { by[j[2]].push(F[k]); });
+      V = by.map(function (f) { if (f.some(function (x) { return !x; })) return null; var v = new Float32Array(f[0].length); for (var i = 0; i < v.length; i++) v[i] = Math.max(0, f[0][i] - (f[1] ? f[1][i] : 0)) * 39.3701; return v; }).filter(Boolean);
+      if (V.length < Math.max(5, M.length * 0.7)) throw new Error('only ' + V.length + ' of the ' + M.length + ' forecasts came');
+      amounts('snow', len).forEach(function (a) { var x = K.snow.amt[a][2] - 0.01, v = new Float32Array(V[0].length); for (var i = 0; i < v.length; i++) { var c = 0; for (var m = 0; m < V.length; m++) if (V[m][i] >= x) c++; v[i] = V[0][i] === V[0][i] ? 100 * c / V.length : NaN; } o[a] = q.grid ? soft(v, q.grid.nx, q.grid.ny) : v; });
+      return { v: o, hr: null, m: V, n: V.length }; });
+  }
+  function soft(v, nx, ny) {   // a count of fourteen comes in steps, and one square stands out where one forecast has it: each point half itself, half its neighbours, a mile or two away
+    var t = new Float32Array(v.length), o = new Float32Array(v.length), i, j, k; for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { k = j * nx + i; t[k] = i && i < nx - 1 ? (v[k - 1] + 2 * v[k] + v[k + 1]) / 4 : v[k]; }
+    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { k = j * nx + i; o[k] = j && j < ny - 1 ? (t[k - nx] + 2 * t[k] + t[k + nx]) / 4 : t[k]; if (o[k] !== o[k]) o[k] = v[k]; } return o;
+  }
+  function range(x) { var a = x.slice().sort(function (p, q) { return p - q; }), at = function (f) { var i = f * (a.length - 1), j = Math.floor(i); return a[j] + ((j + 1 < a.length ? a[j + 1] : a[j]) - a[j]) * (i - j); }; return { lo: at(0.1), mid: at(0.5), hi: at(0.9) }; }
+  function load(r, kind, len, w, L, amt) {
+    if (K[kind].own) return snow(r, len, w, L.pts ? { pts: L.pts } : { grid: { lon0: L.lon0, lat0: L.lat0, step: L.step, nx: L.nx, ny: L.ny } });
+    var k = K[kind], n = count(w.h1), q = L.pts ? { pts: L.pts } : { grid: { lon0: L.lon0, lat0: L.lat0, step: L.step, nx: L.nx, ny: L.ny } }, one = function (a, h, sp) { var x = k.amt[a]; return GRIBF.get(k.src, r, h, x[4] || k.f, q, sp + ':prob ' + x[2]).then(function (f) { return f.v; }); };
+    if (k.hourly) { var hs = []; for (var h = w.h0 + 1; h <= w.h1; h++) hs.push(h);
+      return Promise.all(hs.map(function (h) { return one(amt, h, h + ' hour fcst'); })).then(function (H) { var v = Float32Array.from(H[0]); H.forEach(function (x) { for (var i = 0; i < v.length; i++) if (x[i] > v[i]) v[i] = x[i]; }); var o = {}; o[amt] = v; return { v: o, hr: H, hs: hs, n: n }; }); }
+    var A = amounts(kind, len), o = {}; return Promise.all(A.map(function (a) { return one(a, w.h1, span(w.h0, w.h1)).then(function (v) { o[a] = v; }, function (e) { if (a === amt) throw e; }); })).then(function () { return { v: o, hr: null, n: n }; });
+  }
+  /* The odds in words. Fourteen forecasts come in steps of 7%, and all of them agreeing is not certainty: to the nearest 5, and neither 0 nor 100 beyond that. */
+  function say(v) { return v == null || v !== v ? '\u2013' : v < 1 ? '0%' : v < 4 ? '<5%' : v > 96 ? '>95%' : Math.round(v / 5) * 5 + '%'; }
+  /* The short name of what the odds are of, with the ground they cover: "a strong storm within 25 miles". Never one without the other. */
+  function what(kind, a) { var x = K[kind].amt[a]; return kind === 'snow' ? x[0] + ' of snow' : kind === 'rain' ? x[0] + ' of rain or melted snow' : kind === 'wind' ? x[0] + ' wind' : x[1]; }
+  function title(kind, a) { return 'Chance of ' + what(kind, a) + (K[kind].near ? ' within ' + K[kind].near + ' miles' : ''); }
+  function near(kind) { var m = K[kind].near; return m ? 'within ' + m + ' miles' : 'at the spot'; }
+  return { K: K, run: run, guess: guess, windows: windows, amounts: amounts, lenOf: lenOf, load: load, say: say, near: near, what: what, title: title, range: range, members: members, span: span };
 })();
 
 /* ══════════════════════════════════════════════════════════════════
@@ -12134,7 +12222,7 @@ var REGMAP = (function () {
       ['Wind', [['mgust', 'Wind gusts', 'HRRR/RRFS']]],
       ['Rain', [['fcrain', 'Rain', 'NWS'], ['mqpf', 'Rain total', 'HRRR/RRFS'], ['gqpf', 'Rain total', 'GFS/ECMWF'], ['mptype', 'Rain or snow', 'HRRR/RRFS'], ['fradar', 'Future radar', 'HRRR/RRFS']]],
       ['Snow and ice', [['fcsnow', 'Snow', 'NWS'], ['msnow', 'New snow', 'HRRR/RRFS'], ['gsnow', 'New snow', 'GFS/ECMWF'], ['mice', 'Freezing rain', 'HRRR/RRFS/GFS'], ['ecsnow', 'Snow range and odds', 'ECMWF ensemble'], ['wssi', 'Storm severity', 'WPC'], ['wssip', 'Severity odds', 'WPC'], ['pwpf', 'Snow and ice odds', 'WPC']]],
-      ['Storms', [['tstm', 'Thunderstorms', 'SPC'], ['gtor', 'Tornado', 'SPC'], ['ghail', 'Hail', 'SPC'], ['gwind', 'Damaging wind', 'SPC'], ['stormpot', 'Storm potential', 'Models']]],
+      ['Storms', [['tstm', 'Thunderstorms', 'SPC'], ['gtor', 'Tornado', 'SPC'], ['ghail', 'Hail', 'SPC'], ['gwind', 'Damaging wind', 'SPC'], ['refs', 'Storm odds', 'REFS'], ['stormpot', 'Storm potential', 'Models']]],   // refs: v3.227.0
       ['Sky and visibility', [['mcloud', 'Cloud cover', 'HRRR/RRFS'], ['mvis', 'Visibility', 'HRRR/RRFS'], ['mpwat', 'Moisture', 'HRRR/RRFS']]],
       ['Hazards, air and water', [['smoke', 'Smoke'], ['heatrisk', 'HeatRisk']]],
       ['Confidence', [['spread', 'Model spread'], ['fcchk', 'Forecast vs observed']]]] }
@@ -12158,7 +12246,7 @@ var REGMAP = (function () {
   }
   function famPick(f) { var F = FAMS[f], i = st.famLast && st.famLast[f] != null ? +st.famLast[f] : 0; return F.members[i] ? i : 0; }   // the member to open from the menu
   function famGo(f, i) { var m = FAMS[f].members[i]; if (!m) return; used(st.layer); st.layer = m[0]; if (m[2]) Object.keys(m[2]).forEach(function (k) { st[k] = m[2][k]; }); (st.famLast || (st.famLast = {}))[f] = i; used(st.layer); st.back = 0; save(); }
-  var OPT_NAME = { sd: 'Depth', md: 'Depth', es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time' };
+  var OPT_NAME = { sd: 'Depth', md: 'Depth', es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time', rz: 'Hazard', ra: 'Level', rl: 'Over', rw: 'Period' };
   function allLayers(m) { var a = []; MODES.forEach(function (x) { if (!m || x.id === m) x.groups.forEach(function (g) { g[1].forEach(function (p) { a.push(p[0]); }); }); }); return a; }
   function modeOf(layer) { return allLayers('fc').indexOf(layer) >= 0 ? 'fc' : 'now'; }
   function modeDef(m) { return MODES.filter(function (x) { return x.id === m; })[0] || MODES[0]; }
@@ -12289,7 +12377,7 @@ var REGMAP = (function () {
     if (ok) last[modeOf(o.layer)] = o.layer;
     var recent = { now: [], fc: [] }; ['now', 'fc'].forEach(function (m) { if (o.recent && Array.isArray(o.recent[m])) recent[m] = o.recent[m].filter(function (id) { return allLayers(m).indexOf(id) >= 0; }).slice(0, 6); });
     return { last: last, recent: recent, layer: ok ? o.layer : 'temp', range: RANGES.some(function (r) { return r[0] === o.range; }) ? o.range : 120, famLast: o.famLast && typeof o.famLast === 'object' ? o.famLast : {},
-             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6, sd: '5', md: '5' };
+             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6, sd: '5', md: '5', rz: '', ra: '', rl: '24', rw: '' };
   }
   function save() { st.last[modeOf(st.layer)] = st.layer; lsSet('nws_regmap', JSON.stringify({ layer: st.layer, range: st.range, last: st.last, recent: st.recent, famLast: st.famLast || {}, mm: st.mm })); }
   var R = Math.round;
@@ -13225,6 +13313,52 @@ var REGMAP = (function () {
              subText: 'ECMWF ensemble' + (rt ? ', ' + rt : '') + ' · ' + show[0].toLowerCase() + (hm ? ' · ' + (odds ? R(hm[pk.k]) + '%' : say(hm[pk.k])) + ' at the marker' : ''),
              sub2: show[1] + ', ' + span + ', from the 50 members of the ECMWF ensemble; ' + (d.ku ? 'snow depth from the snowfall water at the Kuchera ratio, which follows the warmest air between the ground and 500 mb (colder air, fluffier snow)' + (hm && hm.ratio != null ? ', about ' + R(hm.ratio) + ' to 1 at the marker' : '') : 'snow at 10 to 1 from the snowfall water, because the column temperatures did not load'),
              empty: d.top < 0.05 && !odds ? 'No member has measurable snow in view for this window.' : '' };
+  }
+  /* ════ storm odds from the REFS (v3.227.0) ════
+     Forecast → Storms → Storm odds. NOAA's fourteen 2-mile forecasts, counted by NOAA (REFSO has the files, and what a percentage covers). The hazard, the
+     amount, how long a period, and the period on the slider. Every amount of a period comes at once, so a place's report has the whole ladder and
+     changing the amount asks for nothing; for the hourly hazards it has the six hours one by one. Free: 0.5 to 1 MB a period, snow 5 to 11. */
+  var RO = { run: 0, runP: null, at: 0, d: {}, order: [], cur: null };
+  function refsPick() {
+    var Kd = REFSO.K, hm = D.stn && D.home && D.home.rec && D.home.rec.t; if (!Kd[st.rz]) st.rz = hm != null && hm > 45 ? 'storm' : 'snow';
+    var k = Kd[st.rz], len = REFSO.lenOf(st.rz, st.rl), A = REFSO.amounts(st.rz, len), a = A.indexOf(st.ra) >= 0 ? st.ra : k.def, W = REFSO.windows(RO.run || REFSO.guess(), st.rz, len);
+    st.ra = a; var w = W.filter(function (x) { return x.id === String(st.rw); })[0]; if (!w && W.length) { w = +st.rw ? W.slice().sort(function (p, q) { return Math.abs(p.a - st.rw) - Math.abs(q.a - st.rw); })[0] : W[0]; st.rw = w.id; }   // another hazard or length: the period that starts nearest the one on show
+    return { kind: st.rz, k: k, len: len, A: A, a: a, W: W, w: w || null };
+  }
+  function refsSpan(w, short) { var d = dayNo(w.a) === dayNo(w.b - 1); return d ? (short && dayNo(w.a) === dayNo(Date.now()) ? '' : gsLocal(w.a).wd + ' ') + hr(w.a) + ' to ' + hr(w.b) : hrDay(w.a) + ' to ' + hrDay(w.b); }
+  function refsControls() {
+    var p = refsPick(), Kd = REFSO.K; return Object.keys(Kd).map(function (z) { return [z, Kd[z].name, 'rz']; }).concat(p.A.length > 1 ? p.A.map(function (a) { return [a, p.k.amt[a][0], 'ra']; }) : [], p.k.lens && p.k.lens.length > 1 ? p.k.lens.map(function (n) { return [String(n), n + ' hours', 'rl']; }) : [], p.W.map(function (w) { return [w.id, refsSpan(w, true), 'rw']; }));
+  }
+  function loadRefs(W, H) {
+    if (!conus()) return Promise.resolve();
+    if (!RO.runP || Date.now() - RO.at > 5 * 6e4) { RO.at = Date.now(); RO.runP = REFSO.run().then(function (r) { RO.run = r; }); RO.runP.catch(function () { RO.runP = null; }); }
+    return RO.runP.then(function () {
+      var p = refsPick(); if (!p.w) return; var key = [D.key, W + 'x' + H, RO.run, p.kind, p.len, p.w.id, p.k.hourly ? p.a : ''].join('|'), e = RO.d[key]; RO.cur = key; if (e) return e.p || undefined;
+      var L = lattice(W, H, 30000); e = RO.d[key] = { d: null, p: null }; RO.order.push(key); while (RO.order.length > 10) delete RO.d[RO.order.shift()];
+      return (e.p = REFSO.load(RO.run, p.kind, p.len, p.w, L, p.a).then(function (d) { d.L = L; d.run = RO.run; e.d = d; e.p = null; }, function (x) { delete RO.d[key]; RO.order = RO.order.filter(function (k) { return k !== key; }); throw x; }));
+    });
+  }
+  function refsLayer() {
+    var p = refsPick(), T = 'Storm odds', who = 'REFS, NOAA\u2019s 2-mile forecasts';
+    if (!conus()) return { title: T, pts: refNames(), subText: who, empty: 'These odds cover the lower 48 states.' };
+    if (!p.w) return { title: T + ', flash flooding', pts: refNames(), subText: who, empty: 'The newest run\u2019s flash-flood odds reach 18 hours past its start, and those hours are over. The next run is due within a few hours.' };
+    var e = RO.d[RO.cur], d = e && e.d, v = d && d.v[p.a]; if (!v) return { title: T, pts: refNames(), subText: who, empty: 'The odds did not load.' };
+    var say = REFSO.say, amt = p.k.amt[p.a], n = d.n, near = REFSO.near(p.kind), span = refsSpan(p.w), at = function (x, o) { return tvVal(d.L, x, o.lat, o.lon); }, pts = [], top = 0, i, wx = p.k.near ? near : 'at this spot';
+    var up = amt[1].charAt(0).toUpperCase() + amt[1].slice(1);
+    D.stn.forEach(function (o) { var x = at(v, o); if (x == null) return;
+      var rows = p.k.hourly ? d.hs.map(function (h, j) { return [hr(d.run + (h - (p.kind === 'ice' ? 0 : 1)) * HOUR) + (p.kind === 'ice' ? '' : ' to ' + hr(d.run + h * HOUR)), say(at(d.hr[j], o))]; }) : p.A.filter(function (a) { return d.v[a]; }).map(function (a) { var y = say(at(d.v[a], o)), z = p.k.amt[a][1]; return [z.charAt(0).toUpperCase() + z.slice(1), a === p.a ? '<b>' + y + '</b>' : y]; });
+      if (d.m) { var S = REFSO.range(d.m.map(function (m) { return at(m, o); })), inch = function (y) { return y < 0.05 ? '0' : y < 9.95 ? y.toFixed(1) : String(R(y)); }; rows = [['Likely (the middle forecast)', '<b>' + inch(S.mid) + ' in</b>'], ['Low end to high end', inch(S.lo) + ' to ' + inch(S.hi) + ' in']].concat(rows); }
+      pts.push({ o: o, v: x, main: say(x), wide: true, detail: head(o, up + ', ' + esc(span) + ': <b>' + say(x) + '</b> ' + wx) + kv(rows) + '<div class="rg-note">' + n + ' forecasts at 2 miles, counted' + (d.m ? ' here; the low and high ends leave out the lowest and highest tenth. ' : ' by NOAA. ') + (p.k.near ? 'The odds are for somewhere within ' + p.k.near + ' miles of here, so they are higher than the odds for this very spot.' : 'The odds are for this spot.') + '</div>' }); });
+    for (i = 0; i < v.length; i++) if (v[i] > top) top = v[i];
+    var b = d.L.b, L0 = d.L, has = new Uint8Array(v.length); for (i = 0; i < v.length; i++) has[i] = v[i] === v[i] ? 1 : 0;
+    var G = { nx: L0.nx, ny: L0.ny, v: v, has: has, lon0: L0.lon0, lat0: L0.lat0, step: L0.step, mi: L0.mi, max: top, n: v.length, u0: (b[0] - L0.lon0) / L0.step, du: (b[2] - b[0]) / L0.step, w0: (L0.lat0 + (L0.ny - 1) * L0.step - b[3]) / L0.step, dw: (b[3] - b[1]) / L0.step, fine: true };
+    var so = seaOf(HRRR_GRID.inside, 'forecasts'), hm = D.home ? at(v, D.home) : at(v, { lat: +currentLat, lon: +currentLon });
+    var how = { flood: p.a === 'ffg' ? 'Enough rain in six hours to pass the River Forecast Centers\u2019 flash flood guidance, which follows how wet the ground is' : 'A 10-year rain has a 1 in 10 chance in any year at a place, a 100-year rain 1 in 100', storm: p.a === 'z50' ? 'A radar echo of 50 dBZ or more, about 3,300 feet up: very heavy rain, often hail' : 'A radar echo of 40 dBZ or more, about 3,300 feet up; in winter heavy wet snow can reach it',
+      spin: 'Storms that rotate between 1 and 3 miles up (updraft helicity of ' + (p.a === 'u150' ? '150' : '75') + ' or more). Most do not make a tornado, and the RRFS spins its storms up readily, so read these as high', wind: 'The highest wind of each hour, 33 feet up; gusts run higher', ice: 'Freezing rain falling on the hour, whatever the amount' }[p.kind];
+    return { title: REFSO.title(p.kind, p.a) + ', ' + span, pts: pts, field: { levels: ODD_LV, cuts: ODD_LV, colors: ODD_C, grid: G, flat: true, unit: '%', sea: so.sea },
+             subText: 'REFS, ' + n + ' forecasts, run of ' + clock(d.run) + (hm != null ? ' \u00B7 ' + say(hm) + ' at the marker' : '') + so.note,
+             sub2: (p.k.near ? 'the chance of it somewhere ' + near + ' of each point' : 'the chance of it at each point') + (p.k.hourly ? ' in the likeliest hour of the period (over the whole period it is somewhat greater)' : '') + ', from ' + (d.m ? 'a count' : 'NOAA\u2019s count') + ' of ' + n + ' forecasts at 2 miles: the RRFS six ways and the HRRR, from the newest run and the one before. ' + (how ? how + '. ' : '') + 'A model\u2019s odds, not the Weather Service\u2019s forecast',
+             empty: top < 1 ? 'None of the ' + n + ' forecasts has ' + amt[1].replace(/^an? /, 'a ') + ' in view in this period.' : '' };
   }
   /* ════ Wisconsin 511 winter road conditions (v3.71.0) ════
      Current → Snow and ice → Road conditions. WisDOT's reported condition on each state-maintained segment, through this
@@ -14535,6 +14669,7 @@ var REGMAP = (function () {
         return { v: f, main: String(R(f)), badge: R(f) !== R(r.t) ? 'air ' + R(r.t) : null, wide: R(f) !== R(r.t) }; });
       v.field = { stops: RAMP_T, band: 2, unit: '°' }; v.sub2 = 'degrees F: the wind chill at 50 or colder, the heat index at 80 or warmer, otherwise the air temperature; the badge is the air temperature'; return v; } },
     ecsnow: { label: 'Snow range and odds', needs: 'ecsnow', controls: function () { esPick(); return Object.keys(ES_WIN).map(function (k) { return [k, ES_WIN[k][0], 'es']; }).concat(Object.keys(ES_SHOW).map(function (k) { return [k, ES_SHOW[k][0], 'ek']; })); }, build: function () { return esLayer(); } },
+    refs: { label: 'Storm odds', needs: 'refs', controls: function () { return refsControls(); }, build: function () { return refsLayer(); } },   // v3.227.0
     tstm: { label: 'Thunderstorm chance', needs: 'storm:', controls: function () { return tsWin(TG).wins.map(function (w) { return [w.id, SPCT.label(w, true), 'tw']; }); }, build: function () { return stormLayer(''); } },
     gtor: { label: 'Tornado chance', needs: 'storm:tor', controls: function () { return tsWin(VG).wins.map(function (w) { return [w.id, SPCT.label(w, true), 'tw']; }); }, build: function () { return stormLayer('tor'); } },
     ghail: { label: 'Severe hail chance', needs: 'storm:hail', controls: function () { return tsWin(VG).wins.map(function (w) { return [w.id, SPCT.label(w, true), 'tw']; }); }, build: function () { return stormLayer('hail'); } },
@@ -15143,7 +15278,7 @@ var REGMAP = (function () {
      the HRRR and RRFS maps, the day on the GFS and ECMWF ones, the frame on Future radar. A map that listed its times as
      buttons has the same list on the slider. Dragging shows where it would land; when the step is already in hand the map
      follows at once, otherwise it is asked for when the finger lifts, so sliding across many steps costs one request. */
-  var TIME_KEYS = { fc: 1, pw: 1, tw: 1, sw: 1, sv: 1, hr: 1, wd: 1, wp: 1, wq: 1 };   // the model temperature maps' hour is a step of its own (v3.56.0)
+  var TIME_KEYS = { fc: 1, pw: 1, tw: 1, sw: 1, sv: 1, hr: 1, wd: 1, wp: 1, wq: 1, rw: 1 };   // the model temperature maps' hour is a step of its own (v3.56.0)
   function stepDefs() {
     var lay = L[st.layer], out = []; if (!lay) return out;
     if (lay.controls && modeOf(st.layer) === 'fc') {
@@ -15171,7 +15306,7 @@ var REGMAP = (function () {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
     var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? loadNdfd() : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
       n === 'swath' ? loadSwath(W, H) : n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
-      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
+      n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'refs' ? loadRefs(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : Promise.resolve();
     if (n === 'pcp') p = p.then(function () { return loadFine(W, H); }).then(function () { var S = fineSpec(), e = S && FN[fineKey(S, W, H)]; if (!e || !e.d) return loadPcpGrid(W, H); });   // v3.225.0: the Weather Service's own grid, or the samples of it as before
@@ -15198,7 +15333,7 @@ var REGMAP = (function () {
     MODES.forEach(function (M) { M.groups.forEach(function (g) { if (subj.indexOf(g[0]) < 0) subj.push(g[0]);
       var seen = {}, list = []; g[1].forEach(function (p) { var f = FAMOF[p[0]]; if (!f) { list.push(p); return; } if (seen[f]) return; seen[f] = 1; var F = FAMS[f], i = FAMOF[st.layer] === f ? Math.max(0, famMember(f)) : famPick(f); list.push([F.members[i][0], F.label, F.src, f, i]); });   // v3.82.0: one entry per family
       (byS[g[0]] || (byS[g[0]] = {}))[M.id] = list.map(function (p) {
-        var on = mark && (p[3] ? FAMOF[st.layer] === p[3] : p[0] === st.layer), k = p[3] ? FAMS[p[3]].members.map(function (m) { return m[1]; }).join(' ') : '';
+        var on = mark && (p[3] ? FAMOF[st.layer] === p[3] : p[0] === st.layer), k = p[3] ? FAMS[p[3]].members.map(function (m) { return m[1]; }).join(' ') : p[0] === 'refs' ? 'snow rain flash flood severe strong rotating rotation wind freezing rain ice chance probability ensemble rrfs' : '';
         return '<button type="button" class="pick-opt' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-layer="' + p[0] + '"' + (p[3] ? ' data-fam="' + p[3] + '" data-fmi="' + p[4] + '"' : '') + (k ? ' data-k="' + esc(k.toLowerCase()) + '"' : '') + '><span class="pick-l">' + esc(p[1]) + '</span>' + (p[2] ? '<span class="pick-s">' + esc(MAPFIND.src(p[2])) + '</span>' : '') + '</button>';
       }); }); });
     return { subj: subj, byS: byS };
@@ -15747,6 +15882,7 @@ var REGMAP = (function () {
     vis: { stops: RAMP_VIS, band: 0.25, unit: ' mi', dp: 0, most: 10, num: function (x) { return x >= 9.5 ? '10' : x < 2.95 ? String(R(x * 4) / 4).replace(/^0\./, '.') : String(R(x)); } },
     snow: { lv: SNOW_LV, c: SNOW_C, unit: ' in', num: function (x) { return x < 0.05 ? '0' : x < 9.95 ? x.toFixed(1) : String(R(x)); } }, rain: { lv: RAIN_LV, c: RAIN_C, unit: ' in', num: function (x) { return x < 0.005 ? '0' : x < 9.95 ? x.toFixed(2) : x.toFixed(1); } },
     ice: { lv: ICE_LV, c: ICE_C, unit: ' in', num: function (x) { return x < 0.005 ? '0' : x.toFixed(2); } }, cape: { lv: CAPE_LV, c: CAPE_C, unit: '', num: function (x) { return x < 50 ? '0' : String(R(x / 50) * 50); } },
+    odds: { lv: ODD_LV, c: ODD_C, unit: '%', num: function (x) { return REFSO.say(x); } },   // v3.227.0
     rot: { lv: ROT_LV, c: ROT_C, unit: '', names: true }, smoke: { lv: SMK_LV, c: SMK_C, unit: ' \u00B5g/m\u00B3', num: function (x) { return String(R(x)); } } };
   function tvStill(F, o) {
     if (!TVK[o.kind]) throw new Error('no such map: ' + o.kind); var K = TVK[o.kind];
