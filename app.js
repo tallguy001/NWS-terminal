@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.228.0';
+var APP_VERSION = '3.228.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -14456,22 +14456,26 @@ var REGMAP = (function () {
     if (U && U.loadSfc && (!SFM.fronts || now - SFM.frontsAt > 20 * 6e4))
       jobs.push(U.loadSfc().then(function (a) { SFM.fronts = a; SFM.frontsAt = Date.now(); SFM.frontsErr = ''; }, function (e) { SFM.frontsErr = e.message || 'fronts did not load'; }));
     var b = projector(W, H).bbox, key = b.map(function (v) { return v.toFixed(3); }).join(',') + '|' + Math.floor(now / 3e5);
-    if (SFM.radarKey !== key) jobs.push(sfmRadar(b).then(function (r) { SFM.radar = r; SFM.radarKey = key; SFM.radarErr = ''; }, function (e) { SFM.radar = null; SFM.radarErr = e.message || 'radar did not load'; }));
-    jobs.push(sfmRap(W, H));
+    if (SFM.radarKey !== key && SFM.radarAsk !== key) {   // v3.228.1: NOAA's picture took 10 to 30 s on 29 December 2026 and the whole map waited for it: after 3 s the map is drawn and the radar put on it when it comes
+      if (SFM.radarKey && SFM.radarKey.split('|')[0] !== key.split('|')[0]) SFM.radar = null; SFM.radarAsk = key; var mine = function () { return SFM.radarAsk === key; };
+      var rj = sfmRadar(b).then(function (r) { if (!mine()) return; SFM.radar = r; SFM.radarKey = key; SFM.radarErr = ''; }, function (e) { if (!mine()) return; SFM.radar = null; SFM.radarErr = e.message || 'radar did not load'; }).then(function () { if (!mine()) return; SFM.radarAsk = ''; mapSoon(); });
+      jobs.push(Promise.race([rj, new Promise(function (ok) { setTimeout(ok, 3000); })])); }
+    jobs.push(sfmSlp(W, H));
     return Promise.all(jobs);   // each part fails on its own: the map draws with what came back and says what did not
   }
   /* v3.228.0: the pressure behind the isobars. They were blended between the frame's stations by distance, which closes a ring round any station a shade off its
-     neighbours. The shape comes from the newest RAP now (13 km, hourly), moved to what the stations report: each one's difference from the RAP, spread over about a
-     third of the frame, the odd one out left aside. Where there is no RAP (Alaska, Hawaii, Puerto Rico, or a failed read), the shape is the plane that fits the stations best. */
-  function sfmRap(W, H) {
+     neighbours. The shape comes from the newest HRRR now (hourly), moved to what the stations report: each one's difference from it, spread over about a
+     third of the frame, the odd one out left aside. Where there is no HRRR (Alaska, Hawaii, Puerto Rico, or a failed read), the shape is the plane that fits the stations best.
+     v3.228.1: v3.228.0 asked the RAP, whose files are packed as JPEG 2000, which grib-worker.js does not read, so every map had the plane. */
+  function sfmSlp(W, H) {
     var L0 = lattice(W, H, 2200), q = gridOf2(L0), now = Date.now(), key = [L0.lon0, L0.lat0, L0.nx, L0.ny].map(function (v) { return v.toFixed(3); }).join() + '|' + Math.floor(now / 9e5);
-    if (!conus()) { SFM.rap = null; return Promise.resolve(); } if (SFM.rapKey === key) return Promise.resolve();
-    return GRIBF.run('rap', 2).then(function (r) { var h = Math.max(0, Math.min(18, R((now - r) / HOUR))); return GRIBF.get('rap', r, h, 'MSLMA:mean sea level', q).then(function (a) { SFM.rap = { L: L0, v: map1(a.v, function (x) { return x / 100; }), t: r + h * HOUR }; SFM.rapKey = key; }); })
-      .catch(function () { SFM.rap = null; SFM.rapKey = ''; });
+    if (!conus()) { SFM.slp = null; return Promise.resolve(); } if (SFM.slpKey === key) return Promise.resolve();
+    return GRIBF.run('hrrr', 2).then(function (r) { var h = Math.max(0, Math.min(18, R((now - r) / HOUR))); return GRIBF.get('hrrr', r, h, 'MSLMA:mean sea level', q).then(function (a) { SFM.slp = { L: L0, v: map1(a.v, function (x) { return x / 100; }), t: r + h * HOUR }; SFM.slpKey = key; }); })
+      .catch(function (e) { SFM.slp = null; SFM.slpKey = ''; console.warn('[MAP] isobars: from the stations alone: ' + (e && e.message || e)); });
   }
   var SFX = 64, SFY = 42;
   function sfmPress(W, H) {   // sea-level pressure over the frame, SFX by SFY from the top left, in millibars; null where nothing is known
-    var P = projector(W, H), b = P.bbox, G = SFM.rap, nx = SFX, ny = SFY, z = new Array(nx * ny), i, j, k;
+    var P = projector(W, H), b = P.bbox, G = SFM.slp, nx = SFX, ny = SFY, z = new Array(nx * ny), i, j, k;
     var withSlp = D.stn.filter(function (s) { return s.rec.slp != null; }), useSlp = !!G || withSlp.length >= Math.max(5, 0.6 * D.stn.length);
     var src = D.stn.map(function (s) { var r = s.rec, v = useSlp ? r.slp : r.alt != null ? r.alt * 33.8639 : null; if (v == null || v < 920 || v > 1070) return null; return { x: (s.lon - b[0]) / (b[2] - b[0]), y: (b[3] - s.lat) / (b[3] - b[1]) * H / W, v: v, g: G ? tvVal(G.L, G.v, s.lat, s.lon) : 0 }; }).filter(function (s) { return s && s.g != null; });
     var pl = [0, 0, 0];
@@ -14484,7 +14488,7 @@ var REGMAP = (function () {
     for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
       var fx = i / (nx - 1), fy = j / (ny - 1), gy = fy * H / W, num = med, den = 1, v0 = G ? tvVal(G.L, G.v, b[3] - fy * (b[3] - b[1]), b[0] + fx * (b[2] - b[0])) : pl[0] + pl[1] * fx + pl[2] * gy; if (v0 == null) return null;
       for (k = 0; k < src.length; k++) { var dx = fx - src[k].x, dy = gy - src[k].y, w = Math.exp(-(dx * dx + dy * dy) / rr); num += w * src[k].d; den += w; } z[j * nx + i] = v0 + num / den; }
-    for (var pass = 0; pass < 4; pass++) { var y = z.slice(); for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { var sm = 0, sw = 0; for (var dj = -1; dj < 2; dj++) for (var di = -1; di < 2; di++) { var a = i + di, c = j + dj; if (a < 0 || c < 0 || a >= nx || c >= ny) continue; var w2 = (2 - Math.abs(di)) * (2 - Math.abs(dj)); sm += w2 * y[c * nx + a]; sw += w2; } z[j * nx + i] = sm / sw; } }
+    for (var pass = 0; pass < 8; pass++) { var y = z.slice(); for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { var sm = 0, sw = 0; for (var dj = -1; dj < 2; dj++) for (var di = -1; di < 2; di++) { var a = i + di, c = j + dj; if (a < 0 || c < 0 || a >= nx || c >= ny) continue; var w2 = (2 - Math.abs(di)) * (2 - Math.abs(dj)); sm += w2 * y[c * nx + a]; sw += w2; } z[j * nx + i] = sm / sw; } }
     return z;
   }
   function sfmPlot(p, x, y, name) {
@@ -14501,7 +14505,7 @@ var REGMAP = (function () {
     return '<span class="rk">' + pic(60, 36, { tf: 63, df: 45, dir: 45, kt: 15, cover: 'CLR' }) + '<span>Temperature over dew point. The tail points to where the wind comes from: a long mark is 10 knots (12 mph), a short one 5, a flag 50</span></span>' +
       '<span class="rk">' + ring(0) + ' clear ' + ring(0.25) + ' a few clouds ' + ring(0.5) + ' half ' + ring(1) + ' overcast</span><span class="rk"><i class="rk-iso"></i>Equal pressure, in millibars: the closer the lines, the stronger the wind</span>';
   }
-  function sfmOver(proj, W, H, picks) {
+  function sfmOver(proj, W, H, picks, shields) {
     var U = sfmTools(), o = []; if (!U) return '';
     var F = "Inter, system-ui, sans-serif", nx = SFX, ny = SFY, z = sfmPress(W, H);
     if (z) {
@@ -14512,7 +14516,7 @@ var REGMAP = (function () {
         d += U.pathOf(sp); if (len > 180) labs.push({ pts: sp, lev: lev, len: len });
       });
       o.push('<path d="' + d + '" style="fill:none;stroke:rgba(7,11,20,0.4);stroke-width:3.4;stroke-linejoin:round;pointer-events:none"></path><path class="sfm-iso" d="' + d + '" style="fill:none;stroke:rgba(255,255,255,0.8);stroke-width:1.5;stroke-linejoin:round;pointer-events:none"></path>');
-      var free = function (q) { return q[0] > 40 && q[0] < W - 40 && q[1] > 100 && q[1] < H - 30 && !(q[0] < 400 && q[1] > H - 90) && !(Math.abs(q[0] - W / 2) < 140 && Math.abs(q[1] - H / 2) < 24) && !(picks || []).some(function (p) { return Math.abs(p.x - q[0]) < 68 && q[1] > p.y - 40 && q[1] < p.y + 46; }) && !put.some(function (e) { return Math.hypot(e[0] - q[0], e[1] - q[1]) < 90; }); };
+      var free = function (q) { return q[0] > 40 && q[0] < W - 40 && q[1] > 100 && q[1] < H - 30 && !(q[0] < 400 && q[1] > H - 90) && !(Math.abs(q[0] - W / 2) < 140 && Math.abs(q[1] - H / 2) < 24) && !(picks || []).some(function (p) { return Math.abs(p.x - q[0]) < 68 && q[1] > p.y - 40 && q[1] < p.y + 46; }) && !(shields || []).some(function (h) { return Math.abs(h[0] - q[0]) < 34 && Math.abs(h[1] - q[1]) < 20; }) && !put.some(function (e) { return Math.hypot(e[0] - q[0], e[1] - q[1]) < 90; }); };
       labs.forEach(function (Lb) { (Lb.len > 760 ? [0.25, 0.75] : [0.5]).forEach(function (at) {   // the clear spot nearest the middle of the line, or of each half of a long one
         var n = Lb.pts.length, best = null, bd = 1e9, reach = Lb.len > 760 ? 0.24 : 0.45; Lb.pts.forEach(function (q, i) { var e = Math.abs(i / n - at); if (e < bd && e < reach && free(q)) { bd = e; best = q; } }); if (!best) return; put.push(best);
         o.push('<text class="sfm-lab" x="' + best[0].toFixed(1) + '" y="' + (best[1] + 4.5).toFixed(1) + '" style="font:700 13px ' + F + ';fill:#fff;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:4.5px;pointer-events:none">' + lev4(Lb.lev) + '</text>'); }); });
@@ -14538,7 +14542,7 @@ var REGMAP = (function () {
       var tMin = Math.min.apply(null, times), tMax = Math.max.apply(null, times), bits = [];
       if (times.length) bits.push('Stations ' + (clock(tMin) === clock(tMax) ? clock(tMax) : clock(tMin) + '–' + clock(tMax)));
       bits.push(SFM.fronts && isFinite(SFM.fronts.valid) ? 'fronts WPC ' + clock(SFM.fronts.valid) : 'fronts did not load');
-      bits.push(SFM.radar ? 'radar ' + clock(SFM.radar.t) : 'radar did not load');
+      bits.push(SFM.radar ? 'radar ' + clock(SFM.radar.t) : SFM.radarAsk ? 'radar on its way' : 'radar did not load');
       return { title: 'Surface map', pts: pts, times: times, field: { stops: RAMP_T, band: 2, unit: '°' }, model: sfmPlot, ground: true, key: sfmKey(), pickBox: [104, 74],
                overlay: SFM.radar ? SFM.radar.im : null, over: sfmOver, subText: bits.join(' · ') }; } },
     temp: { label: 'Temperature', slider: true, build: function () {
@@ -15735,7 +15739,7 @@ var REGMAP = (function () {
       s.push('<path d="' + d + '" style="fill:none;stroke:rgba(7,11,20,0.7);stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round;pointer-events:none"></path><path d="' + d + '" style="fill:none;stroke:' + ln.color + ';stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none"></path>' +
              '<path class="regmap-stn" data-i="' + (taps.length - 1) + '" role="button" aria-label="' + esc(ln.aria || '') + '" d="' + d + '" style="fill:none;stroke:transparent;stroke-width:16;stroke-linecap:round"></path>');
     });
-    if (view.over) { try { s.push(view.over(proj, W, H, picks)); } catch (e) { /* the plots still draw */ } }
+    if (view.over) { try { s.push(view.over(proj, W, H, picks, (s.join('').match(/class="map-shield"[^>]*><rect x="[\d.-]+" y="[\d.-]+" width="[\d.]+"/g) || []).map(function (m) { var v = m.match(/x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)"/); return [+v[1] + v[3] / 2, +v[2] + 8]; }))); } catch (e) { /* the plots still draw */ } }
     var homeAt = s.length;   // v3.61.0
     if (view.counties) {   // tap targets, one per shaded county
       Object.keys(view.counties).forEach(function (f) {
@@ -23218,7 +23222,7 @@ var USNOW = (function () {
     if (f != null && f > 0 && f < 1) { var an = 2 * Math.PI * f; s.push('<path d="M' + x.toFixed(1) + ',' + y.toFixed(1) + 'L' + x.toFixed(1) + ',' + (y - r).toFixed(1) + 'A' + r.toFixed(1) + ',' + r.toFixed(1) + ' 0 ' + (f > 0.5 ? 1 : 0) + ' 1 ' + (x + r * Math.sin(an)).toFixed(1) + ',' + (y - r * Math.cos(an)).toFixed(1) + 'Z" style="fill:#E5E7EB"></path>'); }
     s.push('<text x="' + (x + e1 * 6 * u).toFixed(1) + '" y="' + (y - 2.5 * u).toFixed(1) + '" style="font:700 ' + (11.5 * u).toFixed(1) + 'px ' + MONO + ';fill:' + (o.open ? '#fff' : tink(o.tf)) + ';text-anchor:' + anc + '' + HALO + '">' + R(o.tf) + '</text>');
     if (o.df != null) s.push('<text x="' + (x + e1 * 6 * u).toFixed(1) + '" y="' + (y + 9 * u).toFixed(1) + '" style="font:' + (o.open ? 650 : 500) + ' ' + (9.5 * u).toFixed(1) + 'px ' + MONO + ';fill:' + (o.open ? '#A7F3C4' : '#86EFAC') + ';text-anchor:' + anc + '' + HALO + '">' + R(o.df) + '</text>');
-    var wt = wxTag(o.wx); if (wt) s.push('<text x="' + (x - e1 * 6 * u).toFixed(1) + '" y="' + (y + 10 * u).toFixed(1) + '" style="font:700 ' + (9 * u).toFixed(1) + 'px ' + MONO + ';fill:' + wt[1] + (o.side ? ';text-anchor:end' : '') + HALO + '">' + wt[0] + '</text>');
+    var wt = wxTag(o.wx), up = o.open && o.kt >= 2.5 && typeof o.dir === 'number' && Math.cos(o.dir * D2R) < 0.3; if (wt) s.push('<text x="' + (x - e1 * 6 * u).toFixed(1) + '" y="' + (up ? y - 5 * u : y + 10 * u).toFixed(1) + '" style="font:700 ' + (9 * u).toFixed(1) + 'px ' + MONO + ';fill:' + wt[1] + (o.side ? ';text-anchor:end' : '') + HALO + '">' + wt[0] + '</text>');
     return s.join('');
   }
   function kv(rows) { return '<dl class="regmap-kv">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>'; }
