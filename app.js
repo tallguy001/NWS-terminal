@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.225.0';
+var APP_VERSION = '3.225.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -13137,8 +13137,15 @@ var REGMAP = (function () {
      multiplied by SLR = 12 + (271.16 - Tmax) when Tmax <= 271.16 K, else 12 + 2 x (271.16 - Tmax), floored at 0, where
      Tmax is the warmest temperature from the ground (2 m) up to 500 mb in that member's own column at that point (levels
      below the surface skipped), averaged over the step's two ends, so each member's snow gets its own ratio. A step
-     without temperatures falls back to 10 to 1. One request: snowfall plus the column (9 fields) at every 12-hour mark
-     (3 to 11 times) x 50 members x 1 bundle, only where a member has snow. */
+     without temperatures falls back to 10 to 1.
+     v3.225.1: each member's own column was eight of the nine fields asked of all 50 members: 3,150 GribStream credits for 72 hours. Now
+     the members give their snowfall and their 2 m temperature, the main ECMWF run gives one column, and a member's Tmax is the main
+     run's plus the difference between their 2 m temperatures: 756 credits for 72 hours, 324 for 24, 1,188 for 5 days. Against the
+     full request on six storms (26 to 29 December 2026; four used to choose it, two kept back), 72 hours, 240 miles: the high end was
+     off by 0.07 to 0.36 in on average, the width of the range by 2% at most. The main run's own ratio for every member (406 credits)
+     narrowed it by up to 22%. A column from a run 12 hours older did nearly as well. All the hours are now read from one run: a total is
+     the end less the start, and while a new run is arriving GribStream answers the first hours from it and the later ones from the run before.
+     (29 December 2026, 9 AM CT: Blue Canyon, CA read 25 to 40 in from two runs, 20 to 36 in from one.) */
   var ES_WIN = { '24': ['Next 24 h', 24], '48': ['48 h', 48], '72': ['72 h', 72], '120': ['5 days', 120] };
   var ES_SHOW = { p50: ['Likely', 'the middle of the 50 members'], p10: ['Low end', 'the 10th percentile: 9 in 10 members have more'], p90: ['High end', 'the 90th percentile: 1 in 10 members has more'],
                   x1: ['1 in+', 'chance of 1 inch or more'], x4: ['4 in+', 'chance of 4 inches or more'], x8: ['8 in+', 'chance of 8 inches or more'] };
@@ -13151,13 +13158,14 @@ var REGMAP = (function () {
     return { p10: q(0.1), p50: q(0.5), p90: q(0.9), x1: ge(1), x4: ge(4), x8: ge(8), mx: a[a.length - 1], n: a.length };
   }
   var KU_LV = [1000, 925, 850, 700, 600, 500], KU_V = [{ name: 'sp', level: 'sfc', alias: 'sp' }, { name: '2t', level: 'sfc', alias: 't2' }].concat(KU_LV.map(function (p) { return { name: 't', level: 'pl ' + p, alias: 't' + p }; }));
-  function kuchera(r) {   // one ECMWF column -> snow-to-liquid ratio, or null when the temperatures are missing
+  function kuTop(r) {   // one ECMWF column -> its warmest temperature (K) between the ground and 500 mb, or null when the temperatures are missing
     if (!r) return null;
     var ps = isFinite(+r.sp) && +r.sp > 0 ? +r.sp / 100 : 1100, tx = isFinite(+r.t2) && r.t2 != null ? +r.t2 : -Infinity;
     KU_LV.forEach(function (p) { var v = r['t' + p]; if (p <= ps && v != null && isFinite(+v) && +v > tx) tx = +v; });
-    if (!isFinite(tx)) return null;
-    return Math.max(0, tx > 271.16 ? 12 + 2 * (271.16 - tx) : 12 + (271.16 - tx));
+    return isFinite(tx) ? tx : null;
   }
+  function kuRatio(tx) { return tx == null ? null : Math.max(0, tx > 271.16 ? 12 + 2 * (271.16 - tx) : 12 + (271.16 - tx)); }   // that temperature -> the snow-to-liquid ratio
+  function kuchera(r) { return kuRatio(kuTop(r)); }
   function loadEs(W, H) {
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var pk = esPick(), A = Math.ceil(Date.now() / (6 * HOUR)) * 6 * HOUR, B = A + pk.h * HOUR, key = D.key + ':' + W + ':' + pk.h + ':' + A;
@@ -13167,12 +13175,19 @@ var REGMAP = (function () {
     var me = ES = { key: key, at: Date.now(), d: null, p: null, A: A, B: B, h: pk.h };
     var times = []; for (var tt = A; tt <= B; tt += 12 * HOUR) times.push(tt);
     var iso = times.map(function (t) { return new Date(t).toISOString().replace('.000Z', 'Z'); });
-    // one request: each member's snowfall and its own column, wherever that member has snow (the filter)
-    me.p = EC01.points('ifsenfo', { timesList: iso, coordinates: list, variables: [{ name: 'sf', level: 'sfc', alias: 'sf' }].concat(KU_V), members: ES_MEM, filter: { expression: 'sf > 0.00001' } }, true).then(function (got) { var rows = got.rows;
-      var by = {}, runB = 0, runs = {}, kuN = 0, kuAll = 0;
+    var ask = function (id, vars, run, more) { var q, b = { timesList: iso, coordinates: list, variables: vars }; if (run) b.asOf = run; Object.assign(b, more || {}); GSRUN.own = true; try { q = gsPost(id, b); } finally { GSRUN.own = false; } return Promise.resolve(q); };
+    // the main run's column at the same points, from the same grid as the members (so its ground is at the same height), then from the other grid
+    var column = function (id, run) { var go = function (m) { return ask(m, KU_V, run).then(function (rows) { var o = {}, n = 0; (rows || []).forEach(function (r) { var tx = kuTop(r); if (tx == null || r.t2 == null || !isFinite(+r.t2)) return; (o[r.name] || (o[r.name] = {}))[Date.parse(r.forecasted_time)] = { tx: tx, t2: +r.t2 }; n++; }); if (!n) throw new Error('nothing came back'); return o; }); }, two = id === 'ifsenfo' ? ['ifsoper', EC01.ID] : [EC01.ID, 'ifsoper'];
+      return go(two[0]).catch(function () { return go(two[1]); }).catch(function (e) { console.warn('[MAP] snow range: the main run\u2019s column: ' + (e && e.message || e)); return {}; }); };
+    // one point of one member at the window's end finds the newest run that reaches it; everything else is read from that run
+    me.p = EC01.points('ifsenfo', { timesList: [iso[iso.length - 1]], coordinates: list.slice(0, 1), variables: [{ name: 'sf', level: 'sfc', alias: 'sf' }], members: [1] }, true).then(function (one) {
+      var run = one.rows && one.rows[0] && one.rows[0].forecasted_at; if (!run) throw new Error('the ensemble is not in');
+      return Promise.all([ask(one.id, [{ name: 'sf', level: 'sfc', alias: 'sf' }, { name: '2t', level: 'sfc', alias: 't2' }], run, { members: ES_MEM, filter: { expression: 'sf > 0.00001' } }), column(one.id, run)])
+        .then(function (a) { return { run: run, rows: (a[0] || []).filter(function (r) { return r.forecasted_at === run; }), col: a[1] }; });
+    }).then(function (got) { var rows = got.rows;
+      var by = {}, kuN = 0, kuAll = 0;
       (rows || []).forEach(function (r) { var t = Date.parse(r.forecasted_time), m = r.member; if (!r.name || m == null || !isFinite(+r.sf) || times.indexOf(t) < 0) return;
-        var x = (by[r.name] || (by[r.name] = {}))[m] || (by[r.name][m] = { sf: {}, k: {} }); x.sf[t] = +r.sf; var k = kuchera(r); if (k != null) x.k[t] = k;
-        if (t === B) { var ra = Date.parse(r.forecasted_at); runs[ra] = (runs[ra] || 0) + 1; if (ra > runB) runB = ra; } });
+        var x = (by[r.name] || (by[r.name] = {}))[m] || (by[r.name][m] = { sf: {}, k: {} }); x.sf[t] = +r.sf; var c = got.col[r.name] && got.col[r.name][t]; if (c && r.t2 != null && isFinite(+r.t2)) x.k[t] = kuRatio(c.tx + (+r.t2) - c.t2); });
       var st2 = {}, cells = [], top = 0;
       list.forEach(function (p) {
         var x = by[p.name] || {}, w10 = [], tot = ES_MEM.map(function (m) { var y = x[m] || { sf: {}, k: {} }, sum = 0, s10 = 0;
@@ -13187,7 +13202,7 @@ var REGMAP = (function () {
         s.p50at10 = s10.p50; s.ratio = tw > 0.01 ? 10 * tot.reduce(function (q, v) { return q + v; }, 0) / tw : null;
         if (s.p90 > top) top = s.p90;
         if (p.name.charAt(0) === '#') { var ij = p.name.slice(1).split('_'); cells.push({ lat: L.lat0 + (+ij[1]) * L.step, lon: L.lon0 + (+ij[0]) * L.step, s: s }); } else st2[p.name] = s; });
-      me.d = { st: st2, cells: cells, L: L, run: runB, top: top, mixed: Object.keys(runs).length > 1, ku: !kuAll || kuN / kuAll > 0.5 }; me.p = null;
+      me.d = { st: st2, cells: cells, L: L, run: Date.parse(got.run), top: top, ku: !kuAll || kuN / kuAll > 0.5 }; me.p = null;
     }, function (e) { me.p = null; throw e; });
     return me.p;
   }
@@ -13198,7 +13213,7 @@ var REGMAP = (function () {
     var fmt = function (v) { return odds ? String(R(v)) + '%' : v < 0.05 ? '0' : v < 9.95 ? v.toFixed(1) : String(R(v)); }, say = function (v) { return v < 0.05 ? 'none' : (v < 9.95 ? v.toFixed(1) : R(v)) + ' in'; };
     var grid = function (s) { return kv([['Likely (median)', '<b>' + say(s.p50) + '</b>'], ['Range, 10th to 90th', say(s.p10) + ' to ' + say(s.p90)], ['Wettest member', say(s.mx)],
       ['Chance of 1 in+', R(s.x1) + '%'], ['Chance of 4 in+', R(s.x4) + '%'], ['Chance of 8 in+', R(s.x8) + '%']].concat(d.ku ? [['Snow ratio (Kuchera)', s.ratio != null ? 'about ' + R(s.ratio) + ' to 1' : '–'], ['Likely at 10 to 1', say(s.p50at10)]] : [])) +
-      '<div class="rg-note">50 ECMWF ensemble members, ' + (d.ku ? 'snow at the Kuchera ratio from each member\u2019s own column temperatures' : 'snow at 10 to 1 (the column temperatures did not load)') + ', ' + esc(span) + '.</div>'; };
+      '<div class="rg-note">50 ECMWF ensemble members, ' + (d.ku ? 'snow at the Kuchera ratio, from the main ECMWF run\u2019s column set to each member\u2019s own temperature at the ground' : 'snow at 10 to 1 (the column temperatures did not load)') + ', ' + esc(span) + '.</div>'; };
     var pts = [];
     D.stn.forEach(function (o) { var s = d.st[o.id]; if (!s) return; var v = s[pk.k];
       pts.push({ o: o, v: v, main: fmt(v), wide: true, detail: head(o, 'Snow, ' + esc(span) + ': likely <b>' + say(s.p50) + '</b>, range ' + say(s.p10) + ' to ' + say(s.p90)) + grid(s) }); });
@@ -13208,7 +13223,7 @@ var REGMAP = (function () {
     var rt = d.run ? String(new Date(d.run).getUTCHours()).padStart(2, '0') + 'Z run' : '';
     return { title: T + ', ' + (pk.h <= 72 ? 'next ' + pk.h + ' h' : 'next 5 days'), pts: pts, field: field,
              subText: 'ECMWF ensemble' + (rt ? ', ' + rt : '') + ' · ' + show[0].toLowerCase() + (hm ? ' · ' + (odds ? R(hm[pk.k]) + '%' : say(hm[pk.k])) + ' at the marker' : ''),
-             sub2: show[1] + ', ' + span + ', from the 50 members of the ECMWF ensemble; ' + (d.ku ? 'snow depth from the snowfall water at the Kuchera ratio, which follows the warmest air between the ground and 500 mb (colder air, fluffier snow)' + (hm && hm.ratio != null ? ', about ' + R(hm.ratio) + ' to 1 at the marker' : '') : 'snow at 10 to 1 from the snowfall water, because the column temperatures did not load') + (d.mixed ? '. Some points came from an older run' : ''),
+             sub2: show[1] + ', ' + span + ', from the 50 members of the ECMWF ensemble; ' + (d.ku ? 'snow depth from the snowfall water at the Kuchera ratio, which follows the warmest air between the ground and 500 mb (colder air, fluffier snow)' + (hm && hm.ratio != null ? ', about ' + R(hm.ratio) + ' to 1 at the marker' : '') : 'snow at 10 to 1 from the snowfall water, because the column temperatures did not load'),
              empty: d.top < 0.05 && !odds ? 'No member has measurable snow in view for this window.' : '' };
   }
   /* ════ Wisconsin 511 winter road conditions (v3.71.0) ════
