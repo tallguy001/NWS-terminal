@@ -74,7 +74,7 @@ async function studio(browser, base) {
     for(const s of TVM._rundown()) {t[s.id]=at;at+=typeof s.len==='function'?s.len():s.len;}
     return t;
   });
-  assert.ok(starts.forecast<=90 && starts.outlook<starts.forecast && starts.hourly<starts.outlook);
+  assert.ok(starts.forecast<=90 && starts.hourly<starts.forecast && (starts.outlook==null || (starts.outlook<starts.forecast && starts.hourly<starts.outlook)));
   assert.match(await page.locator('.tv-tick-track').textContent(),/Oconomowoc forecast/);
   console.log('TV 2.0: recap resumes at outlook, quiet week at '+starts.forecast+'s, local ticker passed');
 

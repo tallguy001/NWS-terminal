@@ -21,9 +21,9 @@ async function editions(browser,base) {
     const run=(t,f,o)=>p.evaluate(`scene(${t},${f},${o||'{}'})`);
 
     // 1. the edition by the clock, and what each moves
-    let r=await run(13,QUIET,`{obs:{tempF:34}}`); assert.equal(r.ed,'day'); const day=r.ids; assert.ok(day.indexOf('hourly')<day.indexOf('outlook')&&day.indexOf('forecast')<day.indexOf('day')&&day.indexOf('satellite')<day.indexOf('hourly'));
+    let r=await run(13,QUIET,`{obs:{tempF:34}}`); assert.equal(r.ed,'day'); const day=r.ids; assert.ok(!day.includes('outlook')&&day.indexOf('forecast')<day.indexOf('day')&&day.indexOf('satellite')<day.indexOf('hourly'));
     r=await run(7.5,QUIET,`{obs:{tempF:30}}`); assert.equal(r.ed,'morning'); assert.ok(r.ids.indexOf('day')>0&&r.ids.indexOf('day')<r.ids.indexOf('hourly'),'the day plan before the hours: '+r.ids.join(' ')); assert.ok(r.ids.indexOf('satellite')>r.ids.indexOf('forecast'),'the satellite after the week');
-    assert.deepEqual(r.ids.slice().sort(),day.slice().sort(),'the same screens, in another order'); assert.equal(await p.evaluate(()=>TVM._why(TVM._byId('day'))),'The morning edition: the commute and the day');
+    assert.deepEqual(r.ids.slice().sort(),day.slice().sort(),'the same screens, in another order'); /* v3.222.0: tonight and tomorrow is left out while the opening's cards have said it all; the evening edition has it */ assert.equal(await p.evaluate(()=>TVM._why(TVM._byId('day'))),'The morning edition: the commute and the day');
     r=await run(18.5,QUIET,`{obs:{tempF:33}}`); assert.equal(r.ed,'evening'); assert.ok(r.ids.indexOf('outlook')<r.ids.indexOf('hourly'),'tonight and tomorrow before the hours'); assert.equal(await p.evaluate(()=>TVM._why(TVM._byId('outlook'))),'The evening edition: tonight and tomorrow');
     r=await run(17.6,EVENING,`{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}}`); assert.deepEqual(r.ids.slice(0,6),['open','now','radar','surface','temps','turn'],'the story\'s screens keep their place in the evening');
     assert.equal(await p.evaluate(()=>{ TVM._CFG.edition='day'; const e=TVM._edition(); TVM._CFG.edition=''; return e; }),'day','the address can fix the edition');

@@ -96,7 +96,7 @@ async function scenes(base) {
     assert.equal(r.ids[r.ids.indexOf('forecast') + 1] === 'day' ? r.ids[r.ids.indexOf('forecast') + 2] : r.ids[r.ids.indexOf('forecast') + 1], 'forecaster', 'the forecasters\' words follow the week ahead: ' + r.ids.join(' '));
     const turns = await p.evaluate(() => { TVM._S.cycle = 1; const a = TVM._rundown().map((s) => s.id); TVM._S.cycle = 2; const b = TVM._rundown().map((s) => s.id); TVM._S.cycle = 0; return { a, b, why: TVM._why(TVM._byId('forecaster')) }; });
     assert.ok(turns.a.includes('forecaster') && turns.b.includes('forecaster'), 'the forecasters\' words come every time round'); assert.ok(turns.a.includes('almanac') !== turns.b.includes('almanac'), 'the extras still take turns');
-    assert.equal(turns.why, 'Every time round: the forecasters\u2019 own words');
+    assert.equal(turns.why, 'What the forecasters are watching');
     let S = await clean('24 December', ['open', 'now', 'hourly', 'outlook', 'forecast', 'forecaster', 'winter']);
     assert.match(S.open.text, /A chance of light snow, then snow showers \(40%\)/); assert.doesNotMatch(S.open.text, /Chance Light Snow then/);
     assert.match(S.hourly.lead, /; light snow now$/); assert.match(S.outlook.text, /A chance of snow showers, then mostly cloudy/); assert.match(S.outlook.text, /Chance of snow\s*11%/); assert.doesNotMatch(S.outlook.text, /Precipitation/);
