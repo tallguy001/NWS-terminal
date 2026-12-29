@@ -1243,12 +1243,12 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!/goes back/.test(actsOk) && actsOk.split(' > ').length >= 3) ok('Terminal TV: the rundown runs in acts, in order', actsOk); else fail('Terminal TV: the rundown runs in acts, in order', actsOk);
     /* v3.157.0: on a quiet night the headline says what tonight holds (frost here), and a period that has ended is not the forecast
        (3.155.0 said "Sunny this afternoon" at 6 PM in Phoenix) */
-    const quiet = await page.evaluate(() => { __storm({ start: 84, len: 8 }); const nwB = document.getElementById('nwAfdBody'), nwH = nwB && nwB.innerHTML; if (nwB) nwB.innerHTML = '';   /* the day's real discussion may speak of fog (v3.221.0), which is a story of its own */ const H = 36e5, now = Date.now(), iso = t => new Date(t).toISOString(), keep = { fp: window.forecastPeriods, al: TVM._S.alerts };
+    const quiet = await page.evaluate(() => { __storm({ start: 84, len: 8 }); const nwB = document.getElementById('nwAfdBody'), nwH = nwB && nwB.innerHTML; if (nwB) nwB.innerHTML = '';   /* the day's real discussion may speak of fog (v3.221.0), which is a story of its own */ const H = 36e5, now = Date.now(), iso = t => new Date(t).toISOString(), keep = { fp: window.forecastPeriods, al: TVM._S.alerts, ob: window._nowObs };   /* and so may the station's report: 29 December 2026, fog at Oconomowoc, "Fog now" */
       const P = (name, a, b, day, t, sf) => ({ name, startTime: iso(a), endTime: iso(b), isDaytime: day, temperature: t, temperatureUnit: 'F', shortForecast: sf, detailedForecast: sf + '.', windSpeed: '5 mph', probabilityOfPrecipitation: { value: 0 } });
       window.forecastPeriods = [P('This Afternoon', now - 6 * H, now - H, true, 72, 'Sunny'), P('Tonight', now - H, now + 11 * H, false, 34, 'Clear then Patchy Frost'),
         P('Friday', now + 11 * H, now + 23 * H, true, 58, 'Sunny'), P('Friday Night', now + 23 * H, now + 35 * H, false, 33, 'Patchy Frost')];
-      TVM._S.alerts = []; const h = TVM._story().h, k = TVM._story().pts[0].k;
-      if (nwB) nwB.innerHTML = nwH; window.forecastPeriods = keep.fp; TVM._S.alerts = keep.al; return h + ' | first tile ' + k; });
+      window._nowObs = { tempF: 45, desc: 'Clear', x: { obsT: now - 6e4 } }; TVM._S.alerts = []; const h = TVM._story().h, k = TVM._story().pts[0].k;
+      if (nwB) nwB.innerHTML = nwH; window.forecastPeriods = keep.fp; window._nowObs = keep.ob; TVM._S.alerts = keep.al; return h + ' | first tile ' + k; });
     if (/^Patchy frost tonight and Friday night, lows 34° and 33° \| first tile Tonight$/.test(quiet)) ok('Terminal TV: a quiet night says what tonight holds', quiet);
     else fail('Terminal TV: a quiet night says what tonight holds', quiet);
     /* v3.156.0: the hour under way is the observation, not its forecast (3.155.0 said "up to 55°" at 6:35 PM with 51° observed) */
