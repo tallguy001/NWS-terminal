@@ -1951,3 +1951,47 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .tv:not(.upright) .nat-trav-row span { font-size:clamp(30px,3.8cqh,42px); } .tv:not(.upright) .nat-trav-row small { font-size:clamp(23px,2.7cqh,30px); white-space:normal; }
 .tv-hr .tv-hr-w.tv-b { animation:none; }   /* it stands on the foot of the chart: rising into place it would start below it */
 .tv-alm-col:empty { display:none; } .tv:not(.upright) .tv-alm-col:empty + .tv-alm-col.sun { grid-column:1/-1; }   /* no records or normals for this place: the sun has the screen */
+
+/* ════ v3.226.0: the Models channel, to be read from across a room ════
+   Nothing to be read is under 22 of the picture's 1,080 points but the source line, a road's number and a map's colour key. The screens it had are behind "More detail". */
+.mdb { height:100%; display:flex; flex-direction:column; justify-content:center; gap:22px; }
+.mdb-top { flex:0 1 480px; min-height:0; display:grid; grid-template-columns:minmax(0,.46fr) minmax(0,1fr); gap:22px; }
+.mdb section { min-width:0; padding:24px 34px; border-radius:12px; background:rgba(14,40,70,.78); display:flex; flex-direction:column; justify-content:center; }
+.mdb .tv-k { font:700 28px/1.15 var(--tv-cond); letter-spacing:.05em; text-transform:uppercase; color:#BAD6F1; }
+.mdb .nws { background:rgba(245,184,61,.13); border-left:8px solid var(--tv-gold, #ffd273); } .mdb .nws .tv-k { color:var(--tv-gold, #ffd273); }
+.mdb .nws b { font:700 min(150px, 19cqh)/1.02 var(--tv-cond); color:var(--tv-gold, #ffd273); white-space:nowrap; } .mdb .nws b i { font:600 .4em/1 var(--tv-cond); font-style:normal; margin-left:10px; }
+.mdb small { font:500 28px/1.25 var(--tv-ui); color:#cfdeed; }
+.mdb .rng header { display:flex; justify-content:space-between; align-items:center; gap:20px; } .mdb .rng svg { width:100%; flex:1; min-height:0; }
+.mdb em { font:700 34px/1 var(--tv-cond); font-style:normal; padding:10px 20px 11px; border-radius:8px; white-space:nowrap; color:#04142a; background:#7bd88f; } .mdb em.a1 { background:var(--tv-gold, #ffd273); } .mdb em.a2 { background:#ff9d78; }
+.mdb .ln { stroke:rgba(180,205,230,.3); stroke-width:4; } .mdb .rg { stroke:#5b9bd8; stroke-width:16; stroke-linecap:round; opacity:.6; } .mdb circle { stroke:#0a2140; stroke-width:4; }
+.mdb .nw { fill:var(--tv-gold, #ffd273); stroke:#0a2140; stroke-width:4; } .mdb .nt { font:700 40px var(--tv-cond); fill:var(--tv-gold, #ffd273); } .mdb .tie { stroke:#9bb6d1; stroke-width:2.5; fill:none; }
+.mdb .mn { font:600 34px var(--tv-cond); fill:#c5d8ea; } .mdb .mv { font:700 50px var(--tv-cond); fill:#fff; }
+.mdb-c { flex:0 1 230px; min-height:0; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:22px; } .mdb-c b { font:700 58px/1.12 var(--tv-cond); } .mdb .tv-stamp { margin:0; }
+.mdw { height:100%; display:flex; flex-direction:column; gap:12px; } .mdw-cols { flex:1; min-height:0; display:flex; gap:14px; }
+.mdw-day { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:8px; padding:16px 6px; border-radius:12px; background:rgba(14,38,66,.62); }
+.mdw-day .d { font:600 38px/1 var(--tv-cond); color:#cfe0f2; } .mdw-day .n { font:700 min(96px, 11.5cqh)/1 var(--tv-cond); }
+.mdw .mdo-plot { margin:34px 0; } .mdw .mdo-plot .rng { width:60px; background:#5b9bd8aa; } .mdw .mdo-plot em, .mdw .mdo-plot .hi, .mdw .mdo-plot .lo { left:calc(50% + 42px); transform:translateY(-50%); font:600 34px/1 var(--tv-cond); font-style:normal; } .mdw .mdo-plot s { left:50%; width:26px; height:26px; margin-top:-13px; }
+.mdw-day p { margin:0; text-align:center; } .mdw-day .g { font:600 28px/1.1 var(--tv-cond); color:#c5d5e6; } .mdw-day .g.ok { color:#7bd88f; } .mdw-day .g.far { color:#ff9d78; }
+.mdw-day .w { width:100%; padding-top:12px; border-top:1px solid var(--tv-line); } .mdw-day .w b { display:block; font:700 48px/1.05 var(--tv-cond); color:#7cc8ff; } .mdw-day .w.snow b { color:#eaf4ff; } .mdw-day .w.dry b { color:#a9bed4; } .mdw-day .w small { font:500 24px/1.15 var(--tv-ui); color:#c0d0e0; }
+.mdw .mdp-foot { font-size:26px; } .mdw .mdo-k .rng { background:#5b9bd8; } .mdw .tv-stamp { margin:0; }
+.mdr { display:flex; flex-direction:column; justify-content:center; height:100%; } .mdr > .tv-k { margin-bottom:12px; }
+.mdr p { margin:0; display:flex; justify-content:space-between; align-items:center; gap:14px; padding:min(17px, 2cqh) 18px; border-top:1px solid var(--tv-line); font:600 36px/1.1 var(--tv-cond); color:#dbe7f3; }
+.mdr p small { display:block; font:500 24px/1.25 var(--tv-ui); color:#a9bed4; } .mdr p b { font:700 58px/1 var(--tv-cond); white-space:nowrap; } .mdr p b.wd2 { font-size:36px; } .mdr p b.ok { color:#7bd88f; } .mdr p b.far { color:#ff9d78; }
+.mdr p.nws, .mdr p.nws b { color:var(--tv-gold, #ffd273); } .mdr p.on { background:rgba(245,184,61,.18); color:#fff; box-shadow:inset 6px 0 0 var(--tv-gold, #ffd273); }
+.mdr-n { padding:22px 18px 0; border-top:1px solid var(--tv-line); } .mdr-n b { display:block; font:700 44px/1.15 var(--tv-cond); } .mdr-n small { font:500 25px/1.25 var(--tv-ui); color:#c0d0e0; }
+.mdp-one.plain .mdp-clock { font-size:60px; padding:10px 24px; }
+/* the place itself, in the middle of its map: larger than the map's own small print, and gold */
+.mdp-pin { position:absolute; left:50%; top:50%; width:0; height:0; z-index:2; } .mdp-pin i { position:absolute; left:-11px; top:-11px; width:22px; height:22px; border-radius:50%; border:5px solid var(--tv-gold, #ffd273); background:#fff; box-shadow:0 0 0 3px rgba(4,16,34,.8); }
+.mdp-pin span { position:absolute; display:flex; align-items:baseline; gap:12px; padding:5px 16px 7px; border-radius:8px; background:rgba(4,16,34,.9); white-space:nowrap; }
+.mdp-pin .up { left:0; bottom:20px; transform:translateX(-50%); } .mdp-pin .down { left:0; top:20px; transform:translateX(-50%); } .mdp-pin .left { right:22px; top:0; transform:translateY(-50%); } .mdp-pin .right { left:22px; top:0; transform:translateY(-50%); } .mdp-pin .ul { right:4px; bottom:18px; } .mdp-pin .ur { left:4px; bottom:18px; } .mdp-pin .dl { right:4px; top:18px; } .mdp-pin .dr { left:4px; top:18px; }
+.mdp-pin b { font:600 30px/1 var(--tv-cond); color:#fff; } .mdp-pin em { font:700 40px/1 var(--tv-cond); font-style:normal; color:var(--tv-gold, #ffd273); } .mdp-pin em i { all:unset; font-size:.6em; margin-left:6px; }
+.mdp-one:has(.mdp-pin) .regmap-homepill { display:none; } .mdp-one .mdf .regmap-stn text[style*="12.5px"] { font-size:16px !important; } .mdh p { font-size:29px; }
+.mdp.big .mdp-top .mdp-H, .mdp.big .mdp-top .mdp-L { font-size:62px; } .mdp.big .mdp-top .mdp-mb { font-size:33px; } .mdp.big .mdp-top .mdp-me { font-size:38px; } .mdp.big .mdp-iso { stroke-opacity:.55; } .mdp.big .mdp-days small { font:600 24px/1.1 var(--tv-cond); } .mdp.big .mdp-days span.split::before { font-size:24px; } .mdp.big .mdp-two header { height:58px; } .mdp.big .mdp-two header b { font-size:46px; } .mdp.big .mdp-two header small, .mdp.big .mdp-foot { font-size:26px; } .mdp.big .mdp-two header em { font-size:34px; } .mdp.big .mdp-key i { font-size:21px; min-width:50px; height:30px; line-height:30px; }
+.mdl2.plain .ax { font-size:32px; } .mdl2.plain .fzt { font-size:28px; } .mdl2.plain .end { font-size:40px; } .mdl2.plain .ml.few { stroke-width:7; } .mdl2.plain .nl { stroke-width:11; }
+.mdl2 .bo { fill:rgba(110,170,225,.24); } .mdl2 .bi { fill:rgba(120,184,240,.42); } .mdl2 .wd { stroke:#fff; stroke-width:3; stroke-dasharray:4 9; stroke-linecap:round; } .mdl2 .wt { font:700 34px var(--tv-cond); fill:#fff; }
+.mdp-foot.big { font-size:28px; min-height:48px; } .mdo-k .ln { width:56px; height:10px; border-radius:5px; background:var(--tv-gold, #ffd273); } .mdo-k .bi, .mdo-k .bo { width:44px; height:28px; border-radius:5px; background:#5f97c9; } .mdo-k .bo { background:#2c5176; }
+.mds.plain .mds-row { grid-template-columns:minmax(0,1.15fr) minmax(0,2.4fr) minmax(0,.9fr); height:min(134px, 15cqh); font-size:30px; } .mds.plain .who { flex-direction:column; gap:6px; } .mds.plain .who b { font-size:min(48px, 6cqh); } .mds.plain .who small { font-size:24px; } .mds.plain .bar i { height:44px; } .mds.plain .bar b { font-size:52px; white-space:nowrap; }
+.tv.upright .mdb-top { grid-template-columns:1fr; flex-basis:auto; } .tv.upright .mdb .nws b { font-size:150px; } .tv.upright .mdb .rng svg { flex:none; height:auto; } .tv.upright .mdb-c { grid-auto-flow:row; flex-basis:auto; } .tv.upright .mdw-day .n { font-size:78px; } .tv.upright .mdw-day .w b { font-size:38px; }
+.tv.upright .mdr { height:auto; } .tv.upright .mdr p { padding:12px 16px; } .tv.upright .mdr-n { padding-top:14px; }
+.mdl2.plain { width:100%; }
+.mdh.days .mdhd b { font-size:25px; }

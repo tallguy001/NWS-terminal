@@ -28,7 +28,7 @@ GribStream is paid for by the request, so Terminal TV asks free sources first an
 
 ## Terminal TV's Models channel
 
-`#tv&mode=models` (v3.206.0) is the weather models against each other and against the official forecast, for a place, all of it from free sources. The note at `MDL` in `tv.js` lists its screens and where each figure comes from. Its maps are the regional map's own drawing (`REGMAP.tvStill` in `app.js`) with a model's field on it, on a frame 400 miles across for the GFS and ECMWF and 240 for the HRRR; one map is of the whole country. A model's figure is never called the forecast there: the official one comes last, by itself.
+`#tv&mode=models` (v3.206.0) is the weather models against each other and against the official forecast, for a place, all of it from free sources. The note at `MDL` in `tv.js` lists its screens and where each figure comes from. Its maps are the regional map's own drawing (`REGMAP.tvStill` in `app.js`) with a model's field on it, on a frame 400 miles across for the GFS and ECMWF and 240 for the HRRR; one map is of the whole country. A model's figure is never called the forecast there: the official one comes last, by itself. Since v3.226.0 it leads with simpler screens (the bottom line, ranges in place of a line for each model, one map at a time); the full tables and every line are behind "More detail" in TV's controls, or `&detail=1`.
 
 ## Which way a camera looks
 
