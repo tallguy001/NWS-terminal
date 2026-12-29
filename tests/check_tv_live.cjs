@@ -152,12 +152,12 @@ async function live(browser,base) {
 
     // 10. the channels: My Weather with More detail in the controls, and Storm (National has its own check)
     await p.evaluate(`live(17.6,${EVENING},{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}}); TVM._S.paused=false; TVM.go(0)`);
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Watches','Cameras','Models']);
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Cameras','Models']);
     const pressed=()=>p.evaluate(()=>[TVM._CFG.mode,document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,document.querySelector('[data-tv="detail"]').textContent,document.querySelector('[data-tv="detail"]').getAttribute('aria-pressed')]);
     const tap=async sel=>{ await p.evaluate(()=>document.getElementById('tvEl').click()); await p.locator('#tvEl '+sel).click(); await p.waitForTimeout(250); };
     assert.deepEqual(await pressed(),['local','local','More detail','false']);
     await tap('[data-tv="detail"]'); assert.deepEqual(await pressed(),['pro','local','Less detail','true']);
-    await tap('[data-program-choice="storm"]'); assert.equal((await pressed())[0],'storm'); assert.equal(await p.locator('[data-tv="detail"]').isDisabled(),true);
+    await p.evaluate(()=>TVM._tune('storm')); assert.equal((await pressed())[0],'storm'); assert.equal((await pressed())[1],'storm','a link to Storm brings its button with it'); assert.equal(await p.locator('[data-tv="detail"]').isDisabled(),true);
     await tap('[data-program-choice="local"]'); assert.deepEqual(await pressed(),['pro','local','Less detail','true'],'My Weather comes back from Storm with the detail it had');
     await tap('[data-tv="detail"]'); assert.deepEqual(await pressed(),['local','local','More detail','false']);
 

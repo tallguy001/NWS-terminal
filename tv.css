@@ -1324,7 +1324,7 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 
 /* v3.182.0: five channels in the row that held three */
 .tv-modes:not(.few) { grid-auto-columns:auto; }
-.tv-modes:not(.few) button { padding:0 2px; font-size:19.5px; letter-spacing:.01em; white-space:nowrap; }   /* v3.220.0: seven of them */
+.tv-modes:not(.few) button { padding:0 6px; font-size:26px; letter-spacing:.01em; white-space:nowrap; }   /* v3.223.0: four of them, five with Storm */
 .tv:not(.upright) .tv-modes:not(.few) button { min-width:66px; }   /* Chase, the shortest, is still wide enough to tap on a small iPad */
 .tv[data-program="chase"] .tv-modes [aria-pressed="true"] { color:#ffa3a3; border-color:currentColor; }
 .tv[data-program="cams"] .tv-modes [aria-pressed="true"] { color:#b9efb1; border-color:currentColor; }

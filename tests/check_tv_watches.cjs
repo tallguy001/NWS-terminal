@@ -26,8 +26,8 @@ async function watches(browser,base) {
       TVM._S.alerts=[]; TVM._S.tick=[]; TVM._S.paused=true; TVM._CFG.seg=''; TVM._CFG.mode='local';
     },D);
     // 1. the channel, by its button
-    await p.evaluate(()=>{ document.getElementById('tvEl').click(); document.querySelector('[data-program-choice="watch"]').click(); }); await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(await p.evaluate(()=>[TVM._CFG.mode,new URLSearchParams(location.hash.slice(1)).get('mode'),document.querySelector('.tv-modes [aria-pressed=true]').textContent]),['watch','watch','Watches']);
+    await p.evaluate(()=>{ document.getElementById('tvEl').click(); document.querySelector('[data-program-choice="national"]').click(); document.querySelector('[data-program-choice="national"]').click(); document.querySelector('[data-program-choice="chase"]').click(); }); await p.evaluate(`nat(${THREE})`);
+    assert.deepEqual(await p.evaluate(()=>[TVM._CFG.mode,new URLSearchParams(location.hash.slice(1)).get('mode'),document.querySelector('.tv-modes [aria-pressed=true]').textContent]),['watch','watch','Watches \u203A']);
     await wait(()=>TVM._watchd._D.items.length===5&&TVM._watchd._D.items.every(x=>(TVM._watchd._D.txt[x.id]||{}).at&&!TVM._watchd._D.txt[x.id].p));
     await p.waitForTimeout(600); await p.evaluate(()=>__warns());
     // 2. the texts
@@ -39,6 +39,10 @@ async function watches(browser,base) {
     // 3. the order and the rundown
     const ids=()=>p.evaluate(()=>TVM._rundown().map(s=>s.id));
     assert.deepEqual(await ids(),['wd-board','wd-w732','wd-w731','wd-md2562','wd-say-md2562','wd-md2563','wd-mpd1653','wd-say-mpd1653','wd-nws','nat-ol-ero1','nat-ol-win11','nat-ol-d1cat','nat-home']);
+    /* v3.223.0: National's own round has the watches before the stories; with only discussions in force, the first of them after the stories, another each round */
+    { const N=await p.evaluate(()=>{ const D=TVM._watchd._D, all=D.items; TVM._CFG.mode='national'; TVM._S.cycle=0; const a=TVM._rundown().map(s=>s.id), acts=[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]; D.items=all.filter(x=>x.kind!=='watch'); const b=[0,1,2].map(c=>{ TVM._S.cycle=c; return TVM._rundown().map(s=>s.id); }); const why=TVM._rundown().filter(s=>!TVM._why(s)).map(s=>s.id); D.items=all; TVM._S.cycle=0; TVM._CFG.mode='watch'; return {a,b,acts,why}; });
+      const at=N.a.indexOf('wd-board'); assert.ok(at>0&&at<N.a.findIndex(x=>/^nat-map-/.test(x)),'watches before the stories: '+N.a.join(' ')); assert.deepEqual(N.a.slice(at,at+3),['wd-board','wd-w732','wd-w731']); assert.ok(N.acts.includes('wwat'));
+      const one=N.b.map(l=>l.filter(x=>/^wd-(md|mpd)/.test(x))); one.forEach(x=>assert.equal(x.length,1)); assert.equal(new Set(one.flat()).size,3,'a different discussion each round: '+one); assert.ok(N.b[0].indexOf('wd-board')>N.b[0].lastIndexOf(N.b[0].filter(x=>/^nat-map-/.test(x)).pop())); assert.deepEqual(N.why,[]); }
     assert.deepEqual(await p.evaluate(()=>[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]),['wnow','wwat','wdis','woff','ahead','home']); assert.equal(await p.evaluate(()=>TVM._rundown().filter(s=>!TVM._why(s)).length),0,'every screen says why it is on');
     // 4. the screens
     const air=async id=>{ await p.evaluate(id=>{ TVM._CFG.seg=id; TVM._S.paused=true; document.querySelector('.tv-stage').innerHTML=''; TVM.go(0); },id); await wait(id=>TVM._S.cur&&TVM._S.cur.id===id&&TVM._S.dur>0&&!document.querySelector('.tv-stage').classList.contains('out'),id); await p.waitForTimeout(500); await p.evaluate(()=>{ for (const a of document.getElementById('tvEl').getAnimations({subtree:true})) if (a.effect.getTiming().iterations===1) a.finish(); }); };

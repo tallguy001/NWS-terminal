@@ -32,9 +32,13 @@ async function chase(browser,base) {
     const tap=async sel=>{ await p.evaluate(()=>document.getElementById('tvEl').click()); await p.locator('#tvEl '+sel).click(); await p.waitForTimeout(250); };
     const ids=()=>p.evaluate(()=>TVM._rundown().map(s=>s.id));
 
-    // 1. seven channels (Models since v3.206.0, Watches since v3.220.0), by their buttons, kept in the address
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Chase','Watches','Cameras','Models']);
-    await p.evaluate(`nat(${THREE})`); await tap('[data-program-choice="chase"]'); await p.evaluate(`nat(${THREE})`);
+    // 1. four channels (v3.223.0), by their buttons, kept in the address; Storm's button only with a storm; Chase and Watches are National's desks
+    const names=()=>p.locator('.tv-modes button').allTextContents();
+    await p.evaluate(()=>{ delete TVM._CFG.evt; window._hourlyPeriods.forEach(x=>{ x.probabilityOfPrecipitation.value=0; x.shortForecast='Mostly Clear'; x.temperature=42; }); window.forecastPeriods.forEach(x=>{ x.shortForecast='Mostly Clear'; x.detailedForecast=''; x.probabilityOfPrecipitation={value:0}; }); TVM._EX.grid=null; TVM._EVT.dirty=true; TVM._CFG.mode='local'; TVM._mark(); });
+    assert.equal(await p.evaluate(()=>TVM._stormOn()),false); assert.deepEqual(await names(),['My Weather','National','Cameras','Models']);
+    await p.evaluate(()=>{ TVM._S.loadedAt=Date.now(); TVM._S.alerts=[{event:'Winter Storm Warning',status:'Actual',ends:Date.now()+36e5,onset:Date.now()-36e5,desc:'',area:'Waukesha'}]; TVM._mark(); }); assert.deepEqual(await names(),['My Weather','National','Storm','Cameras','Models'],'a storm here brings its button'); await p.evaluate(()=>{ TVM._S.alerts=[]; TVM._mark(); }); assert.equal((await names()).length,4,'and takes it away');
+    await tap('[data-program-choice="national"]'); assert.deepEqual(await names(),['My Weather','National \u203A','Cameras','Models']); await tap('[data-program-choice="national"]'); assert.deepEqual(await names(),['My Weather','Chase \u203A','Cameras','Models']); await tap('[data-program-choice="chase"]'); assert.equal(await p.evaluate(()=>TVM._CFG.mode),'watch'); await tap('[data-program-choice="watch"]'); assert.equal(await p.evaluate(()=>TVM._CFG.mode),'national','round again'); await tap('[data-program-choice="local"]');
+    await p.evaluate(`nat(${THREE})`); await tap('[data-program-choice="national"]'); await tap('[data-program-choice="national"]'); await p.evaluate(`nat(${THREE})`);
     assert.deepEqual(await p.evaluate(()=>[TVM._CFG.mode,document.getElementById('tvEl').dataset.program,document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,new URLSearchParams(location.hash.slice(1)).get('mode'),document.querySelector('[data-tv="detail"]').disabled]),['chase','chase','chase','chase',true]);
 
     // 2. the order of danger, and a channel that does not jump
@@ -78,7 +82,7 @@ async function chase(browser,base) {
 
     // 5. National goes to the tornado, and only to a tornado
     await p.evaluate(()=>{ TVM._CFG.seg=''; TVM._CFG.mode='national'; chase([W('svr1','Severe Thunderstorm Warning',{tags:['WIND 70 MPH']})]); }); let L=await ids(); assert.equal(L[1],'nationalRadar');
-    await p.evaluate(()=>chase([W('svr1','Severe Thunderstorm Warning',{tags:['WIND 70 MPH']}),W('tor1','Tornado Warning',{})])); L=await ids(); assert.deepEqual(L.slice(0,3),['nat-index','ch-live-tor1','nationalRadar']);
+    await p.evaluate(()=>chase([W('svr1','Severe Thunderstorm Warning',{tags:['WIND 70 MPH']}),W('tor1','Tornado Warning',{})])); L=await ids(); assert.deepEqual(L.slice(0,4),['nat-index','ch-live-tor1','ch-words-tor1','nat-map-A']); assert.ok(!L.includes('ch-live-svr1')||L.indexOf('ch-live-svr1')>0);
     assert.ok(L.indexOf('nat-here')>L.indexOf('nat-map-C')&&L.indexOf('nat-travel')===L.indexOf('nat-here')+1&&L.indexOf('nat-travel')<L.indexOf('nat-ol-ero1'),'Is it coming here? and Travel follow the stories: '+L.join(' '));
 
     // 6. Is it coming here? Home is 97 miles from the nearest story; Boston, a saved place, is inside one
@@ -97,14 +101,14 @@ async function chase(browser,base) {
     L=await ids(); assert.deepEqual(L.filter(x=>/^nat-cam-/.test(x)),['nat-cam-A','nat-cam-B','nat-cam-C']); assert.equal(L[L.length-1],'nat-index'); assert.ok(L.indexOf('cams')<0||L.indexOf('cams')>L.indexOf('nat-cam-C'),'home after the storms when it is dry at home');
     assert.equal(await p.evaluate(()=>TVM._why(TVM._nat.seg('nat-cam-A'))),'A camera inside it: Significant Pre-Christmas Winter Storm');
     assert.equal(await p.evaluate(()=>{ window._nowObs.desc='Light Snow'; window._nowObs.x.obsT=Date.now()-600000; return TVM._why(TVM._byId('cams')); }),'It is falling at home: a look outside');
-    // 9. on a phone there is room for three buttons: the third is Storm, Chase, Cameras or Models, and steps through them
+    // 9. on a phone there is room for three buttons: National steps through its desks, the third through Cameras and Models
     await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(300);
     const row=()=>p.evaluate(()=>[...document.querySelectorAll('.tv-modes button')].map(b=>b.textContent+(b.getAttribute('aria-pressed')==='true'?'*':'')+(b.getBoundingClientRect().width>=40?'':' narrow')));
-    assert.deepEqual(await row(),['My Weather','National','Cameras \u203A*']); await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Models \u203A*']); await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Storm \u203A*']); assert.equal(await p.evaluate(()=>TVM._CFG.mode),'storm');
-    await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Chase \u203A*']); await tap('[data-rove]'); assert.deepEqual(await row(),['My Weather','National','Watches \u203A*']); await tap('[data-program-choice="local"]'); assert.deepEqual(await row(),['My Weather*','National','Storm \u203A']);
-    await p.setViewportSize({width:1180,height:820}); await p.waitForTimeout(300); assert.equal((await row()).length,7,'and seven again where they fit');
+    assert.deepEqual(await row(),['My Weather','National','Cameras \u203A*']); await tap('[data-rove][aria-pressed=true]'); assert.deepEqual(await row(),['My Weather','National','Models \u203A*']); await tap('[data-rove][aria-pressed=true]'); assert.deepEqual(await row(),['My Weather','National','Cameras \u203A*'],'no Storm without a storm');
+    await tap('[data-program-choice="national"]'); assert.deepEqual(await row(),['My Weather','National \u203A*','Cameras \u203A']); await tap('[data-rove][aria-pressed=true]'); assert.deepEqual(await row(),['My Weather','Chase \u203A*','Cameras \u203A']); await tap('[data-program-choice="local"]'); assert.deepEqual(await row(),['My Weather*','National','Cameras \u203A']);
+    await p.setViewportSize({width:1180,height:820}); await p.waitForTimeout(300); assert.equal((await row()).length,4,'and four where they fit');
     assert.deepEqual(errors,[]);
-    console.log('PASS Chase and Cameras: seven channels, the order of danger, the board and the storm on radar, a quiet country, National going to the tornado, Is it coming here?, Travel, at six sizes');
+    console.log('PASS Chase and Cameras: four channels, Storm\'s button with a storm, National\'s desks, the order of danger, the board and the storm on radar, a quiet country, National going to the tornado, Is it coming here?, Travel, at six sizes');
   } finally { await p.close(); }
 }
 
@@ -166,7 +170,7 @@ async function radar(browser,base) {
     await p.evaluate(()=>{ TVM._S.paused=false; TVM._chase._C.said={k:'x',r:85}; const e=msg({ev:'Tornado Warning',n:131,at:[34.9,-97.6],kt:35,from:240,age:1,left:40,tor:'OBSERVED'}); e.properties.parameters.tornadoDamageThreat=['CATASTROPHIC']; __msgs.push(e); const l=TVM._chase._C.list; TVM._chase._C.list=[WARNG.one(e)].concat(l); TVM._chase._news(); });
     await wait(()=>/^ch-live-/.test(TVM._S.cur.id)&&/0131$/.test(TVM._S.cur.id)); const at=await p.evaluate(()=>TVM._S.seq); await p.evaluate(()=>TVM._chase._news()); await p.waitForTimeout(500); assert.equal(await p.evaluate(()=>TVM._S.seq),at,'once');
     // 7. another channel: the radars stop
-    await p.evaluate(()=>{ TVM._pause(true); document.querySelector('[data-program-choice="national"]').click(); }); await p.waitForTimeout(600); assert.equal(await p.evaluate(()=>TVM._chase._deck.filter(d=>d.view.on()).length),0,'no radar runs on another channel');
+    await p.evaluate(()=>{ TVM._pause(true); document.querySelector('[data-program-choice="local"]').click(); }); await p.waitForTimeout(600); assert.equal(await p.evaluate(()=>TVM._chase._deck.filter(d=>d.view.on()).length),0,'no radar runs on another channel');
     assert.deepEqual(errors,[]); console.log('PASS a warned storm on Chase: its radar ready ahead, two shots, the time left, its story over two warnings, its words; a flood extended for hours; a graver warning goes on at once');
   } finally { await p.close(); }
 }
