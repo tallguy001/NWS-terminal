@@ -1087,7 +1087,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     const seen = new Set(); const t0 = Date.now();
     while (Date.now() - t0 < 90000 && !(seen.has('now') && seen.has('radar') && seen.has('forecast'))) { seen.add(await page.evaluate(() => TVM._S.cur.id)); await page.waitForTimeout(700); }   // v3.149.0: the rundown follows the weather (temperatures sit out on storm days)
     const frame = await page.evaluate(() => [document.querySelector('#tvEl .tv-h').textContent, !!document.querySelector('.app') && getComputedStyle(document.querySelector('.app')).display, location.hash]);
-    if (['now', 'radar', 'forecast'].every(k => seen.has(k)) && frame[1] === 'none' && /^#tv&loc=/.test(frame[2])) ok('Terminal TV steps through its segments', [...seen].join(', ') + '; mood ' + await page.evaluate(() => TVM._mood()));
+    if (['now', 'forecast'].every(k => seen.has(k)) && (seen.has('radar') || seen.has('regional')) &&   /* v3.222.0: one radar a round, the wider one when nothing is near */
+         frame[1] === 'none' && /^#tv&loc=/.test(frame[2])) ok('Terminal TV steps through its segments', [...seen].join(', ') + '; mood ' + await page.evaluate(() => TVM._mood()));
     else fail('Terminal TV steps through its segments', 'saw ' + [...seen].join(', ') + '; app shell ' + frame[1] + '; address ' + frame[2]);
     const radarOn = await page.evaluate(() => { TVM._CFG.seg = 'radar'; TVM.go(0); return true; }).then(() => page.waitForFunction(() => { const s = document.querySelector('#tvEl .tv-stage .hr-stage'); return s && s.querySelectorAll('svg.regmap-svg').length >= 2; }, null, { timeout: 60000 }).then(() => true, () => false));
     if (radarOn) ok('Terminal TV draws the app\'s radar on its stage'); else fail('Terminal TV draws the app\'s radar on its stage', 'no radar frame after a minute');
@@ -1242,12 +1243,12 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     if (!/goes back/.test(actsOk) && actsOk.split(' > ').length >= 3) ok('Terminal TV: the rundown runs in acts, in order', actsOk); else fail('Terminal TV: the rundown runs in acts, in order', actsOk);
     /* v3.157.0: on a quiet night the headline says what tonight holds (frost here), and a period that has ended is not the forecast
        (3.155.0 said "Sunny this afternoon" at 6 PM in Phoenix) */
-    const quiet = await page.evaluate(() => { __storm({ start: 84, len: 8 }); const H = 36e5, now = Date.now(), iso = t => new Date(t).toISOString(), keep = { fp: window.forecastPeriods, al: TVM._S.alerts };
+    const quiet = await page.evaluate(() => { __storm({ start: 84, len: 8 }); const nwB = document.getElementById('nwAfdBody'), nwH = nwB && nwB.innerHTML; if (nwB) nwB.innerHTML = '';   /* the day's real discussion may speak of fog (v3.221.0), which is a story of its own */ const H = 36e5, now = Date.now(), iso = t => new Date(t).toISOString(), keep = { fp: window.forecastPeriods, al: TVM._S.alerts };
       const P = (name, a, b, day, t, sf) => ({ name, startTime: iso(a), endTime: iso(b), isDaytime: day, temperature: t, temperatureUnit: 'F', shortForecast: sf, detailedForecast: sf + '.', windSpeed: '5 mph', probabilityOfPrecipitation: { value: 0 } });
       window.forecastPeriods = [P('This Afternoon', now - 6 * H, now - H, true, 72, 'Sunny'), P('Tonight', now - H, now + 11 * H, false, 34, 'Clear then Patchy Frost'),
         P('Friday', now + 11 * H, now + 23 * H, true, 58, 'Sunny'), P('Friday Night', now + 23 * H, now + 35 * H, false, 33, 'Patchy Frost')];
       TVM._S.alerts = []; const h = TVM._story().h, k = TVM._story().pts[0].k;
-      window.forecastPeriods = keep.fp; TVM._S.alerts = keep.al; return h + ' | first tile ' + k; });
+      if (nwB) nwB.innerHTML = nwH; window.forecastPeriods = keep.fp; TVM._S.alerts = keep.al; return h + ' | first tile ' + k; });
     if (/^Patchy frost tonight and Friday night, lows 34° and 33° \| first tile Tonight$/.test(quiet)) ok('Terminal TV: a quiet night says what tonight holds', quiet);
     else fail('Terminal TV: a quiet night says what tonight holds', quiet);
     /* v3.156.0: the hour under way is the observation, not its forecast (3.155.0 said "up to 55°" at 6:35 PM with 51° observed) */
@@ -1323,10 +1324,10 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     /* v3.178.0: the National channel on the day's real storms: the rundown they make, the biggest story's map, and an outlook map */
     await tvOpen('&mode=national');
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
-    const natS = await page.evaluate(() => TVM._nat.load(true).then(L => ({ n: L.length, err: TVM._nat._N.err || (TVM._S.alerts.some(TVM._storm.urgent) || TVM._torn.lock() ? 'a warning at the place has the channel' : ''), key: L[0] ? L[0].key : '', ids: TVM._rundown().map(s => s.id) })));
+    const natS = await page.evaluate(() => TVM._nat.load(true).then(L => ({ n: L.length, err: TVM._nat._N.err || (TVM._S.alerts.some(TVM._storm.urgent) || TVM._torn.lock() ? 'a warning at the place has the channel' : ''), key: L[0] ? L[0].key : '', ids: TVM._rundown().map(s => s.id), next: (() => { TVM._S.cycle = (TVM._S.cycle || 0) + 1; const x = TVM._rundown().map(s => s.id); TVM._S.cycle--; return x; })() })));
     /* v3.182.0 has National go to a tornado warning in force straight after the nation's screen. This check was written before that and failed on 26 Dec 2026, with a real one at San Mateo, CA. */
     const natT = /^ch-live-[a-z]{4}tow\d+$/.test(natS.ids[1] || '') ? natS.ids.splice(1, 1)[0] : '';
-    const natOK = natS.ids[0] === 'nat-index' && natS.ids[1] === 'nationalRadar' && natS.ids[natS.ids.length - 1] === 'nat-home' && natS.ids.filter(x => /^nat-ol-/.test(x)).length === 3 && (!natS.n || natS.ids[2] === 'nat-map-' + natS.key);
+    const natOK = natS.ids[0] === 'nat-index' && (natS.ids.includes('nationalRadar') || (natS.next.includes('nationalRadar') && natS.ids.some(x => /^(wd|ch)-/.test(x)))) && natS.ids[natS.ids.length - 1] === 'nat-home' && natS.ids.filter(x => /^nat-ol-/.test(x)).length === 3 && (!natS.n || natS.ids.filter(x => !/^(nat-index|nationalRadar)$|^(wd|ch)-/.test(x))[0] === 'nat-map-' + natS.key);   // v3.223.0: beside serious warnings, watches and discussions the radar takes every other round
     if (natS.err) skip('Terminal TV National: the rundown the day\u2019s storms make', natS.err);
     else if (natOK) ok('Terminal TV National: the rundown the day\u2019s storms make', (natT ? 'a tornado warning in force first; ' : '') + natS.n + ' storms: ' + natS.ids.join(', '));
     else fail('Terminal TV National: the rundown the day\u2019s storms make', JSON.stringify(natS));

@@ -240,8 +240,8 @@
 
 /* ---- borrowed map cards: the map alone, its own title card and key kept, its controls left out ---- */
 .tv-stage .card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
-.tv-stage #regMapCard { width: min(100cqw, 100cqh * 1000 / 620); }
-.tv-stage #hrMap-radar, .tv-stage #hrMap-satellite { width: min(100cqw, 100cqh * 1000 / 640); }
+.tv-stage #regMapCard { width: min(100cqw, 100cqh * 1000 / var(--mh, 620)); }   /* v3.224.0: --mh is the height the map drew itself, for a width of 1000 */
+.tv-stage #hrMap-radar, .tv-stage #hrMap-satellite { width: min(100cqw, 100cqh * 1000 / var(--mh, 640)); }
 .tv-stage #regMapCard > :not(.regmap-wrap), .tv-stage .regmap-wrap > :not(#regMapStage) { display: none !important; }
 .tv-stage #hrMap-radar > :not(.hr-stage), .tv-stage #hrMap-satellite > :not(.hr-stage) { display: none !important; }
 .tv-stage .regmap-stage { border-radius: 10px; overflow: hidden; }
@@ -250,8 +250,8 @@
 .tv-stage .regmap-stage, .tv-stage .regmap-stage * { pointer-events: none; }
 .tv-park { position: absolute; left: -10000px; top: 0; width: 1284px; height: 754px; overflow: hidden; visibility: hidden; pointer-events: none; container-type: size; }   /* v3.150.0: laid out off screen, so a map set up here draws before its turn */
 .tv-park .card { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
-.tv-park #regMapCard { width: min(100cqw, 100cqh * 1000 / 620); }
-.tv-park #hrMap-radar, .tv-park #hrMap-satellite { width: min(100cqw, 100cqh * 1000 / 640); }
+.tv-park #regMapCard { width: min(100cqw, 100cqh * 1000 / var(--mh, 620)); }
+.tv-park #hrMap-radar, .tv-park #hrMap-satellite { width: min(100cqw, 100cqh * 1000 / var(--mh, 640)); }
 .tv-park #regMapCard > :not(.regmap-wrap), .tv-park .regmap-wrap > :not(#regMapStage), .tv-park #hrMap-radar > :not(.hr-stage), .tv-park #hrMap-satellite > :not(.hr-stage) { display: none !important; }
 
 /* ---- Right now ---- */
@@ -1206,7 +1206,7 @@
 
 /* ════ v3.178.0: the National channel ════ */
 .tv-stage .nat-map { width: min(100cqw, 100cqh * 1000 / 640); }
-.tv-stage #olMap-spc, .tv-stage #olMap-wpc, .tv-stage #olMap-cpc { width: min(100cqw, 100cqh * 1000 / 640); }
+.tv-stage #olMap-spc, .tv-stage #olMap-wpc, .tv-stage #olMap-cpc { width: min(100cqw, 100cqh * 1000 / var(--mh, 640)); }
 .tv-stage #olMap-spc > :not(.ol-stage), .tv-stage #olMap-wpc > :not(.ol-stage), .tv-stage #olMap-cpc > :not(.ol-stage) { display: none !important; }
 .nat-board { height: 100%; display: flex; flex-direction: column; justify-content: center; }
 .nat-row { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1.25fr) minmax(0,1.9fr) repeat(var(--n,2), minmax(0,.72fr)); align-items: center; column-gap: 34px; padding: 1.55cqh 30px; border-top: 1px solid var(--tv-line); }
@@ -1874,3 +1874,80 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .tv-fog-strip span { display:block; min-height:30px; font:600 28px/1 var(--tv-cond); color:#c5daee; white-space:nowrap; }
 .tv-fog-key { display:flex; gap:44px; margin-top:10px; font:500 27px/1.2 var(--tv-ui); color:#d6e5f4; } .tv-fog-key span::before { content:''; display:inline-block; width:44px; height:20px; margin-right:14px; background:#a9b9d0; } .tv-fog-key .fz::before { width:20px; border-radius:50%; background:#9ad4ff; }
 .tv.upright .tv-fog-top { grid-template-columns:1fr; } .tv.upright .tv-fog-c b { font-size:60px; }
+
+/* ════ v3.224.0: screens that fill the glass and read across a room ════ */
+/* the small things on the maps, set for a page held in the hand, larger here: route shields, the scale bar, the colour scale, the radar's own name */
+.tv-stage .map-shield { transform-box:fill-box; transform-origin:50% 50%; transform:scale(1.42); }
+.tv-stage .map-bar { transform-box:fill-box; transform-origin:100% 100%; transform:scale(1.35); }
+.tv-stage #regMapCard .map-key { transform-box:fill-box; transform-origin:0 100%; transform:scale(1.3); }
+.tv-stage .map-site { font-size:15px !important; }
+/* small lines everywhere */
+.tv:not(.upright) .tv-stamp:not(.tv-frame) { font-size:23px; }
+.mq:not(.upright):not(.tornado) .tv-why, .mq:not(.upright):not(.tornado) .tv-why::before { font-size:20px; letter-spacing:.09em; } .mq:not(.upright):not(.tornado) .tv-why { padding:1px 26px 2px 22px; }   /* as tall as it was: the act rail's bars are just above */
+.tv-stage .tv-caption-moved .hr-legend { width:46%; }
+.tv:not(.upright) .tv-sub { font-size:23px; margin-top:3px; }
+.tv:not(.upright) .tv-lead { margin-top:3px; }
+/* hour by hour */
+.tv-hr-area { fill:url(#tvHrG); }
+.tv:not(.upright) .tv-hr { align-content:space-between; height:calc(100% - 44px); grid-template-rows:var(--rows); } .tv:not(.upright) .tv-hr > svg { height:100%; min-height:0; }   /* a window made smaller while it is on shrinks the curve, never pushes it off */
+.tv:not(.upright) .tv-hr-k { margin:0 0 4px; font:700 25px/1.2 var(--tv-cond); letter-spacing:.1em; text-transform:uppercase; color:var(--tv-gold); }
+.tv:not(.upright) .tv-hr-tv { font-size:clamp(44px,5.4cqh,58px); }
+.tv:not(.upright) .tv-hr-w span { font-size:clamp(30px,4.2cqh,42px); }
+.tv-hr-dry { margin:0; font:500 32px/1.25 var(--tv-ui); color:#d6e5f4; } .tv-hr-dry b { margin-right:22px; font:italic 800 40px/1 var(--tv-cond); color:#fff; }
+/* right now */
+.tv:not(.upright) .tv-now-t { font-size:clamp(285px,46cqh,500px); }
+.tv:not(.upright) .tv-now-d { font-size:clamp(64px,7.6cqh,82px); }
+.tv:not(.upright) .tv-now-grid { align-self:stretch; align-content:space-evenly; }
+.tv:not(.upright) .tv-now-grid .tv-v { font-size:clamp(52px,8.4cqh,98px); }
+.tv:not(.upright) .tv-now-grid .tv-k, .mq:not(.upright):not(.tornado) .tv-stage .tv-now-grid .tv-k { font-size:clamp(25px,2.7cqh,29px); }
+.tv:not(.upright) .tv-now-next p { font-size:clamp(28px,3.3cqh,36px); }
+/* tonight and tomorrow, plan your day, from the forecaster, the almanac, the week */
+.tv:not(.upright) .tv-duo-temp { font-size:clamp(144px,30cqh,330px); }
+.tv:not(.upright) .tv-duo-temp svg { width:clamp(165px,32cqh,340px); }
+.tv:not(.upright) .tv-duo p { font-size:clamp(40px,7cqh,76px); }
+.tv:not(.upright) .tv-duo .tv-v { font-size:clamp(36px,6.6cqh,72px); }
+.mq:not(.upright):not(.tornado) .tv-stage .tv-duo .tv-k { font-size:27px; }
+.tv:not(.upright) .tv-plan-c { justify-content:flex-start; padding-top:clamp(20px,7cqh,96px); }
+.tv:not(.upright) .tv-plan-c > b { font-size:min(10cqh,78px); }
+.tv:not(.upright) .tv-plan-c p { font-size:clamp(33px,4.2cqh,44px); }
+.tv:not(.upright) .tv-plan-c small { font-size:clamp(27px,3.4cqh,36px); }
+.tv:not(.upright) .tv-plan-strip b { font-size:clamp(37px,4.8cqh,50px); }
+.tv:not(.upright) .tv-plan-strip i { height:clamp(20px,8cqh,86px); }
+.tv:not(.upright) .tv-plan-strip span { font-size:clamp(23px,2.8cqh,29px); }
+.tv:not(.upright) .tv-afd { max-width:none; }
+.tv:not(.upright) .tv-afd p, .tv:not(.upright) .tv-afd.long p { font-size:var(--f,40px); }
+.tv:not(.upright) .tv-afd p.tv-afd-u { font-size:calc(var(--f,40px) * .76); color:#dbe7f4; }
+.mq:not(.upright):not(.tornado) .tv-afd-u b { font-size:26px; }
+.tv:not(.upright) .tv-alm { height:calc(100% - 100px); }
+.tv:not(.upright) .tv-alm-col { align-content:space-evenly; }
+.tv:not(.upright) .tv-alm .tv-v { font-size:clamp(72px,10.6cqh,116px); }
+.tv:not(.upright) .tv-alm + .tv-stamp { margin-top:20px; max-width:none; }
+.tv:not(.upright) .tv-week .tv-day-dt { font-size:26px; }
+.tv:not(.upright) .tv-week .tv-day-p { font-size:29px; }
+.tv:not(.upright) .tv-week .tv-day-c { font-size:clamp(24px,2.8cqh,29px); -webkit-line-clamp:5; }
+@container (min-height:900px) { .tv:not(.upright) .tv-week .tv-day-c { height:6.6em; } }
+/* the surface map: to the edges, its key a line beneath */
+.tv:not(.upright) .sf-wrap { width:100cqw; height:100cqh; grid-template-rows:minmax(0,1fr) auto; gap:0; } .tv:not(.upright) .sf-svg { height:100%; border-radius:0; box-shadow:none; }
+.tv:not(.upright) .sf-key { justify-content:center; padding:12px 20px; font-size:24px; background:#071429; } .tv:not(.upright) .sf-key b { font-size:27px; }
+/* the fog: more of the room to the hours, larger words */
+.tv:not(.upright) .tv-fog-c { align-content:start; padding-top:clamp(20px,6cqh,80px); }
+.tv:not(.upright) .tv-fog-c b { font-size:clamp(66px,8cqh,84px); } .tv:not(.upright) .tv-fog-c i { font-size:clamp(31px,3.6cqh,38px); }
+.tv:not(.upright) .tv-fog-t p { padding:clamp(10px,2cqh,22px) 0; } .tv:not(.upright) .tv-fog-t p b { font-size:clamp(40px,4.8cqh,52px); } .tv:not(.upright) .tv-fog-t p span { font-size:clamp(27px,3.2cqh,34px); } .tv:not(.upright) .tv-fog-t p em { font-size:clamp(36px,4.2cqh,46px); }
+.tv:not(.upright) .tv-fog-strip b { font-size:clamp(40px,5cqh,54px); } .tv:not(.upright) .tv-fog-strip i { height:clamp(40px,14cqh,170px); } .tv:not(.upright) .tv-fog-strip span { font-size:clamp(28px,3.4cqh,36px); }
+@container (max-height:899px) { .tv:not(.upright) .tv-fog { gap:18px; } .tv:not(.upright) .tv-fog-c { padding-top:26px; } .tv:not(.upright) .tv-fog-t { padding:14px 30px; } .tv:not(.upright) .tv-fog-t h3 { padding-bottom:8px; } .tv:not(.upright) .tv-fog-t p { padding:7px 0; } .tv:not(.upright) .tv-fog-t p b { font-size:38px; } .tv:not(.upright) .tv-fog-strip i { height:52px; } }
+/* National: the tables take the height there is, and a delay is read to its end */
+.tv:not(.upright) .nat-row { padding-top:clamp(10px,2.3cqh,28px); padding-bottom:clamp(10px,2.3cqh,28px); } .tv:not(.upright) .nat-head { font-size:27px; }
+.tv:not(.upright) .nat-row small { font-size:clamp(23px,2.7cqh,30px); } .tv:not(.upright) .nat-num small { font-size:26px; } .tv:not(.upright) .nat-when { font-size:clamp(24px,2.9cqh,31px); }
+.tv:not(.upright) .nat-city b, .tv:not(.upright) .nat-now b { font-size:clamp(40px,6.2cqh,66px); } .tv:not(.upright) .nat-reports .nat-city b { font-size:clamp(38px,4.8cqh,52px); white-space:normal; }
+.tv:not(.upright) .nat-alert b { font-size:clamp(30px,4.2cqh,45px); } .tv:not(.upright) .nat-num { font-size:clamp(44px,7.4cqh,80px); } .tv:not(.upright) .nat-what b { font-size:clamp(30px,4.4cqh,46px); }
+.nat-here-next { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:clamp(18px,4cqh,46px); }
+.nat-here-next section { display:grid; grid-template-columns:auto 1fr; gap:10px 22px; align-items:center; padding:0 26px 22px; background:#06112B; } .nat-here-next h3 { grid-column:1/-1; margin:0 -26px 10px; padding:12px 26px 13px; background:#1D4ED8; color:#fff; font:700 25px/1 var(--tv-cond); letter-spacing:.12em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nat-here-next svg { width:96px; height:96px; } .nat-here-next b { font:italic 800 clamp(66px,9cqh,96px)/1 var(--tv-cond); } .nat-here-next p { grid-column:1/-1; margin:0; font:500 clamp(26px,3.2cqh,34px)/1.2 var(--tv-ui); color:#e6f0fb; }
+.tv:not(.upright) .nat-here.one .nat-here-row { padding:0 8px 26px; } @container (max-height:899px) { .tv:not(.upright) .nat-here.one .nat-here-row { gap:12px; padding-bottom:16px; } .tv:not(.upright) .nat-here.one .nat-here-row b { font-size:78px; } .tv:not(.upright) .nat-here.one .nat-here-row span { font-size:54px; } .tv:not(.upright) .nat-here.one .nat-here-row i { font-size:32px; } }
+.tv.upright .nat-here-next { grid-template-columns:1fr 1fr; }
+.tv:not(.upright) .nat-trav { align-content:start; padding-top:clamp(16px,4cqh,54px); } .tv:not(.upright) .nat-trav h3 { font-size:29px; }
+.nat-trav-air .nat-trav-row span { white-space:normal; overflow:visible; }
+.tv:not(.upright) .nat-trav-row { padding:clamp(12px,2.2cqh,26px) 4px; } .tv:not(.upright) .nat-trav-row b { min-width:112px; font-size:clamp(42px,5.4cqh,60px); }
+.tv:not(.upright) .nat-trav-row span { font-size:clamp(30px,3.8cqh,42px); } .tv:not(.upright) .nat-trav-row small { font-size:clamp(23px,2.7cqh,30px); white-space:normal; }
+.tv-hr .tv-hr-w.tv-b { animation:none; }   /* it stands on the foot of the chart: rising into place it would start below it */
+.tv-alm-col:empty { display:none; } .tv:not(.upright) .tv-alm-col:empty + .tv-alm-col.sun { grid-column:1/-1; }   /* no records or normals for this place: the sun has the screen */

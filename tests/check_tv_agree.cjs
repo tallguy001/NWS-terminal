@@ -77,6 +77,11 @@ async function agree(browser,base) {
     await p.evaluate(()=>{ TVM._CFG.seg=''; TVM._S.paused=false; TVM._CFG.nowarm=true; TVM._CFG.mode='local'; const s=TVM._segs().find(x=>x.id==='hourly'); window.__was=s.show; s.show=st=>{ st.innerHTML='<p>Wind 0 mph</p>'; }; const L=TVM._rundown(), i=L.findIndex(x=>x.id==='hourly'); TVM._S.prev=L[i-1]; TVM.go(1); });
     await p.waitForFunction(()=>TVM._S.cur&&TVM._S.cur.id!=='hourly'&&TVM._S.dur>0,null,{timeout:15000}); assert.ok(said.some(x=>/hourly: a wind of 0 mph/.test(x)),'and logged'); await p.evaluate(()=>{ TVM._segs().find(x=>x.id==='hourly').show=window.__was; });
 
+    // 8. rain that is on ends at one time, in the opening and in the ticker's line (Boston, 28 December 2026: around 11 AM in one, about 7 AM in the other)
+    const RAIN=`(h,i)=>({T:46-(i>>2),pop:[79,86,91,76,70,62,62,59,53,40,22,18,18,16][i]??4,sf:i<14?'Light Rain':'Cloudy',w:9})`;
+    const E=await p.evaluate(`(()=>{ const x=live(21.95,${RAIN},{obs:{tempF:46,desc:'Light Rain'},blocks:{qpf:[[-4,6,6],[2,6,5],[8,6,1.5]]}}); return {phase:x.phase,line:x.line,next:TVM._nowl.next()}; })()`);
+    assert.equal(E.phase,'ongoing'); const at=t=>(/(?:around|about) (\d+ [AP]M|noon|midnight)/.exec(t)||[])[1]; assert.ok(at(E.line),E.line); assert.equal(at(E.next.find(x=>/ends about/.test(x))||''),at(E.line),JSON.stringify(E));
+
     assert.deepEqual(errors,[]);
     console.log('PASS the forecasters\' fog on every screen that touches it, and not when it will lift; the week\'s title on its board; calm; the station\'s normals; the moon; a storm\'s top report; a screen that disagrees passed over');
   } finally { await p.close(); }

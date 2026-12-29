@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.223.0';
+var APP_VERSION = '3.224.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11636,12 +11636,12 @@ var ROADLOOK = (function () {
   function shieldW(n) { n = String(n); return n.length > 2 ? 26 : n.length > 1 ? 21 : 17; }
   function shield(x, y, n) {
     var w = shieldW(n), x0 = x - w / 2, y0 = y - 8;
-    return '<g style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#1C4FA1;stroke:#fff;stroke-width:1"></rect><rect x="' + (x0 + 1.2).toFixed(1) + '" y="' + (y0 + 1.2).toFixed(1) + '" width="' + (w - 2.4) + '" height="4" rx="2.4" style="fill:#C8242F"></rect>' +
+    return '<g class="map-shield" style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#1C4FA1;stroke:#fff;stroke-width:1"></rect><rect x="' + (x0 + 1.2).toFixed(1) + '" y="' + (y0 + 1.2).toFixed(1) + '" width="' + (w - 2.4) + '" height="4" rx="2.4" style="fill:#C8242F"></rect>' +
            '<text x="' + x.toFixed(1) + '" y="' + (y0 + 13.2).toFixed(1) + '" style="' + FONT + ';fill:#fff;text-anchor:middle">' + n + '</text></g>';
   }
   function usShield(x, y, n) {
     var w = shieldW(n), x0 = x - w / 2, y0 = y - 8;
-    return '<g style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#F8FAFC;stroke:#0B0E14;stroke-width:1"></rect>' +
+    return '<g class="map-shield" style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#F8FAFC;stroke:#0B0E14;stroke-width:1"></rect>' +
            '<text x="' + x.toFixed(1) + '" y="' + (y0 + 11.4).toFixed(1) + '" style="' + FONT + ';fill:#0B0E14;text-anchor:middle">' + n + '</text></g>';
   }
   function marks(c, n) { return c === 'i' ? /^\d{1,3}[EW]?$/.test(n) : /^\d{1,3}[A-Z]?$/.test(n); }
@@ -12290,10 +12290,19 @@ var REGMAP = (function () {
     return geoP;
   }
   /* equirectangular about the loaded point: linear in longitude and latitude, so a plate-carrée raster fits it exactly */
+  /* v3.224.0: the frame of the map's own card: a phone's, the page's, or the shape of the room on Terminal TV, where a frame flatter than 620 reaches
+     further to each side in place of less to the north and south. */
+  var RK = 1;   // how much further than the chosen range a frame on TV reaches to each side
+  function room(stage) {
+    var cw = stage.clientWidth || 900, tv = stage.closest('#tvEl') && typeof TVM !== 'undefined' && TVM.mapRoom ? TVM.mapRoom('reg') : 0;
+    RK = tv && tv < 620 ? 620 / tv : 1;
+    return tv ? { W: 1000, H: tv, small: false, tv: true } : cw < 560 ? { W: 620, H: 600, small: true } : { W: 1000, H: 620, small: false };
+  }
+  function reach() { return st.range * RK; }
   function projector(W, H) {
-    var lat0 = +currentLat, lon0 = +currentLon, kx = Math.cos(lat0 * Math.PI / 180), s = W / (2 * st.range);
+    var lat0 = +currentLat, lon0 = +currentLon, kx = Math.cos(lat0 * Math.PI / 180), rg = reach(), s = W / (2 * rg);
     var f = function (lon, lat) { return [W / 2 + (lon - lon0) * kx * 69.17 * s, H / 2 - (lat - lat0) * 69.05 * s]; };
-    var hLat = (st.range * H / W) / 69.05, hLon = st.range / (69.17 * kx);
+    var hLat = (rg * H / W) / 69.05, hLon = rg / (69.17 * kx);
     f.bbox = [lon0 - hLon, lat0 - hLat, lon0 + hLon, lat0 + hLat];
     return f;
   }
@@ -12837,7 +12846,7 @@ var REGMAP = (function () {
     var b = projector(W, H).bbox, wide = W > H * 1.3, nx = wide ? 25 : 20, ny = wide ? 15 : 19, cells = [], chunks = [];
     for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) cells.push([b[3] - (j + 0.5) * (b[3] - b[1]) / ny, b[0] + (i + 0.5) * (b[2] - b[0]) / nx]);
     for (var c = 0; c < cells.length; c += 99) chunks.push(cells.slice(c, c + 99));
-    var home = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3), me = PG = { key: key, at: Date.now(), data: null, p: null, failed: false }, mi = 2 * st.range / nx;
+    var home = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3), me = PG = { key: key, at: Date.now(), data: null, p: null, failed: false }, mi = 2 * reach() / nx;
     me.p = Promise.all(chunks.map(function (ch) { return pcpChunk(home, ch, 1); })).then(function (rs) {
       var all = [], h = null; rs.forEach(function (r) { all = all.concat(r.cells); h = h || r.home; });
       if (!h) throw new Error('no forecast grid');
@@ -15123,7 +15132,7 @@ var REGMAP = (function () {
   function draw(into) {   // into: v3.206.0, a box to draw in for tvStill, in place of the map's own card
     var stage = into || document.getElementById('regMapStage');
     if (!stage || !geo || !D.stn) return;
-    var cw = into ? 1000 : stage.clientWidth || 900, small = cw < 560, W = small ? 620 : 1000, H = into ? into._H : small ? 600 : 620;
+    var rm = into ? { W: 1000, H: into._H, small: false } : room(stage), cw = into ? 1000 : stage.clientWidth || 900, small = rm.small, W = rm.W, H = rm.H;
     lastW = cw;
     var proj = projector(W, H); frame = { W: W, H: H, bbox: proj.bbox };
     try { view = L[st.layer].build(); } catch (e) { fail('This map could not be drawn (' + e.message + ').'); return; }
@@ -15248,7 +15257,7 @@ var REGMAP = (function () {
     if (pts[0] && pts[0].nameOnly) { bw = small ? 86 : 100; bh = 40; }
     else if (pts.some(function (p) { return p.wide && p.badge; })) bw = small ? 132 : 158;
     if (view.pickBox) { bw = view.pickBox[0]; bh = view.pickBox[1]; }
-    var legH = view.legendImg ? 78 : 78;
+    var legH = rm.tv ? 94 : 78;
     /* v3.90.0: no number under the title card, the range buttons or the (now wider) temperature scale. On a forecast map the place
        carries its own number beside its marker (it is asked for by its own point), so the nearest station is not forced on and
        stations that would sit under that label are left out. Maps of names only (alerts, future radar, the image layers) do the same: the
@@ -15260,7 +15269,7 @@ var REGMAP = (function () {
        place's own name, not of a regional or international airport: those stay, and the label finds a spot beside them or is left
        off. Only a station whose number would be printed on the marker itself (within 44 units) is still left out whatever its rank:
        there the place's own number stands for it (New York at 200 miles: its own forecast, not Newark's, on the marker). */
-    var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = tScale ? (small ? 300 : 372) : cfg && cfg.levels ? 284 : 260;
+    var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = Math.round((tScale ? (small ? 300 : 372) : cfg && cfg.levels ? 284 : 260) * (rm.tv ? 1.1 : 1));
     var cardR = 12 + Math.min(W - 24, Math.max(view.title.length * 11.5 + 36 + 96, (view.subText ? view.subText.length : 48) * 7.4 + 30));
     var own = !view.noHome && !view.model && !!hs && !!homeP && homeP.main != null && (modeOf(st.layer) === 'fc' || view.own) && /^[\d.+\u2212-]+$/.test(String(homeP.main));
     var lone = own || (!view.noHome && !view.model && !!hs && !!(pts[0] && pts[0].nameOnly));
@@ -15438,6 +15447,7 @@ var REGMAP = (function () {
     if (!view.bare) s.push('<text x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(sub) + '</text>');
     // legend
     var lx = 16, ly = H - 34;
+    s.push('<g class="map-key">');
     if (view.legendImg && view.legendImg.length) {
       var li = view.legendImg, sw = 15, lwI = li.length * sw;
       s.push('<rect x="' + (lx - 6) + '" y="' + (ly - 12) + '" width="' + (lwI + 12) + '" height="42" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
@@ -15486,11 +15496,12 @@ var REGMAP = (function () {
       [0, 0.5, 1].forEach(function (f) { var lv2 = lo + span * f;
         s.push('<text x="' + (lx + lw2 * f) + '" y="' + (ly + 20) + '" style="font:500 11px ' + M + ';fill:#A9B2C3;text-anchor:' + (f === 0 ? 'start' : f === 1 ? 'end' : 'middle') + '">' + (cfg.signed ? sgn(lv2, dp) : dp ? lv2.toFixed(dp) : R(lv2)) + cfg.unit + '</text>'); });
     }
+    s.push('</g>');
     if (view.empty) s.push('<text x="' + cx + '" y="' + (cy + 40) + '" style="font:600 16px ' + F + ';fill:#E6EAF2;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.85);stroke-width:4px">' + esc(view.empty) + '</text>');
     s.push('</svg>');
 
     shown = picks.map(function (p) { return p.o; }); view.taps = taps; view.more = more; view.tapO = tapO; view.nPts = pts.length;
-    stage.style.aspectRatio = W + ' / ' + H;
+    stage.style.aspectRatio = W + ' / ' + H; if (!into && stage.closest('#regMapCard')) stage.closest('#regMapCard').style.setProperty('--mh', H);
     stage.innerHTML = '';
     stage.appendChild(cv);
     stage.insertAdjacentHTML('beforeend', s.join(''));
@@ -15518,10 +15529,14 @@ var REGMAP = (function () {
     renderBar();
     var stage = document.getElementById('regMapStage'); if (!stage) return;
     if (!currentLat || !currentLon) { stage.innerHTML = '<div class="state-load">Load a location to draw the map.</div>'; return; }
-    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3) + ',' + st.range;
+    var rm = room(stage), W = rm.W, H = rm.H;
+    var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3) + ',' + st.range + (rm.small || H === 620 ? '' : ',h' + H);   // v3.224.0: what is kept for a frame is kept for its shape too
     if (force) { PG = null; TG = null; VG = null; SG = null; MR = null; }
-    if (force || key !== D.key || (D.stn && Date.now() - D.at >= REFRESH_MS)) D = fresh(key);
-    var my = ++seq, d = D, cw = stage.clientWidth || 900, small = cw < 560, W = small ? 620 : 1000, H = small ? 600 : 620;
+    if (force || key !== D.key || (D.stn && Date.now() - D.at >= REFRESH_MS)) {
+      var was = D, same = !force && was.stn && Date.now() - was.at < REFRESH_MS && was.key !== key && was.key.split(',h')[0] === key.split(',h')[0];   // only the frame's shape changed (Terminal TV opened or closed): the stations and their reports are the same ones
+      D = fresh(key); if (same) ['stn', 'at', 'none', 'home', 'hist'].forEach(function (k) { D[k] = was[k]; });
+    }
+    var my = ++seq, d = D;
     if (!view || !stage.querySelector('.regmap-svg')) { stage.style.aspectRatio = ''; stage.innerHTML = '<div class="state-load">Loading the map…</div>'; }
     else stage.classList.add('is-loading');
     if (d.stn && d.none && Date.now() - d.at > 30000) d.stn = null;   // nothing came back last time: ask again rather than hold an empty map for ten minutes
@@ -15552,7 +15567,7 @@ var REGMAP = (function () {
        tvStill(F, o)          -> a box holding the map. o: { kind (a name in TVK), L, v (rows from the north), px: how wide it is on the glass, in the screen's own pixels,
                              tag: [w, h], a corner at the top left to keep clear of names for a label laid over it }
      The towns are the largest in the frame, each with its own value read from the field. */
-  function tvLent(F, f) { var r0 = st.range; st.range = F.mi; try { return f(); } finally { st.range = r0; } }
+  function tvLent(F, f) { var r0 = st.range, k0 = RK; st.range = F.mi; RK = 1; try { return f(); } finally { st.range = r0; RK = k0; } }
   function tvReady(F) { return Promise.all([loadGeo(), BASEMAP.load(), usOverlay(), tvLent(F, function () { return terrReady(1000, F.H); })]).then(function (x) { TVO = x[2]; if (TVO && TVO.roads && !ROADS) ROADS = TVO.roads; return true; }); }
   function tvLattice(F, n) { return tvLent(F, function () { return lattice(1000, F.H, n); }); }
   function tvVal(L, v, la, lo) { var x = (lo - L.lon0) / L.step, y = L.ny - 1 - (la - L.lat0) / L.step, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; if (i < 0 || j < 0 || i >= L.nx - 1 || j >= L.ny - 1) return null; var k = j * L.nx + i, o = (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + L.nx] * (1 - a) + v[k + L.nx + 1] * a) * b; return o === o ? o : null; }
@@ -16202,11 +16217,12 @@ var OLMAP = (function () {
   /* v3.93.1: on a narrow screen (a map under 560 pixels wide) the outlook maps are drawn in a 620 by 600 frame, as radar,
      satellite and the regional maps are, in place of the wide 1000 by 640 frame squeezed to fit. fit() sets W and H each
      time a map is shown; a resize that crosses the line redraws the map shown. */
-  var W = 1000, H = 640, R = Math.round, TTL = 10 * 60000;
+  var W = 1000, H = 640, R = Math.round, TTL = 10 * 60000, air = 0;   // air: v3.224.0, on Terminal TV: the height of the frame the screen has room for
   function fit(el) {   // the frame for the room there is; true when its shape changed
     var st = el && el.querySelector('.ol-stage'), cw = (st && st.clientWidth) || (el && el.clientWidth) || ((document.documentElement.clientWidth || 900) - 24);
-    var w = cw < 560 ? 620 : 1000, h = cw < 560 ? 600 : 640, changed = w !== W || h !== H;
-    W = w; H = h; if (st) st.style.aspectRatio = W + ' / ' + H;
+    var tv = el && el.closest('#tvEl') && typeof TVM !== 'undefined' && TVM.mapRoom ? TVM.mapRoom('reg') : 0;
+    var w = !tv && cw < 560 ? 620 : 1000, h = tv || (cw < 560 ? 600 : 640), changed = w !== W || h !== H;
+    W = w; H = h; air = tv; if (st) st.style.aspectRatio = W + ' / ' + H; if (el) el.style.setProperty('--mh', H);
     return changed;
   }
   var refit = null;
@@ -16292,11 +16308,11 @@ var OLMAP = (function () {
   function albers(lon, lat) { var rho = Math.sqrt(Math.max(0, AC - 2 * AN * Math.sin(lat * D2R))) / AN, th = AN * (lon * D2R - LON0); return [rho * Math.sin(th), RHO0 - rho * Math.cos(th)]; }
   function projector(view) {
     var s, cx, cy;
-    if (view === 'region' && currentLat && currentLon) { var c = albers(+currentLon, +currentLat); s = W / (2 * 380 / 3959); cx = c[0]; cy = c[1]; }
+    if (view === 'region' && currentLat && currentLon) { var c = albers(+currentLon, +currentLat); s = W / (2 * 380 / 3959) * (air && H < 640 ? H / 640 : 1); cx = c[0]; cy = c[1]; }
     else { // fit the lower 48, leaving room for the title and legend
       var a = albers(-124.8, 24.5), b = albers(-66.9, 24.5), t = albers(-96, 49.4), l = albers(-124.8, 49);
       var minX = Math.min(a[0], l[0]), maxX = b[0], maxY = t[1], minY = Math.min(a[1], b[1]);
-      s = Math.min((W - 30) / (maxX - minX), (H - 96) / (maxY - minY)); cx = (minX + maxX) / 2; cy = (minY + maxY) / 2 + 14 / s;
+      s = Math.min((W - 30) / (maxX - minX), (H - 104 + (air && H < 640 ? 0 : 8)) / (maxY - minY)); cx = (minX + maxX) / 2; cy = (minY + maxY) / 2 + 14 / s;
     }
     var th = (view === 'region' && currentLat && currentLon) ? AN * (+currentLon * D2R - LON0) : 0, ca = Math.cos(th), sa = Math.sin(th);   // the projection leans away from 96 W
     return function (lon, lat) { var q = albers(lon, lat), ex = (q[0] - cx) * s, ny = (q[1] - cy) * s; return [W / 2 + ca * ex + sa * ny, H / 2 + sa * ex - ca * ny]; };
@@ -16417,13 +16433,13 @@ var OLMAP = (function () {
     o.push('</g>');
     /* v3.92.2: the colour key (or the "no areas" note) is laid out here, before the names and shields are placed, so that they
        can keep off it (MAPKEY). It was laid out last and drawn over whatever was there. */
-    var keyRows = null, keyW, keyH, note = '';
+    var keyRows = null, keyW, keyH, note = '', kg = air ? 1.25 : 1;   // kg: v3.224.0, the key is drawn larger on Terminal TV
     if (legend.length) {
-      keyRows = [[]]; var rw = 0, maxW = W - 44;
+      keyRows = [[]]; var rw = 0, maxW = (W - 44) / kg;
       legend.forEach(function (e) { var w = e[1].length * 6.7 + 28; if (rw + w > maxW && keyRows[keyRows.length - 1].length) { keyRows.push([]); rw = 0; } keyRows[keyRows.length - 1].push([e, w]); rw += w; });
       keyW = Math.max.apply(null, keyRows.map(function (r) { return r.reduce(function (a, x) { return a + x[1]; }, 0); })) + 10; keyH = keyRows.length * 18 + 10;
     } else { note = String(meta.LABEL || meta.OUTLOOK || 'No areas outlined'); keyW = Math.round(note.length * 8.2 + 30); keyH = 34; }
-    var keyY = H - 12 - keyH, keyBox = [12, keyY, 12 + keyW];
+    var keyY = H - 12 - keyH, keyBox = [12, H - 12 - keyH * kg, 12 + keyW * kg];
     if (bm) o.push(BASEMAP.top(bm));
     if (region) o.push('<path d="' + shapesPath(geo, geo.counties, proj, nearby) + '" style="fill:none;stroke:rgba(255,255,255,0.16);stroke-width:0.6;stroke-linejoin:round;pointer-events:none"></path>');
     o.push('<path d="' + landD + '" style="fill:none;stroke:rgba(255,255,255,0.72);stroke-width:' + (region ? 1.5 : 1) + ';stroke-linejoin:round;pointer-events:none"></path>');
@@ -16519,6 +16535,7 @@ var OLMAP = (function () {
     o.push('<rect x="12" y="12" width="' + R(tw) + '" height="' + cardH + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
     o.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(prod.title) + '</text>' + subLines.map(function (t, i) { return '<text x="26" y="' + (59 + i * 16) + '" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(t) + '</text>'; }).join(''));
     // the key, wrapped into rows, or the note: laid out above, drawn here so it stays on top
+    if (air) o.push('<g transform="translate(12 ' + (H - 12) + ') scale(' + kg + ') translate(-12 ' + (12 - H) + ')">');
     if (keyRows) {
       o.push('<rect x="12" y="' + keyY + '" width="' + R(keyW) + '" height="' + keyH + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
       keyRows.forEach(function (r, ri) { var xx = 20, yy = keyY + 9 + ri * 18;
@@ -16526,6 +16543,7 @@ var OLMAP = (function () {
     } else {
       o.push('<rect x="12" y="' + keyY + '" width="' + keyW + '" height="34" rx="4" style="fill:rgba(9,14,26,0.92);stroke:rgba(255,255,255,0.22);stroke-width:1"></rect><text x="27" y="' + (H - 24) + '" style="font:600 14px ' + F + ';fill:#E6EAF2">' + esc(note) + '</text>');
     }
+    if (air) o.push('</g>');
     o.push('</svg>');
     s.taps = taps;
     stage.innerHTML = o.join('');
@@ -17603,11 +17621,14 @@ var HRMAP = (function () {
      frame the same width of country is shown half as tall again, and a name, a shield or the title is 1.7 times the
      size it was. W and H are set by fit() each time a frame is shown; a frame's own projection keeps the size it was
      made for, and the national frame other maps borrow (_geom.usView) is always the wide one. */
-  var W = 1000, H = 640, MI = 1609.344, TTL = 2 * 60000;
+  /* v3.224.0: on Terminal TV the frame takes the shape of the room the screen has for it (TVM.mapRoom), so no band is left above and below it on an
+     iPad or at its sides on a television. A frame flatter than 640 shows more country to each side in place of less to the north and south. */
+  var W = 1000, H = 640, MI = 1609.344, TTL = 2 * 60000, air = 0;
   function fit(el) {   // the frame for the room there is; true when its shape changed
     var st = el && el.querySelector('.hr-stage'), cw = (st && st.clientWidth) || (el && el.clientWidth) || ((document.documentElement.clientWidth || 900) - 24);
-    var w = cw < 560 ? 620 : 1000, h = cw < 560 ? 600 : 640, changed = w !== W || h !== H;
-    W = w; H = h; if (st) st.style.aspectRatio = W + ' / ' + H;
+    var tv = el && el.closest('#tvEl') && typeof TVM !== 'undefined' && TVM.mapRoom ? TVM.mapRoom('hr') : 0;
+    var w = !tv && cw < 560 ? 620 : 1000, h = tv || (cw < 560 ? 600 : 640), changed = w !== W || h !== H;
+    W = w; H = h; air = tv; if (st) st.style.aspectRatio = W + ' / ' + H; if (el) el.style.setProperty('--mh', H);
     return changed;
   }
   var refit = null;
@@ -17670,19 +17691,19 @@ var HRMAP = (function () {
     var rho = Math.sqrt(x * x + (RHO0 - y) * (RHO0 - y)), q = (C - Math.pow(rho * N / A, 2)) / N, be = Math.asin(Math.max(-1, Math.min(1, q / qf(Math.PI / 2))));
     return [Math.atan2(x, RHO0 - y) / (N * D2R) - 96, (be + (E2 / 3 + 31 * E2 * E2 / 180) * Math.sin(2 * be) + (23 * E2 * E2 / 360) * Math.sin(4 * be)) / D2R];
   }
-  function viewOf(s) { return viewFor(s, W, H); }
-  function viewFor(s, W, H) {   // the view for a frame of that size: its projection keeps W and H as they are here, whatever the frame in use becomes
+  function viewOf(s) { return viewFor(s, W, H, air); }
+  function viewFor(s, W, H, air) {   // the view for a frame of that size: its projection keeps W and H as they are here, whatever the frame in use becomes
     var cx, cy, mpp, v = s.view === 'us' ? 'us' : 'loc';
     if (v !== 'us' && !(currentLat && currentLon)) v = 'us';
     if (v === 'us') {
       var a = albers(-124.8, 24.5), b = albers(-66.9, 24.5), t = albers(-96, 49.4), l = albers(-124.8, 49);
       var minX = Math.min(a[0], l[0]), maxX = b[0], maxY = t[1], minY = Math.min(a[1], b[1]);
-      mpp = Math.max((maxX - minX) / (W - 30), (maxY - minY) / (H - 96)); cx = (minX + maxX) / 2; cy = (minY + maxY) / 2 + 14 * mpp;
+      mpp = Math.max((maxX - minX) / (W - 30), (maxY - minY) / (H - (air ? 40 : 96))); cx = (minX + maxX) / 2; cy = (minY + maxY) / 2 + (air ? 0 : 14) * mpp;   // on TV the title and the key are not on the map
     } else {
       var key = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
       if (s.loc !== key) { s.loc = key; s.off = [0, 0]; siteFocus = null; }   // a newly loaded location starts centred
       s.half = clampHalf(s, s.half);
-      var c = s.at ? albers(s.at[1], s.at[0]) : albers(+currentLon, +currentLat); cx = c[0] + s.off[0]; cy = c[1] + s.off[1]; mpp = 2 * s.half * MI / W;
+      var c = s.at ? albers(s.at[1], s.at[0]) : albers(+currentLon, +currentLat); cx = c[0] + s.off[0]; cy = c[1] + s.off[1]; mpp = 2 * s.half * MI / W * (air && H < 640 ? 640 / H : 1);
     }
     cx = Math.round(cx); cy = Math.round(cy);
     // Away from 96 W this projection leans: north at El Paso points about 6 degrees right of straight up, at Boston 17 left.
@@ -18620,13 +18641,20 @@ var HRMAP = (function () {
       } catch (e) { return null; }
     });
   }
+  /* v3.224.0: an echo that reads 15 dBZ or more is rain or snow; a fainter one can be the air itself. On 28 December 2026, clear and one degree from
+     saturated, the return round the Milwaukee radar read 0 to 10 dBZ for 30 miles, and Terminal TV said "Rain or snow on radar 6 miles south".
+     faint is told apart so its reader can ask for a second witness. A colour the key does not know counts as it did. */
+  function echoes(px4, w, h, cell, rot) {
+    var seen = function (i, j) { return px4[(j * w + i) * 4 + 3] > 110; };
+    return { echo: nearScan(function (i, j) { if (!seen(i, j)) return false; var q = (j * w + i) * 4, z = NATRAD.rank(px4[q], px4[q + 1], px4[q + 2]); return z == null || z >= 15; }, w, h, cell, rot), faint: nearScan(seen, w, h, cell, rot) };
+  }
   function tvNear() {
     return tvMosaic().then(function (d) {
       if (!d || !d.image) return null;
       var V = d.V, k = 4, w = Math.max(8, Math.round(d.w / k)), h = Math.max(8, Math.round(d.h / k)), cell = 120 / 1000 * (d.w / w), out = { at: d.at, frame: d, echo: null, ltg: null, ltgAt: 0 };
       try {
         var c = document.createElement('canvas'); c.width = w; c.height = h; var x = c.getContext('2d'); x.drawImage(d.image, 0, 0, w, h);
-        var px4 = x.getImageData(0, 0, w, h).data; out.echo = nearScan(function (i, j) { return px4[(j * w + i) * 4 + 3] > 110; }, w, h, cell, V.rot || 0);
+        var ec = echoes(x.getImageData(0, 0, w, h).data, w, h, cell, V.rot || 0); out.echo = ec.echo; out.faint = ec.faint;
       } catch (e) { out.echo = null; out.echoErr = true; }
       return ltgTimes().then(function (times) {
         var t = ltgFor(times, d.at) || ltgFor(times, Date.now()); if (!t) return out;
@@ -19296,7 +19324,7 @@ var HRMAP = (function () {
              '<text x="' + (hx + 9).toFixed(1) + '" y="' + (hy + 4).toFixed(1) + '" style="font:600 12px ' + F + ';fill:#A5D4F4;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(place) + '</text>');
     }
     if (one) { var rq = proj(one.lon, one.lat); if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > 80 && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
-      '<text x="' + (rq[0] + 8).toFixed(1) + '" y="' + (rq[1] - 6).toFixed(1) + '" style="font:600 10.5px ' + M + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
+      '<text class="map-site" x="' + (rq[0] + 8).toFixed(1) + '" y="' + (rq[1] - 6).toFixed(1) + '" style="font:600 10.5px ' + M + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
     if (onAir) o.push('<g class="tv-map-caption">');
     var title = proOn(s) ? proTitle(s) : b[2] + (sat && s.overlay ? ' with radar' : '');   // v3.144.0
     o.push('<rect x="12" y="12" width="' + Math.round(Math.max(title.length * 11.5 + 36, s.ltg ? 450 : 400)) + '" height="' + (s.ltg ? 80 : 60) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
@@ -19319,9 +19347,9 @@ var HRMAP = (function () {
     // scale bar, bottom right: the longest round distance that fits in about 150 units
     var miPx = MI / V.mpp, sd = 1; [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].forEach(function (n) { if (n * miPx <= 150) sd = n; });
     var sl = sd * miPx, sx1 = W - 18, sx0 = sx1 - sl, sy = H - 20;
-    o.push('<rect x="' + (sx0 - 10).toFixed(1) + '" y="' + (sy - 20) + '" width="' + (sl + 20).toFixed(1) + '" height="30" rx="4" style="fill:rgba(9,14,26,0.82);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>' +
+    o.push('<g class="map-bar"><rect x="' + (sx0 - 10).toFixed(1) + '" y="' + (sy - 20) + '" width="' + (sl + 20).toFixed(1) + '" height="30" rx="4" style="fill:rgba(9,14,26,0.82);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>' +
            '<path d="M' + sx0.toFixed(1) + ',' + (sy - 4) + 'v6h' + sl.toFixed(1) + 'v-6" style="fill:none;stroke:#E6EAF2;stroke-width:1.5"></path>' +
-           '<text x="' + ((sx0 + sx1) / 2).toFixed(1) + '" y="' + (sy - 6) + '" style="font:600 10.5px ' + M + ';fill:#E6EAF2;text-anchor:middle">' + sd + ' mi</text>');
+           '<text x="' + ((sx0 + sx1) / 2).toFixed(1) + '" y="' + (sy - 6) + '" style="font:600 10.5px ' + M + ';fill:#E6EAF2;text-anchor:middle">' + sd + ' mi</text></g>');
     o.push('</svg>');
     var has = !!(currentLat && currentLon), moved = V.v !== 'us' && (s.off[0] || s.off[1]);
     var canIn = has && (V.v === 'us' || s.half > zmin(s) * 1.03), canOut = has && V.v !== 'us' && !(isSite(s) && s.half >= zmax(s) * 0.97);
@@ -19990,7 +20018,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _echoes: echoes, _ink: function (z) { return NATRAD.paint(z); }, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 
