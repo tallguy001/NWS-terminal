@@ -19,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.224.0';
+const VERSION = '3.225.0';
 
 const ORIGINS = {
   spc: 'https://www.spc.noaa.gov',
@@ -372,7 +372,7 @@ async function wethr(rest, request, env, stream) {
 /* GET /api/models (v3.49.0): what GribStream's own catalogue says about each model the app uses: when it runs, how far ahead it
    reaches, its grid. The catalogue is free to read; the server's token rides along and never reaches the browser. The answer is
    the same for everyone and changes rarely, so it is kept at the edge for six hours. */
-const MODEL_CODES = ['hrrr', 'hrrrsubh', 'rap', 'rrfs2dfld', 'nbm', 'gfs', 'ifsoper', 'gefsatmos', 'aifsoper', 'aigfssfc', 'aiwpfourcastnet', 'refsct', 'grefs', 'rtmaru', 'urma', 'mrms', 'nwmshortland'];
+const MODEL_CODES = ['hrrr', 'hrrrsubh', 'rap', 'rrfs2dfld', 'nbm', 'gfs', 'ifsoper', 'ifsoper0p1', 'gefsatmos', 'aifsoper', 'aigfssfc', 'aiwpfourcastnet', 'refsct', 'grefs', 'rtmaru', 'urma', 'mrms', 'nwmshortland'];
 async function modelCatalogue(request, env, ctx) {
   if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 });
   if (!isSameOriginRead(request)) return json({ error: 'This route only answers the app itself.' }, 401, { 'Cache-Control': 'no-store' });

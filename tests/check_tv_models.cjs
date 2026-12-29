@@ -5,7 +5,7 @@
    each day and the week's total as an amount since the run began less what fell before; the maps around the place, each town with its own
    value from the file, the place always named, each map in the shape of its screen, a map of nothing left out; 51 runs counted; what a run of one, two and three days ago said about a day (the
    right column of the archive for each); two weeks against a thermometer; a source that is down passed over; a run that is not in yet stepped past;
-   GribStream never asked; every screen inside its frame at six sizes. v3.212.0: eleven kinds of day and what each puts first; the storm by four models;
+   GribStream asked for nothing but the ECMWF at a tenth of a degree (v3.225.0); every screen inside its frame at six sizes. v3.212.0: eleven kinds of day and what each puts first; the storm by four models;
    snow, wind, storms, fog, cold and smoke close up; the lines by model; the blend's highs; the jet stream; maps as fine as the glass.
      node tests/check_tv_models.cjs <base url> */
 const assert = require('node:assert/strict'), { launch } = require('./lib.cjs'), { setupTV } = require('./check_tv.cjs');
@@ -38,25 +38,27 @@ function fixture() {
   const NOW = Date.now(); FX.run = { gfs1: Math.floor((NOW - 5 * HR) / (6 * HR)) * 6 * HR, gfs5: 0, ecmwf: Math.floor((NOW - 9 * HR) / (12 * HR)) * 12 * HR, hrrr: Math.floor((NOW - 2 * HR) / (6 * HR)) * 6 * HR, nbm: Math.floor((NOW - 2 * HR) / (6 * HR)) * 6 * HR }; FX.run.gfs = FX.run.gfs5 = FX.run.gfs1; FX.got = [];
   FX.T0 = Math.ceil(Math.max(FX.run.gfs1 + DAY, FX.run.ecmwf + DAY, NOW + 3 * HR) / DAY) * DAY;
   GRIBF.run = async (s) => { if (FX.down.grib) throw new Error('no answer'); return FX.run[s]; };
+  /* v3.225.0: the finer files (the ECMWF at a tenth of a degree, the GFS on its own grid) hold the same made-up weather, unless they are not in yet. */
+  const plain = { ecmwf1: 'ecmwf', gfs13: 'gfs' };
   /* v3.212.0: the fields the weather calls for. Snow and rain in the detailed models run on at a steady rate from the start of the run, so what falls in a window can
      be worked out by hand; the GFS's snow is an inch of water at 1 degree above freezing; the jet dips over the place on the third evening. */
   const flat = (q, f) => { const G = q.grid, v = new Float32Array(G.nx * G.ny); let n = 0; for (let j = G.ny - 1; j >= 0; j--) for (let i = 0; i < G.nx; i++) v[n++] = f(G.lat0 + j * G.step, G.lon0 + i * G.step); return { v }; };
   const extra = (s, r, h, w, q, span) => { const t = r + h * HR, k = Math.round((t - FX.T0) / DAY), hump = 1 - Math.abs(((t - NOW) / HR) - 12) / 24;
     if (s === 'nbm') { if (!/^(\d+)-(\d+) hour (acc|max|min) fcst$/.test(span) || h % 6) throw new Error('the blend has no ' + w + ' ' + span); return flat(q, (la) => w === 'TMAX' ? 273.15 + 5 + (43.1117 - la) + k : w === 'TMIN' ? 273.15 - 15 : w === 'ASNOW' ? 0.0254 : w === 'FICEAC' ? 2.54 : 5.08); }   // an inch of snow, a tenth of ice, a fifth of rain every six hours
-    if (s === 'gfs5') return flat(q, (la, lo) => w === 'UGRD' ? 40 : w === 'VGRD' ? 30 : 5600 + (k === 2 ? -120 : k === 5 ? 120 : 0) * Math.exp(-((lo + 88.5) ** 2) / 60));   // 40 and 30 m/s: 50, 112 mph
+    if (s === 'gfs5' && w !== 'TMP' && w !== 'PRMSL') return flat(q, (la, lo) => w === 'UGRD' ? 40 : w === 'VGRD' ? 30 : 5600 + (k === 2 ? -120 : k === 5 ? 120 : 0) * Math.exp(-((lo + 88.5) ** 2) / 60));   // 40 and 30 m/s: 50, 112 mph
     if (s === 'gfs' && /^(CSNOW|CFRZR)$/.test(w)) return flat(q, () => 1); if (s === 'gfs' && w === 'APCP' && /^\d+-\d+ hour/.test(span) && !/^0-/.test(span)) return flat(q, () => 6.35);
     if (s === 'gfs' && w === 'TMP' && FX.storm) return flat(q, () => 274.15); if (s === 'ecmwf' && w === '2t' && FX.storm) return flat(q, () => 268.16); if (s === 'ecmwf' && w === 'sf') return flat(q, () => 0.000254 * h);
     if (s !== 'hrrr') return null;
     if (w === 'WIND' || w === 'MXUPHL') { if (span !== h - 1 + '-' + h + ' hour max fcst') throw new Error(w + ' ' + span); return flat(q, (la, lo) => w === 'WIND' ? 8.94 : Math.abs(lo + 89.4 - (h % 6) * 0.1) < 0.12 && Math.abs(la - 43.07) < 0.2 ? 120 : 0); }
     if (w === 'GUST') return flat(q, (la, lo) => (30 + 20 * hump + (lo < -90 ? 20 : 0)) / 2.23694); if (w === 'VIS') return flat(q, () => FX.clear ? 16000 : 1609.34 * Math.max(0.5, 9 - 9 * hump)); if (w === 'CAPE') return flat(q, () => 2000 * Math.max(0, hump));
     if (w === 'TCDC') return flat(q, () => 100 - 90 * Math.max(0, hump)); if (w === 'MASSDEN') return flat(q, () => 4e-8); if (w === 'DPT') return flat(q, () => 297.04); if (w === 'FRZR') return flat(q, () => 0.254 * h); if (w === 'APCP') return flat(q, () => 0.508 * h); return null; };
-  GRIBF.get = async (s, r, h, want, q, span) => { const x = extra(s, r, h, want.param || want.split(':')[0], q, span); if (x) { if (r !== FX.run[s]) throw new Error('another run was asked'); FX.got.push(s + ' ' + h + ' ' + (want.param || want) + (span ? ' ' + span : '')); return x; } FX.got.push(s + ' ' + h + ' ' + (want.param || want) + (span ? ' ' + span : '')); const G = q.grid, v = new Float32Array(G.nx * G.ny), t = r + h * HR, k = Math.round((t - FX.T0) / DAY), ec = s === 'ecmwf', w = want.param || want.split(':')[0], c = [38, ec && k >= 5 ? -114 : -95]; let n = 0;
+  GRIBF.get = async (s, r, h, want, q, span) => { FX.src = (FX.src || []).concat(s); if (s === 'ecmwf1' && FX.down.fine) throw new Error('HTTP 404'); s = plain[s] || s; const x = extra(s, r, h, want.param || want.split(':')[0], q, span); if (x) { if (r !== FX.run[s]) throw new Error('another run was asked'); FX.got.push(s + ' ' + h + ' ' + (want.param || want) + (span ? ' ' + span : '')); return x; } FX.got.push(s + ' ' + h + ' ' + (want.param || want) + (span ? ' ' + span : '')); const G = q.grid, v = new Float32Array(G.nx * G.ny), t = r + h * HR, k = Math.round((t - FX.T0) / DAY), ec = s === 'ecmwf', w = want.param || want.split(':')[0], c = [38, ec && k >= 5 ? -114 : -95]; let n = 0;
     if (r !== FX.run[s]) throw new Error('another run was asked');
     for (let j = G.ny - 1; j >= 0; j--) for (let i = 0; i < G.nx; i++) { const la = G.lat0 + j * G.step, lo = G.lon0 + i * G.step, d2 = (la - c[0]) ** 2 + ((lo - c[1]) * 0.8) ** 2;
       v[n++] = w === 'PRMSL' || w === 'msl' ? 101800 - 3000 * Math.exp(-d2 / 50) : w === 'TMP' || w === '2t' ? 273.15 + (43 - la) * 2 + (ec && k === 2 ? 5 : 0) + (s === 'hrrr' ? 3 * Math.sin((t - NOW) / (24 * HR) * 2 * Math.PI) : 0)
         : w === 'ASNOW' ? (lo < -124 ? NaN : FX.nosnow ? 0.0002 : 0.001 * h + (h >= 40 && la > 43 ? 0.05 : 0)) : ((FX.dry ? 0.002 : 0.01) * h + (k >= 2 && !FX.dry ? (ec ? 12 : 6) * (la > 42 ? 1 : 0.5) : 0)) / (ec ? 1000 : 1); }
     return { v }; };
-  window.gsServerToken = true; window.gsPost = async (m) => { FX.gs = (FX.gs || []).concat(m); throw new Error('GribStream is not to be asked'); };
+  window.gsServerToken = true; window.gsPost = async (m) => { FX.gs = (FX.gs || []).concat(m); throw new Error(m === 'ifsoper0p1' ? 'nothing came back' : 'GribStream is not to be asked'); };
   STORMZ.tv.storms = async () => []; TVM._S.alerts = []; TVM._EX.spc = []; TVM._CFG.evt = null; TVM._EVT.dirty = true; TVM._CFG.seg = ''; TVM._S.paused = true; TVM._S.tick = [];
 }
 
@@ -148,6 +150,6 @@ function fixture() {
     const r = await p.evaluate(async () => { const M = TVM._models, C = M._C, ask = async (id) => M.seg(id).prep(); FX.down.om = FX.down.grib = true; Object.keys(C).forEach((k) => { C[k].at = Date.now() - 2 * 36e5; }); const held = [await ask('mdl-week'), await ask('mdl-duel')]; Object.keys(C).forEach((k) => delete C[k]); const none = []; for (const id of ['mdl-week', 'mdl-duel', 'mdl-rain', 'mdl-hrrr', 'mdl-odds', 'mdl-moved', 'mdl-lines', 'mdl-highs', 'mdl-jet', 'mdl-near']) none.push(await ask(id)); FX.down = {}; return { held, none }; });
     assert.deepEqual(r.held, [true, true], 'two hours old is better than nothing'); assert.deepEqual(r.none, Array(10).fill(false)); });
   await step('a winter storm warning at home leaves the channel on; a tornado warning takes it', async () => assert.deepEqual(await p.evaluate(() => { const A = (event) => ({ event, severity: 'Severe', onset: new Date(Date.now() - 6e5).toISOString(), effective: new Date(Date.now() - 6e5).toISOString(), ends: new Date(Date.now() + 36e5).toISOString(), expires: new Date(Date.now() + 36e5).toISOString() }), was = TVM._S.alerts, on = () => { TVM._mark(); return document.getElementById('tvEl').dataset.program; }; TVM._CFG.seg = ''; TVM._S.alerts = [A('Winter Storm Warning')]; const a = on(); TVM._S.alerts = [A('Severe Thunderstorm Warning')]; const b = on(); TVM._S.alerts = was; on(); return [a, b]; }), ['models', 'storm']));
-  await step('GribStream was not asked, and no errors on the page', async () => { assert.deepEqual(await p.evaluate(() => FX.gs || []), []); assert.deepEqual(errors, []); });
+  await step('GribStream was asked for the tenth-degree ECMWF and nothing else, its own files stood in, and no errors on the page', async () => { const g = await p.evaluate(() => ({ gs: FX.gs || [], src: [...new Set(FX.src)] })); assert.ok(g.gs.length && g.gs.length <= 40 && g.gs.every((m) => m === 'ifsoper0p1'), g.gs.length + ' ' + [...new Set(g.gs)]); assert.ok(g.src.includes('ecmwf1') && g.src.includes('gfs13'), g.src.join()); assert.deepEqual(errors, []); });
   await browser.close(); const bad = results.filter((x) => !x).length; console.log((results.length - bad) + ' of ' + results.length + ' checks passed'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

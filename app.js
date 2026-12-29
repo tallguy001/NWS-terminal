@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.224.0';
+var APP_VERSION = '3.225.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11885,10 +11885,19 @@ var GRIBF = (function () {
            url: function (r, h) { return ['https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.' + ymd(r) + '/' + hh(r) + '/core/blend.t' + hh(r) + 'z.core.f' + p3(h) + '.co.grib2', '.idx']; } },
     gfs: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function (h) { return h <= 120 ? 1 : 3; },
            url: function (r, h) { return gfsAt(r, h, '0p25'); } },
+    /* v3.225.0: the GFS on its own 13 km grid, as far as NOAA publishes it: temperature (with each six hours' highest and lowest), wind and snow depth
+       near the ground. No rain, gusts or sea-level pressure: those stop at a quarter of a degree. */
+    gfs13: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function (h) { return h <= 120 ? 1 : 3; },
+             url: function (r, h) { return ['https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.' + ymd(r) + '/' + hh(r) + '/atmos/gfs.t' + hh(r) + 'z.sfluxgrbf' + p3(h) + '.grib2', '.idx']; } },
+    rap: { label: 'RAP', every: 1, back: 9, reach: function (r) { return new Date(r).getUTCHours() % 6 === 3 ? 51 : 21; }, step: function () { return 1; },
+           url: function (r, h) { return ['https://noaa-rap-pds.s3.amazonaws.com/rap.' + ymd(r) + '/rap.t' + hh(r) + 'z.awp130pgrbf' + p2(h) + '.grib2', '.idx']; } },
     gfs5: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '0p50'); } },   // v3.206.0: the same run on half-degree and one-degree grids,
     gfs1: { label: 'GFS', every: 6, back: 24, reach: function () { return 384; }, step: function () { return 3; }, url: function (r, h) { return gfsAt(r, h, '1p00'); } },   // a quarter and a tenth of the size: enough for a map of the country
     ecmwf: { label: 'ECMWF', every: 12, back: 36, reach: function () { return 240; }, step: function (h) { return h <= 144 ? 3 : 6; }, homes: 2,
-             url: function (r, h, i) { return [ECB[i || 0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p25/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc', '.index', '.grib2']; } }
+             url: function (r, h, i) { return [ECB[i || 0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p25/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc', '.index', '.grib2']; } },
+    /* v3.225.0: the same runs at a tenth of a degree, two hours behind: what is at the ground is in files of its own. 1.4 to 3.6 MB a field. */
+    ecmwf1: { label: 'ECMWF', every: 12, back: 36, reach: function () { return 240; }, step: function (h) { return h <= 144 ? 3 : 6; },
+              url: function (r, h) { return [ECB[0] + ymd(r) + '/' + hh(r) + 'z/ifs/0p1/oper/' + ymd(r) + hh(r) + '0000-' + h + 'h-oper-fc-sfc', '.index', '.grib2']; } }
   };
   function workers() {
     if (W) return W; W = [];
@@ -11919,7 +11928,40 @@ var GRIBF = (function () {
     return homes(src, function (i) { var u = SRC[src].url(r, h, i), m = { url: u[0] + (u[2] || ''), idx: u[0] + u[1], want: typeof want === 'string' ? want + ':' + (span || (h ? h + ' hour fcst' : 'anl')) : want };
       if (q.grid) m.grid = q.grid; else m.pts = q.pts; m.near = !!q.near; return ask(m); });
   }
-  return { run: run, get: get, SRC: SRC, spent: spent, _ask: ask };
+  /* v3.225.0: the Weather Service's forecast itself (NDFD), on its own 2.5 km grid for the lower 48, free from NOAA's archive: one file an element, its
+     periods in it. want: [[start, end], ...] in ms; an end of null is the period that start falls in. -> { v: [Float32Array or null, ...], has } */
+  function ndfd(el, days, want, q) { return ask({ op: 'set', url: 'https://noaa-ndfd-pds.s3.amazonaws.com/opnl/AR.conus/VP.' + days + '/ds.' + el + '.bin', want: want, grid: q.grid, pts: q.pts }); }
+  return { run: run, get: get, ndfd: ndfd, SRC: SRC, spent: spent, _ask: ask };
+})();
+/* v3.225.0: the ECMWF at a tenth of a degree (about 7 miles), free since 20 October 2026 and out two hours after the quarter-degree files. Read through
+   GribStream, which cuts the map's area out at its end: one field of the whole globe is 6.5 million values, much for a tablet to unpack.
+     EC01.get([valid times], [{ name, level }], L, run)  -> { run, v: [for each time [a Float32Array on L's points, from the north, for each variable]] }
+   All the times come from one run, the one asked for when `run` is given, or it fails and the caller falls back on the quarter-degree files. Cost: times x
+   variables x blocks of 500 points, about 3 credits a field for a map 240 miles across. */
+var EC01 = (function () {
+  var ID = 'ifsoper0p1';
+  function get(times, vars, L, run, mixed) {
+    if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
+    var S = 10, la0 = Math.floor(L.lat0 * S + 1e-6), la1 = Math.ceil((L.lat0 + (L.ny - 1) * L.step) * S - 1e-6), lo0 = Math.floor(L.lon0 * S + 1e-6), lo1 = Math.ceil((L.lon0 + (L.nx - 1) * L.step) * S - 1e-6), nx = lo1 - lo0 + 1, ny = la1 - la0 + 1;
+    var iso = function (t) { return new Date(t).toISOString().replace('.000Z', 'Z'); }, body = { timesList: times.map(iso), grid: { minLatitude: la0 / S, maxLatitude: +(la1 / S + 0.02).toFixed(2), minLongitude: lo0 / S, maxLongitude: +(lo1 / S + 0.02).toFixed(2), step: 1 / S },
+      variables: vars.map(function (v, i) { return { name: v.name, level: v.level, alias: 'f' + i }; }) }, q;
+    if (run) body.asOf = iso(run);
+    GSRUN.own = true; try { q = gsPost(ID, body); } finally { GSRUN.own = false; }
+    return Promise.resolve(q).then(function (rows) {
+      var raw = times.map(function () { return vars.map(function () { var a = new Float32Array(nx * ny); a.fill(NaN); return a; }); }), n = times.map(function () { return 0; }), runs = {}, newest = 0;
+      (rows || []).forEach(function (r) { var k = times.indexOf(Date.parse(r.forecasted_time)), f = Date.parse(r.forecasted_at); if (k < 0) return; runs[f] = 1; if (f > newest) newest = f;
+        var i = Math.round(+r.lon * S) - lo0, j = la1 - Math.round(+r.lat * S); if (i < 0 || j < 0 || i >= nx || j >= ny) return; n[k]++; vars.forEach(function (v, m) { var x = r['f' + m]; if (x != null && isFinite(+x)) raw[k][m][j * nx + i] = +x; }); });
+      if (n.some(function (c) { return c < nx * ny * 0.98; })) throw new Error('the tenth-degree ECMWF is not in for those hours'); if (!mixed && Object.keys(runs).length > 1) throw new Error('its hours are from more than one run'); if (run && !mixed && newest !== +run) throw new Error('that run is not in at a tenth of a degree yet');
+      return { run: newest, v: raw.map(function (T) { return T.map(function (a) { var o = new Float32Array(L.nx * L.ny), k = 0; for (var j = L.ny - 1; j >= 0; j--) { var y = la1 - (L.lat0 + j * L.step) * S, j0 = Math.max(0, Math.min(ny - 2, Math.floor(y))), fy = Math.max(0, Math.min(1, y - j0));
+        for (var i = 0; i < L.nx; i++) { var x = (L.lon0 + i * L.step) * S - lo0, i0 = Math.max(0, Math.min(nx - 2, Math.floor(x))), fx = Math.max(0, Math.min(1, x - i0)), p = j0 * nx + i0; o[k++] = (a[p] * (1 - fx) + a[p + 1] * fx) * (1 - fy) + (a[p + nx] * (1 - fx) + a[p + nx + 1] * fx) * fy; } } return o; }); }) }; });
+  }
+  /* A request at points, asked of the tenth-degree data first and of the quarter-degree when that has nothing. -> { rows, id } */
+  function points(id, body, own) {
+    var best = { ifsoper: ID, ifsenfo: 'ifsenfo0p1' }[id], go = function (m) { GSRUN.own = !!own; try { return Promise.resolve(gsPost(m, body)); } finally { GSRUN.own = false; } };
+    if (!best) return go(id).then(function (r) { return { rows: r, id: id }; });
+    return go(best).then(function (r) { if (!r || !r.length) throw new Error('nothing came back'); return { rows: r, id: best }; }).catch(function (e) { if (/Rate limit|Invalid token/.test(e && e.message || '')) throw e; return go(id).then(function (r) { return { rows: r, id: id }; }); });
+  }
+  return { get: get, points: points, ID: ID };
 })();
 
 /* ══════════════════════════════════════════════════════════════════
@@ -12670,7 +12712,7 @@ var REGMAP = (function () {
     if (d.model[ck]) return Promise.resolve();
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var pts = framePts(30), M = MODELS[key];
-    return (M.own ? gsOwn : gsPost)(M.id, { fromTime: new Date(V - 100 * 6e4).toISOString(), untilTime: new Date(V + 100 * 6e4).toISOString(),
+    return (key === 'ecmwf' ? function (id, b) { return EC01.points(id, b).then(function (a) { return a.rows; }); } : M.own ? gsOwn : gsPost)(M.id, { fromTime: new Date(V - 100 * 6e4).toISOString(), untilTime: new Date(V + 100 * 6e4).toISOString(),
       coordinates: homePt().concat(pts.map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; })), variables: M.vars }).then(function (rows) {
       /* v3.56.0: the maps step hourly. The answer covers 100 minutes either side of the hour asked, so for a model that steps
          hourly it also holds the hour before and the hour after: each whole hour in the answer is kept under its own time,
@@ -12903,6 +12945,7 @@ var REGMAP = (function () {
     var out = cr(r[0], r[1], r[2], r[3], ty);
     return out > 0 || G.signed ? out : 0;   // v3.206.0: a temperature can
   }
+  function gridNear(G, fx, fy) { var i = R(G.u0 + fx * G.du), j = R(G.w0 + fy * G.dw); return G.v[(j < 0 ? 0 : j >= G.ny ? G.ny - 1 : j) * G.nx + (i < 0 ? 0 : i >= G.nx ? G.nx - 1 : i)]; }   // v3.225.0: a kind of weather is not blended with its neighbour
   function lvIndex(LV, v) { var n = 0; while (n < LV.length && v >= LV[n] - 1e-9) n++; return n; }   // 0 = below the first level
 
   function pcpLayer(kind) {
@@ -12919,13 +12962,13 @@ var REGMAP = (function () {
       pts.push({ o: o, v: v, main: num(v), wide: v >= min,
                  detail: head(o, 'NWS forecast ' + word + ', ' + esc(span) + ': <b>' + say(v, snow) + '</b>') + pcpTable(f, N, Wn, snow) });
     });
-    var G = pcpGrid(key, T, Wn.a, Wn.b), hv = N.home ? sumIn(N.home[key], T, Wn.a, Wn.b) : null;
+    var fe = fineNow(), G = fe ? fe.d.G : pcpGrid(key, T, Wn.a, Wn.b), hv = N.home ? sumIn(N.home[key], T, Wn.a, Wn.b) : null;
     PCPL = { key: key, a: Wn.a, b: Wn.b, ndfd: hv, own: own != null && isFinite(own) ? own : null }; if (PCPL.own != null) hv = PCPL.own;
     if (G && G.max > top) top = G.max;
     return { title: 'Forecast ' + word + ', ' + span, pts: pts,
              subText: 'NWS forecast (NDFD) · ' + (PCPL.own != null ? say(hv, snow) + ' at the marker, the forecast office’s figure' : top < min ? 'none in view' : hv != null ? say(hv, snow) + ' at the marker' : pts.length + ' points'),
              sub2: (snow ? 'inches of new snow' : 'inches of liquid, with melted snow counted') + '. ' +
-                   (G ? 'Shading samples the NWS forecast about every ' + R(G.mi) + ' miles' : 'The forecast grid did not load, so the shading is blended from the labelled stations only'),
+                   (fe ? '' : G ? 'Shading samples the NWS forecast about every ' + R(G.mi) + ' miles' : 'The forecast grid did not load, so the shading is blended from the labelled stations only'),
              field: { levels: snow ? SNOW_LV : RAIN_LV, cuts: cutsOf(snow ? SNOW_LV : RAIN_LV), colors: snow ? SNOW_C : RAIN_C, grid: G, unit: ' in' },
              empty: pts.length || G ? '' : 'The NWS forecast has no ' + word + ' amounts for this area right now.' };
   }
@@ -12956,6 +12999,7 @@ var REGMAP = (function () {
     return { step: step, lon0: lon0, lat0: lat0, nx: Math.ceil((b[2] - lon0) / step) + 1, ny: Math.ceil((b[3] - lat0) / step) + 1, b: b,
              mi: step * 69 * Math.sqrt(Math.cos((b[1] + b[3]) / 2 * Math.PI / 180)) };
   }
+  function latticeUpTo(W, H, most) { var n = most, L = lattice(W, H, n); while (L.nx * L.ny > most && n > 60) { n = Math.floor(n * 0.96); L = lattice(W, H, n); } return L; }   // v3.225.0: the finest that keeps to so many points: 500 are billed whether used or not
   function gsArea(model, L, variable, filter, from, until) {
     return gsOwn(model, { fromTime: new Date(from).toISOString(), untilTime: new Date(until).toISOString(),
       grid: { minLatitude: +L.lat0.toFixed(4), maxLatitude: +(L.lat0 + (L.ny - 0.75) * L.step).toFixed(4), minLongitude: +L.lon0.toFixed(4), maxLongitude: +(L.lon0 + (L.nx - 0.75) * L.step).toFixed(4), step: L.step },
@@ -13118,13 +13162,13 @@ var REGMAP = (function () {
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var pk = esPick(), A = Math.ceil(Date.now() / (6 * HOUR)) * 6 * HOUR, B = A + pk.h * HOUR, key = D.key + ':' + W + ':' + pk.h + ':' + A;
     if (ES && ES.key === key && (ES.p || (ES.d && Date.now() - ES.at < HOUR))) return ES.p || Promise.resolve();
-    var L = lattice(W, H, 300), stn = [{ lat: +(+currentLat).toFixed(4), lon: +(+currentLon).toFixed(4), name: 'home' }].concat(framePts(24).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; })), list = stn.slice();
+    var L = latticeUpTo(W, H, 475), stn = [{ lat: +(+currentLat).toFixed(4), lon: +(+currentLon).toFixed(4), name: 'home' }].concat(framePts(24).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; })), list = stn.slice();
     for (var j = 0; j < L.ny; j++) for (var i = 0; i < L.nx; i++) if (list.length < 500) list.push({ lat: +(L.lat0 + j * L.step).toFixed(4), lon: +(L.lon0 + i * L.step).toFixed(4), name: '#' + i + '_' + j });
     var me = ES = { key: key, at: Date.now(), d: null, p: null, A: A, B: B, h: pk.h };
     var times = []; for (var tt = A; tt <= B; tt += 12 * HOUR) times.push(tt);
     var iso = times.map(function (t) { return new Date(t).toISOString().replace('.000Z', 'Z'); });
     // one request: each member's snowfall and its own column, wherever that member has snow (the filter)
-    me.p = gsOwn('ifsenfo', { timesList: iso, coordinates: list, variables: [{ name: 'sf', level: 'sfc', alias: 'sf' }].concat(KU_V), members: ES_MEM, filter: { expression: 'sf > 0.00001' } }).then(function (rows) {
+    me.p = EC01.points('ifsenfo', { timesList: iso, coordinates: list, variables: [{ name: 'sf', level: 'sfc', alias: 'sf' }].concat(KU_V), members: ES_MEM, filter: { expression: 'sf > 0.00001' } }, true).then(function (got) { var rows = got.rows;
       var by = {}, runB = 0, runs = {}, kuN = 0, kuAll = 0;
       (rows || []).forEach(function (r) { var t = Date.parse(r.forecasted_time), m = r.member; if (!r.name || m == null || !isFinite(+r.sf) || times.indexOf(t) < 0) return;
         var x = (by[r.name] || (by[r.name] = {}))[m] || (by[r.name][m] = { sf: {}, k: {} }); x.sf[t] = +r.sf; var k = kuchera(r); if (k != null) x.k[t] = k;
@@ -13428,17 +13472,21 @@ var REGMAP = (function () {
     if (MR && MR.freeP && MR.gridKey === gk && MR.free === N) return MR.freeP;
     var L = lattice(W, H, 40000), me = { key: D.key, slot: slot, st: null, stP: null, gridKey: gk, pg: {}, pgP: {}, free: N, freeP: null };
     var stn = [{ id: 'home', lat: +currentLat, lon: +currentLon }].concat(D.stn.filter(function (o) { return /^K[A-Z0-9]{3}$/.test(o.id); }));
-    MR = me; return (me.freeP = MRTRK.rain(N, [L.lon0 - L.step, L.lat0 - L.step, L.lon0 + L.nx * L.step, L.lat0 + L.ny * L.step]).then(function (G) {
-      if (MR !== me) return; me.freeP = null;
+    MR = me; return (me.freeP = mrFile(N, L).then(function (x) {
+      if (MR !== me) return; me.freeP = null; var G = x.G, rows = x.rows;
+      var by = {}; stn.forEach(function (o) { var a = Math.floor((o.lon - G.lon) / G.dx), b = Math.floor((G.lat - o.lat) / G.dy), v = a >= 0 && a < G.nx && b >= 0 && b < G.ny ? mrInch(G.v[b * G.nx + a]) : null; if (v != null) { by[o.id] = {}; by[o.id][G.at] = v; } });
+      me.st = { by: by, T: G.at }; me.pg[id] = rows;
+    }).catch(function (e) { if (MR === me) MR = null; throw e; }));
+  }
+  function mrFile(N, L) {   // -> { G: the file's own squares over the box, rows: their means on L }
+    return MRTRK.rain(N, [L.lon0 - L.step, L.lat0 - L.step, L.lon0 + L.nx * L.step, L.lat0 + L.ny * L.step]).then(function (G) {
       var n = L.nx * L.ny, sum = new Float32Array(n), num = new Uint16Array(n), i, j, k, x, rows = { nx: L.nx, ny: L.ny, v: sum, has: new Uint8Array(n), lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: 0, n: 0,
         u0: (L.b[0] - L.lon0) / L.step, du: (L.b[2] - L.b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - L.b[3]) / L.step, dw: (L.b[3] - L.b[1]) / L.step };
       for (j = 0; j < G.ny; j++) { var y = L.ny - 1 - Math.round((G.lat - (j + 0.5) * G.dy - L.lat0) / L.step); if (y < 0 || y >= L.ny) continue;
         for (i = 0; i < G.nx; i++) { x = G.v[j * G.nx + i]; if (!(x >= 0)) continue; var c = Math.round((G.lon + (i + 0.5) * G.dx - L.lon0) / L.step); if (c < 0 || c >= L.nx) continue; k = y * L.nx + c; sum[k] += x; num[k]++; } }
       for (k = 0; k < n; k++) if (num[k]) { sum[k] = sum[k] / num[k] / 25.4; rows.has[k] = 1; rows.n++; if (sum[k] > rows.max) rows.max = sum[k]; }
-      var by = {}; stn.forEach(function (o) { var a = Math.floor((o.lon - G.lon) / G.dx), b = Math.floor((G.lat - o.lat) / G.dy), v = a >= 0 && a < G.nx && b >= 0 && b < G.ny ? mrInch(G.v[b * G.nx + a]) : null; if (v != null) { by[o.id] = {}; by[o.id][G.at] = v; } });
-      if (!rows.n) throw new Error('the radar rain has no values here');
-      me.st = { by: by, T: G.at }; me.pg[id] = rows;
-    }).catch(function (e) { if (MR === me) MR = null; throw e; }));
+      if (!rows.n) throw new Error('the radar rain has no values here'); return { G: G, rows: rows };
+    });
   }
   function loadMrGrid(W, H) {
     if (tvFree()) return loadMrFree(W, H).catch(function (e) { if (!gsAvailable()) throw e; console.warn('[TV] rain so far: ' + e.message + '; GribStream stands in'); return loadMrPaid(W, H); });
@@ -13453,10 +13501,11 @@ var REGMAP = (function () {
       if (me.pg[id] !== undefined) return;
       if (me.pgP[id]) return me.pgP[id];
       // at worst every point is wet in every hour, so the first lattice has the row cap (8,000) divided by the hours
-      return (me.pgP[id] = areaSample('mrms', W, H, Math.min(3000, Math.floor(8000 / N)), 8000, MRQ, 'q > 0', a + HOUR / 2, T + HOUR / 2).then(function (x) {
+      var file = mrFile(N, lattice(W, H, 40000)).then(function (x) { if (x.G.at !== T) throw new Error('its newest hour is another'); return x.rows; });   // v3.225.0: free, every square of it; the samples stand in
+      return (me.pgP[id] = file.then(function (rows) { delete me.pgP[id]; me.pg[id] = rows; }, function () { return areaSample('mrms', W, H, Math.min(3000, Math.floor(8000 / N)), 8000, MRQ, 'q > 0', a + HOUR / 2, T + HOUR / 2).then(function (x) {
         delete me.pgP[id];
         me.pg[id] = gridFrom(x.L, x.rows, function (r) { var t = Date.parse(r.forecasted_time); return !isFinite(t) || t % HOUR || t <= a || t > T ? null : mrInch(r.q); });
-      }, function () { delete me.pgP[id]; me.pg[id] = null; }));
+      }, function () { delete me.pgP[id]; me.pg[id] = null; }); }));
     });
   }
   function mrGrid(N) { var me = MR; return me && frame && me.gridKey === D.key + ':' + frame.W && me.pg[String(N)] ? me.pg[String(N)] : null; }
@@ -14549,6 +14598,7 @@ var REGMAP = (function () {
         var V = validTime(), by = D.model[st.model + ':' + V] || {}, pts = [], run = '', off = offHour(by, V);
         D.stn.forEach(function (o) {
           var m = by[o.id]; if (!m) return; run = run || m.run;
+          var ft = fineAt(o); if (ft != null) m = { t: ft, w: m.w, vt: m.vt, run: m.run };   // v3.225.0: the GFS's own 13 km temperature in place of its quarter-degree one
           var ch = m.w != null ? windChill(m.t, m.w) : m.t;
           pts.push({ o: o, v: m.t, main: String(R(m.t)), badge: m.t <= 50 && m.w != null ? String(R(ch)) : null,
                      detail: head(o, MODELS[st.model].label + ' forecast for ' + esc(clock(m.vt)) + ' ' + esc(gsLocal(m.vt).wd)) + kv([
@@ -14710,18 +14760,18 @@ var REGMAP = (function () {
         var e = Date.parse(r.forecasted_time), id = r.name; if (!id || !isFinite(e) || (r.hi == null && r.lo == null)) return;
         if (si > 0 && e <= (fineEnd[id] || 0)) return;   // the finer blocks already cover it
         if (si === 0 && e > (fineEnd[id] || 0)) fineEnd[id] = e;
-        var le = loc(e); (per[id] || (per[id] = [])).push({ s: le - S.step * HOUR, e: le, hi: r.hi != null ? c2f(r.hi - 273.15) : null, lo: r.lo != null ? c2f(r.lo - 273.15) : null, run: r.forecasted_at, len: S.step });
+        var le = loc(e); (per[id] || (per[id] = [])).push({ u: e, s: le - S.step * HOUR, e: le, hi: r.hi != null ? c2f(r.hi - 273.15) : null, lo: r.lo != null ? c2f(r.lo - 273.15) : null, run: r.forecasted_at, len: S.step });
       });
     });
     var k0 = Math.floor(gsLocal(now).localMs / DAYMS), days = [];
     for (var n = 0; n <= 16; n++) {
-      var k = k0 + n, wh = [k * DAYMS + 7 * HOUR, k * DAYMS + 19 * HOUR], wl = [k * DAYMS + 19 * HOUR, (k + 1) * DAYMS + 8 * HOUR], day = { n: n, k: k, hi: {}, lo: {}, nHi: 0, nLo: 0, run: '' };
+      var k = k0 + n, wh = [k * DAYMS + 7 * HOUR, k * DAYMS + 19 * HOUR], wl = [k * DAYMS + 19 * HOUR, (k + 1) * DAYMS + 8 * HOUR], day = { n: n, k: k, hi: {}, lo: {}, nHi: 0, nLo: 0, run: '', bhi: [], blo: [] }, keep = function (list, b) { if (!list.some(function (x) { return x.e === b.u; })) list.push({ e: b.u, len: b.len, run: b.run }); };
       Object.keys(per).forEach(function (id) {
         var ch = 0, cl = 0, hi = null, lo = null;
         per[id].forEach(function (b) {
           var oh = Math.min(b.e, wh[1]) - Math.max(b.s, wh[0]), ol = Math.min(b.e, wl[1]) - Math.max(b.s, wl[0]), need = Math.min(2, b.len / 2) * HOUR;
-          if (oh > 0) { ch += oh; if (oh >= need && b.hi != null && (hi == null || b.hi > hi)) hi = b.hi; if (b.run > day.run) day.run = b.run; }
-          if (ol > 0) { cl += ol; if (ol >= need && b.lo != null && (lo == null || b.lo < lo)) lo = b.lo; }
+          if (oh > 0) { ch += oh; if (oh >= need && b.hi != null) keep(day.bhi, b); if (oh >= need && b.hi != null && (hi == null || b.hi > hi)) hi = b.hi; if (b.run > day.run) day.run = b.run; }
+          if (ol > 0) { cl += ol; if (ol >= need && b.lo != null) keep(day.blo, b); if (ol >= need && b.lo != null && (lo == null || b.lo < lo)) lo = b.lo; }
         });
         if (hi != null && ch >= wh[1] - wh[0] - 2 * HOUR) { day.hi[id] = hi; day.nHi++; }
         if (lo != null && cl >= wl[1] - wl[0] - 2 * HOUR) { day.lo[id] = lo; day.nLo++; }
@@ -14737,8 +14787,8 @@ var REGMAP = (function () {
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var coords = homePt().concat(framePts(30).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; }));
     var p = Promise.all(M.sets.map(function (S) {
-      return gsOwn(M.id, { timesList: gdTimes(S.step, S.a, S.b, now), coordinates: coords, variables: [{ name: S.hi.name, level: S.hi.level, alias: 'hi' }, { name: S.lo.name, level: S.lo.level, alias: 'lo' }] })
-        .then(function (rows) { return { step: S.step, rows: rows || [] }; });
+      return EC01.points(M.id, { timesList: gdTimes(S.step, S.a, S.b, now), coordinates: coords, variables: [{ name: S.hi.name, level: S.hi.level, alias: 'hi' }, { name: S.lo.name, level: S.lo.level, alias: 'lo' }] }, true)
+        .then(function (a) { return { step: S.step, rows: a.rows || [] }; });   // v3.225.0
     })).then(function (sets) {
       var g = gdBuild(sets, now); if (!g.days.length) throw new Error('the ' + M.label + ' returned no daily highs or lows for this area');
       GD[ck] = { at: Date.now(), days: g.days, k0: g.k0 };
@@ -14766,7 +14816,7 @@ var REGMAP = (function () {
   function gdLayer(el) {
     var mk = gdModel(), M = GDM[mk], cur = gdDay(el), d = cur.d, pts = [], name = gdName(cur.n, el), hiName = gdName(cur.n, 'hi');
     if (d) D.stn.forEach(function (o) {
-      var v = (el === 'hi' ? d.hi : d.lo)[o.id]; if (v == null || !isFinite(v)) return; var h = d.hi[o.id], l = d.lo[o.id];
+      var v = (el === 'hi' ? d.hi : d.lo)[o.id]; if (v == null || !isFinite(v)) return; var h = d.hi[o.id], l = d.lo[o.id], ft = fineAt(o); if (ft != null) { v = ft; if (el === 'hi') h = ft; else l = ft; }   // v3.225.0
       pts.push({ o: o, v: v, main: String(R(v)),
                  detail: head(o, M.label + ' forecast for ' + esc(hiName)) + kv([h != null ? ['High', (el === 'hi' ? '<b>' : '') + R(h) + '°' + (el === 'hi' ? '</b>' : '')] : null,
                    l != null ? ['Low that night', (el === 'lo' ? '<b>' : '') + R(l) + '°' + (el === 'lo' ? '</b>' : '')] : null, d.run ? ['Model run', esc(clock(Date.parse(d.run))) + ' ' + esc(gsLocal(Date.parse(d.run)).wd)] : null,
@@ -14805,13 +14855,13 @@ var REGMAP = (function () {
     if (!gsAvailable()) return Promise.reject(new Error('NOGS'));
     var A = Math.ceil(now / GT_STEP) * GT_STEP, T = [], i, j; for (i = 0; i <= GT_N; i++) T.push(A + i * GT_STEP);
     var iso = T.map(function (t) { return new Date(t).toISOString().replace('.000Z', 'Z'); });
-    var L = lattice(W, H, 260), list = homePt().concat(framePts(24).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; })), cells = [];
+    var L = latticeUpTo(W, H, 475), list = homePt().concat(framePts(24).map(function (o) { return { lat: +o.lat.toFixed(4), lon: +o.lon.toFixed(4), name: o.id }; })), cells = [];
     for (j = 0; j < L.ny; j++) for (i = 0; i < L.nx; i++) if (list.length < 500) { var cl = { lat: +(L.lat0 + j * L.step).toFixed(4), lon: +(L.lon0 + i * L.step).toFixed(4), name: '#' + i + '_' + j }; list.push(cl); cells.push(cl); }
     var snow = kind === 's', vars = snow ? (mk === 'gfs' ? [M.q] : []).concat(M.snow) : [M.q];
-    var p = gsOwn(M.id, { timesList: [iso[GT_N]], coordinates: list.slice(0, 1), variables: [M.q] }).then(function (rows) {
-      var run = rows && rows[0] && rows[0].forecasted_at, body = { timesList: iso, coordinates: list, variables: vars };   // the newest run that reaches the last step
+    var gid = M.id, p = EC01.points(M.id, { timesList: [iso[GT_N]], coordinates: list.slice(0, 1), variables: [M.q] }, true).then(function (got) {
+      gid = got.id; var rows = got.rows, run = rows && rows[0] && rows[0].forecasted_at, body = { timesList: iso, coordinates: list, variables: vars };   // the newest run that reaches the last step
       if (run) body.asOf = run;
-      return gsOwn(M.id, body).then(function (rows) { return run ? (rows || []).filter(function (r) { return r.forecasted_at === run; }) : rows; });
+      return gsOwn(gid, body).then(function (rows) { return run ? (rows || []).filter(function (r) { return r.forecasted_at === run; }) : rows; });
     }).then(function (rows) {
       var by = {}, run = '';
       (rows || []).forEach(function (r) { var k = T.indexOf(Date.parse(r.forecasted_time)); if (!r.name || k < 0) return; (by[r.name] || (by[r.name] = []))[k] = r; if (r.forecasted_at > run) run = r.forecasted_at; });
@@ -14873,7 +14923,7 @@ var REGMAP = (function () {
                    rt ? ['Model run', esc(rt)] : null]) });
     });
     var G = gridFrom(d.L, d.cells.map(function (cl) { return { lat: cl.lat, lon: cl.lon, v: val(d.by[cl.name]) }; }), function (r) { return r.v; });
-    if (G && G.max > top) top = G.max;
+    var fe = fineNow(); if (fe) G = fe.d.G; if (G && G.max > top) top = G.max;
     var hm = val(d.by.home);
     return { title: T0 + ', ' + span, pts: pts,
              subText: M.label + ' model' + (rt ? ', run ' + rt : '') + ' · ' + (top < min ? 'none in view' : hm != null ? say(hm) + ' at the marker' : pts.length + ' points'),
@@ -14967,13 +15017,111 @@ var REGMAP = (function () {
     var rt = d.run ? clock(Date.parse(d.run)) + ' ' + gsLocal(Date.parse(d.run)).wd : '';
     D.stn.forEach(function (o) { var x = d.by[o.id]; if (!x || x.n < k) return; var v = x.v[k]; if (v > top) top = v;
       pts.push({ o: o, v: v, main: v < 0.005 ? '0' : v.toFixed(2), wide: v >= 0.005, detail: head(o, M.label + ' freezing rain, ' + esc(span) + ': <b>' + say(v) + '</b>') + kv([rt ? ['Model run', esc(rt)] : null]) }); });
-    var hm = d.by.home && d.by.home.n >= k ? d.by.home.v[k] : null;
+    var hm = d.by.home && d.by.home.n >= k ? d.by.home.v[k] : null, fe = fineNow(); if (fe && fe.d.G.max > top) top = fe.d.G.max;
     return { title: M.label + ' freezing rain, ' + span, pts: pts,
              subText: M.label + ' model' + (rt ? ', run ' + rt : '') + ' · ' + (top < 0.005 ? 'none in view' : hm != null ? say(hm) + ' at the marker' : pts.length + ' points'),
              sub2: 'inches of liquid falling as freezing rain (the ice that builds up on trees and wires is usually less); ' +
                    (mk === 'hrrr' ? 'the HRRR’s own freezing-rain amount' : 'the precipitation of each ' + (M.step > 1 ? M.step + '-hour step' : 'hour') + ' with the ' + M.label + '’s freezing-rain flag on'),
              field: { levels: ICE_LV, cuts: cutsOf(ICE_LV), colors: ICE_C, unit: ' in' } };
   }
+
+  /* ════ the source's own grid under a map (v3.225.0) ════
+     Until now these maps read a model at some 30 stations and blended the colours between them, so a 2-mile model was drawn as if it had a point every
+     40 miles. FN says, for the map on show, where its whole field is and how to read it: the models' own files at NOAA (free), the Weather Service's own
+     grid (free), or the ECMWF at a tenth of a degree from GribStream (about 3 credits a field). The field is of the very run and hour the numbers on the
+     map came from. When it cannot be had, or is slow, the map is drawn as before and the field put under it when it comes.
+       spec()     -> { key, say, load() -> values on L from the north, sgn, near, tell } or null; tell: the numbers at the stations are read from the field too
+       fineNow()  -> the field for the map on show, or null       fineAt(o) -> its value at a station, when the numbers are to follow it */
+  var FN = {}, FN_ORDER = [], FN_WAIT = 9000;
+  function accH(h) { return h % 24 ? '0-' + h + ' hour acc fcst' : '0-' + h / 24 + ' day acc fcst'; }
+  function kF2(v) { return (v - 273.15) * 1.8 + 32; }
+  function map1(v, f) { var o = new Float32Array(v.length); for (var i = 0; i < o.length; i++) o[i] = f(v[i], i); return o; }
+  function free1(src, run, h, want, L, near, span) { return GRIBF.get(src, run, h, want, { grid: { lon0: L.lon0, lat0: L.lat0, step: L.step, nx: L.nx, ny: L.ny }, near: !!near }, span).then(function (a) { return a.v; }); }
+  function firstOf(by) { if (!by) return null; if (by.home) return by.home; for (var id in by) return by[id]; return null; }
+  function gridOf2(L) { return { grid: { lon0: L.lon0, lat0: L.lat0, step: L.step, nx: L.nx, ny: L.ny } }; }
+  var SAY = { rrfs: 'the RRFS\u2019s own grid, a point every 2 miles', hrrr: 'the HRRR\u2019s own grid, a point every 2 miles', nbm: 'the blend\u2019s own grid, a point every 1.6 miles', rap: 'the RAP\u2019s own grid, a point every 8 miles', gfs13: 'the GFS\u2019s own grid, a point every 8 miles', gfs: 'the GFS\u2019s quarter-degree grid, the finest published for this',
+              ec: 'the ECMWF at a tenth of a degree, a point every 7 miles', ec25: 'the ECMWF\u2019s quarter-degree grid; the finer one is not in for this run yet', ndfd: 'the Weather Service\u2019s own grid, a point every 1.6 miles' };
+  /* the ECMWF: the tenth-degree field of the same run, or the quarter-degree file of it */
+  function ecField(times, name, L, run, how) {
+    var file = function (src) { return Promise.all(times.map(function (t) { var h = Math.round((t - run) / HOUR); return h > 0 ? free1(src, run, h, { param: name }, L) : new Float32Array(L.nx * L.ny); })); };
+    return EC01.get(times, [{ name: name, level: 'sfc' }], L, run).then(function (a) { return a.v.map(function (x) { return x[0]; }); }).catch(function () { return file('ecmwf1'); }).then(function (v) { how.say = SAY.ec; return v; }).catch(function () {
+      return file('ecmwf').then(function (v) { how.say = SAY.ec25; return v; }); });
+  }
+  /* the RRFS, 3 km, which has no open files a page can read: from GribStream, about 24 credits a field and hour for the map 240 miles across */
+  function rrfsField(vars, vt, run, L) {
+    return gsOwn('rrfs2dfld', { timesList: [new Date(vt).toISOString().replace('.000Z', 'Z')], asOf: new Date(run).toISOString().replace('.000Z', 'Z'), variables: vars.map(function (v, i) { return Object.assign({}, v, { alias: 'f' + i }); }),
+      grid: { minLatitude: +L.lat0.toFixed(4), maxLatitude: +(L.lat0 + (L.ny - 0.75) * L.step).toFixed(4), minLongitude: +L.lon0.toFixed(4), maxLongitude: +(L.lon0 + (L.nx - 0.75) * L.step).toFixed(4), step: L.step } }).then(function (rows) {
+      var o = vars.map(function () { var a = new Float32Array(L.nx * L.ny); a.fill(NaN); return a; });
+      (rows || []).forEach(function (r) { if (Date.parse(r.forecasted_at) !== run) return; var i = Math.round((+r.lon - L.lon0) / L.step), j = L.ny - 1 - Math.round((+r.lat - L.lat0) / L.step); if (i >= 0 && j >= 0 && i < L.nx && j < L.ny) vars.forEach(function (v, k) { var x = r['f' + k]; if (x != null && isFinite(+x)) o[k][j * L.nx + i] = +x; }); });
+      return o; });
+  }
+  function conus() { return HRRR_GRID.inside(+currentLat, +currentLon); }
+  function fineSpec() {
+    var id = st.layer, V, h, r, m;
+    if (id === 'fcst' && D.ndfd && conus()) { var P = D.ndfd.periods[st.fc] || D.ndfd.periods[0]; if (!P) return null;
+      return { key: 'nws:' + P.kind + P.t + ':' + Math.floor(D.ndfd.at / 18e5), say: SAY.ndfd, sgn: 1, load: function (L) { var el = P.kind === 'hi' ? 'maxt' : 'mint', get = function (days) { return GRIBF.ndfd(el, days, [[P.t, null]], gridOf2(L)).then(function (a) { if (!a.v[0]) throw new Error('no such period'); return map1(a.v[0], kF2); }); }; return get('001-003').catch(function () { return get('004-007'); }); } }; }
+    if ((id === 'fcrain' || id === 'fcsnow') && D.ndfd && conus()) { var pk = id === 'fcsnow' ? 'sn' : 'q', pw = pcpWin(pk), Wn = pw.w; if (!Wn) return null; var Q = pw.T.filter(function (p) { return p.s >= Wn.a && p.e <= Wn.b; }).map(function (p) { return [p.s, p.e]; }); if (!Q.length) return null;
+      return { key: 'nws:' + pk + Wn.a + ':' + Wn.b + ':' + Math.floor(D.ndfd.at / 18e5), say: SAY.ndfd, load: function (L) { return GRIBF.ndfd(pk === 'sn' ? 'snow' : 'qpf', '001-003', Q, gridOf2(L)).then(function (a) { if (a.v.some(function (v) { return !v; })) throw new Error('the file stops short of the window'); return map1(a.v[0], function (x, i) { var t = 0; a.v.forEach(function (v) { t += v[i]; }); return Math.max(0, t) * (pk === 'sn' ? 39.37 : 1 / 25.4); }); }); } }; }
+    var T2v = { name: 'TMP', level: '2 m above ground' };
+    if (id === 'model') { V = validTime(); m = firstOf(D.model[st.model + ':' + V]); if (!m || !m.run) return null; r = Date.parse(m.run); h = Math.round((m.vt - r) / HOUR); var src = { hrrr: 'hrrr', nbm: 'nbm', rap: 'rap', gfs: 'gfs13' }[st.model], vt = m.vt; if (h < 1) return null;
+      if (src) return { key: 'm:' + st.model + r + ':' + h, say: SAY[src], sgn: 1, tell: st.model === 'gfs', load: function (L) { return free1(src, r, h, 'TMP:2 m above ground', L).then(function (v) { return map1(v, kF2); }); } };
+      if (st.model === 'ecmwf') return { key: 'm:ec' + r + ':' + h, say: SAY.ec, sgn: 1, load: function (L) { return ecField([vt], '2t', L, r, this).then(function (v) { return map1(v[0], kF2); }); } };
+      if (st.model === 'rrfs') return { key: 'm:rrfs' + r + ':' + h, n: 12000, say: SAY.rrfs, sgn: 1, load: function (L) { return rrfsField([T2v], vt, r, L).then(function (f) { return map1(f[0], kF2); }); } };
+      return null; }
+    if (MFS[id]) { V = mfTime(); var mw = mfModel(); m = firstOf(D.model['mf:' + mw + ':' + V]); if (!m || !m.run) return null; r = Date.parse(m.run); h = Math.round((m.vt - r) / HOUR); if (h < 1) return null;
+      var one = { mgust: ['GUST:surface', 2.237], mqpf: ['APCP:surface', 1 / 25.4, accH(h)], msnow: ['ASNOW:surface', 39.37, accH(h)], mvis: ['VIS:surface', 1 / 1609.34], mcloud: ['TCDC:entire atmosphere', 1], mpwat: ['PWAT:entire atmosphere (considered as a single layer)', 1 / 25.4] }[id];
+      return { key: 'mf:' + mw + id + r + ':' + h, n: mw === 'rrfs' ? 12000 : 0, say: SAY[mw], near: id === 'mptype', load: function (L) {
+        var fix = one && function (x) { x *= one[1]; return id === 'mvis' ? Math.min(10, x) : id === 'mcloud' ? Math.min(100, x) : x; }, kindOf = function (f) { return map1(f[0], function (x, i) { return x !== x ? NaN : x ? 3 : f[1][i] ? 4 : f[2][i] ? 2 : f[3][i] ? 1 : 0; }); };
+        if (mw === 'rrfs') return rrfsField(one ? [Object.assign({ name: one[0].split(':')[0], level: id === 'mcloud' ? MFM.rrfs.cloud : one[0].split(':')[1] }, one[2] ? { info: 'acc-from-init' } : {})] : ['CFRZR', 'CICEP', 'CSNOW', 'CRAIN'].map(function (n) { return { name: n, level: 'surface' }; }), V, r, L).then(function (f) { return one ? map1(f[0], fix) : kindOf(f); });
+        if (one) return free1('hrrr', r, h, one[0], L, false, one[2]).then(function (v) { return map1(v, fix); });
+        return Promise.all(['CFRZR', 'CICEP', 'CSNOW', 'CRAIN'].map(function (n) { return free1('hrrr', r, h, n + ':surface', L, true); })).then(kindOf); } }; }
+    if (id === 'wchill' || id === 'mice') { var mk = wiModel(), c = WI[wiKey(id === 'mice' ? 'ice' : 'wc')], d = c && c.d; if (!d || (id === 'mice' && mk !== 'hrrr')) return null; var k = wiIdx(d, id === 'mice');
+      if (id === 'mice') { r = Date.parse(d.run); var h0 = Math.round((d.T[0] - r) / HOUR), h1 = Math.round((d.T[k] - r) / HOUR); return { key: 'ice:' + r + ':' + h0 + ':' + h1, say: SAY.hrrr, load: function (L) {
+        return Promise.all([free1('hrrr', r, h1, 'FRZR:surface', L, false, accH(h1)), h0 > 0 ? free1('hrrr', r, h0, 'FRZR:surface', L, false, accH(h0)) : null]).then(function (v) { return map1(v[0], function (x, i) { return Math.max(0, x - (v[1] ? v[1][i] : 0)) / 25.4; }); }); } }; }
+      var x0 = firstOf(d.by), v0 = x0 && x0.v[k]; if (!v0 || !v0.run) return null; r = Date.parse(v0.run); h = Math.round((d.T[k] - r) / HOUR); if (h < 1) return null;
+      return { key: 'wc:' + mk + r + ':' + h, n: mk === 'rrfs' ? 12000 : 0, say: mk === 'gfs' ? SAY.gfs13 : SAY[mk], sgn: 1, load: function (L) { return (mk === 'rrfs' ? rrfsField([T2v, { name: 'UGRD', level: '10 m above ground' }, { name: 'VGRD', level: '10 m above ground' }], d.T[k], r, L) : Promise.all([free1(mk === 'gfs' ? 'gfs13' : 'hrrr', r, h, 'TMP:2 m above ground', L), free1(mk, r, h, 'UGRD:10 m above ground', L), free1(mk, r, h, 'VGRD:10 m above ground', L)])).then(function (f) {
+        return map1(f[0], function (x, i) { return windChill(kF2(x), Math.hypot(f[1][i], f[2][i]) * 2.23694); }); }); } }; }
+    if (id === 'gqpf' || id === 'gsnow') { var gk = gtModel(), GC = GT[gtKey(id === 'gqpf' ? 'q' : 's', frame ? frame.W : lastFrameW)], gd = GC && GC.d; if (!gd || (id === 'gsnow' && gk === 'gfs')) return null; r = Date.parse(gd.run); var n1 = Math.min(gd.max, gtIdx()), A = gd.T[0], B = gd.T[n1], ku = id === 'gsnow' && st.tr !== '10' && gd.ku;
+      return { key: 'gt:' + id + gk + r + ':' + A + ':' + B + (ku ? 'k' : ''), say: gk === 'gfs' ? SAY.gfs : SAY.ec, load: function (L) { var a = Math.round((A - r) / HOUR), b = Math.round((B - r) / HOUR), me = this;
+        return (gk === 'gfs' ? Promise.all([a > 0 ? free1('gfs', r, a, 'APCP:surface', L, false, accH(a)) : new Float32Array(L.nx * L.ny), free1('gfs', r, b, 'APCP:surface', L, false, accH(b))]) : a > 0 ? ecField([A, B], id === 'gqpf' ? 'tp' : 'sf', L, r, me) : ecField([B], id === 'gqpf' ? 'tp' : 'sf', L, r, me).then(function (v) { return [new Float32Array(L.nx * L.ny), v[0]]; }))
+          .then(function (v) { var q = map1(v[1], function (x, i) { return Math.max(0, x - v[0][i]) * (gk === 'gfs' ? 1 / 25.4 : 39.3701); }); if (id === 'gqpf') return q; var F = ku ? ratioOn(L, gd, n1) : null; return map1(q, function (x, i) { return x * (F ? F[i] : 10); }); }); } }; }
+    if (id === 'ghigh' || id === 'glow') { var el = id === 'ghigh' ? 'hi' : 'lo', cur = gdDay(el).d, mg = gdModel(), Bk = cur && cur['b' + el]; if (!Bk || !Bk.length) return null;
+      return { key: 'gd:' + mg + el + Bk.map(function (b) { return b.e + '/' + b.run; }).join(), say: mg === 'gfs' ? SAY.gfs13 : SAY.ec, sgn: 1, tell: mg === 'gfs', load: function (L) {
+        var most = function (vs) { return map1(vs[0], function (x, i) { var b = x; for (var q = 1; q < vs.length; q++) if (el === 'hi' ? vs[q][i] > b : vs[q][i] < b) b = vs[q][i]; return kF2(b); }); };
+        if (mg === 'gfs') return Promise.all(Bk.map(function (b) { var rr = Date.parse(b.run), hh2 = Math.round((b.e - rr) / HOUR); return free1('gfs13', rr, hh2, (el === 'hi' ? 'TMAX' : 'TMIN') + ':2 m above ground', L, false, hh2 - b.len + '-' + hh2 + ' hour ' + (el === 'hi' ? 'max' : 'min') + ' fcst'); })).then(most);
+        var by = {}; Bk.forEach(function (b) { (by[b.len] || (by[b.len] = [])).push(b.e); });
+        return Promise.all(Object.keys(by).map(function (len) { return EC01.get(by[len], [{ name: (el === 'hi' ? 'mx2t' : 'mn2t') + len, level: 'sfc' }], L, null, true).then(function (a) { return a.v.map(function (x) { return x[0]; }); }); })).then(function (a) { return most([].concat.apply([], a)); }); } }; }
+    return null;
+  }
+  function ratioOn(L, gd, n) {   // inches of snow to one of water, worked out at the sampled points from the column (loadGt), spread over a finer grid
+    var C = gd.L, v = new Float32Array(C.nx * C.ny); v.fill(NaN); gd.cells.forEach(function (c) { var x = gd.by[c.name]; if (!x || x.n < n || !(x.sw[n] > 0.005)) return; var i = Math.round((c.lon - C.lon0) / C.step), j = C.ny - 1 - Math.round((c.lat - C.lat0) / C.step); if (i >= 0 && j >= 0 && i < C.nx && j < C.ny) v[j * C.nx + i] = x.sku[n] / x.sw[n]; });
+    if (!fillHoles(v, C.nx, C.ny)) return null; var o = new Float32Array(L.nx * L.ny), k = 0; for (var j2 = L.ny - 1; j2 >= 0; j2--) for (var i2 = 0; i2 < L.nx; i2++) { var u = Math.max(0, Math.min(C.nx - 1.001, (L.lon0 + i2 * L.step - C.lon0) / C.step)), w = Math.max(0, Math.min(C.ny - 1.001, C.ny - 1 - (L.lat0 + j2 * L.step - C.lat0) / C.step)), a = Math.floor(u), b = Math.floor(w), p = b * C.nx + a; u -= a; w -= b; o[k++] = (v[p] * (1 - u) + v[p + 1] * u) * (1 - w) + (v[p + C.nx] * (1 - u) + v[p + C.nx + 1] * u) * w; } return o;
+  }
+  function fillHoles(v, nx, ny) {   // points the source has nothing for take their nearest neighbour's value, ring by ring; false when there is nothing at all
+    var edge = [], n = v.length, k, i, j; for (k = 0; k < n; k++) if (v[k] === v[k]) edge.push(k); if (!edge.length) return false; if (edge.length === n) return true;
+    while (edge.length) { var next = []; edge.forEach(function (c) { i = c % nx; j = (c - i) / nx; [i ? c - 1 : -1, i < nx - 1 ? c + 1 : -1, j ? c - nx : -1, j < ny - 1 ? c + nx : -1].forEach(function (q) { if (q >= 0 && v[q] !== v[q]) { v[q] = v[c]; next.push(q); } }); }); edge = next; } return true;
+  }
+  var lastFrameW = 1000;
+  function fineKey(S, W, H) { return D.key + '|' + W + 'x' + H + '|' + S.key; }
+  function loadFine(W, H) {
+    var S; lastFrameW = W; try { S = fineSpec(); } catch (e) { S = null; } if (!S) return Promise.resolve(); var key = fineKey(S, W, H), e = FN[key];
+    if (!e || (e.bad && Date.now() - e.at > 2 * 6e4)) {
+      var L = lattice(W, H, S.n || 30000); e = FN[key] = { at: Date.now(), S: S, d: null, bad: false, late: false }; FN_ORDER = FN_ORDER.filter(function (k) { return k !== key; }).concat([key]); while (FN_ORDER.length > 24) delete FN[FN_ORDER.shift()];
+      e.p = Promise.resolve().then(function () { return S.load(L); }).then(function (v) {
+        var some = 0, n = v.length, i; for (i = 0; i < n; i++) if (v[i] === v[i]) some++; if (some < n * 0.15) throw new Error('the grid has little or nothing here');
+        fillHoles(v, L.nx, L.ny); var mx = -1e9; for (i = 0; i < n; i++) if (v[i] > mx) mx = v[i]; var has = new Uint8Array(n); has.fill(1), b = L.b;
+        e.d = { L: L, v: v, G: { nx: L.nx, ny: L.ny, v: v, has: has, lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: mx, n: n, signed: !!S.sgn, near: !!S.near, fine: true, u0: (b[0] - L.lon0) / L.step, du: (b[2] - b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - b[3]) / L.step, dw: (b[3] - b[1]) / L.step } };
+        if (e.late && fineIs(key)) draw();   // the map went up without it
+      }).catch(function (x) { e.bad = true; e.at = Date.now(); console.warn('[MAP] ' + S.key + ': ' + (x && x.message || x)); });
+    }
+    return Promise.race([e.p, new Promise(function (ok) { setTimeout(function () { if (!e.d && !e.bad) e.late = true; ok(); }, FN_WAIT); })]);
+  }
+  function fineIs(key) { try { var S = fineSpec(); return !!(S && frame && view && fineKey(S, frame.W, frame.H) === key); } catch (e) { return false; } }
+  function fineNow() { try { var S = fineSpec(), e = S && frame ? FN[fineKey(S, frame.W, frame.H)] : null; return e && e.d ? e : null; } catch (x) { return null; } }
+  function fineAt(o) { var e = fineNow(); if (!e || !e.S.tell || !o) return null; return tvVal(e.d.L, e.d.v, o.lat, o.lon); }
+  function fineOn(v) {   // the view as built, with the field under it
+    var e = v && v.field ? fineNow() : null; if (!e) return v; if (v.subText) v.subText = v.subText.replace(/ \u00B7 \d+ points$/, '');   // the map is no longer drawn from those
+     if (!v.field.grid || !v.field.grid.fine) v.field = Object.assign({}, v.field, { grid: e.d.G }); v.sub2 = (v.sub2 ? String(v.sub2).replace(/[\s.]+$/, '') + '. ' : '') + 'Shaded from ' + e.S.say; return v; }
 
   /* ════ one time control for every forecast map (v3.53.0) ════
      A slider with ‹ and › beside it, whatever the map steps through: forecast periods, day numbers, lead times, the hour on
@@ -15006,11 +15154,13 @@ var REGMAP = (function () {
 
   function need(layer, W, H) {
     var n = L[layer].needs, back = L[layer].slider && st.back ? loadHist() : Promise.resolve();
-    var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? Promise.all([loadNdfd(), loadPcpGrid(W, H)]) : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
+    var p = !n ? Promise.resolve() : n.indexOf('svc:') === 0 ? loadSvc(n.slice(4), W, H) : n.indexOf('mf:') === 0 ? loadMf(n.slice(3)) : n === 'gd' ? loadGd() : n.indexOf('gt:') === 0 ? loadGt(n.slice(3), W, H) : n.indexOf('wi:') === 0 ? loadWi(n.slice(3)) : n === 'hist' ? loadHist() : n === 'ndfd' ? loadNdfd() : n === 'pcp' ? loadNdfd() : n === 'alerts' ? loadAlerts() : n === 'lsr' ? loadLsr() : n === 'snow' ? loadSnow() : n === 'rain' ? loadRain(W, H) :
       n === 'swath' ? loadSwath(W, H) : n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
       n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : Promise.resolve();
+    if (n === 'pcp') p = p.then(function () { return loadFine(W, H); }).then(function () { var S = fineSpec(), e = S && FN[fineKey(S, W, H)]; if (!e || !e.d) return loadPcpGrid(W, H); });   // v3.225.0: the Weather Service's own grid, or the samples of it as before
+    else if (n && /^(ndfd|model|gd|gt:|mf:|wi:)/.test(n) && st.layer !== 'fcchk') p = p.then(function () { return loadFine(W, H); });
     return Promise.all([p, back]);
   }
 
@@ -15135,7 +15285,7 @@ var REGMAP = (function () {
     var rm = into ? { W: 1000, H: into._H, small: false } : room(stage), cw = into ? 1000 : stage.clientWidth || 900, small = rm.small, W = rm.W, H = rm.H;
     lastW = cw;
     var proj = projector(W, H); frame = { W: W, H: H, bbox: proj.bbox };
-    try { view = L[st.layer].build(); } catch (e) { fail('This map could not be drawn (' + e.message + ').'); return; }
+    try { view = into ? L[st.layer].build() : fineOn(L[st.layer].build()); } catch (e) { fail('This map could not be drawn (' + e.message + ').'); return; }
     var hs = D.home || null, homeP = null;   // v3.61.0
     if (hs && view.pts) { var nAll = view.pts.length; view.pts = view.pts.filter(function (p) { if (p.o && p.o.home) { homeP = homeP || p; return false; } return true; });
       if (homeP && view.subText) view.subText = view.subText.replace(new RegExp('(^|[^0-9,.])' + nAll + ' (points|stations|reports)\\b'), '$1' + view.pts.length + ' $2'); }   // the count is of what is drawn
@@ -15163,7 +15313,7 @@ var REGMAP = (function () {
       for (var gy = 0; gy < gh; gy++) for (var gx = 0; gx < gw; gx++) {
         var x = (gx + 0.5) * W / gw, y = (gy + 0.5) * H / gh, num = 0, den = 0, v0;
         if (dom && !dom(bx[3] - (bx[3] - bx[1]) * y / H, bx[0] + (bx[2] - bx[0]) * x / W)) { vals[gy * gw + gx] = OUT; continue; }   // the projection is linear in latitude and longitude
-        if (FG) v0 = cfg.flat ? gridFlat(FG, x / W, y / H) : gridAt(FG, x / W, y / H);
+        if (FG) v0 = FG.near ? gridNear(FG, x / W, y / H) : cfg.flat ? gridFlat(FG, x / W, y / H) : gridAt(FG, x / W, y / H);
         else { for (var k = 0; k < src.length; k++) { var dx = x - src[k].x, dy = y - src[k].y, w = 1 / (dx * dx + dy * dy + 520); w *= Math.sqrt(w); num += w * src[k].v; den += w; } v0 = num / den; }
         if (cfg.most != null && v0 > cfg.most) v0 = cfg.most;   // v3.212.0: no more than all of the sky (the smooth curve between points can overshoot)
         var v = LV ? lvIndex(cfg.cuts || LV, v0) : smooth ? v0 : R(v0 / cfg.band) * cfg.band;   // stepped layers store the level number, 0 below the first
@@ -15182,7 +15332,7 @@ var REGMAP = (function () {
         }
         if (sea && LV && !vals[n2]) continue;   // no echo: left clear
         // absolute colour says what the value is, and nothing else touches it (to v3.89 each map also lightened its high end and darkened its low: one value, two colours on two maps)
-        var c = LV ? (vals[n2] ? cfg.colors[vals[n2] - 1] : LAND) : cfg.cat ? cfg.cat[Math.max(0, Math.min(3, R(vals[n2])))] : ramp(cfg.stops, vals[n2]), sh = 1;
+        var c = LV ? (vals[n2] ? cfg.colors[vals[n2] - 1] : LAND) : cfg.cat ? cfg.cat[Math.max(0, Math.min(cfg.cat.length - 1, R(vals[n2])))] : ramp(cfg.stops, vals[n2]), sh = 1;
         if (sea) {   // the land maps darken the whole frame by 30% so white numerals read; here only the colour is drawn, so it is darkened itself
           img.data[i4] = R(Math.min(255, c[0] * sh) * 0.7 + 8 * 0.3); img.data[i4 + 1] = R(Math.min(255, c[1] * sh) * 0.7 + 12 * 0.3); img.data[i4 + 2] = R(Math.min(255, c[2] * sh) * 0.7 + 22 * 0.3); img.data[i4 + 3] = 255;
           continue;
@@ -20478,7 +20628,7 @@ function unlockApp() {
 var GSRUN = (function () {
   // model code: [name, minutes between runs, estimated minutes from run time to data, true if an analysis of current conditions]
   var M = { hrrr: ['HRRR', 60, 55], hrrrsubh: ['HRRR sub-hourly', 60, 75], rap: ['RAP', 60, 70], rrfs2dfld: ['RRFS', 180, 150], rrfsprslev: ['RRFS', 180, 150], rtma: ['RTMA', 60, 60, 1], rtmaru: ['RTMA rapid update', 15, 25, 1],
-            urma: ['URMA', 60, 425, 1], gfs: ['GFS', 360, 250], gefsatmos: ['GEFS ensemble', 360, 330], gefsatmosmean: ['GEFS mean', 360, 330], ifsoper: ['ECMWF IFS', 360, 430], aifsoper: ['ECMWF AIFS', 360, 430],
+            urma: ['URMA', 60, 425, 1], gfs: ['GFS', 360, 250], gefsatmos: ['GEFS ensemble', 360, 330], gefsatmosmean: ['GEFS mean', 360, 330], ifsoper: ['ECMWF IFS', 360, 430], ifsoper0p1: ['ECMWF IFS', 360, 580], aifsoper: ['ECMWF AIFS', 360, 430],
             nbm: ['NBM', 60, 80], refsct: ['SPC thunderstorm guidance', 360, 240], grefs: ['SPC tornado, hail and wind guidance', 360, 270], aigfssfc: ['AIGFS (GraphCast)', 360, 330], aiwpfourcastnet: ['FourCastNet', 360, 330] };
   // model code: [hours the ordinary runs reach, minutes between the long runs, extra minutes a long run takes to arrive, what to call it]
   var LONG = { hrrr: [18, 360, 45, '48-hour'], rap: [21, 360, 45, '51-hour'] };
@@ -24294,11 +24444,11 @@ var GSRUNS = (function () {
   try { seen = JSON.parse(lsGet('gs_runs', '{}')) || {}; } catch (e) { seen = {}; }
   var USED = {
     hrrr: 'Models: HRRR, Severe. Maps: model maps, storm potential', hrrrsubh: 'Models: HRRR 15-minute. Maps: future radar', rap: 'US map: isobars, temperature, 500 mb. Models: RAP',
-    rrfs2dfld: 'Models: RRFS. Maps: model maps', nbm: 'Models: NBM probabilities, snow odds, trend, thunder', gfs: 'Models: GFS', ifsoper: 'Models: ECMWF', gefsatmos: 'Models: GEFS ensemble',
+    rrfs2dfld: 'Models: RRFS. Maps: model maps', nbm: 'Models: NBM probabilities, snow odds, trend, thunder', gfs: 'Models: GFS', ifsoper: 'Models: ECMWF', ifsoper0p1: 'Maps: ECMWF', gefsatmos: 'Models: GEFS ensemble',
     aifsoper: 'Models: AIFS', aigfssfc: 'Models: AIGFS', aiwpfourcastnet: 'Models: FourCastNet', refsct: 'Maps: thunderstorm guidance', grefs: 'Maps: tornado, hail and wind guidance',
     rtmaru: 'Models: RTMA, current conditions', urma: 'Models: Verify', mrms: 'Maps: rotation, hail size, radar and gauge rain', nwmshortland: 'Maps: snow on the ground'
   };
-  var SHORT = { hrrr: 'HRRR', hrrrsubh: 'HRRR 15-minute', rap: 'RAP', rrfs2dfld: 'RRFS', nbm: 'NBM', gfs: 'GFS', ifsoper: 'ECMWF IFS', gefsatmos: 'GEFS ensemble', aifsoper: 'ECMWF AIFS', aigfssfc: 'AI GFS', aiwpfourcastnet: 'FourCastNet',
+  var SHORT = { hrrr: 'HRRR', hrrrsubh: 'HRRR 15-minute', rap: 'RAP', rrfs2dfld: 'RRFS', nbm: 'NBM', gfs: 'GFS', ifsoper: 'ECMWF IFS', ifsoper0p1: 'ECMWF IFS 0.1°', gefsatmos: 'GEFS ensemble', aifsoper: 'ECMWF AIFS', aigfssfc: 'AI GFS', aiwpfourcastnet: 'FourCastNet',
                 refsct: 'SPC thunder guidance', grefs: 'SPC severe guidance', rtmaru: 'RTMA rapid update', urma: 'URMA analysis', mrms: 'MRMS radar', nwmshortland: 'National Water Model' };
   var CHECK = [['hrrr', 'TMP', '2 m above ground'], ['rap', 'TMP', '2 m above ground'], ['rrfs2dfld', 'TMP', '2 m above ground'], ['nbm', 'TMP', '2 m above ground'], ['gfs', 'TMP', '2 m above ground'], ['ifsoper', '2t', 'sfc']];
   function note(model, rows) {   // called with every GribStream answer

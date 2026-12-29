@@ -168,6 +168,7 @@ case "$MODE" in
     step "The app end to end (Oconomowoc)" node "$ROOT/tests/check_app.cjs" "$BASE" "Oconomowoc, WI"
     step "A new warning, watch and discussion on every screen, timed (made-up alerts)" node "$ROOT/tests/check_alerts.cjs" "$BASE"
     step "The maps carry weather only, no market tags (local fixtures)" node "$ROOT/tests/check_map_tags.cjs" "$BASE"
+    step "The source's own grid under the regional maps (made-up fields)" node "$ROOT/tests/check_fine.cjs" "$BASE"
     step "The severe portal: storms, timeline, radar (22 December 2026 replayed, no network)" node "$ROOT/tests/check_severe.cjs" "$BASE"
     tv_steps
     ;;
@@ -200,6 +201,7 @@ case "$MODE" in
     step "Terminal TV radar playback on slow connections (local images)" node "$ROOT/tests/check_tv_radar.cjs" "$BASE"
     step "Terminal TV satellite and future radar playback (local images and forecasts)" node "$ROOT/tests/check_tv_loops.cjs" "$BASE"
     step "The maps carry weather only, no market tags (local fixtures)" node "$ROOT/tests/check_map_tags.cjs" "$BASE"
+    step "The source's own grid under the regional maps (made-up fields)" node "$ROOT/tests/check_fine.cjs" "$BASE"
     step "Terminal TV maps and the week's headline (local fixtures)" node "$ROOT/tests/check_tv_maps.cjs" "$BASE"
     step "Terminal TV warnings as the hazard they are for (local fixtures)" node "$ROOT/tests/check_tv_hazards.cjs" "$BASE"
     step "Terminal TV under a tornado warning: nothing else on (made-up warnings)" node "$ROOT/tests/check_tv_tornado.cjs" "$BASE"

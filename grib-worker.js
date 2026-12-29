@@ -10,8 +10,12 @@
      grid  lat0 is the southern edge; rows come back from the north. near: the nearest value, not a blend of the four around
    Answers: { id, ok, v: Float32Array (NaN where the model has nothing), bytes, ms } or { id, ok: false, err, status }
 
-   Packings read: 5.0 (simple), 5.2 and 5.3 (complex, with spatial differences: NOAA), 5.42 (CCSDS: ECMWF). Grids: 3.0 (latitude-longitude) and 3.30
-   (Lambert). tests/check_grib.cjs holds the reader to ECMWF's own library (ecCodes) on real fields. */
+   v3.225.0: { op: 'set', url, want: [[start, end], ...] or 'list', grid | pts }: the Weather Service's own forecast grid (NDFD) comes as one file an
+   element, its periods one after another with no list beside it. The file (3 to 5 MB) is fetched once and kept ten minutes; each period asked for comes
+   back by itself, null where the file has none, with the periods it holds in `has`.
+
+   Packings read: 5.0 (simple), 5.2 and 5.3 (complex, with spatial differences: NOAA), 5.42 (CCSDS: ECMWF). Grids: 3.0 (latitude-longitude), 3.30
+   (Lambert) and 3.40 (v3.225.0: Gaussian, the GFS's own 13 km grid). tests/check_grib.cjs holds the reader to ECMWF's own library (ecCodes) on real fields. */
 
 /* ---- packed values ---- */
 function u32(b, o) { return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0; }
@@ -49,7 +53,7 @@ function complex(b, s5, at, N, nb, tpl) {   // templates 5.2 and 5.3
   return X;
 }
 function ccsds(b, s5, at, N, nb) {   // template 5.42: the CCSDS 121.0-B lossless code (libaec), as ECMWF writes it
-  var fl = b[s5 + 21], J = b[s5 + 22], RSI = u16(b, s5 + 23), pp = !!(fl & 8), padRsi = !!(fl & 32), X = new Float64Array(N);
+  var fl = b[s5 + 21], J = b[s5 + 22], RSI = u16(b, s5 + 23), pp = !!(fl & 8), padRsi = !!(fl & 32), X = nb <= 24 ? new Float32Array(N) : new Float64Array(N);   // whole numbers to 2^24 are exact in the smaller kind: half the memory for the 6.5 million of the tenth-degree files
   if (!nb) return X; if (fl & 1 || fl & 16) throw new Error('an unexpected packing (CCSDS flags ' + fl + ')');
   var idl = nb > 16 ? 5 : nb > 8 ? 4 : 3, top = (1 << idl) - 1, xmax = Math.pow(2, nb) - 1, med = Math.floor(xmax / 2) + 1, r = bitsOf(b, at), D = new Float64Array(J * RSI), done = 0, i, z;
   while (done < N) {
@@ -96,12 +100,23 @@ function gridOf(b, p) {
   var t = u16(b, p + 12), nx = u32(b, p + 30), ny = u32(b, p + 34), g = { t: t, nx: nx, ny: ny };
   if (t === 0) { g.la1 = s32(b, p + 46) / 1e6; g.lo1 = s32(b, p + 50) / 1e6; g.dx = u32(b, p + 63) / 1e6; g.dy = u32(b, p + 67) / 1e6; g.scan = b[p + 71]; }
   else if (t === 30) { g.la1 = s32(b, p + 38) / 1e6; g.lo1 = s32(b, p + 42) / 1e6; g.lad = s32(b, p + 47) / 1e6; g.lov = s32(b, p + 51) / 1e6; g.dx = u32(b, p + 55) / 1000; g.dy = u32(b, p + 59) / 1000; g.scan = b[p + 64]; g.l1 = s32(b, p + 65) / 1e6; g.l2 = s32(b, p + 69) / 1e6; }
+  else if (t === 40) { g.la1 = s32(b, p + 46) / 1e6; g.lo1 = s32(b, p + 50) / 1e6; g.dx = 360 / nx; g.N = u32(b, p + 67); g.scan = b[p + 71]; if (g.scan & 0x40 || g.N * 2 !== ny) throw new Error('an unexpected Gaussian grid'); }   // the whole globe, rows from the north
   else throw new Error('an unexpected grid (3.' + t + ')');
   if (g.scan & 0x20 || g.scan & 0x80) throw new Error('an unexpected order of rows');
   return g;
 }
+var GLAT = {};
+function gaussLats(ny) {   // the latitudes of a Gaussian grid's rows, north to south: where the Legendre polynomial of that order is zero
+  if (GLAT[ny]) return GLAT[ny]; var o = new Float64Array(ny), h = ny >> 1;
+  for (var i = 0; i < h; i++) { var x = Math.cos(Math.PI * (i + 0.75) / (ny + 0.5));
+    for (var k = 0; k < 6; k++) { var a = 1, b = x; for (var n = 2; n <= ny; n++) { var c = ((2 * n - 1) * x * b - (n - 1) * a) / n; a = b; b = c; } var d = b * (x * x - 1) / (ny * (x * b - a)); x -= d; if (Math.abs(d) < 1e-13) break; }
+    o[i] = Math.asin(x) * 180 / Math.PI; o[ny - 1 - i] = -o[i]; }
+  return (GLAT[ny] = o);
+}
 /* where a place falls on the grid, in columns and rows from its first value */
 function finder(g) {
+  if (g.t === 40) { var LT = gaussLats(g.ny), per = 180 / g.ny; return { wrap: true, at: function (lat, lon) { var x = (((lon - g.lo1) / g.dx) % g.nx + g.nx) % g.nx, j = Math.max(0, Math.min(g.ny - 2, Math.floor((LT[0] - lat) / per)));
+    while (j > 0 && LT[j] < lat) j--; while (j < g.ny - 2 && LT[j + 1] >= lat) j++; return [x, j + (LT[j] - lat) / (LT[j] - LT[j + 1])]; } }; }
   if (g.t === 0) { var up = !!(g.scan & 0x40), wrap = Math.abs(g.nx * g.dx - 360) < g.dx / 2; return { wrap: wrap, at: function (lat, lon) { var x = (lon - g.lo1) / g.dx, w = 360 / g.dx; x = ((x % w) + w) % w; if (!wrap && x > g.nx - 1 + 0.5) x -= w; return [x, up ? (lat - g.la1) / g.dy : (g.la1 - lat) / g.dy]; } }; }
   var DR = Math.PI / 180, RE = 6371229, T = function (la) { return Math.tan(Math.PI / 4 + la * DR / 2); };
   var n = Math.abs(g.l1 - g.l2) < 1e-6 ? Math.sin(g.l1 * DR) : Math.log(Math.cos(g.l1 * DR) / Math.cos(g.l2 * DR)) / Math.log(T(g.l2) / T(g.l1)), F = Math.cos(g.l1 * DR) * Math.pow(T(g.l1), n) / n;
@@ -158,10 +173,38 @@ function field(q) {
     return fetch(q.url, { headers: { Range: 'bytes=' + r[0] + '-' + r[1] } }).then(function (a) { if (a.status !== 206) throw fail('HTTP ' + a.status, a.status === 200 ? 500 : a.status); return a.arrayBuffer(); });   // a server that ignores the range would send the whole file, half a gigabyte
   }).then(function (ab) { var f = decode(new Uint8Array(ab)); f.bytes = ab.byteLength; e.n = f.v.length; trim(e); return f; }).catch(function (x) { FIELDS = FIELDS.filter(function (y) { return y !== e; }); throw x; }));
 }
+/* ---- a file of many periods, one message after another (NDFD) ---- */
+var SETS = [];
+function u64(b, o) { return u32(b, o) * 4294967296 + u32(b, o + 4); }
+function periods(b) {   // -> [{ at, len, s, e }], s and e the period's two ends
+  var out = [], p = 0, U = { 0: 6e4, 1: 36e5, 2: 864e5, 13: 1e3 };
+  while (p < b.length - 20) {
+    if (b[p] !== 71 || b[p + 1] !== 82 || b[p + 2] !== 73 || b[p + 3] !== 66 || b[p + 7] !== 2) { p++; continue; }
+    var L = u64(b, p + 8); if (L < 100 || p + L > b.length || b[p + L - 1] !== 55 || b[p + L - 4] !== 55) { p += 4; continue; }
+    var q = p + 16, ref = 0, m = null;
+    while (q < p + L - 4) { var n = u32(b, q), k = b[q + 4]; if (n < 5) break;
+      if (k === 1) ref = Date.UTC(u16(b, q + 12), b[q + 14] - 1, b[q + 15], b[q + 16], b[q + 17], b[q + 18]);
+      else if (k === 4) { var u = U[b[q + 17]]; if (u && u16(b, q + 7) === 8) m = { at: p, len: L, s: ref + u32(b, q + 18) * u, e: Date.UTC(u16(b, q + 34), b[q + 36] - 1, b[q + 37], b[q + 38], b[q + 39], b[q + 40]) }; }
+      q += n; }
+    if (m) out.push(m); p += L;
+  }
+  return out;
+}
+function whole(u) {
+  var now = Date.now(); SETS = SETS.filter(function (x) { return now - x.t < 10 * 60000; }); var h = SETS.filter(function (x) { return x.u === u; })[0]; if (h) return h.p;
+  var e = { u: u, t: now, p: null }; SETS.push(e); while (SETS.length > 3) SETS.shift();
+  return (e.p = fetch(u, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw fail('HTTP ' + r.status, r.status); return r.arrayBuffer(); }).then(function (ab) { var b = new Uint8Array(ab), P = periods(b); if (!P.length) throw new Error('a file with no periods'); return { b: b, P: P }; })
+    .catch(function (x) { SETS = SETS.filter(function (y) { return y !== e; }); throw x; }));
+}
+function pickSet(d, q) {   // the period with the same end, for each asked, or with no end given the one that holds its start; the file's first period starts now, not at its own start
+  return { has: d.P.map(function (m) { return [m.s, m.e]; }), v: (q.want === 'list' ? [] : q.want).map(function (w) { var m = d.P.filter(function (x) { return w[1] == null ? x.e > w[0] && x.e - w[0] <= 648e5 : Math.abs(x.e - w[1]) < 18e5; })[0]; return m ? sample(decode(d.b.subarray(m.at, m.at + m.len)), q) : null; }) };
+}
 if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof module === 'undefined') self.onmessage = function (ev) {
   var q = ev.data, t0 = Date.now();
   if (q.op === 'list') { list(q.idx).then(function () { self.postMessage({ id: q.id, ok: true }); }, function (e) { self.postMessage({ id: q.id, ok: false, err: e.message, status: e.status || 0 }); }); return; }
+  if (q.op === 'set') { whole(q.url).then(function (d) { var o = pickSet(d, q); self.postMessage({ id: q.id, ok: true, v: o.v, has: o.has, bytes: d.told ? 0 : d.b.length, ms: Date.now() - t0 }, o.v.filter(Boolean).map(function (x) { return x.buffer; })); d.told = 1; })
+    .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); }); return; }
   field(q).then(function (f) { var v = sample(f, q); self.postMessage({ id: q.id, ok: true, v: v, bytes: f.bytes, ms: Date.now() - t0 }, [v.buffer]); })
     .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); });
 };
-if (typeof module !== 'undefined') module.exports = { decode: decode, sample: sample, reader: reader, rangeOf: rangeOf };
+if (typeof module !== 'undefined') module.exports = { decode: decode, sample: sample, reader: reader, rangeOf: rangeOf, periods: periods, pickSet: pickSet, gaussLats: gaussLats };
