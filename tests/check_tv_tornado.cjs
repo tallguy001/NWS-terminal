@@ -135,8 +135,9 @@ async function tornado(browser, base) {
     // 8. 30 miles off: Local goes on as it was, Storm covers it, and going back to Local is not "over".
     await feed([]); await p.evaluate(() => { TVM._CFG.fast = true; TVM._torn._C.ended && (TVM._torn._C.ended = null); }); await p.evaluate(() => TVM.go(1)); await wait(() => !TVM._torn.on()); await p.evaluate(() => { TVM._CFG.fast = false; });
     await feed([{ n: 6, box: [30, -5, 50, 6], storm: [34, 0], from: 270, kt: 30 }]); s = await S(); assert.equal(s.on, false, 'Local is not taken by one 30 miles off');
-    await p.locator('[data-program-choice="storm"]').tap(); await wait(() => TVM._torn.on() && TVM._S.dur > 0); s = await S(); assert.match(s.lead, /not in this warning\. Its edge is 30 miles away/); assert.equal(s.held, false);
-    await p.locator('[data-program-choice="local"]').tap(); await wait(() => !TVM._torn.on() && TVM._S.dur > 0); s = await S(); assert.notEqual(s.h, 'Tornado warning over'); assert.notEqual(s.seg, 'tornado');
+    const show = () => p.evaluate(() => document.querySelector('#tvEl .tv-stage').click());   // v3.235.0: the channel buttons leave the glass when it is not touched; a touch brings them back, and then one is chosen
+    await show(); await p.locator('[data-program-choice="storm"]').tap(); await wait(() => TVM._torn.on() && TVM._S.dur > 0); s = await S(); assert.match(s.lead, /not in this warning\. Its edge is 30 miles away/); assert.equal(s.held, false);
+    await show(); await p.locator('[data-program-choice="local"]').tap(); await wait(() => !TVM._torn.on() && TVM._S.dur > 0); s = await S(); assert.notEqual(s.h, 'Tornado warning over'); assert.notEqual(s.seg, 'tornado');
     // 9. A link to one screen stays on that screen
     await p.evaluate(() => { TVM._CFG.seg = 'now'; TVM.go(0); }); await feed([ONE]); s = await S(); assert.equal(s.on, false, 'a single-screen link is left alone');
     assert.deepEqual(errors, []); console.log('PASS a place beside a warning, one the warning names, the Storm channel\'s reach, and the end');

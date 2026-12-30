@@ -229,7 +229,7 @@ async function recovery(browser, base, scenario) {
       });
       assert.match(await page.locator('.wx-reserve').textContent(),/Chaumont/);
       assert.match(await page.locator('.tv-sub').textContent(),/NOAA mosaic · \d+:\d\d/);
-      assert.match(await page.locator('.tv-crawl').textContent(),/Winter Weather Advisory/);
+      assert.match(await page.locator('.tv-adv').textContent(),/Winter Weather Advisory/); assert.ok(await page.locator('.tv-adv').isVisible()); assert.equal(await page.locator('.tv-crawl').isVisible(),false);   // v3.235.0: an advisory stands in the ticker, not in a bar of its own
       assert.equal(await page.evaluate(()=>TVM._S.dur),0,'loading time is not airtime');
       if (scenario==='interrupt') {
         await page.evaluate(()=>{

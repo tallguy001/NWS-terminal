@@ -162,6 +162,8 @@ case "$MODE" in
     step "Without a signal: the app's own copy and the saved forecast (the site's own server, switched off)" node "$ROOT/tests/check_offline.cjs" "$SITE"
     step "Phone notifications: quiet hours, own limits, a changed forecast (made-up nights)" node "$ROOT/tests/check_push_own.cjs" "$BASE" "$SITE"
     step "Ask's own lookups, and what the Worker passes on (made-up model and sources)" node "$ROOT/tests/check_ask.cjs" "$BASE" "$SITE"
+    step "One set of facts on every screen: the high, the fog, faint echoes, alerts, storm names, TV's quieter frame (made-up weather)" node "$ROOT/tests/check_facts.cjs" "$BASE"
+    step "The maps of v3.235.0 and the northern lights card (made-up answers)" env NWST_SITE="$SITE" node "$ROOT/tests/check_newmaps.cjs" "$BASE"
     step "The radar's next 90 minutes: made-up storms, four real days, the words (no network)" node "$ROOT/tests/check_nowcast.cjs" "$BASE"
     step "Storm mode: the storm at the head of the Now page (made-up storms)" node "$ROOT/tests/check_storm.cjs" "$BASE"
     step "What the app opens on, the folded duplicates, the page's own error reporter" node "$ROOT/tests/check_open.cjs" "$BASE"

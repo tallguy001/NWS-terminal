@@ -19,9 +19,10 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.234.0';
+const VERSION = '3.235.0';
 
 const ORIGINS = {
+  ndbc: 'https://www.ndbc.noaa.gov',   // v3.235.0: the newest report of every buoy, and the stations' names
   spc: 'https://www.spc.noaa.gov',
   cpc: 'https://www.cpc.ncep.noaa.gov',
   wpc: 'https://www.wpc.ncep.noaa.gov',
@@ -157,6 +158,7 @@ async function proxy(kind, rest, request) {
   if (kind === 'nowcoast' && rest !== 'geoserver/satellite/wms' && rest !== 'geoserver/observations/lightning_detection/ows') return new Response('Unsupported path', { status: 404 });
   if (kind === 'opengeo' && !/^geoserver\/(?:[a-z]{4}|conus\/conus_bref_qcd)\/ows$/.test(rest)) return new Response('Unsupported path', { status: 404 });   // conus_bref_qcd: the national mosaic for the US map and Severe live (v3.159.0)
   if (kind === 'cocorahs' && rest !== 'export/exportreports.aspx') return new Response('Unsupported path', { status: 404 });
+  if (kind === 'ndbc' && rest !== 'data/latest_obs/latest_obs.txt' && rest !== 'activestations.xml') return new Response('Unsupported path', { status: 404 });
   if (kind === 'faa' && rest !== 'api/airport-status-information') return new Response('Unsupported path', { status: 404 });
   if (kind === 'nmss' && !/^snapshots\/[A-Za-z0-9_.-]+\.jpg$/.test(rest)) return new Response('Unsupported path', { status: 404 });
   if (kind === 'star' && !STAR_PATH.test(rest) && !MESO_PATH.test(rest)) return new Response('Unsupported path', { status: 404 });

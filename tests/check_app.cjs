@@ -371,7 +371,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       HRMAP._bases().forEach(b => { if (!goes.has('hr:' + b)) out.missing.push('Radar: ' + b); });
       UAMAP.levels().forEach(l => { if (!goes.has('ua:' + l[0])) out.missing.push('Upper air: ' + l[0]); });
       MAPS.layers().forEach(l => { if (!/^(radar|satellite)$/.test(l[0]) && !goes.has('wy:' + l[0])) out.missing.push('Windy: ' + l[0]); });
-      ['home', 'storms', 'trop', 'hr:future'].forEach(g => { if (!goes.has(g)) out.missing.push(g); });
+      ['home', 'storms', 'trop', 'hr:future', 'aurora'].forEach(g => { if (!goes.has(g)) out.missing.push(g); });
       MAPFIND.close();
       // each choice, from the list over another screen
       const entries = [];
@@ -393,6 +393,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
         else if (e.go === 'home') { ok = HOME.on(); got = 'US map ' + HOME.on(); HOME.off(); }
         else if (e.go === 'storms') { ok = STORMZ.on(); got = 'Storm Zone ' + STORMZ.on(); STORMZ.off(); }
         else if (e.go === 'trop') { ok = _currentSection === 'tropical'; got = _currentSection; }
+        else if (e.go === 'aurora') { ok = _currentSection === 'astro' && !!document.getElementById('auroraBox'); got = _currentSection; }   // v3.235.0
         if (!ok) out.wrong.push(e.name + ' (' + (e.go || e.layer) + '): opened ' + got);
         if (typeof switchSection === 'function' && (HOME.on() || STORMZ.on())) { HOME.off(); STORMZ.off(); }
       }

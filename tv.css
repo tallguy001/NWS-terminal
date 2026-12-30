@@ -2036,3 +2036,17 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .tv.upright .fl-cols { gap:22px; }
 .chx-say .chx-do { margin-top:8px; color:#fff; font-weight:600; } .chx-say .chx-do b { display:inline; margin-right:8px; }
 .tv.mq:not(.upright):not(.tornado):not(.alerting) .tv-why:has(~ .wx-monitor:not([hidden])) { max-width:calc(100% - 308px); }
+
+
+/* ════ v3.235.0: a quieter frame ════
+   The header held up to nine things at once: the name, the chapters, Why now, the title, two lines under it, the temperature, the clock and place, the date, and four
+   or five channel buttons. The chapters, the date and the channel buttons now leave the glass a while after it was last touched; a tap or the mouse brings them back.
+   Not on an upright screen, which is held in the hand, not under a warning, and not in the look before Marquee. */
+.tv .tv-modes, .tv .tv-acts, .tv .tv-brand { transition:opacity .1s ease; }   /* back at once on a tap, away slowly */
+.tv.mq:not(.upright):not(.ctl-up):not(.tv-fresh):not(.alerting):not(.tornado):not(.demo) :is(.tv-modes, .tv-acts, .tv-brand) { opacity:0; transition:opacity .5s ease; }
+/* the advisory in the ticker's bar */
+.tv-adv { flex:none; display:flex; flex-direction:column; justify-content:center; gap:4px; max-width:620px; padding:0 30px 0 28px; background:#FF9F1C; color:#1A1204; border-right:7px solid #06112B; }
+.tv-adv[hidden] { display:none; }
+.tv-adv b { font:800 30px/1 var(--tv-cond); letter-spacing:.02em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv-adv span { font:600 24px/1 var(--tv-cond); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tv.upright .tv-adv { max-width:430px; padding:0 20px; } .tv.upright .tv-adv b { font-size:25px; } .tv.upright .tv-adv span { font-size:21px; }

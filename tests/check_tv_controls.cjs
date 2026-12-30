@@ -16,7 +16,7 @@ const step = async (n, f) => { try { ok(n, await f()); } catch (e) { bad(n, e); 
   const SIZES = [[1920, 1080, 'head'], [1280, 720, 'head'], [1180, 820, 'head'], [820, 1180, 'sheet'], [390, 844, 'sheet'], [844, 390, 'sheet']];
   const read = (p) => p.evaluate(async (all) => { const root = document.getElementById('tvEl'), c = root.querySelector('.tv-ctl'), q = (s) => root.querySelector(s), r = (e) => (typeof e === 'string' ? q(e) : e).getBoundingClientRect();
     ['voice', 'writer'].forEach((k) => c.querySelector('[data-tv="' + k + '"]').classList.toggle('hidden', !all));
-    q('.tv-stage').click(); await new Promise((res) => setTimeout(res, 450));
+    q('.tv-stage').click(); await new Promise((res) => setTimeout(res, 450)); for (let i = 0; i < 25 && +getComputedStyle(c).opacity !== 1; i++) await new Promise((res) => setTimeout(res, 60));   // on a busy machine the fade takes longer
     const fr = r('.tv-c'), k = fr.width / q('.tv-c').offsetWidth, box = r(c), bs = [...c.querySelectorAll('button:not(.hidden)')], hit = (b) => { const x = r(b); return document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2) === b; };
     const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
     return { up: +getComputedStyle(c).opacity === 1, sheet: root.classList.contains('ctl-sheet'), n: bs.length,
