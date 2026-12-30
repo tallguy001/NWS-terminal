@@ -30,8 +30,8 @@ async function lead(browser,base) {
 
     // 2. a quiet evening: shorter, one radar, nothing twice
     await p.evaluate(()=>disc(['A quiet week.'])); await run(NIGHT,`{${OB}}`); await p.evaluate(()=>nearby()); ids=await round();
-    assert.ok(ids.length<=11&&ids.length>=8,'a quiet round is '+ids.length+': '+ids.join(' ')); assert.equal(ids.filter(x=>/^(radar|regional|nationalRadar)$/.test(x)).length,1,'one radar'); assert.ok(!ids.includes('outlook')&&!ids.includes('fog')&&!ids.includes('temps'));
-    for (const c of [0,1,2,3,4,5]) { const L=await round(c); assert.equal(L.filter(x=>/^(radar|regional|nationalRadar)$/.test(x)).length,1); for (const k of ['open','now','hourly','forecast','day']) assert.ok(L.includes(k),'round '+c+' has '+k); }
+    assert.ok(ids.length<=14&&ids.length>=11,'a quiet round is '+ids.length+': '+ids.join(' ')); assert.equal(ids.filter(x=>/^(radar|regional|nationalRadar)$/.test(x)).length,1,'one radar'); assert.ok(!ids.includes('outlook')&&!ids.includes('fog')); assert.deepEqual(ids.slice(ids.indexOf('temps'),ids.indexOf('temps')+3),['temps','winds','visib'],'temperatures, winds and visibility in a row (v3.233.0)');
+    for (const c of [0,1,2,3,4,5]) { const L=await round(c); assert.equal(L.filter(x=>/^(radar|regional|nationalRadar)$/.test(x)).length,1); for (const k of ['open','now','temps','winds','visib','hourly','forecast','day']) assert.ok(L.includes(k),'round '+c+' has '+k); }
     const six=new Set((await Promise.all([0,1,2,3,4,5].map(round))).flat()); for (const k of ['satellite','temps','surface','almanac','cams','national']) assert.ok(six.has(k),k+' comes round by turns');
     assert.deepEqual(await p.evaluate(()=>TVM._rundown().map(s=>[s.id,TVM._why(s)]).filter(x=>!x[1]||/every time round|by turns/i.test(x[1]))),[],'a reason on each, and none of them "every time round"');
 

@@ -33,7 +33,7 @@ async function story(browser,base) {
     await run(17.6,EVENING,`{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}}`); await run(19.6,at(2),`{keep:1,obs:{tempF:45,desc:'Light Rain'},blocks:${BLOCKS}}`);
     r=await run(20.75,at(3),`{keep:1,obs:{tempF:36,desc:'Cloudy'}}`);
     assert.equal(r.h,'Sharply colder late tonight: 36° now, 22° by 7 AM','the lead does not change at the 15° line'); assert.match(r.note,/Below freezing by|below 32°/);
-    assert.deepEqual(r.ids.slice(0,6),['open','now','radar','surface','temps','turn'],'and its screens stay, the cooldown among them with 14° of it left');
+    assert.deepEqual(r.ids.slice(0,8),['open','now','radar','surface','temps','winds','visib','turn'],'and its screens stay, the cooldown among them with 14° of it left');
     assert.ok(await p.evaluate(()=>{ const s=TVM._turn(); return s&&!s.wind&&s.diff<=-13&&s.diff>-20; }),'the cooldown is drawn from the fall that is the story');
     // 11:15 PM and 1:30 AM: the last stretch, and the freeze after the station got there
     r=await run(23.25,at(6),`{keep:1,obs:{tempF:30,desc:'Cloudy'}}`); assert.match(r.h,/^Sharply colder|^Still falling/);

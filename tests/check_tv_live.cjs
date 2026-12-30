@@ -53,19 +53,19 @@ async function live(browser,base) {
     assert.equal(r.h,'Sharply colder this evening: 51° now, 24° by 5 AM');
     assert.equal(r.note,'Rain ends around 8 PM. Wet roads can freeze once it falls below 32° around 10 PM. Snow showers possible after 1 AM.');
     assert.match(r.line,/^Rain now, .*ending around 8 PM tonight, then snow showers after 1 AM; /); assert.doesNotMatch(r.h+r.note+r.line,/8 AM/); assert.match(r.line,/ in of rain in all$/);
-    assert.deepEqual(r.ids.slice(0,7),['open','now','radar','surface','temps','turn','satellite'],'the front, the temperatures either side of it and the fall come straight after the radar');
+    assert.deepEqual(r.ids.slice(0,9),['open','now','radar','surface','temps','winds','visib','turn','satellite'],'the front, the temperatures either side of it and the fall come straight after the radar');
     assert.ok(r.ids.indexOf('turn')<r.ids.indexOf('forecast')&&r.ids.filter(x=>x==='surface'||x==='temps').length===2,'each once');
     assert.ok(await p.evaluate(()=>{ TVM._S.cycle=1; const a=TVM._rundown().map(s=>s.id); TVM._S.cycle=2; const b=TVM._rundown().map(s=>s.id); TVM._S.cycle=0; return ['surface','temps','turn'].every(x=>a.includes(x)&&b.includes(x)); }),'and come round every time');
     // a Marginal risk with thunder in the forecast is said first, and its screen leads the story's
     r=await run(17.6,EVENING,`{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS},spc:[{n:1,label:'MRGL',words:'Marginal risk, 1 of 5'}],fp0:{shortForecast:'Rain And Slight Chance Thunderstorms',detailedForecast:'',probabilityOfPrecipitation:{value:92}}}`);
     assert.equal(r.note,'Strong storms possible: marginal risk, 1 of 5. Rain ends around 8 PM. Wet roads can freeze once it falls below 32° around 10 PM.');
-    assert.deepEqual(r.ids.slice(3,7),['storms','surface','temps','turn']);
+    assert.deepEqual(r.ids.slice(3,9),['storms','surface','temps','winds','visib','turn']);
     // the same rain and snow showers with no fall: the rain is said to end where its chance does, and what follows is said as what it is
     r=await run(17.6,`(h,i)=>({...(${EVENING})(h,i),T:38})`,`{obs:{tempF:38,desc:'Light Rain'},blocks:${BLOCKS}}`);
     assert.equal(r.h,'Rain until about 8 PM tonight, then snow showers after 1 AM'); assert.equal(r.crash,false); assert.ok(!r.ids.includes('turn'));
     // on More detail the story's screens lead too, and each still comes once
     r=await run(17.6,EVENING,`{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS},mode:'pro'}`);
-    assert.deepEqual(r.ids.slice(0,6),['open','now','radar','surface','temps','turn']); assert.equal(new Set(r.ids).size,r.ids.length);
+    assert.deepEqual(r.ids.slice(0,8),['open','now','radar','surface','temps','winds','visib','turn']); assert.equal(new Set(r.ids).size,r.ids.length);
 
     /* v3.177.1: two hours on, at 7:37 PM. The 6:33 PM forecast had half an inch of snow in it where the 3 PM one had 0.3 in, which makes the
        event a "mix"; the opening went to "Rain now, changing to wintry mix about 9 PM, until about 10 PM tonight" over "0.14 in of water in
@@ -76,7 +76,7 @@ async function live(browser,base) {
     assert.equal(r.kind,'mix'); assert.equal(r.phase,'ongoing','the fixture is the later evening: rain with half an inch of snow behind it, which is a "mix"');
     assert.equal(r.h,'Sharply colder tonight: 43° now, 22° by 6 AM');
     assert.equal(r.note,'Rain changes to a wintry mix about 9 PM and ends around 10 PM. Wet roads can freeze once it falls below 32° around 10 PM. Snow showers possible after 1 AM.');
-    assert.deepEqual(r.ids.slice(0,9),['open','now','radar','event','snow','surface','temps','turn','satellite'],'the event keeps its screens, and the front and the fall follow them');
+    assert.deepEqual(r.ids.slice(0,11),['open','now','radar','event','snow','surface','temps','winds','visib','turn','satellite'],'the event keeps its screens, and the front and the fall follow them');
     // an inch and a half of snow behind the same front is a winter storm, and leads; what is falling and when it changes come forward
     r=await run(19.62,LATER,`{obs:{tempF:43,desc:'Light Rain'},blocks:{snow:[[-1,6,7.6],[5,6,30.5],[11,6,0],[17,6,0]],qpf:[[-1,6,3.5],[5,6,2.8],[11,6,0],[17,6,0]]}}`);
     assert.equal(r.kind,'mix'); assert.match(r.h,/^Rain now, changing to (a wintry mix|snow) about (9|10) PM, until about /); assert.doesNotMatch(r.h,/to wintry mix/);

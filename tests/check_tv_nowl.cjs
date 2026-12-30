@@ -81,7 +81,7 @@ async function nowl(browser,base) {
     let r=await run(17.6,EVENING,`{obs:{tempF:51,desc:'Light Drizzle'},blocks:${BLOCKS}}`); await p.evaluate(`TVM._S.tick=${TICK}`);
     const up=await p.evaluate(()=>{ const u=TVM._nowl.upstream(); return u&&{from:u.from,cold:u.cold.map(s=>s.city+' '+s.tf+' '+Math.round(s.mi)),wet:u.wet.length}; });
     assert.deepEqual(up,{from:'west',cold:['Madison 38 42','Dubuque 33 122'],wet:0});
-    assert.deepEqual(await p.evaluate(()=>TVM._rundown().map(s=>s.id).slice(2,7)),['radar','surface','temps','upstream','turn']);
+    assert.deepEqual(await p.evaluate(()=>TVM._rundown().map(s=>s.id).slice(2,9)),['radar','surface','temps','winds','visib','upstream','turn']);
     assert.equal(await p.evaluate(()=>TVM._why(TVM._rundown().find(s=>s.id==='upstream'))),'The colder air has reached towns to the west');
     // 6. What just happened: after the fall, and after rain with a gust in it
     const AFT=`[[300,40,270,15,'Light Rain',44],[230,36,270,15,'Light Rain'],[170,34,270,15,'Cloudy'],[110,32,270,15,'Cloudy'],[50,30,270,15,'Cloudy'],[20,23,270,15,'Cloudy']]`;

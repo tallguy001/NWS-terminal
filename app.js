@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.232.0';
+var APP_VERSION = '3.233.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -11644,6 +11644,13 @@ var ROADLOOK = (function () {
     return '<g class="map-shield" style="pointer-events:none"><rect x="' + x0.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + w + '" height="16" rx="4" style="fill:#F8FAFC;stroke:#0B0E14;stroke-width:1"></rect>' +
            '<text x="' + x.toFixed(1) + '" y="' + (y0 + 11.4).toFixed(1) + '" style="' + FONT + ';fill:#0B0E14;text-anchor:middle">' + n + '</text></g>';
   }
+  function stShield(x, y, n) {   // v3.233.0: a state route: a white oval
+    var w = shieldW(n) + 3;
+    return '<g class="map-shield" style="pointer-events:none"><rect x="' + (x - w / 2).toFixed(1) + '" y="' + (y - 7.5).toFixed(1) + '" width="' + w + '" height="15" rx="7.5" style="fill:#EDF1F7;stroke:#0B0E14;stroke-width:1"></rect>' +
+           '<text x="' + x.toFixed(1) + '" y="' + (y + 3.3).toFixed(1) + '" style="' + FONT + ';fill:#0B0E14;text-anchor:middle">' + n + '</text></g>';
+  }
+  function faint(d) { return '<path d="' + d + '" style="fill:none;stroke:rgba(' + PALE + ',0.34);stroke-width:0.8;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>'; }
+  function water(d) { return '<path class="map-river" d="' + d + '" style="fill:none;stroke:rgba(110,178,240,0.5);stroke-width:1;stroke-linejoin:round;stroke-linecap:round;pointer-events:none"></path>'; }
   function marks(c, n) { return c === 'i' ? /^\d{1,3}[EW]?$/.test(n) : /^\d{1,3}[A-Z]?$/.test(n); }
   function main(c, n) { return c === 'i' && /^\d{1,2}[EW]?$/.test(n); }
   /* One route marker per highway, at the clear spot nearest the middle of the frame: main interstates first, then their
@@ -11653,7 +11660,7 @@ var ROADLOOK = (function () {
      nearest the middle, of the 14 nearest), then at any clear spot along it, so none loses its marker to the tidying or to a
      frame full of town names (v3.162.4); a US route with neither goes unmarked, as one whose tag had no room always has. */
   function markers(cand, o) {
-    var out = '', marked = [], deferred = [], pad = o.pad == null ? 56 : o.pad, rank = function (r) { return main(r.c, r.n) ? 0 : r.c === 'i' ? 1 : 2; };
+    var out = '', marked = [], deferred = [], pad = o.pad == null ? 56 : o.pad, rank = function (r) { return main(r.c, r.n) ? 0 : r.c === 'i' ? 1 : r.c === 's' ? 3 : 2; };
     Object.keys(cand).filter(function (key) { return marks(cand[key].c, cand[key].n); }).sort(function (a, b) { return rank(cand[a]) - rank(cand[b]) || cand[b].pts.length - cand[a].pts.length; }).slice(0, o.max).forEach(function (key) {
       var r = cand[key], pts = r.pts.sort(function (a, b) { return a[0] - b[0]; }), sw = shieldW(r.n);
       var put = function (offPlace, apart, most, retry) {
@@ -11665,7 +11672,7 @@ var ROADLOOK = (function () {
           if (o.hit(sb) && !(retry && o.fitSplit(sb))) continue;
           if (apart && marked.some(function (m) { return Math.hypot(m[0] - sx, m[1] - sy) < 40; })) continue;
           o.take(sb); marked.push([sx, sy, key]);
-          out += r.c === 'i' ? shield(sx, sy, r.n) : usShield(sx, sy, r.n);
+          out += r.c === 'i' ? shield(sx, sy, r.n) : r.c === 's' ? stShield(sx, sy, r.n) : usShield(sx, sy, r.n);
           return true;
         }
         return false;
@@ -11681,7 +11688,30 @@ var ROADLOOK = (function () {
     deferred.forEach(function (retry) { retry(); });
     return out;
   }
-  return { lines: lines, far: far, minor: minor, shield: shield, usShield: usShield, shieldW: shieldW, marks: marks, main: main, markers: markers };
+  return { lines: lines, far: far, minor: minor, faint: faint, water: water, shield: shield, usShield: usShield, stShield: stShield, shieldW: shieldW, marks: marks, main: main, markers: markers };
+})();
+/* ════ v3.233.0: the numbered highways and the rivers of the states in a close-up ════
+   geo/us-overlay.json is the country's: interstates and the longer US routes. Around Big Sur it had no Highway 1, round Oconomowoc no WIS 67. geo/roads (Census Bureau)
+   and geo/rivers (Geological Survey) hold every interstate, US and state route and every named stream of 12 miles or more, a file a state, read when a map looks there.
+     ready(b, half)      asks for the states in the box b; half: miles to either side of the middle
+     roads(ov, b, half)  the roads to draw, in the overlay's own form [class, number, [lon, lat, ...] in thousandths]: 's' is a state route. The country's until the states' are in
+     rivers(b, half)     [[name, miles, [lon, lat, ...]], ...] */
+var CLOSEUP = (function () {
+  var US = 190, STATE = 100, RIVER = 100, K = { roads: { by: {}, p: {} }, rivers: { by: {}, p: {} } };
+  function meets(x, b) { return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; }
+  function read(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+  function index(k) { var o = K[k]; return o.ixP || (o.ixP = read('/geo/' + k + '/index.json').then(function (j) { o.ix = j; }, function () { o.ixP = null; })); }
+  function states(k, b) { var ix = K[k].ix; return ix ? Object.keys(ix).filter(function (s) { return meets(ix[s], b); }) : []; }
+  function plain(d) { var o = [], x = 0, y = 0, i; for (i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; o.push(x / 10, y / 10); } return o; }
+  function need(k, b) { return index(k).then(function () { var o = K[k], L = states(k, b); if (L.length > 14) return; return Promise.all(L.map(function (s) { return o.by[s] || o.p[s] || (o.p[s] = read('/geo/' + k + '/' + s + '.json').then(function (j) {
+    o.by[s] = j.map(function (r) { return { a: r[0], n: r[1], b: r[2].map(function (v) { return v / 1e4; }), d: r[3] }; }); }, function () { delete o.p[s]; })); })); }); }
+  function ready(b, half) { return half > US ? Promise.resolve() : Promise.all([need('roads', b), half > RIVER ? null : need('rivers', b)]); }
+  function hold(k, b) { var L = states(k, b); return L.length && L.length <= 14 && L.every(function (s) { return K[k].by[s]; }) ? L : null; }
+  function pick(k, L, b) { var o = []; L.forEach(function (s) { K[k].by[s].forEach(function (r) { if (meets(r.b, b)) { if (!r.o) r.o = [r.a, r.n, plain(r.d)]; o.push(r.o); } }); }); return o; }
+  function roads(ov, b, half) { var L = half > US ? null : hold('roads', b); if (!L) return ov || []; return pick('roads', L, b).filter(function (r) { return r[0] !== 's' || half <= STATE; }); }
+  function rivers(b, half) { var L = half > RIVER ? null : hold('rivers', b); return L ? pick('rivers', L, b) : []; }
+  function halfOf(b) { return (b[2] - b[0]) / 2 * 69.05 * Math.cos((b[1] + b[3]) / 2 * Math.PI / 180); }
+  return { ready: ready, roads: roads, rivers: rivers, halfOf: halfOf, _K: K };
 })();
 /* ════ v3.92.2: names and shields keep off a map's colour key ════
    The outlook maps (OLMAP) and the radar and satellite maps (HRMAP) placed their names and shields first and drew the colour key
@@ -12341,26 +12371,29 @@ var REGMAP = (function () {
      avoid: [{ x, y, w, h }], centres and half sizes in map units. */
   function roadLines(proj, W, H) {   // the interstates as drawn in this frame, by route: { '94': [[[x, y], ...], ...] }, or null until they have loaded (v3.91.1)
     if (!ROADS) return null;
-    var key = frameKey(proj, W, H);
+    var key = frameKey(proj, W, H) + (st.range <= 130 ? '|' + Object.keys(CLOSEUP._K.roads.by).length + '.' + Object.keys(CLOSEUP._K.rivers.by).length : '');
     if (ROADC.key !== key) {
-      var d = '', by = {};
-      ROADS.forEach(function (r) {
-        if (r[0] !== 'i') return;
+      var d = '', by = {}, lesser = {}, more;
+      var b0 = proj.bbox, half = st.range, near = half <= 130; more = { u: '', s: '', w: '' };   // v3.233.0: US routes from 130 miles in, state routes and rivers from 100
+      (near ? CLOSEUP.roads(ROADS, b0, half) : ROADS).forEach(function (r) {
+        if (r[0] !== 'i' && !near) return;
         var p = r[2], pts = [], any = false, i, q;
         for (i = 0; i < p.length; i += 2) { q = proj(p[i] / 1000, p[i + 1] / 1000); if (q[0] > -40 && q[0] < W + 40 && q[1] > -40 && q[1] < H + 40) any = true; pts.push(q); }
         if (!any) return;
-        for (i = 0; i < pts.length; i++) d += (i ? 'L' : 'M') + pts[i][0].toFixed(1) + ',' + pts[i][1].toFixed(1);
-        (by[r[1]] = by[r[1]] || []).push(pts);
+        var seg = ''; for (i = 0; i < pts.length; i++) seg += (i ? 'L' : 'M') + pts[i][0].toFixed(1) + ',' + pts[i][1].toFixed(1);
+        if (r[0] !== 'i') { more[r[0]] += seg; if (r[1]) { var k2 = r[0] + r[1]; (lesser[k2] = lesser[k2] || []).push(pts); } return; }
+        d += seg; if (r[1]) (by[r[1]] = by[r[1]] || []).push(pts);
       });
-      ROADC = { key: key, d: d, by: by };
+      if (near) CLOSEUP.rivers(b0, half).forEach(function (r) { var p = r[2], i, q; for (i = 0; i < p.length; i += 2) { q = proj(p[i] / 1000, p[i + 1] / 1000); more.w += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1); } });
+      ROADC = { key: key, d: d, by: by, more: more, lesser: lesser };
     }
     return ROADC.by;
   }
   function roadsSvg(proj, W, H, avoid) {
     if (!ROADS) { usOverlay().then(function (j) { if (j && j.roads && !ROADS) { ROADS = j.roads; mapSoon(); } }); return ''; }
     roadLines(proj, W, H);
-    if (!ROADC.d) return '';
-    var o = ROADLOOK.lines(ROADC.d), placed = [];   // v3.92.1: the look itself lives in ROADLOOK, shared with the radar and satellite maps
+    var M1 = ROADC.more || {}, o = (M1.w ? ROADLOOK.water(M1.w) : '') + (M1.s ? ROADLOOK.faint(M1.s) : '') + (M1.u ? ROADLOOK.minor(M1.u) : ''), placed = [];
+    if (ROADC.d) o += ROADLOOK.lines(ROADC.d);   // v3.92.1: the look itself lives in ROADLOOK, shared with the radar and satellite maps
     Object.keys(ROADC.by).filter(function (k) { return /^\d{1,2}$/.test(k); }).sort(function (a, b) { return a.length - b.length || +a - +b; }).forEach(function (num) {
       var best = null;
       ROADC.by[num].forEach(function (pts) { for (var k = 1; k < pts.length; k++) for (var f = 0.25; f < 1; f += 0.25) {
@@ -12376,6 +12409,15 @@ var REGMAP = (function () {
       if (!best) return;
       placed.push(best);
       o += ROADLOOK.shield(best[0], best[1], num);
+    });
+    /* v3.233.0: close up, the US and state routes' markers, the longest in the frame first, in what room is left */
+    var L2 = ROADC.lesser || {}, nU = 0, nS = 0, lenOf = function (k) { return L2[k].reduce(function (a, p) { for (var i = 1; i < p.length; i++) { var x = p[i][0], y = p[i][1]; if (x > 0 && x < W && y > 0 && y < H) a += Math.hypot(x - p[i - 1][0], y - p[i - 1][1]); } return a; }, 0); };
+    if (st.range <= 100) Object.keys(L2).filter(function (k) { return ROADLOOK.marks(k[0], k.slice(1)); }).map(function (k) { return [k, lenOf(k)]; }).filter(function (k) { return k[1] > 90; }).sort(function (a, b) { return (a[0][0] === 'u' ? 0 : 1) - (b[0][0] === 'u' ? 0 : 1) || b[1] - a[1]; }).forEach(function (e) {
+      var c = e[0][0], best = null; if (c === 'u' ? nU >= 7 : nS >= 9) return;
+      L2[e[0]].forEach(function (pts) { for (var k = 1; k < pts.length; k++) { var x = (pts[k - 1][0] + pts[k][0]) / 2, y = (pts[k - 1][1] + pts[k][1]) / 2; if (x < 40 || x > W - 40 || y < 96 || y > H - 40) continue;
+        var clr = Math.min(x, W - x, y - 70, H - 20 - y, 90); if (avoid.some(function (a) { var dx = Math.abs(a.x - x) - a.w - 16, dy = Math.abs(a.y - y) - a.h - 12; clr = Math.min(clr, Math.max(dx, dy) + 12); return dx < 0 && dy < 0; }) || placed.some(function (q) { var dd = Math.hypot(q[0] - x, q[1] - y); clr = Math.min(clr, dd - 30); return dd < 62; })) continue;
+        clr -= Math.hypot(x - W / 2, y - H / 2) * 0.05; if (!best || clr > best[2]) best = [x, y, clr]; } });
+      if (!best) return; placed.push(best); if (c === 'u') nU++; else nS++; o += (c === 'u' ? ROADLOOK.usShield : ROADLOOK.stShield)(best[0], best[1], e[0].slice(1));
     });
     return o;
   }
@@ -12432,7 +12474,7 @@ var REGMAP = (function () {
     return new Promise(function (res) { var done = false, late = false, miss = false, fin = function () { if (!done) { done = true; res(miss); } }; setTimeout(function () { late = !done; fin(); }, 2500);
       (SHP.ixP || (SHP.ixP = fetch('/geo/shapes/index.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.ix = j; }).catch(function () { SHP.ixP = null; }))).then(function () {
         if (!SHP.ix) return fin(); var all = Object.keys(SHP.ix).filter(function (s0) { var x = SHP.ix[s0]; return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; }); if (all.length > 16) return fin(); miss = all.some(function (s0) { return !SHP.by[s0]; });
-        return Promise.all([BASEMAP.near(all)].concat(all.filter(function (s0) { return !SHP.by[s0]; }).map(function (s0) {
+        return Promise.all([BASEMAP.near(all), CLOSEUP.ready(b, CLOSEUP.halfOf(b))].concat(all.filter(function (s0) { return !SHP.by[s0]; }).map(function (s0) {
           return SHP.p[s0] || (SHP.p[s0] = fetch('/geo/shapes/' + s0 + '.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.by[s0] = topo(j); }).catch(function () { delete SHP.p[s0]; })); }))).then(function () { fin(); if (late) (again || mapSoon)(); }); }); });
   }
   function finer(sh) {   // the finer copy of a county or state where it is in hand
@@ -14608,6 +14650,9 @@ var REGMAP = (function () {
       var v = obsLayer('Visibility and ceiling', function (o, r) {
         if (r.vis == null) return null;
         return { v: fcat(r), main: r.vis >= 10 ? '10' : String(+r.vis.toFixed(r.vis < 3 ? 2 : 0)), badge: r.ceil != null ? String(R(r.ceil / 100)) : 'CLR' }; });
+      if (typeof TVM !== 'undefined' && TVM.on()) {   // v3.233.0: on TV, how far you can see and nothing else: the pilots' classes and ceilings stay on the site's map
+        var u = obsLayer('Visibility', function (o, r) { return r.vis == null ? null : { v: Math.min(10, r.vis), main: r.vis >= 9.5 ? '10' : r.vis >= 2.95 ? String(R(r.vis)) : (function (q) { var w = Math.floor(q / 4), f = ['', '\u00BC', '\u00BD', '\u00BE'][q % 4]; return (w || !f ? w : '') + f; })(R(r.vis * 4)), badge: null }; });
+        u.sub2 = 'miles'; u.field = { stops: [[0, [214, 222, 232]], [1, [168, 182, 199]], [3, [112, 131, 156]], [6, [60, 80, 110]], [10, [27, 42, 65]]], band: 0.5, unit: ' mi', most: 10 }; return u; }   // the greyer, the thicker
       v.sub2 = 'miles; badge is ceiling in hundreds of feet';
       v.field = { cat: CAT, band: 1 }; v.legendCat = [[rgb(CAT[3]), 'VFR'], [rgb(CAT[2]), 'MVFR'], [rgb(CAT[1]), 'IFR'], [rgb(CAT[0]), 'LIFR']]; return v; } },
     gust: { label: 'Peak gust', needs: 'hist', build: function () {
@@ -15787,7 +15832,7 @@ var REGMAP = (function () {
         var nm2 = dup[p.o.city] > 1 ? p.o.alt : p.o.city, hw = String(nm2 || '').length * 3.7 + 4;
         if (p.nameOnly) return [[p.x - hw, p.y - 8, p.x + hw, p.y + 28]];
         if (view.ground) return [[p.x - 40, p.y - 30, p.x + 40, p.y + 17], [p.x - hw, p.y + 17, p.x + hw, p.y + 36]];
-        var mn = String(p.main == null ? '' : p.main), fs2 = !/^[\d.+\u2212-]+$/.test(mn) ? 22 : p.wide ? 26 : 32, nw = mn.length * fs2 * 0.6;
+        var mn = String(p.main == null ? '' : p.main), fs2 = !/^[\d.+\u2212\u00BC\u00BD\u00BE-]+$/.test(mn) ? 22 : p.wide ? 26 : 32, nw = mn.length * fs2 * 0.6;
         var mx2 = p.badge ? p.x + 4 : p.x + nw / 2, left = mx2 - nw - 3, right = p.badge ? p.x + 8 + String(p.badge).length * 9.5 + 12 + 3 : mx2 + 3;
         if (p.arrow != null) left = Math.min(left, p.x - 34 - (mn.length > 1 ? 14 : 0) - (mn.length > 3 ? (mn.length - 3) * 9 : 0) - 8);   // v3.141.0: past a longer value (−0.4)
         return [[left, p.y - fs2 * 0.78 - 5, right, p.y + 5], [p.x + 4 - hw, p.y + 5, p.x + 4 + hw, p.y + 28]]; };
@@ -15873,7 +15918,8 @@ var REGMAP = (function () {
       var o = p.o, x = R(p.x), y = R(p.y), main = p.main, badge = p.badge || null, arrow = '';
       var label = seen[o.city] > 1 ? o.alt : o.city;
       taps.push(p.detail || ''); var ti = taps.length - 1; if (p.more) more[ti] = p.more; tapO[ti] = o;
-      var tvTemp = st.layer === 'temp' && typeof TVM !== 'undefined' && TVM.on() && !p.nameOnly && /^-?\d+$/.test(main) ?
+      var tvTemp = /^(wind|vis)$/.test(st.layer) && typeof TVM !== 'undefined' && TVM.on() && !p.nameOnly && Number.isFinite(p.v) ?
+        ' data-tv-v="' + p.v + '" data-tv-g="' + (p.o.rec && p.o.rec.g != null ? R(p.o.rec.g) : '') + '" data-tv-town="' + esc(label) + '"' : st.layer === 'temp' && typeof TVM !== 'undefined' && TVM.on() && !p.nameOnly && /^-?\d+$/.test(main) ?
         ' data-tv-temp="' + main + '" data-tv-town="' + esc(label) + '"' : '';
       s.push('<g class="regmap-stn"' + tvTemp + ' data-i="' + ti + '" tabindex="0" role="button" aria-label="' + esc(label + ' ' + main + (badge ? ', ' + badge : '')) + '">');
       if (view.model) { s.push(view.model(p, x, y, label) + '</g>'); return; }
@@ -15882,7 +15928,7 @@ var REGMAP = (function () {
                '<text x="' + x + '" y="' + (y + 18) + '" style="font:500 13px ' + F + ';fill:#fff;text-anchor:middle;paint-order:stroke;stroke:rgba(7,11,20,0.85);stroke-width:3.5px;stroke-linejoin:round">' + esc(label) + '</text></g>');
         return;
       }
-      var isWord = !/^[\d.+−-]+$/.test(main), fs = isWord ? 22 : p.wide ? 26 : 32, bwid = badge ? badge.length * 9.5 + 12 : 0;
+      var isWord = !/^[\d.+−\u00BC\u00BD\u00BE-]+$/.test(main), fs = isWord ? 22 : p.wide ? 26 : 32, bwid = badge ? badge.length * 9.5 + 12 : 0;
       var mx = badge ? x + 4 : x + main.length * (fs * 0.29);
       if (p.arrow != null) arrow = '<path d="M0,8 L0,-8 M-4.5,-2.5 L0,-8 L4.5,-2.5" transform="translate(' + (x - 34 - (main.length > 1 ? 14 : 0) - (main.length > 3 ? (main.length - 3) * 9 : 0)) + ',' + (y - 9) + ') rotate(' + (p.arrow + 180) + ')" style="fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round"></path>';
       s.push('<rect x="' + (x - 62) + '" y="' + (y - 34) + '" width="124" height="70" style="fill:transparent"></rect>' + arrow);
@@ -16066,10 +16112,11 @@ var REGMAP = (function () {
     try { return f(); } finally { st.range = r0; RK = k0; if (F.at) { currentLat = la0; currentLon = lo0; _lastName = n0; } }
   }
   function tvProj(F) { return tvLent(F, function () { return projector(1000, F.H); }); }
-  function tvReady(F) { return Promise.all([loadGeo(), BASEMAP.load(), usOverlay(), tvLent(F, function () { return Promise.all([terrReady(1000, F.H), shapesReady(projector(1000, F.H).bbox)]); })]).then(function (x) { TVO = x[2]; if (TVO && TVO.roads && !ROADS) ROADS = TVO.roads; return true; }); }
+  function tvReady(F) { return Promise.all([loadGeo(), BASEMAP.load(), usOverlay(), tvLent(F, function () { return Promise.all([terrReady(1000, F.H), shapesReady(projector(1000, F.H).bbox)]); })]).then(function (x) { TVO = x[2]; if (TVO && TVO.roads && !ROADS) ROADS = TVO.roads; if (!(F.mi <= 100)) return true; var b = tvProj(F).bbox;   // v3.233.0: a close-up waits for its highways and rivers, and has the small towns where there are few cities
+    return Promise.race([Promise.all([CLOSEUP.ready(b, F.mi), usPlaces().then(function (g) { TVP = g && g.places || null; })]), new Promise(function (r) { setTimeout(r, 7000); })]).then(function () { return true; }, function () { return true; }); }); }
   function tvLattice(F, n) { return tvLent(F, function () { return lattice(1000, F.H, n); }); }
   function tvVal(L, v, la, lo) { var x = (lo - L.lon0) / L.step, y = L.ny - 1 - (la - L.lat0) / L.step, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; if (i < 0 || j < 0 || i >= L.nx - 1 || j >= L.ny - 1) return null; var k = j * L.nx + i, o = (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + L.nx] * (1 - a) + v[k + L.nx + 1] * a) * b; return o === o ? o : null; }
-  var TVO = null, tvPx = 0;
+  var TVO = null, TVP = null, tvPx = 0;
   /* v3.212.0: every other thing a model's map can show, each with its own colours, unit and way of writing a value. `stops` is a smooth scale,
      `lv` a stepped one whose first step is the least worth drawing. */
   var CAPE_LV = [100, 250, 500, 1000, 1500, 2000, 3000, 4000], CAPE_C = ['#2F5D50', '#3F8F5B', '#8FBF4F', '#E0D24A', '#EFA23C', '#E2632F', '#CF2F3E', '#B02FA8'].map(hex);
@@ -16091,9 +16138,10 @@ var REGMAP = (function () {
     var num = K.num || function (x) { return String(R(x)); }, wide = function (x) { return LV ? x >= 0.05 && o.kind !== 'cape' : false; }, pts = [], nm = String((typeof _lastName !== 'undefined' && _lastName) || (typeof _lastLoc !== 'undefined' && _lastLoc) || '').split(',')[0];
     var home = { id: 'home', home: true, city: nm, alt: nm, lat: +currentLat, lon: +currentLon, tier: 9, rec: null }, hv = tvVal(L0, o.v, home.lat, home.lon);
     ((TVO && TVO.cities) || []).forEach(function (c) { if (c[1] < b[1] || c[1] > b[3] || c[2] < b[0] || c[2] > b[2] || c[0] === nm) return; var x = tvVal(L0, o.v, c[1], c[2]); if (x == null) return; pts.push({ o: { id: '', city: c[0], alt: c[0], lat: c[1], lon: c[2], tier: c[3] >= 1000 ? 5 : c[3] >= 250 ? 4 : c[3] >= 100 ? 3 : c[3] >= 40 ? 2 : 1, rec: null }, v: x, main: num(x), nameOnly: !!K.names, wide: wide(x), detail: '' }); });
-    if (hv != null) pts.push({ o: home, v: hv, main: K.bare ? '' : num(hv), nameOnly: !!K.names, wide: !temp, detail: '' });
+    if (TVP && F.mi <= 100 && pts.length < 14) { var had = {}; pts.forEach(function (q) { had[q.o.city] = 1; }); TVP.filter(function (c) { return c[1] > b[1] && c[1] < b[3] && c[2] > b[0] && c[2] < b[2] && c[3] > 0 && !had[c[0]] && c[0] !== nm; }).slice(0, 14).forEach(function (c) { var x = tvVal(L0, o.v, c[1], c[2]); if (x != null) pts.push({ o: { id: '', city: c[0], alt: c[0], lat: c[1], lon: c[2], tier: 0.5 + Math.min(0.4, c[3] / 100), rec: null }, v: x, main: num(x), nameOnly: !!K.names, wide: wide(x), detail: '' }); }); }
+    if (hv != null && !o.noHome) pts.push({ o: home, v: hv, main: K.bare ? '' : num(hv), nameOnly: !!K.names, wide: !temp, detail: '' });
     var D0 = D, v0 = view, f0 = frame, lw0 = lastW, sh0 = shown, l0 = st.layer, k0 = st.back, box = document.createElement('div'); box.className = 'regmap-stage tv-still'; box._H = F.H;
-    var V = { title: '', subText: ' ', bare: true, own: true, over: o.over || null, tag: o.tag || null, pts: pts, noCard: true, pickBox: o.box || (K.names ? null : temp || o.kind === 'cape' ? [104, 66] : [122, 70]), field: K.bare ? null : temp ? { stops: K.stops, band: K.band, unit: K.unit, dp: K.dp, most: K.most, grid: G } : { levels: LV, cuts: o.kind === 'snow' || o.kind === 'rain' || o.kind === 'ice' ? cutsOf(LV) : LV, colors: K.c, grid: G, unit: K.unit } };
+    var V = { title: '', subText: ' ', bare: true, own: true, noHome: !!o.noHome, over: o.over || null, tag: o.tag || null, pts: pts, noCard: true, pickBox: o.box || (K.names ? null : temp || o.kind === 'cape' ? [104, 66] : [122, 70]), field: K.bare ? null : temp ? { stops: K.stops, band: K.band, unit: K.unit, dp: K.dp, most: K.most, grid: G } : { levels: LV, cuts: o.kind === 'snow' || o.kind === 'rain' || o.kind === 'ice' ? cutsOf(LV) : LV, colors: K.c, grid: G, unit: K.unit } };
     tvPx = Math.max(1.6, Math.min(3, (o.px || 0) / 1000));
     try { D = { stn: [], home: home, none: false }; L.mdl = { build: function () { return V; } }; st.layer = 'mdl'; st.back = 0; tvLent(F, function () { draw(box); }); }
     finally { D = D0; view = v0; frame = f0; lastW = lw0; shown = sh0; st.layer = l0; st.back = k0; delete L.mdl; tvPx = 0; }
@@ -19768,7 +19816,8 @@ var HRMAP = (function () {
     }
     if (ov && !(us && onAir)) {   // omit highways on national TV
       var dI = '', dU = '';
-      ov.roads.forEach(function (r) {
+      var cb = !us && V.half && V.half <= 190 && V.latC != null ? boxOf(V) : null;   // v3.233.0: the states' own highways close up
+      (cb ? CLOSEUP.roads(ov.roads, cb, V.half) : ov.roads).forEach(function (r) {
         if (r[0] === 'u' && us) return;
         var p = r[2], d = '', pen = false, lastIn = false, px0 = 0, py0 = 0, key = r[0] + r[1];
         for (var i = 0; i < p.length; i += 2) {
@@ -24804,7 +24853,7 @@ var MODX = (function () {
   }
   /* v3.195.0: the seven models at any place, for the assistant, all from Open-Meteo (free) */
   function anyAt(la, lo) { return omAsk(la, lo, CMP.map(function (m) { return m[0]; })).then(function (o) { return CMP.map(function (m) { return { name: m[1], what: m[4], rows: o[m[0]] || [] }; }); }); }
-  return { compare: cmpShow, ensemble: ensShow, at: anyAt, cmpData: cmpFetch, ensData: ensFetch, zRun: zRun, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
+  return { compare: cmpShow, ensemble: ensShow, at: anyAt, cmpData: cmpFetch, rows: omAsk, ensData: ensFetch, zRun: zRun, reset: reset, _cmp: cmp, _CMP: CMP, _gs: { row: gsRow, series: gsSeries, M: GSM } };
 })();
 
 var GSRUNS = (function () {
@@ -27809,7 +27858,7 @@ var STORMZ = (function () {
     return { rows: out.slice(0, n || 6), counts: counts, total: L.length };
   }
   function tvHome(st, la, lo) {   // where a place stands to a storm: under one of its alerts, or how far from its nearest county
-    var f = countyAt(st, lo, la), best = 1e9, bc = null; if (f && S.byC[f]) { var a = topAlert(S.byC[f].al.filter(function (x) { return !x.poly || inPoly(x.poly, lo, la); })); if (a) return { in: true, ev: a.ev }; }
+    var f = countyAt(st, lo, la), best = 1e9, bc = null; if (f && S.byC[f]) { var a = trueAlerts(S.byC[f].al, S.cty[f].st, la, lo)[0]; if (a) return { in: true, ev: a.ev }; }
     st.counties.forEach(function (c) { var k = S.cty[c], d = miles(la, lo, k.la, k.lo); if (d < best) { best = d; bc = k; } });
     return bc ? { in: false, mi: R(best), dir: compass(bearing(la, lo, bc.la, bc.lo)) } : null;
   }
@@ -28057,30 +28106,53 @@ var STORMZ = (function () {
   }
   /* draws it in el; X is what placeLoad gave. -> { evs: [[event, colour]], radar, stop() } */
   function placeDraw(el, st, m, X, o) {
-    o = o || {}; var F = X.F, proj = X.proj, box = X.box, L = REGMAP.tvLattice(F, 500), v = new Float32Array(L.nx * L.ny), Z = zone(st), evs = {}, inB = function (b) { return b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]; };
+    o = o || {}; var F = X.F, proj = X.proj, box = X.box, L = REGMAP.tvLattice(F, o.sample ? 9000 : 500), v = new Float32Array(L.nx * L.ny), Z = zone(st), evs = {}, inB = function (b) { return b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]; };
+    if (o.sample) for (var j0 = 0; j0 < L.ny; j0++) for (var i0 = 0; i0 < L.nx; i0++) v[j0 * L.nx + i0] = o.sample(L.lon0 + i0 * L.step, L.lat0 + (L.ny - 1 - j0) * L.step);
     var reps = (Z.d.lsr || []).filter(function (r) { return r.k && r.k[1] !== 'other' && r.lon > box[0] && r.lon < box[2] && r.lat > box[1] && r.lat < box[3]; }), least = { snow: 1, ice: 0.1, hail: 0.75, rain: 0.75, wind: 45 };
-    var over = function (pj, W1, H1, picks) {   // the reports: the largest as figures, clear of the names; the rest as dots
+    var names = [], pinAt = null;
+    var over = function (pj, W1, H1, picks, shields) {   // the reports: the largest as figures, clear of the names; the rest as dots
+      names = (picks || []).map(function (p) { var w = Math.max(24, String(p.o.city || '').length * 4 + 6); return [p.x - w, p.y - 26, p.x + w, p.y + 32]; }).concat((shields || []).map(function (z) { return [z[0] - 18, z[1] - 11, z[0] + 18, z[1] + 11]; }));
       var used = (picks || []).map(function (p) { return [p.x - 58, p.y - 24, p.x + 58, p.y + 30]; }).concat([[440, H1 / 2 - 34, 560, H1 / 2 + 44], [0, 0, 330, 64], [0, H1 - 58, 1000, H1]]), dots = '', figs = '', n = 0;
       reps.slice().sort(function (a, b) { return (b.mag || 0) / (least[b.k[1]] || 1) - (a.mag || 0) / (least[a.k[1]] || 1); }).forEach(function (r) { var q = pj(r.lon, r.lat), k = r.k[1], big = r.mag > 0 && r.mag >= (least[k] || 1e9), t = big ? (k === 'wind' ? R(r.mag) + ' mph' : (r.mag >= 10 ? R(r.mag) : +(+r.mag).toFixed(k === 'ice' || k === 'hail' ? 2 : 1)) + ' in') : '', w = t.length * 5.4 + 9, b = big && n < 9 ? [[0, 0], [0, -30], [0, 30], [1.4, 0], [-1.4, 0], [1.3, -26], [-1.3, -26], [1.3, 26], [-1.3, 26]].map(function (d) { var x = q[0] + d[0] * w, y = q[1] + d[1]; return [x - w, y - 13, x + w, y + 13]; }).filter(function (b) { return b[0] > 4 && b[2] < 996 && b[1] > 4 && b[3] < H1 - 4 && !used.some(function (u) { return b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]; }); })[0] : null;
         if (b) { used.push([b[0] - 5, b[1] - 5, b[2] + 5, b[3] + 5]); n++; figs += '<g class="pl-fig"><rect x="' + b[0].toFixed(1) + '" y="' + b[1].toFixed(1) + '" width="' + (2 * w).toFixed(1) + '" height="26" rx="4" fill="' + r.k[3] + '"/><text x="' + (b[0] + w).toFixed(1) + '" y="' + (b[1] + 20).toFixed(1) + '">' + t + '</text></g>'; }
         else dots += '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="4.6" fill="' + r.k[3] + '"/>'; });
+      if (o.pin) { var pq = pj(o.pin.lo, o.pin.la), pw = o.pin.text.length * 6 + 12, near = (picks || []).map(function (p) { return [p.x - 46, p.y - 30, p.x + 46, p.y + 34]; });   // the figure beside its dot, clear of the towns' own
+        var at = [[0, -29], [pw + 14, 0], [-pw - 14, 0], [0, 29], [pw + 8, -26], [-pw - 8, -26], [pw + 8, 26], [-pw - 8, 26]].map(function (d) { return [pq[0] + d[0], pq[1] + d[1]]; }).filter(function (c) { return c[0] - pw > 4 && c[0] + pw < 996 && c[1] > 20 && c[1] < H1 - 20 && !near.some(function (u) { return c[0] - pw < u[2] && c[0] + pw > u[0] && c[1] - 15 < u[3] && c[1] + 15 > u[1]; }); })[0] || [pq[0], pq[1] + (pq[1] > 70 ? -29 : 29)]; pinAt = [at[0] - pw - 3, at[1] - 18, at[0] + pw + 3, at[1] + 18];
+        figs += '<g class="pl-pin"><circle cx="' + pq[0].toFixed(1) + '" cy="' + pq[1].toFixed(1) + '" r="6"/><rect x="' + (at[0] - pw).toFixed(1) + '" y="' + (at[1] - 15).toFixed(1) + '" width="' + 2 * pw + '" height="30" rx="5"/><text x="' + at[0].toFixed(1) + '" y="' + (at[1] + 7).toFixed(1) + '">' + esc(o.pin.text) + '</text></g>'; }
       return '<g class="pl-dots">' + dots + '</g>' + figs;
     };
-    var bx = REGMAP.tvStill(F, { kind: 'plain', L: L, v: v, px: o.px || 1400, over: over }), cv = bx.querySelector('canvas'), g = '', p = '';
+    var bx = REGMAP.tvStill(F, { kind: o.sample ? 'rain' : 'plain', L: L, v: v, px: o.px || 1400, over: over, noHome: !!o.polys }), cv = bx.querySelector('canvas'), g = '', p = '';
     el.innerHTML = ''; el.style.aspectRatio = '1000 / ' + F.H; while (bx.firstChild) el.appendChild(bx.firstChild);
     var have = Object.keys(ZF).filter(function (ab) { return ZF[ab].b && inB(ZF[ab].b); }), seen = {};
     have.forEach(function (ab) { var G = zoneGround(st.alerts, proj, ZF[ab], function (z) { return inB(z.b); }); if (G) Object.keys(G).sort(function (a, b) { return G[a].a.w - G[b].a.w; }).forEach(function (ev) { var c = tvCol(ev), w = G[ev].a.w; evs[ev] = c; g += '<path d="' + G[ev].d + '" fill="' + c + '" fill-opacity="' + (w >= 3 ? 0.24 : 0.15) + '"/><path d="' + G[ev].edge + '" fill="none" stroke="' + c + '" stroke-width="' + (w >= 3 ? 2.2 : 1.2) + '" stroke-opacity="' + (w >= 3 ? 0.85 : 0.6) + '" stroke-linecap="round"/>'; }); });
     st.counties.forEach(function (f) { var c = S.cty[f], r = S.byC[f]; if (!c || !r || !inB(c.sh.b)) return;
       r.al.forEach(function (a) { if (a.poly && !seen[a.id]) { seen[a.id] = 1; evs[a.ev] = tvCol(a.ev); p += '<path d="' + ringsD(a.poly, proj) + '" fill="' + tvCol(a.ev) + '" fill-opacity=".16" stroke="' + tvCol(a.ev) + '" stroke-width="' + (a.w >= 3 ? 2.6 : 1.4) + '" stroke-linejoin="round"/>'; } });
       var t = topAlert(r.al.filter(function (a) { return !a.poly && !(have.length && zoneCoded(a)); })); if (t) { evs[t.ev] = tvCol(t.ev); g += '<path d="' + ringsOf(f).map(function (ring) { return 'M' + ring.map(function (q) { var z = proj(q[0], q[1]); return z[0].toFixed(1) + ',' + z[1].toFixed(1); }).join('L') + 'Z'; }).join('') + '" fill="' + tvCol(t.ev) + '" fill-opacity="' + (t.w >= 3 ? 0.26 : 0.16) + '"/>'; } });
+    if (o.polys && X.radar) { var rd = '', rw = ''; CLOSEUP.roads([], box, F.mi).forEach(function (r) { var z, i, on = r[0] !== 's'; for (i = 0; i < r[2].length; i += 2) { z = proj(r[2][i] / 1000, r[2][i + 1] / 1000); z = (i ? 'L' : 'M') + z[0].toFixed(1) + ',' + z[1].toFixed(1); if (on) rd += z; else rw += z; } });   // over the echoes, which hide the ground's own
+      p += '<path class="pl-road" d="' + rw + '"/><path class="pl-road big" d="' + rd + '"/>'; }
+    var marks = []; (o.polys || []).forEach(function (q) { var d = (q.rings || []).map(function (ring) { return 'M' + ring.map(function (z) { var y = proj(z[0], z[1]); return y[0].toFixed(1) + ',' + y[1].toFixed(1); }).join('L') + 'Z'; }).join(''), x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; (q.rings || []).forEach(function (r) { r.forEach(function (z) { var y = proj(z[0], z[1]); x0 = Math.min(x0, y[0]); x1 = Math.max(x1, y[0]); y0 = Math.min(y0, y[1]); y1 = Math.max(y1, y[1]); }); });
+      p += '<path d="' + d + '" fill="' + q.col + '" fill-opacity="' + (q.main ? 0.07 : 0.04) + '" stroke="#04101f" stroke-opacity=".8" stroke-width="' + (q.main ? 9 : 5) + '" stroke-linejoin="round"/><path d="' + d + '" fill="none" stroke="' + (q.main ? '#fff' : q.col) + '" stroke-width="' + (q.main ? 5.4 : 2.6) + '" stroke-linejoin="round"/>' + (q.main ? '<path d="' + d + '" fill="none" stroke="' + q.col + '" stroke-width="2.6" stroke-linejoin="round"/>' : '');
+      if (q.name) marks.push({ q: q, b: [x0, y0, x1, y1] }); });
+    /* v3.233.0: each warning's name beside it, clear of the towns; then the rivers under the main one */
+    var taken = names.concat([[0, 0, 330, 60], [0, F.H - 62, 330, F.H]]), clear = function (b) { return b[0] > 6 && b[2] < 994 && b[1] > 6 && b[3] < F.H - 6 && !taken.some(function (u) { return b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]; }); };
+    if (o.pin) { var pz = proj(o.pin.lo, o.pin.la); taken.push([pz[0] - 9, pz[1] - 9, pz[0] + 9, pz[1] + 9]); if (pinAt) taken.push(pinAt); }
+    marks.sort(function (a, b) { return (b.q.main ? 1 : 0) - (a.q.main ? 1 : 0); }).forEach(function (k) { var b = k.b, fs = k.q.main ? 21 : 17, hw = k.q.name.length * fs * 0.27 + 6, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2; if (b[2] < 20 || b[0] > 980 || b[3] < 12 || b[1] > F.H - 12) return;
+      var at = [[cx, b[1] - 12], [cx, b[3] + fs + 5], [b[0] - hw - 8, cy + 6], [b[2] + hw + 8, cy + 6], [cx - hw * 0.7, b[1] - 12], [cx + hw * 0.7, b[1] - 12], [cx, cy + 6]].filter(function (z) { return clear([z[0] - hw, z[1] - fs, z[0] + hw, z[1] + 6]); })[0]; if (!at && k.q.main) at = [Math.max(hw + 8, Math.min(992 - hw, cx)), Math.max(84, b[1] - 12)]; if (!at) return;
+      taken.push([at[0] - hw, at[1] - fs, at[0] + hw, at[1] + 6]); p += '<text class="pl-name' + (k.q.main ? ' main' : '') + '" x="' + at[0].toFixed(1) + '" y="' + at[1].toFixed(1) + '">' + esc(k.q.name) + '</text>'; });
+    if (marks[0] && o.polys) { var mb = marks[0].b, said = {}, nr = 0; CLOSEUP.rivers(box, F.mi).forEach(function (r) { if (nr >= 5 || said[r[0]]) return; for (var i = 0; i < r[2].length; i += 2) { var z = proj(r[2][i] / 1000, r[2][i + 1] / 1000), hw = r[0].length * 3.6 + 4; if (z[0] < mb[0] - 60 || z[0] > mb[2] + 60 || z[1] < mb[1] - 60 || z[1] > mb[3] + 60 || !clear([z[0] - hw, z[1] - 13, z[0] + hw, z[1] + 5])) continue; said[r[0]] = 1; nr++; taken.push([z[0] - hw, z[1] - 13, z[0] + hw, z[1] + 5]); p += '<text class="pl-river" x="' + z[0].toFixed(1) + '" y="' + z[1].toFixed(1) + '">' + esc(r[0]) + '</text>'; return; } }); }
     var svg = function (cls, inner) { return '<svg class="pl-over ' + cls + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 ' + F.H + '" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>'; };
     cv.insertAdjacentHTML('afterend', svg('pl-low', g) + '<div class="pl-over pl-echo"></div>' + svg('pl-warn', p));
     var h = el.querySelector('.pl-echo'), Q = X.radar, tm = null, i = Q ? Q.frames.length - 1 : 0, clk = document.createElement('div'); clk.className = 'pl-clock'; el.appendChild(clk);
     var show = function (k) { h.textContent = ''; h.appendChild(Q.frames[k].cv); if (o.said) clk.innerHTML = o.said(Q.frames[k].t, k === Q.frames.length - 1); else clk.innerHTML = '<b>Radar</b> ' + esc(tf(Q.frames[k].t)); };
     var step = function () { if (!el.isConnected || !h.isConnected) return; i = (i + 1) % Q.frames.length; show(i); tm = setTimeout(step, i === Q.frames.length - 1 ? 2200 : 420); };
-    if (Q) { show(i); if (Q.frames.length > 2 && !o.still) tm = setTimeout(step, 1400); } else clk.innerHTML = '<b>Radar</b> not available';
+    if (Q) { show(i); if (Q.frames.length > 2 && !o.still) tm = setTimeout(step, 1400); } else clk.innerHTML = o.title || '<b>Radar</b> not available'; if (o.bare) el.classList.add('no-mark');
     var E = Object.keys(evs).sort(function (a, b) { return (HZ[b] ? HZ[b][0] : 0) - (HZ[a] ? HZ[a][0] : 0); });
     return { evs: E.map(function (e) { return [e, evs[e]]; }), radar: Q, stop: function () { clearTimeout(tm); } };
+  }
+  function rainIn(N, box, rings) {   // v3.233.0: the rain of the last N hours over a box, by radar and gauges: { at, at2(lo, la) in inches, most and where, inside the rings }
+    return MRTRK.rain(N, [box[0] - 0.05, box[1] - 0.05, box[2] + 0.05, box[3] + 0.05]).then(function (G) { if (!G) throw new Error('outside the radar\u2019s area'); var m = 0, pin = null, val = function (i, j) { if (i < 0 || j < 0 || i >= G.nx || j >= G.ny) return 0; var v = G.v[j * G.nx + i]; return v > 0 ? v / 25.4 : 0; };
+      for (var j = 0; j < G.ny; j++) for (var i = 0; i < G.nx; i++) { var v = val(i, j); if (v <= m) continue; var lo = G.lon + (i + 0.5) * G.dx, la = G.lat - (j + 0.5) * G.dy; if ((rings || []).length && inPoly(rings, lo, la)) { m = v; pin = [la, lo]; } }
+      return { at: G.at, most: m, pin: pin, at2: function (lo, la) { var x = (lo - G.lon) / G.dx - 0.5, y = (G.lat - la) / G.dy - 0.5, a = Math.floor(x), b = Math.floor(y), fx = x - a, fy = y - b; return (val(a, b) * (1 - fx) + val(a + 1, b) * fx) * (1 - fy) + (val(a, b + 1) * (1 - fx) + val(a + 1, b + 1) * fx) * fy; } }; });
   }
   function echoBar(k) { var L = k === 'snow' ? E_SNOW : E_RAIN, n = Math.min(L.length - 1, k === 'snow' ? 4 : 6); return 'linear-gradient(90deg,' + L.slice(0, n + 1).map(function (c, i) { return 'rgba(' + c[1] + ',' + c[2] + ',' + c[3] + ',' + (i ? 1 : 0.4) + ') ' + R(100 * i / n) + '%'; }).join(',') + ')'; }
   /* the next hours as bars, a bar an hour, for a row of a board or the foot of a close-up. The words and the clock beside it are the caller's. */
@@ -28181,7 +28253,7 @@ var STORMZ = (function () {
       return { key: st.key, all: of(st.counties), warn: of(st.counties.filter(function (f) { return top[f] >= 3; })), rest: of(st.counties.filter(function (f) { return top[f] < 3; })), at: best ? [best.lo, best.la] : [st.lo, st.la] };
     }), rivers: of(rv) };
   }
-  return { events: events, _top: topReport, tv: { zones: zonesFor, regions: regions, large: large, metros: tvMetros, metrosNow: metrosNow, under: placesUnder, ahead: ahead, aheadPaint: aheadPaint, aheadBar: function (k) { return aheadBar(k === 'snow' ? A_SNOW : A_RAIN); }, ground: zoneGround, sunUp: sunUp, placeLoad: placeLoad, placeDraw: placeDraw, echoBar: echoBar, strip: stripSvg, kcol: KCOL, rivers: tvRivers, areas: tvAreas, box: tvBox, close: tvClose, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
+  return { events: events, _top: topReport, tv: { zones: zonesFor, regions: regions, large: large, metros: tvMetros, metrosNow: metrosNow, under: placesUnder, ahead: ahead, aheadPaint: aheadPaint, aheadBar: function (k) { return aheadBar(k === 'snow' ? A_SNOW : A_RAIN); }, ground: zoneGround, sunUp: sunUp, placeLoad: placeLoad, placeDraw: placeDraw, rainIn: rainIn, echoBar: echoBar, strip: stripSvg, kcol: KCOL, rivers: tvRivers, areas: tvAreas, box: tvBox, close: tvClose, storms: tvStorms, zone: tvZone, map: tvMap, facts: tvFacts, cities: tvCities, reports: tvReports, cams: tvCams, home: tvHome, travel: tvTravel, fam: FAM, famWord: FAMW }, _poly: { of: polyOf, inside: inPoly, detail: countyDetail }, open: open, off: off, on: function () { return S.on; }, leaveFor: leaveFor, refresh: refresh, bootKey: bootKey, describe: function () { var st = S.key ? stormBy(S.key) : null; return st ? describe(st) : (root() ? root().innerText : ''); }, _S: S, _detect: detect, _parseScc: parseScc };
 })();
 /* ══════════════════════════════════════════════════════════════════
    EVENTS (v3.135.0): everything happening in the country, listed up front, and a way to hop from one to the next.
@@ -28891,7 +28963,9 @@ var STORMV = (function make(H) {
     if (ctyD) o.push('<path d="' + ctyD + '" style="fill:none;stroke:rgba(255,255,255,0.22);stroke-width:0.7;stroke-linejoin:round"></path>');
     if (A.ov) {
       var dI = '', dU = '';
-      A.ov.roads.forEach(function (r) {
+      var cb = [V.lonC - dx, V.latC - dy, V.lonC + dx, V.latC + dy];   // v3.233.0: the states' own highways, and the rivers
+      if (near.fine) { var dW = ''; CLOSEUP.rivers(cb, CLOSEUP.halfOf(cb)).forEach(function (r) { var p = r[2], i, g; for (i = 0; i < p.length; i += 2) { g = V.proj(p[i] / 1000, p[i + 1] / 1000); dW += (i ? 'L' : 'M') + g[0].toFixed(1) + ',' + g[1].toFixed(1); } }); if (dW) o.push(ROADLOOK.water(dW)); }
+      CLOSEUP.roads(A.ov.roads, cb, CLOSEUP.halfOf(cb)).forEach(function (r) {
         var p = r[2], d = '', pen = false, lastIn = false, px0 = 0, py0 = 0, key = r[0] + r[1];
         for (var i = 0; i < p.length; i += 2) {
           var lo = p[i] / 1000, la = p[i + 1] / 1000; if (Math.abs(lo - V.lonC) > dx + 1 || Math.abs(la - V.latC) > dy + 1) { pen = false; lastIn = false; continue; }
@@ -30028,7 +30102,7 @@ var ZONEMAP = (function () {
       // highways (up close)
       if (S.view === 'zone' && S.ov && S.ov.roads && typeof ROADLOOK !== 'undefined') {
         var big = '', small = '', cand = {}, mid = [Wp / 2, Hp / 2];
-        S.ov.roads.forEach(function (r) {
+        CLOSEUP.roads(S.ov.roads, box, CLOSEUP.halfOf(box)).forEach(function (r) {
           var c = r[0], n = r[1], p = r[2], d = '', run = 0, lx = 1e9, ly = 1e9;
           for (var i = 0; i < p.length; i += 2) {
             var lo = p[i] / 1000, la = p[i + 1] / 1000; if (lo < box[0] || lo > box[2] || la < box[1] || la > box[3]) { run = 0; continue; }
@@ -31668,7 +31742,7 @@ var WARNG = (function () {
     }
     if (ov && ov.roads) {
       cx.beginPath();
-      ov.roads.forEach(function (r) {
+      CLOSEUP.roads(ov.roads, V.ll, CLOSEUP.halfOf(V.ll)).forEach(function (r) {
         var p = r[2], on = false; for (var i = 0; i < p.length; i += 2) { var lo = p[i] / 1000, la = p[i + 1] / 1000;
           if (lo < V.ll[0] - 1 || lo > V.ll[2] + 1 || la < V.ll[1] - 1 || la > V.ll[3] + 1) { on = false; continue; }
           var q = P(V, lo, la); if (on) cx.lineTo(q[0], q[1]); else { cx.moveTo(q[0], q[1]); on = true; } }

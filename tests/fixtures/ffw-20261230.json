@@ -1,0 +1,427 @@
+{
+"note": "National Weather Service San Francisco Bay Area, 30 December 2026: the three flash flood warnings on the coast south of Monterey Bay (public domain). Times are moved to the test's own clock.",
+"features": [
+{
+"id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.629395cd408154114b478969d21af0d8bb5dd7c2.001.1",
+"type": "Feature",
+"geometry": {
+"type": "Polygon",
+"coordinates": [
+[
+[
+-121.75,
+36.21
+],
+[
+-121.8,
+36.24
+],
+[
+-121.8,
+36.26
+],
+[
+-121.78,
+36.3
+],
+[
+-121.75,
+36.3
+],
+[
+-121.7,
+36.32
+],
+[
+-121.66,
+36.3
+],
+[
+-121.62,
+36.26
+],
+[
+-121.61,
+36.23
+],
+[
+-121.63,
+36.2
+],
+[
+-121.67,
+36.21
+],
+[
+-121.7,
+36.18
+],
+[
+-121.72,
+36.2
+],
+[
+-121.75,
+36.21
+]
+]
+]
+},
+"properties": {
+"id": "urn:oid:2.49.0.1.840.0.629395cd408154114b478969d21af0d8bb5dd7c2.001.1",
+"areaDesc": "Monterey, CA",
+"geocode": {
+"SAME": [
+"006053"
+],
+"UGC": [
+"CAC053"
+]
+},
+"sent": "2026-12-30T04:14:00-08:00",
+"effective": "2026-12-30T04:14:00-08:00",
+"onset": "2026-12-30T04:14:00-08:00",
+"expires": "2026-12-30T06:45:00-08:00",
+"ends": "2026-12-30T06:45:00-08:00",
+"status": "Actual",
+"messageType": "Update",
+"severity": "Severe",
+"certainty": "Likely",
+"urgency": "Immediate",
+"event": "Flash Flood Warning",
+"senderName": "NWS San Francisco CA",
+"headline": "Flash Flood Warning issued December 30 at 4:14AM PST until December 30 at 6:45AM PST by NWS San Francisco CA",
+"description": "FFWMTR\n\nThe National Weather Service in San Francisco has extended the\n\n* Flash Flood Warning for...\nThe Timber burn area in...\nWestern Monterey County in central California...\n\n* Until 645 AM PST.\n\n* At 414 AM PST, Doppler radar and automated rain gauges indicated\nheavy rain falling over the Timber Burn Area. Flash flooding is\nongoing or expected to begin shortly. Excessive rainfall over the\nburn scar will result in debris flow moving through the Drainages\nwithin Lafler, Castro and Graves Canyons, as well as drainages\nbetween Grimes and Castro Canyons. The debris flow can consist of\nrock, mud, vegetation and other loose materials.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing\nflash flooding in and around the Timber Burn Area.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Life threatening flash flooding of areas in and around the\nTimber Burn Area.\n\n* Some locations that will experience flash flooding include...\nMainly rural areas of Western Monterey County.",
+"instruction": "Move away from recently burned areas. Life-threatening flooding of\ncreeks, and roads is likely. The heavy rains will likely trigger\nrockslides, mudslides, and debris flows in steep terrain. Impacted\nareas include locations along Highway 1 near mile marker 50 south of\nAndrew Molera State Park to mile maker 38. Other areas impacted\ninclude Pfeiffer Big Sur State Park Campground and Partington Ridge,\nstructures along the Big Sur River, Mule Creek Canyon, and adjacent\ndrainages and watershed outlets.\n\nTurn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nBe especially cautious at night when it is harder to recognize the\ndangers of flooding.",
+"parameters": {
+"AWIPSidentifier": [
+"FFWMTR"
+],
+"WMOidentifier": [
+"WGUS56 KMTR 301214"
+],
+"flashFloodDetection": [
+"RADAR AND GAUGE INDICATED"
+],
+"flashFloodDamageThreat": [
+"CONSIDERABLE"
+],
+"BLOCKCHANNEL": [
+"EAS",
+"NWEM"
+],
+"EAS-ORG": [
+"WXR"
+],
+"VTEC": [
+"/O.EXT.KMTR.FF.W.0010.000000T0000Z-261230T1445Z/"
+],
+"eventEndingTime": [
+"2026-12-30T06:45:00-08:00"
+],
+"WEAHandling": [
+"Imminent Threat"
+],
+"expiredReferences": [
+"w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.e5bcc6298ed39b39cb37999ac4923615d7310fc3.001.1,2026-12-29T23:48:00-08:00"
+],
+"CMAMtext": [
+"NWS: FLASH FLOOD WARNING this area til 6:45 AM PST. Avoid flooded areas."
+],
+"CMAMlongtext": [
+"National Weather Service: A FLASH FLOOD WARNING is in effect for this area until 6:45 AM PST. This is a dangerous and life-threatening situation. Do not attempt to travel unless you are fleeing an area subject to flooding or under an evacuation order."
+]
+}
+}
+},
+{
+"id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.67905387ae0e611787fd4d8d0ac352827bda9ffc.001.1",
+"type": "Feature",
+"geometry": {
+"type": "Polygon",
+"coordinates": [
+[
+[
+-121.47,
+35.92
+],
+[
+-121.48,
+35.93
+],
+[
+-121.48,
+35.96
+],
+[
+-121.44,
+35.98
+],
+[
+-121.42,
+35.97
+],
+[
+-121.32,
+35.97
+],
+[
+-121.3,
+35.95
+],
+[
+-121.31,
+35.9
+],
+[
+-121.32,
+35.9
+],
+[
+-121.31,
+35.87
+],
+[
+-121.32,
+35.85
+],
+[
+-121.4,
+35.87
+],
+[
+-121.4,
+35.88
+],
+[
+-121.43,
+35.88
+],
+[
+-121.44,
+35.89
+],
+[
+-121.46,
+35.89
+],
+[
+-121.48,
+35.92
+],
+[
+-121.47,
+35.92
+]
+]
+]
+},
+"properties": {
+"id": "urn:oid:2.49.0.1.840.0.67905387ae0e611787fd4d8d0ac352827bda9ffc.001.1",
+"areaDesc": "Monterey, CA",
+"geocode": {
+"SAME": [
+"006053"
+],
+"UGC": [
+"CAC053"
+]
+},
+"sent": "2026-12-30T04:14:00-08:00",
+"effective": "2026-12-30T04:14:00-08:00",
+"onset": "2026-12-30T04:14:00-08:00",
+"expires": "2026-12-30T06:45:00-08:00",
+"ends": "2026-12-30T06:45:00-08:00",
+"status": "Actual",
+"messageType": "Update",
+"severity": "Severe",
+"certainty": "Likely",
+"urgency": "Immediate",
+"event": "Flash Flood Warning",
+"senderName": "NWS San Francisco CA",
+"headline": "Flash Flood Warning issued December 30 at 4:14AM PST until December 30 at 6:45AM PST by NWS San Francisco CA",
+"description": "FFWMTR\n\nThe National Weather Service in San Francisco has extended the\n\n* Flash Flood Warning for...\nThe Plaskett burn area in...\nSouth Central Monterey County in central California...\n\n* Until 645 AM PST.\n\n* At 414 AM PST, Doppler radar and automated rain gauges indicated\nheavy rain falling over the Plaskett Burn Area. Flash flooding is\nongoing or expected to begin shortly. Excessive rainfall over the\nburn scar will result in debris flow moving through the Alder,\nPlaskett, and Prewitt Creeks. The debris flow can consist of rock,\nmud, vegetation and other loose materials.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing\nflash flooding in and around the Plaskett Burn Area.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Life threatening flash flooding of areas in and around the\nPlaskett Burn Area.\n\n* Some locations that will experience flash flooding include...\nGorda.",
+"instruction": "Move away from recently burned areas. Life-threatening flooding of\ncreeks, and roads is likely. The heavy rains will likely trigger\nrockslides, mudslides, and debris flows in steep terrain. Impacted\nareas include locations along Los Burros Road, areas near Plaskett\nCreek Campground and structures along the Alder, Plaskett, and\nPrewitt Creeks.\n\nTurn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nBe especially cautious at night when it is harder to recognize the\ndangers of flooding.",
+"parameters": {
+"AWIPSidentifier": [
+"FFWMTR"
+],
+"WMOidentifier": [
+"WGUS56 KMTR 301214 RRA"
+],
+"flashFloodDetection": [
+"RADAR AND GAUGE INDICATED"
+],
+"flashFloodDamageThreat": [
+"CONSIDERABLE"
+],
+"BLOCKCHANNEL": [
+"EAS",
+"NWEM"
+],
+"EAS-ORG": [
+"WXR"
+],
+"VTEC": [
+"/O.EXT.KMTR.FF.W.0011.000000T0000Z-261230T1445Z/"
+],
+"eventEndingTime": [
+"2026-12-30T06:45:00-08:00"
+],
+"WEAHandling": [
+"Imminent Threat"
+],
+"CMAMtext": [
+"NWS: FLASH FLOOD WARNING this area til 6:45 AM PST. Avoid flooded areas."
+],
+"CMAMlongtext": [
+"National Weather Service: A FLASH FLOOD WARNING is in effect for this area until 6:45 AM PST. This is a dangerous and life-threatening situation. Do not attempt to travel unless you are fleeing an area subject to flooding or under an evacuation order."
+]
+}
+}
+},
+{
+"id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ed5dd309f150aab3dea87fe71361a525f68ad8e1.001.1",
+"type": "Feature",
+"geometry": {
+"type": "Polygon",
+"coordinates": [
+[
+[
+-121.79,
+36.88
+],
+[
+-121.81,
+36.85
+],
+[
+-121.91,
+36.97
+],
+[
+-121.94,
+36.98
+],
+[
+-121.97,
+36.95
+],
+[
+-122,
+36.97
+],
+[
+-122.05,
+36.95
+],
+[
+-122.13,
+36.97
+],
+[
+-122.22,
+37.03
+],
+[
+-122.02,
+37.17
+],
+[
+-121.76,
+37.05
+],
+[
+-121.72,
+37.01
+],
+[
+-121.74,
+36.99
+],
+[
+-121.7,
+36.98
+],
+[
+-121.65,
+36.93
+],
+[
+-121.59,
+36.93
+],
+[
+-121.58,
+36.9
+],
+[
+-121.64,
+36.89
+],
+[
+-121.72,
+36.91
+],
+[
+-121.79,
+36.88
+]
+]
+]
+},
+"properties": {
+"id": "urn:oid:2.49.0.1.840.0.ed5dd309f150aab3dea87fe71361a525f68ad8e1.001.1",
+"areaDesc": "Santa Cruz, CA",
+"geocode": {
+"SAME": [
+"006087"
+],
+"UGC": [
+"CAC087"
+]
+},
+"sent": "2026-12-30T03:48:00-08:00",
+"effective": "2026-12-30T03:48:00-08:00",
+"onset": "2026-12-30T03:48:00-08:00",
+"expires": "2026-12-30T06:45:00-08:00",
+"ends": "2026-12-30T06:45:00-08:00",
+"status": "Actual",
+"messageType": "Alert",
+"severity": "Severe",
+"certainty": "Likely",
+"urgency": "Immediate",
+"event": "Flash Flood Warning",
+"senderName": "NWS San Francisco CA",
+"headline": "Flash Flood Warning issued December 30 at 3:48AM PST until December 30 at 6:45AM PST by NWS San Francisco CA",
+"description": "FFWMTR\n\nThe National Weather Service in San Francisco has issued a\n\n* Flash Flood Warning for...\nSanta Cruz County in northern California...\n\n* Until 645 AM PST.\n\n* At 348 AM PST, Doppler radar and automated rain gauges indicated\nheavy rain falling across the warned area. Flash flooding is\nalready occurring.\n\nHAZARD...Flash flooding caused by heavy rain.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Flash flooding of small creeks and streams, urban areas,\nhighways, streets and underpasses as well as other poor\ndrainage and low-lying areas.\n\n* Some locations that will experience flash flooding include...\nSanta Cruz, Watsonville, Corralitos, Scotts Valley, Capitola, Live\nOak, Soquel, Aptos, Rio Del Mar, Opal Cliffs, Twin Lakes, Eureka\nCanyon Road, Felton, Brown Valley Road, Freedom, Amesti, Ben\nLomond, Interlaken, Day Valley and Aptos Hills-Larkin Valley.",
+"instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nBe especially cautious at night when it is harder to recognize the\ndangers of flooding.",
+"parameters": {
+"AWIPSidentifier": [
+"FFWMTR"
+],
+"WMOidentifier": [
+"WGUS56 KMTR 301148"
+],
+"flashFloodDetection": [
+"RADAR AND GAUGE INDICATED"
+],
+"BLOCKCHANNEL": [
+"EAS",
+"NWEM",
+"CMAS"
+],
+"EAS-ORG": [
+"WXR"
+],
+"VTEC": [
+"/O.NEW.KMTR.FF.W.0012.261230T1148Z-261230T1445Z/"
+],
+"eventEndingTime": [
+"2026-12-30T06:45:00-08:00"
+]
+}
+}
+}
+]
+}
