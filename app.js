@@ -12426,11 +12426,11 @@ var REGMAP = (function () {
      drawn for a map of the country: up close it had Tampa Bay in a dozen straight lines. Waited for 2.5 s at most; anything later draws the map once more. */
   var SHP = { ix: null, ixP: null, by: {}, p: {} };
   /* v3.230.0: for every map close up (REGMAP.shapes): the radar, Storm view, the storm and state maps, the warning pictures and the severe portal. With the lines come the
-     inland lakes of the same states (BASEMAP.near). again: what to call when they come after the wait. A frame over more than 16 states keeps the coarse file. */
+     inland lakes of the same states (BASEMAP.near). again: what to call when they come after the wait. A frame over more than 16 states keeps the coarse file. Answers whether any had to be fetched. */
   function shapesReady(b, again) {
-    return new Promise(function (res) { var done = false, late = false, fin = function () { if (!done) { done = true; res(); } }; setTimeout(function () { late = !done; fin(); }, 2500);
+    return new Promise(function (res) { var done = false, late = false, miss = false, fin = function () { if (!done) { done = true; res(miss); } }; setTimeout(function () { late = !done; fin(); }, 2500);
       (SHP.ixP || (SHP.ixP = fetch('/geo/shapes/index.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.ix = j; }).catch(function () { SHP.ixP = null; }))).then(function () {
-        if (!SHP.ix) return fin(); var all = Object.keys(SHP.ix).filter(function (s0) { var x = SHP.ix[s0]; return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; }); if (all.length > 16) return fin();
+        if (!SHP.ix) return fin(); var all = Object.keys(SHP.ix).filter(function (s0) { var x = SHP.ix[s0]; return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; }); if (all.length > 16) return fin(); miss = all.some(function (s0) { return !SHP.by[s0]; });
         return Promise.all([BASEMAP.near(all)].concat(all.filter(function (s0) { return !SHP.by[s0]; }).map(function (s0) {
           return SHP.p[s0] || (SHP.p[s0] = fetch('/geo/shapes/' + s0 + '.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.by[s0] = topo(j); }).catch(function () { delete SHP.p[s0]; })); }))).then(function () { fin(); if (late) (again || mapSoon)(); }); }); });
   }
@@ -28986,13 +28986,16 @@ var STORMV = (function make(H) {
     if (!S.V || S.V.w !== z.w || S.V.h !== z.h || S.V.half !== S.half || S.V.lonC !== S.ctr[0] || S.V.latC !== S.ctr[1]) { S.V = viewOf(S.ctr, S.half, z); S.pol = null; }
     var V = S.V;
     if (chooseSite()) radarStart();
-    var bx = V.w / 2 / V.kx + 0.05, by = V.h / 2 / V.ky + 0.05;
-    assets().then(function (A) { return V.half <= 250 ? REGMAP.shapes([V.lonC - bx, V.latC - by, V.lonC + bx, V.latC + by]).then(function () { return A; }) : A; }).then(function (A) {
+    var ground = function () { return assets().then(function (A) {
       if (!S.on || S.V !== V) return; S.A = A;
       var B = baseOf(V, A), ov = overSvg(V, B); S.taps = ov.taps;
       panes().forEach(function (p) { var u = p.querySelector('.stv-under'); if (u.getAttribute('data-k') !== V.key) { u.innerHTML = B.under; u.setAttribute('data-k', V.key); } p.querySelector('.stv-over').innerHTML = ov.html; });
       clearMove(); paint(); rail();
-    }, function () { paint(); });
+    }, function () { paint(); }); };
+    ground(); if (V.half <= 250) {   // v3.230.0: the outline and the towns are up at once, on the lines in hand; the finer ones replace them when they are here
+      var bx = V.w / 2 / V.kx + 0.05, by = V.h / 2 / V.ky + 0.05, sharper = function () { if (!S.on || S.V !== V) return; S.base = null; panes().forEach(function (p) { var u = p.querySelector('.stv-under'); if (u) u.removeAttribute('data-k'); }); ground(); };
+      REGMAP.shapes([V.lonC - bx, V.latC - by, V.lonC + bx, V.latC + by], sharper).then(function (fresh) { if (fresh) sharper(); });
+    }
     top(); paint(); tracks(); loadTracks();
     var hb = q('.stv-home'); if (hb) hb.style.display = S.free ? '' : 'none';
   }
