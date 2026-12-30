@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.233.1';
+var APP_VERSION = '3.233.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -19351,6 +19351,7 @@ var HRMAP = (function () {
       else if (b.hasAttribute('data-xs')) { s.xs = !s.xs; if (s.xs && (s.timer || s.loading)) stop(k, true); bar(k); xsPlace(k); xsSync(k); var bx = el.querySelector('.hr-beam [data-xs]'); if (bx) bx.setAttribute('aria-pressed', String(!!s.xs)); }   // v3.147.0
       else if (b.hasAttribute('data-tilt-step')) { var nA = (s.proAngles || [0.5]).length; s.tilt = Math.max(0, Math.min(nA - 1, (s.tilt || 0) + +b.getAttribute('data-tilt-step'))); show(k, true); }
       else if (b.hasAttribute('data-play')) { if (s.timer || s.loading) stop(k, true); else play(k); }
+      else if (b.hasAttribute('data-again')) { s.askN = 0; still(k); }   // v3.233.2
       else if (b.hasAttribute('data-refresh')) { meta = {}; liveBox = null; CELLS.at = 0; show(k); }
       else if (b.hasAttribute('data-save')) saveImage(k);
       else if (b.hasAttribute('data-fplay')) futPlay(k);
@@ -19492,6 +19493,7 @@ var HRMAP = (function () {
       stage.classList.remove('is-loading');
       stage.innerHTML = '<div class="state-load">' + esc(!navigator.onLine ? 'The imagery needs a connection. This device is offline.' : 'The imagery could not be loaded (' + ((e && e.message) || 'network error') + ').') +
         ' <button type="button" class="btn-link" onclick="HRMAP.show(\'' + k + '\')">Try again</button></div>';
+      if (!el.closest('#tvEl')) { clearTimeout(s.askT); s.askT = setTimeout(function again() { if (my !== s.seq || !el.isConnected) return; if (document.hidden || !el.offsetParent) { s.askT = setTimeout(again, 15000); return; } show(k); }, 45000); }   // v3.233.2: and asked again by itself while it is looked at
     });
   }
 
@@ -20141,8 +20143,29 @@ var HRMAP = (function () {
     return 'Lightning, ' + ltgSpan(f.ltg) + (L.n < 0 ? ': did not load' : L.n ? '' : isSite(s) ? ': none in range' : ': none in view');
   }
   function turbines() { return typeof CLUT === 'undefined' ? Promise.resolve(null) : CLUT.load(); }   // v3.184.0: where the wind farms are, in hand before a radar picture is cleaned
-  function one(cls, url, filt) { return new Promise(function (res) { var im = new Image(); im.className = cls; im.alt = ''; im.decoding = 'async'; im.onload = function () { res(filt ? filt(im) : im); }; im.onerror = function () { res(null); }; im.src = url; }); }
+  function one0(cls, url, filt) { return new Promise(function (res) { var im = new Image(); im.className = cls; im.alt = ''; im.decoding = 'async'; im.onload = function () { res(filt ? filt(im) : im); }; im.onerror = function () { res(null); }; im.src = url; }); }
+  /* v3.233.2: a picture is asked for up to three times, and none is waited on for more than 20 seconds. It had been asked for once: when NOAA held the picture the map
+     stayed on loading for good, and when NOAA refused it the map was empty under a scan's name and time. Terminal TV has its own rules for a late picture and keeps one0(). */
+  var ASK = { wait: 20000, gap: 2500, tries: 3, again: 30000 };
+  function sure(cls, url, filt, tries) {
+    return new Promise(function (res) {
+      var n = 0, go = function () {
+        n++; var im = new Image(), done = false, end = function (ok) { if (done) return; done = true; clearTimeout(t); im.onload = im.onerror = null; if (ok) return res(filt ? filt(im) : im); im.src = 'data:,'; if (n >= tries || !navigator.onLine) res(null); else setTimeout(go, ASK.gap); };
+        im.className = cls; im.alt = ''; im.decoding = 'async'; im.onload = function () { end(true); }; im.onerror = function () { end(false); }; var t = setTimeout(function () { end(false); }, ASK.wait);
+        im.src = n > 1 ? url + (url.indexOf('?') < 0 ? '?' : '&') + '_try=' + n : url;   // a fresh address, so no cache answers with the failure
+      }; go();
+    });
+  }
+  function whose(s, f) { var b = baseOf(s.base); return f && f.meso || starOf(b) ? 'NOAA/NESDIS STAR' : isSite(s) ? 'The radar' : s.base === 'radar' ? 'NOAA\u2019s radar mosaic' : 'NOAA nowCOAST'; }
+  function noPicture(k, on) {   // says over the map that its picture is not there, and asks again by itself: 30 seconds, then a minute at a time, while the page is being looked at
+    var s = state(k), el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'), old = stage && stage.querySelector('.hr-fail'); clearTimeout(s.askT); if (old) old.remove(); if (!on) { s.askN = 0; return; } if (!stage || el.closest('#tvEl')) return;
+    var b = baseOf(s.base), f = s.frames[s.idx], seq = s.seq, tok = s.tok, d = document.createElement('div'); d.className = 'hr-fail'; d.setAttribute('role', 'status');
+    d.innerHTML = '<b>' + esc(!navigator.onLine ? 'This device is offline' : whose(s, f) + ' did not send this picture') + '</b><span>' + esc(b[2] + (f ? ', ' + clock(f.at) : '')) + '. The map under it is only the ground. It will try again by itself.</span><button type="button" class="gs-refresh-btn" data-again="1">Try again</button>'; stage.appendChild(d);
+    var again = function () { if (s.seq !== seq || s.tok !== tok || !el.isConnected) return; if (document.hidden || !el.offsetParent) { s.askT = setTimeout(again, 15000); return; } s.askN = (s.askN || 0) + 1; still(k, true); };
+    s.askT = setTimeout(again, s.askN ? 2 * ASK.again : ASK.again);
+  }
   function load(k, f, size, crisp) {   // the layers of one frame: satellite under radar, lightning on top
+    var card = document.getElementById('hrMap-' + k), one = card && card.closest('#tvEl') ? one0 : function (cls, url, filt) { return sure(cls, url, filt, crisp ? ASK.tries : 2); };
     var s = state(k), b = baseOf(s.base), jobs = [], V = s.V;
     size = [Math.round(size[0] * V.fx), Math.round(size[1] * V.fy)];
     var place = function (el) { el.style.cssText = 'position:absolute;inset:auto;left:50%;top:50%;width:' + (V.fx * 100).toFixed(3) + '%;height:' + (V.fy * 100).toFixed(3) + '%;transform:translate(-50%,-50%) rotate(' + V.rot.toFixed(5) + 'rad)'; return el; };
@@ -20156,7 +20179,7 @@ var HRMAP = (function () {
     var clip = ltgClip(s), lj = live ? Promise.resolve(liveLayer(V, s.live, f.live, size, crisp, clip)) : want ? ltgLayer(V, f.ltg, size, crisp, clip).catch(function () { return null; }) : Promise.resolve(null);
     return Promise.all([Promise.all(jobs), lj]).then(function (res) {
       var a = res[0], els = a.filter(Boolean); if (res[1] && res[1].cv) els.push(res[1].cv);
-      return { els: els.map(place), failed: a.some(function (x) { return !x; }), ltg: live ? { live: true, a: f.live.a, b: f.live.b, n: res[1].n } : want ? { t: f.ltg, n: res[1] ? res[1].n : -1 } : null };
+      return { els: els.map(place), failed: a.some(function (x) { return !x; }), none: a.length > 0 && a.every(function (x) { return !x; }), ltg: live ? { live: true, a: f.live.a, b: f.live.b, n: res[1].n } : want ? { t: f.ltg, n: res[1] ? res[1].n : -1 } : null };
     });
   }
   function syncBeam(s, f, el) {
@@ -20193,17 +20216,18 @@ var HRMAP = (function () {
   function still(k, quiet) {   // one frame at full resolution; quiet when it follows a zoom or a move (v3.64.0)
     var s = state(k), el = document.getElementById('hrMap-' + k), box = el && el.querySelector('.hr-layers'), f = s.frames[s.idx]; if (!box || !f) return;
     var stage = el.querySelector('.hr-stage'), my = s.seq, tok = s.tok = (s.tok || 0) + 1;
-    if (!quiet) { stage.classList.add('is-loading'); s.curLtg = null; }
+    if (!quiet) { stage.classList.add('is-loading'); s.curLtg = null; noPicture(k, false); }
+    setTimeout(function () { if (my === s.seq && tok === s.tok && stage.classList.contains('is-loading') && !el.closest('#tvEl')) el.querySelector('.regmap-detail').textContent = whose(s, f) + ' is slow to send this picture. Still trying.'; }, 7000);
     var olds = stage.querySelectorAll('.hr-carry .hr-old > .hr-frame');   // a carried loop, stopped: it shows the frame asked for
     if (olds.length === s.frames.length) for (var q = 0; q < olds.length; q++) olds[q].style.visibility = q === s.idx ? 'visible' : 'hidden';
     // TV's first mosaic at 1,200 pixels: the data is a kilometre a pixel, and NOAA takes 8 seconds to draw it at 2,000 against 1.
     load(k, f, s.tvLoop && s.base === 'radar' ? [W * 1.2, H * 1.2] : [W * 2, H * 2], true).then(function (r) {
       if (my !== s.seq || tok !== s.tok) return;
       stage.classList.remove('is-loading');
-      s.stillFailed = r.failed;   // lightning can load even if the radar did not
+      noPicture(k, r.none && !stage.querySelector('.hr-carry')); s.stillFailed = r.failed;   // lightning can load even if the radar did not
       if (!r.els.length && stage.querySelector('.hr-carry')) { label(k); el.querySelector('.regmap-detail').textContent = 'The sharper picture for this frame did not load, so the one on the map is the earlier one, magnified. Use Refresh to try again.'; return; }
       dropCarry(k, stage); box.innerHTML = ''; r.els.forEach(function (x) { box.appendChild(x); }); s.cur = r.els; s.curLtg = r.ltg; label(k);
-      if (r.failed) el.querySelector('.regmap-detail').textContent = 'Part of this frame did not load. Use Refresh to try again.';
+      if (r.failed) el.querySelector('.regmap-detail').textContent = r.none ? whose(s, f) + ' did not send this picture.' : 'Part of this frame did not load. Use Refresh to try again.';
     });
     label(k);
   }
@@ -20248,7 +20272,12 @@ var HRMAP = (function () {
         s.frames = frames; sets = sets.filter(function (r) { return !r.failed; });
         el.querySelector('.hr-slider').max = String(frames.length - 1);
       }
-      runLoop(k, box, sets, 0);
+      if (!onTV && sets.some(function (r) { return r.none; })) {   // v3.233.2: a frame with no picture is left out of the loop, not shown as bare ground
+        var kept = s.frames.filter(function (f, i) { return !sets[i].none; });
+        if (kept.length < 2) { bar(k); if (!kept.length) noPicture(k, true); el.querySelector('.regmap-detail').textContent = whose(s, s.frames[0]) + ' did not send the pictures for the loop.'; return; }
+        s.frames = kept; sets = sets.filter(function (r) { return !r.none; }); el.querySelector('.hr-slider').max = String(kept.length - 1);
+      }
+      noPicture(k, false); runLoop(k, box, sets, 0);
       bar(k);
     });
   }
@@ -20570,7 +20599,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _echoes: echoes, _ink: function (z) { return NATRAD.paint(z); }, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _ask: ASK, iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _echoes: echoes, _ink: function (z) { return NATRAD.paint(z); }, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 

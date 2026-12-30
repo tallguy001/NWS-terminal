@@ -53,6 +53,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   const stageReady = (sel) => page.waitForFunction((sel) => {
     var st = document.querySelector(sel); if (!st || st.classList.contains('is-loading')) return false;
     if (!st.querySelector('svg.regmap-svg:not(.hr-cells)') && /could not be loaded|needs a connection/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160);
+    var gone = st.querySelector('.hr-fail'); if (gone) return 'down: ' + gone.textContent.trim().slice(0, 160);   // v3.233.2: the map says itself that its picture did not come
     var box = st.querySelector('.hr-layers');
     return st.querySelectorAll('svg.regmap-svg:not(.hr-cells)').length >= 2 && box && box.children.length > 0 && Array.prototype.every.call(box.querySelectorAll('img'), function (im) { return im.complete && im.naturalWidth > 0; });
   }, sel, { timeout: 120000 }).then(h => h.jsonValue());
