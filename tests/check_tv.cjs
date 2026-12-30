@@ -90,7 +90,12 @@ async function checkTV(reduced) {
   assert(d.n===5 && d.ens.n===50,'missing data excluded');
   ens.length=40;d=await refresh();assert(!d.ens,'insufficient complete ensemble suppressed');
   delete cfg.evt; window.__storm({start:10,len:16}); await window.__models();
+  // v3.235.0: an advisory stands in the ticker's own bar; a watch or a warning has the bar above it
   S.alerts=[{id:'test',event:'Winter Weather Advisory',ends:Date.now()+H,status:'Test'}];TVM._crawl();
+  assert(q('.tv-crawl.hidden') && !q('.tv-adv').hidden && /^Winter Weather Advisory/.test(q('.tv-adv').textContent) && rect(q('.tv-adv')).width>100 &&
+    rect(q('.tv-adv')).top>=rect(q('.tv-tick')).top-1 && rect(q('.tv-adv')).right<rect(q('.tv-tick-run')).left+1,'an advisory stands at the head of the ticker');
+  S.alerts=[{id:'test',event:'Winter Storm Watch',ends:Date.now()+H,status:'Test'}];TVM._crawl();
+  assert(q('.tv-adv').hidden,'a watch takes the bar, not the ticker');
   q('.tv-stage').click();await until(()=>+getComputedStyle(q('.tv-ctl')).opacity===1);
   assert(+getComputedStyle(q('.tv-ctl')).opacity===1 && rect(q('.tv-ctl')).bottom<rect(q('.tv-main')).top,'controls clear data and alert strip');
   const alert=q('.tv-crawl-track'), old=x(), a0=rect(alert).x;
