@@ -151,9 +151,9 @@ async function geoSearch(params, query, limit) {
 }
 
 function px(url) {
-  var m = String(url).match(/^https?:\/\/(?:www\.)?(spc\.noaa\.gov|cpc\.ncep\.noaa\.gov|wpc\.ncep\.noaa\.gov|aviationweather\.gov|digital\.weather\.gov|mapservices\.weather\.noaa\.gov|api\.elections\.kalshi\.com|nowcoast\.noaa\.gov|opengeo\.ncep\.noaa\.gov|data\.cocorahs\.org|nasstatus\.faa\.gov|cdn\.star\.nesdis\.noaa\.gov)\/(.*)$/);
+  var m = String(url).match(/^https?:\/\/(?:www\.)?(ndbc\.noaa\.gov|spc\.noaa\.gov|cpc\.ncep\.noaa\.gov|wpc\.ncep\.noaa\.gov|aviationweather\.gov|digital\.weather\.gov|mapservices\.weather\.noaa\.gov|api\.elections\.kalshi\.com|nowcoast\.noaa\.gov|opengeo\.ncep\.noaa\.gov|data\.cocorahs\.org|nasstatus\.faa\.gov|cdn\.star\.nesdis\.noaa\.gov)\/(.*)$/);
   if (!m) return url;
-  var kind = { 'spc.noaa.gov':'spc', 'cpc.ncep.noaa.gov':'cpc',
+  var kind = { 'ndbc.noaa.gov':'ndbc', 'spc.noaa.gov':'spc', 'cpc.ncep.noaa.gov':'cpc',
                'wpc.ncep.noaa.gov':'wpc', 'aviationweather.gov':'awc', 'digital.weather.gov':'ndfd',
                'mapservices.weather.noaa.gov':'nwsmap', 'api.elections.kalshi.com':'kalshi', 'nowcoast.noaa.gov':'nowcoast', 'opengeo.ncep.noaa.gov':'opengeo', 'data.cocorahs.org':'cocorahs', 'nasstatus.faa.gov':'faa', 'cdn.star.nesdis.noaa.gov':'star' }[m[1]];
   return '/p/' + kind + '/' + m[2];
@@ -537,7 +537,7 @@ function switchSection(name) {
   if (typeof BACK !== 'undefined') setTimeout(BACK.render, 0);   // v3.138.0: the trail names the screen you are on
   if (typeof SECTABS !== 'undefined') SECTABS.note(name);
   var _re = document.getElementById('resultsEl'); if (_re) _re.setAttribute('data-sec', name);
-  if (name === 'astro' && _astroArgs) renderAstro();
+  if (name === 'astro' && _astroArgs) { renderAstro(); AURORA.load(false); }   // v3.235.0
   if (name === 'hourly') HOURLY.draw();
   if (name === 'spc' || name === 'cpc' || name === 'wpc') refreshProductImages('section-' + name);
   writeHash();
@@ -815,16 +815,36 @@ function openAlert(idx) {
 /* v3.208.0: when an alert's event begins, if that is still ahead; 0 once it has begun. A Flood Watch sent on Saturday for Monday read
    "Issued December 26 until December 29", as if it were flooding: its banner now says "Heads up" and gives the hours it is for. */
 function alertAhead(a) { var t = Date.parse((a && a.onset) || ''); return t > Date.now() + 5 * 60000 ? t : 0; }
+/* What an alert says to expect, in its own words, cut at a sentence: the WHAT of the newer form, else the first sentence of the text, else its impacts. '' when it has none. */
+function alertGist(a) {
+  var d = String((a && a.description) || '').replace(/\r/g, ''), m = /\*\s*WHAT\s*\.{2,}\s*([\s\S]+?)(?:\n\s*\n|\n\s*\*|$)/i.exec(d), x = m ? m[1] : d.replace(/^\s*[A-Z]{5,6}\s*\n/, '').replace(/^\s*\.{3}[\s\S]*?\.{3}\s*/, '').split(/\n\s*\n/)[0] || '';
+  x = x.replace(/\s+/g, ' ').replace(/^\*\s*/, '').replace(/^For the (?:first|second|third) [^,]{0,60}, /i, '').trim(); if (x.length < 8 || /^(HAZARD|IMPACT|SOURCE)\b/.test(x)) return '';
+  if (x === x.toUpperCase()) x = x.toLowerCase(); x = x.charAt(0).toUpperCase() + x.slice(1);
+  if (x.length > 150) { var i = x.slice(0, 150).lastIndexOf('. '); x = i > 40 ? x.slice(0, i + 1) : x.slice(0, 146).replace(/[\s,;]+\S*$/, '') + '\u2026'; }
+  return x;
+}
+/* v3.235.0: one high and one low for a day, on every screen. The Weather Service's hourly forecast gives the temperature on the hour, its day's high the most between
+   them: on 30 December 2026 the week said 38, the chart 36 at 2 PM and Next 6 hours "rising to 34 by 6 PM", all of one afternoon. Where a line of hourly
+   temperatures turns, at t with f degrees, the turn is called by the official high (up) or low of that day or night when the two are within 5 degrees; null when
+   there is none, or they are the same. */
+function officialTurn(t, f, up) {
+  var L = typeof forecastPeriods !== 'undefined' && forecastPeriods || [], v = null;
+  L.some(function (p) { var a = Date.parse(p.startTime), b = Date.parse(p.endTime); if (!!p.isDaytime !== !!up || !isFinite(a) || !isFinite(b) || t < a - (up ? 6 : 0) * 36e5 || t > b + (up ? 1 : 3) * 36e5) return false; v = +p.temperature; return true; });
+  var H = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods || []; if (H.some(function (p) { var z = Date.parse(p.startTime); return Math.abs(z - t) <= 2 * 36e5 && z !== t && (up ? +p.temperature > f : +p.temperature < f); })) return null;   // not where the line turns: still on its way there
+  return v != null && isFinite(v) && (up ? v > f : v < f) && Math.abs(v - f) <= 5 ? Math.round(v) : null;
+}
 function alertBanner(a, idx) {
     /* v3.170.0: the name, then the headline without the name said twice, then when it ends. The banner used to give the message's
        expiry as the end: a Flood Watch until Friday morning read "until" that same afternoon. */
     var ev = String(a.event || ''), hl = String(a.headline || ''), until = a.ends || a.expires, from = alertAhead(a), end = Date.parse(a.ends || '');
     if (ev && hl.toLowerCase().indexOf(ev.toLowerCase()) === 0) { hl = hl.slice(ev.length).replace(/^[\s:,-]+/, ''); hl = hl.charAt(0).toUpperCase() + hl.slice(1); }
-    if (from) hl = hl.replace(/ until .*?(?= by NWS |$)/, '');   // its end is said beside its beginning, on the right
+    /* v3.235.0: "Issued December 30 at 5:01AM CST until December 30 at 12:00PM CST by NWS Milwaukee/Sullivan WI" beside "Until 12:00 PM CST" gave the end twice and the
+       weather not at all. The line now says what to expect, from the alert's own WHAT or first sentence; who issued it is in the full text a tap away. */
+    hl = alertGist(a);
     var time = from ? (end > from ? STORMNOW.range(from, end) : 'From ' + STORMNOW.range(from)) : until ? 'Until ' + fmtIssued(until) : '';
     return '<button type="button" class="alert-box alert-box-btn nw-alert sevb-' + esc(a.severity) + '" onclick="openAlert(' + idx + ')">' +
       '<svg class="nw-al-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4m0 4h.01"/></svg>' +
-      '<span class="nw-al-t"><span class="alert-event">' + esc(ev) + '</span> ' + (from ? '<span class="nw-al-tag" data-from="' + from + '">Heads up</span> ' : '') + '<span class="nw-al-h">' + esc(hl) + '</span></span>' +
+      '<span class="nw-al-t"><span class="alert-event">' + esc(ev) + '</span> ' + (from ? '<span class="nw-al-tag" data-from="' + from + '">Heads up</span> ' : '') + (hl ? '<span class="nw-al-h">' + esc(hl) + '</span>' : '') + '</span>' +
       (time ? '<span class="alert-exp">' + esc(time) + '</span>' : '') +
       '<svg class="nw-al-c" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>';
 }
@@ -3944,10 +3964,10 @@ function gatherScreenContext() {
       ctx += 'Maps section is open: an embedded Windy map showing ' + MAPS.describe() + '. The map is a picture in a frame; its values are not readable here.\n';
 
     } else if (section === 'cams') {
-      ctx += 'Webcams section is open. ' + CAMS.describe() + '\nThe images themselves are not readable here.\n';
+      ctx += 'Cameras, Nearby is open. ' + CAMS.describe() + '\nThe images themselves are not readable here.\n';
 
     } else if (section === 'livecams') {
-      ctx += 'Live cams section is open (every live camera the app carries, grouped by state). ' + CAMS.describeStates() + '\nThe video itself is not readable here.\n';
+      ctx += 'Cameras, Live video is open (every live camera the app carries, grouped by state). ' + CAMS.describeStates() + '\nThe video itself is not readable here.\n';
 
     } else if (section === 'regional') {
       var regEl = document.getElementById('section-regional');
@@ -7698,7 +7718,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.234.0';
+var APP_VERSION = '3.235.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -8445,6 +8465,47 @@ async function fetchAstro(lat, lon, seq) {
     if (_astroArgs && _currentSection === 'astro' && !document.hidden) renderAstro();
   }, 60000);
 }
+
+/* AURORA (v3.235.0): the northern lights tonight, on Sun and moon. NOAA's forecast of the planetary K index (Kp, every three hours, three days ahead) for the hours
+   it is dark here, against the Kp this place needs, and NOAA's own picture for tonight. What a place needs: its magnetic latitude (from the magnetic pole's
+   place, 80.8 N 72.8 W) beside the southern edge of the aurora at each Kp (NOAA's viewing table); the lights stand low in the north when that edge is within 4
+   degrees. A rule of thumb, and said to be. Two small requests, only when Sun and moon is opened. */
+var AURORA = (function () {
+  var EDGE = [66.5, 64.5, 62.4, 60.4, 58.3, 56.3, 54.2, 52.2, 50.1, 48.1], SW = 'https://services.swpc.noaa.gov/', PIC = SW + 'experimental/images/aurora_dashboard/tonights_static_viewline_forecast.png';
+  var cur = { at: 0, rows: null, busy: false, err: '' }, H = 36e5, RAD = Math.PI / 180;
+  function mlat(la, lo) { return Math.asin(Math.sin(la * RAD) * Math.sin(80.8 * RAD) + Math.cos(la * RAD) * Math.cos(80.8 * RAD) * Math.cos((lo + 72.8) * RAD)) / RAD; }
+  function need(la, lo) { var m = mlat(la, lo); for (var k = 0; k < 10; k++) if (EDGE[k] - m <= 4) return k; return null; }   // the smallest whole Kp that would do; null: not even 9
+  function read(j) { var L = (Array.isArray(j) ? j : []).map(function (r) { return { t: Date.parse(String(r.time_tag).replace(' ', 'T') + 'Z'), kp: parseFloat(r.kp), kind: r.observed }; }).filter(function (r) { return isFinite(r.t) && isFinite(r.kp); }); if (!L.length) throw new Error('no Kp forecast came'); return L; }
+  function night(now, la, lo) {   // from this evening's sunset (or now, once it is down) to the next sunrise; null where the sun does not set or rise
+    var d = function (o) { var x = locYMD(o); return ASTRO.solarDay(x.y, x.m, x.d, la, lo); }, a = d(0), b = d(1); if (a.polar || b.polar) return a.polar === 'day' ? null : [now, now + 24 * H];
+    var up = function (x) { return +(x.nautDawn || x.dawn || x.sunrise); }, dn = +(a.nautDusk || a.dusk || a.sunset);   // dark enough to see them: the sun 12 degrees down. At 4 PM on 30 December this spoke of a peak in daylight
+    return now < up(a) ? [now, up(a)] : [Math.max(now, dn), up(b)];
+  }
+  function say(rows, now, la, lo) {   // -> { need, peak, at, lvl, head, line }
+    var n = need(la, lo), N = night(now, la, lo); if (!N) return { need: n, head: 'No dark sky tonight', line: 'The sun does not set here now.', lvl: 0 };
+    var R = rows.filter(function (r) { return r.t + 3 * H > N[0] && r.t < N[1]; }), p = R.reduce(function (m, r) { return !m || r.kp > m.kp ? r : m; }, null); if (!p) return { need: n, head: 'No forecast for tonight', line: 'NOAA has not posted a Kp forecast for tonight\u2019s hours.', lvl: 0 };
+    var at = Math.max(p.t, N[0]), m = n == null ? -9 : p.kp - n, L = m >= 2 ? 3 : m >= 0 ? 2 : m >= -1 ? 1 : 0, kp = p.kp.toFixed(p.kp % 1 ? 1 : 0);
+    return { need: n, peak: p.kp, at: at, end: Math.min(p.t + 3 * H, N[1]), night: N, lvl: L, head: ['Not expected here tonight', 'Unlikely here tonight', 'Possible here tonight, low in the north', 'Could be seen well here tonight'][L],
+      line: 'The forecast peaks at Kp ' + kp + '. ' + (n == null ? 'This far south even the strongest storms rarely show.' : 'Here it usually takes about Kp ' + n + ' or more' + (n >= 7 ? ', a strong geomagnetic storm.' : n >= 5 ? ', a geomagnetic storm.' : '.')) };
+  }
+  function sky(t) { var h = (typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods || []).filter(function (p) { var s = Date.parse(p.startTime); return t >= s && t < s + H; })[0]; return h ? String(h.shortForecast || '') : ''; }
+  function render() {
+    var el = document.getElementById('auroraBox'); if (!el) return; var la = +currentLat, lo = +currentLon; if (!isFinite(la) || currentLat == null) { el.innerHTML = ''; return; }
+    if (!cur.rows) { el.innerHTML = '<div class="card au-card"><h3 class="card-title">Northern lights tonight</h3>' + (cur.busy ? '<p class="state-load">Reading NOAA\u2019s space weather forecast\u2026</p>' : '<p>' + esc(cur.err || 'The space weather forecast did not load.') + ' <button type="button" class="btn-link" onclick="AURORA.load(true)">Try again</button></p>') + '</div>'; return; }
+    var now = Date.now(), s = say(cur.rows, now, la, lo), fmt = function (t) { return fmtLocTime(new Date(t), { hour: 'numeric' }); }, wd = locDTF({ weekday: 'short' }), w = s.lvl >= 1 ? sky(s.at) : '';
+    var F = cur.rows.filter(function (r) { return r.t + 3 * H > now; }).slice(0, 24), last = '', bars = F.map(function (r) { var d = wd.format(new Date(r.t)), t = d !== last ? d : ''; last = d; var on = s.night && r.t + 3 * H > s.night[0] && r.t < s.night[1];
+      return '<i class="' + (s.need != null && r.kp >= s.need ? 'hit' : '') + (on ? ' tn' : '') + '" style="height:' + Math.max(3, r.kp / 9 * 100).toFixed(1) + '%" title="' + esc(d + ' ' + fmt(r.t) + ': Kp ' + r.kp.toFixed(1)) + '"><b>' + esc(t) + '</b></i>'; }).join('');
+    el.innerHTML = '<div class="card au-card"><div class="au-t"><h3 class="card-title">Northern lights tonight</h3><p class="au-h au-' + s.lvl + '">' + esc(s.head) + '</p><p>' + esc(s.line) + (s.peak != null ? ' It peaks around ' + esc(fmt(s.at)) + '.' : '') + (w ? ' Sky then: ' + esc(w.toLowerCase()) + '.' : '') + '</p>' +
+      '<div class="au-bars" role="img" aria-label="Forecast Kp for the next three days, highest ' + Math.max.apply(null, F.map(function (r) { return r.kp; })).toFixed(1) + '">' + bars + (s.need != null ? '<span class="au-need" style="bottom:' + (s.need / 9 * 100).toFixed(1) + '%"><em>Kp ' + s.need + ' needed here</em></span>' : '') + '</div>' +
+      '<p class="source-note">Kp forecast by NOAA\u2019s Space Weather Prediction Center, three hours to a bar; tonight\u2019s are brighter. What it takes here is a rule of thumb from the magnetic latitude, for a dark, open northern horizon.</p></div>' +
+      '<a class="au-pic" href="https://www.swpc.noaa.gov/communities/aurora-dashboard-experimental" target="_blank" rel="noopener"><img alt="NOAA\u2019s map of where the aurora may be tonight" loading="lazy" src="' + PIC + '?t=' + Math.floor(now / 18e5) + '" onerror="this.parentNode.remove()"></a></div>';
+  }
+  function load(force) {
+    if (cur.busy) return; if (!force && cur.rows && Date.now() - cur.at < 20 * 6e4) { render(); return; }
+    cur.busy = true; cur.err = ''; render(); netFetch(SW + 'products/noaa-planetary-k-index-forecast.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { cur.rows = read(j); cur.at = Date.now(); }, function () { throw 0; }).catch(function () { cur.err = 'The space weather forecast did not load.'; }).then(function () { cur.busy = false; render(); });
+  }
+  return { load: load, render: render, _say: say, _need: need, _read: read };
+})();
 
 function renderAstro() {
   var container = document.getElementById('astroContainer');
@@ -10118,11 +10179,10 @@ var CAMS = (function () {
         (next ? ' <button type="button" class="btn-link" data-widen="' + next[0] + '">Widen to ' + next[1] + '</button>' : '') + '</div>';
       return;
     }
-    el.innerHTML = creditsOf(list) +
-      '<div class="cams-grid">' + list.map(cardOf).join('') + '</div>' +
+    el.innerHTML = '<div class="cams-grid">' + list.map(cardOf).join('') + '</div>' +   // v3.235.0: the pictures first; whose they are is on each card and in full under them
       (dataMore && sp !== 'live' ? '<div class="source-note">Showing the ' + list.length + ' cameras nearest ' + esc(o.label) + '. More lie farther out within this radius.</div>' : '') +
       alsoHtml(sp) +
-      notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('');
+      notes.map(function (n) { return '<div class="source-note cams-miss">' + esc(n) + '</div>'; }).join('') + '<div class="lst-credits">' + creditsOf(list) + '</div>';
     picsLoad(list);
   }
   /* The credit lines over a list of cards: who owns each kind of camera on it (v3.140.0: shared with Live cams by state). */
@@ -11778,7 +11838,11 @@ var MAPFIND = (function () {
       add('Rain', 'fc', 'Rainfall outlook', 'WPC · days 1 to 7', 'qpf precipitation totals wpc', 'ol:wpc:' + P.wpc[1][1][0].id);
       each('wpc', 1, 'Rain', 'WPC outlook', 'qpf precipitation wpc');
       each('wpc', 2, 'Snow and ice', 'WPC outlook', 'winter snowfall ice odds probability wpc');
-      P.cpc.forEach(function (g, gi) { add('Long range', 'fc', g[0] + ' outlook', 'CPC', 'temperature precipitation climate cpc week weeks', 'ol:cpc:' + g[1][0].id); each('cpc', gi, 'Long range', 'CPC outlook', 'cpc climate'); });
+      add('Rain', 'fc', 'River flood outlook', 'NWS · next 5 days', 'significant river flooding possible likely occurring', 'ol:wpc:rivfo');   // v3.235.0
+      add('Hazards, air and water', 'fc', 'Week-ahead hazards', 'WPC, CPC · days 3 to 14', 'hazards outlook heavy snow rain flooding cold heat wind freezing rain severe wildfire', 'ol:cpc:hz37');
+      add('Hazards, air and water', 'now', 'Drought', 'Drought Monitor', 'drought dry usdm abnormally severe extreme', 'ol:cpc:drm');
+      add('Hazards, air and water', 'fc', 'Drought outlook', 'CPC · month, season', 'drought persists develops improves removal', 'ol:cpc:drse');
+      P.cpc.forEach(function (g, gi) { if (/^(Hazards|Drought)$/.test(g[0])) return each('cpc', gi, 'Hazards, air and water', 'CPC outlook', 'cpc drought hazards week'); add('Long range', 'fc', g[0] + ' outlook', 'CPC', 'temperature precipitation climate cpc week weeks', 'ol:cpc:' + g[1][0].id); each('cpc', gi, 'Long range', 'CPC outlook', 'cpc climate'); });
     }
     if (typeof UAMAP !== 'undefined' && UAMAP.levels) {
       add('Upper air', 'fc', 'Upper-air maps', 'GFS · ECMWF', '250 500 700 850 mb heights vorticity jet stream pressure levels', 'ua:500');
@@ -11787,6 +11851,7 @@ var MAPFIND = (function () {
       add('Overview', 'fc', 'RRFS surface map', 'Upper air · hourly to 60 h', 'rrfs surface pressure isobars rain snow freezing rain sleet precipitation type hourly short range', 'ua:sfc:rrfs');
       UAMAP.levels().forEach(function (l) { if (l[0] !== 'sfc') add('Upper air', 'fc', l[1], 'Upper air · GFS · ECMWF', l[0] + ' mb millibars', 'ua:' + l[0], 1); });
     }
+    add('Sky and visibility', 'fc', 'Northern lights tonight', 'NOAA · on Sun and moon', 'aurora borealis kp geomagnetic storm space weather', 'aurora');   // v3.235.0
     add('Tropical', 'fc', 'Tropical storms', 'NHC', 'hurricane tropical storm depression cone track atlantic pacific nhc', 'trop');
     if (typeof MAPS !== 'undefined' && MAPS.layers) {
       add('Wind', 'fc', 'Animated wind', 'Windy', 'windy ecmwf gfs icon hrrr animation particles flow', 'wy:wind');
@@ -11863,6 +11928,7 @@ var MAPFIND = (function () {
     else if (t === 'home') HOME.open();
     else if (t === 'storms') STORMZ.open();
     else if (t === 'trop') switchSection('tropical');
+    else if (t === 'aurora') { switchSection('astro'); setTimeout(function () { var x = document.getElementById('auroraBox'); if (x) x.scrollIntoView({ block: 'start' }); }, 60); return; }
     try { window.scrollTo(0, 0); } catch (e) { /* a nicety */ }
   }
   document.addEventListener('click', function (e) {
@@ -12237,7 +12303,12 @@ var MRTRK = (function () {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
     return file('PrecipFlag_00.00', 2).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar\u2019s area'); G.at = f.at; return G; }); });
   }
-  return { rain: rain, flag: flag, flagIn: flagIn, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
+  /* v3.235.0: the national radar mosaic at the ground (MRMS SeamlessHSR), a kilometre and two minutes, cut to a box: dBZ, under 0 where there is no echo. About 1.2 MB. */
+  function hsrIn(box) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
+    return file('SeamlessHSR_00.00', 2).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar\u2019s area'); G.at = f.at; return G; }); });
+  }
+  return { rain: rain, flag: flag, flagIn: flagIn, hsrIn: hsrIn, load: load, both: both, paint: paint, size: size, legend: legend, KIND: KIND, _t: { read: read, clean: clean, vet: vet, gunzip: gunzip, newest: newest } };
 })();
 
 var REGMAP = (function () {
@@ -12252,13 +12323,13 @@ var REGMAP = (function () {
       ['Temperature', [['temp', 'Temperature'], ['allobs', 'Every station', 'All networks'], ['feels', 'Feels like', 'Wind chill'], ['dew', 'Dew point'], ['chg24', '24-hour change'], ['hilo', 'High and low today']]],
       ['Wind', [['wind', 'Wind'], ['gust', 'Peak gust'], ['pres', 'Pressure'], ['sfcmap', 'Surface map']]],
       ['Surface analysis', [['pfall', 'Pressure falls', '2 hours'], ['mconv', 'Moisture convergence'], ['thetae', 'Theta-e and wind']]],   // v3.141.0
-      ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain']]],
+      ['Rain', [['precip', 'Station rain, 24 h'], ['obsrain', 'Observer rain'], ['rain', 'Rainfall analysis'], ['mrain', 'Radar and gauge rain'], ['wradar', 'Rain or snow now', 'Radar']]],
       ['Snow and ice', [['snow', 'New snow', 'Observers'], ['snowgnd', 'Snow on the ground', 'Estimate'], ['snowdepth', 'Snow depth', 'Analysis'], ['roads', 'Road conditions', 'WI 511'], ['rwis', 'Road sensors', 'State DOTs'], ['cams', 'Road cameras', 'State DOTs'], ['lakeice', 'Great Lakes ice']]],
       ['Ground', [['soilt', 'Soil temperature', 'Wisconet'], ['soilm', 'Soil moisture', 'Wisconet']]],   // v3.192.0
       ['Storms', [['swath', 'Rotation and hail tracks'], ['ltgmap', 'Lightning'], ['rot', 'Rotation'], ['hail', 'Hail size'], ['lsr', 'Storm reports']]],
       ['Sky and visibility', [['vis', 'Visibility']]],
       ['Upper air', [['raob', 'Balloon soundings', 'Observed']]],
-      ['Hazards, air and water', [['alerts', 'Alerts'], ['rivers', 'River levels']]]] },
+      ['Hazards, air and water', [['alerts', 'Alerts'], ['rivers', 'River levels'], ['aqmap', 'Air quality', 'AirNow'], ['fires', 'Wildfires', 'Interagency'], ['buoys', 'Buoys and water', 'NOAA']]]] },   // the last three: v3.235.0
     { id: 'fc', label: 'Forecast', note: 'NWS forecast and models, hours to two weeks ahead', tag: 'Forecast', color: '#C4B5FD', groups: [
       ['Temperature', [['fcst', 'Highs and lows', 'NWS'], ['model', 'Temperature', 'Models'], ['ghigh', 'Daily high', 'GFS/ECMWF'], ['glow', 'Daily low', 'GFS/ECMWF'], ['wchill', 'Wind chill', 'HRRR/RRFS/GFS']]],
       ['Wind', [['mgust', 'Wind gusts', 'HRRR/RRFS']]],
@@ -12288,7 +12359,7 @@ var REGMAP = (function () {
   }
   function famPick(f) { var F = FAMS[f], i = st.famLast && st.famLast[f] != null ? +st.famLast[f] : 0; return F.members[i] ? i : 0; }   // the member to open from the menu
   function famGo(f, i) { var m = FAMS[f].members[i]; if (!m) return; used(st.layer); st.layer = m[0]; if (m[2]) Object.keys(m[2]).forEach(function (k) { st[k] = m[2][k]; }); (st.famLast || (st.famLast = {}))[f] = i; used(st.layer); st.back = 0; save(); }
-  var OPT_NAME = { sd: 'Depth', md: 'Depth', es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time', rz: 'Hazard', ra: 'Level', rl: 'Over', rw: 'Period' };
+  var OPT_NAME = { by: 'Show', sd: 'Depth', md: 'Depth', es: 'Window', ek: 'Show', fc: 'Period', pw: 'Period', tw: 'Period', mh: 'Period', tk: 'Period', sw: 'Hour', sm: 'Model', fb: 'Period', wc: 'Impact', wd: 'Day', wl: 'Level', wp: 'Day', wt: 'Amount', wq: 'Day', sv: 'Time', hr: 'Day', ml: 'Lead time', mm: 'Model', gm: 'Model', tm: 'Model', tr: 'Snow ratio', wm: 'Model', fs: 'Frames', rain: 'Period', lsr: 'Period', model: 'Model', lead: 'Lead time', rz: 'Hazard', ra: 'Level', rl: 'Over', rw: 'Period' };
   function allLayers(m) { var a = []; MODES.forEach(function (x) { if (!m || x.id === m) x.groups.forEach(function (g) { g[1].forEach(function (p) { a.push(p[0]); }); }); }); return a; }
   function modeOf(layer) { return allLayers('fc').indexOf(layer) >= 0 ? 'fc' : 'now'; }
   function modeDef(m) { return MODES.filter(function (x) { return x.id === m; })[0] || MODES[0]; }
@@ -12432,7 +12503,7 @@ var REGMAP = (function () {
     if (ok) last[modeOf(o.layer)] = o.layer;
     var recent = { now: [], fc: [] }; ['now', 'fc'].forEach(function (m) { if (o.recent && Array.isArray(o.recent[m])) recent[m] = o.recent[m].filter(function (id) { return allLayers(m).indexOf(id) >= 0; }).slice(0, 6); });
     return { last: last, recent: recent, layer: ok ? o.layer : 'temp', range: RANGES.some(function (r) { return r[0] === o.range; }) ? o.range : 120, famLast: o.famLast && typeof o.famLast === 'object' ? o.famLast : {},
-             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6, sd: '5', md: '5', rz: '', ra: '', rl: '24', rw: '' };
+             back: 0, fc: 0, pw: '0', tw: 'd0', mh: '24', tk: '60', sw: '0', sm: 'hrrr', fb: 0, ff: 0, fs: 'q', wc: 'all', wd: '13', wl: 'mod', wp: 0, wt: 's4', wq: 1, sv: '0', hr: '0', ml: '6', mm: o.mm === 'rrfs' ? 'rrfs' : 'hrrr', gm: 'gfs', gd: 1, tm: 'gfs', tr: 'ku', tt: 28, wm: 'hrrr', wh: 12, rain: '24', lsr: '24', model: 'hrrr', lead: 6, sd: '5', md: '5', by: 'wv', rz: '', ra: '', rl: '24', rw: '' };
   }
   function save() { st.last[modeOf(st.layer)] = st.layer; lsSet('nws_regmap', JSON.stringify({ layer: st.layer, range: st.range, last: st.last, recent: st.recent, famLast: st.famLast || {}, mm: st.mm })); }
   var R = Math.round;
@@ -14806,6 +14877,10 @@ var REGMAP = (function () {
     wssi: { label: 'Storm severity', needs: 'wx:wssi', controls: function () { return Object.keys(WX_COMP).map(function (k) { return [k, WX_COMP[k][0], 'wc']; }).concat(Object.keys(WX_DAY).map(function (k) { return [k, WX_DAY[k][0], 'wd']; })); }, build: function () { return wxLayer('wssi'); } },
     wssip: { label: 'Severity odds', needs: 'wx:wssip', controls: function () { return Object.keys(WX_LVL).map(function (k) { return [k, WX_LVL[k][0], 'wl']; }).concat([0, 1, 2, 3, 4, 5, 6].map(function (i) { return [i, 'Day ' + (i + 1), 'wp']; })); }, build: function () { return wxLayer('wssip'); } },
     pwpf: { label: 'Snow and ice odds', needs: 'wx:pwpf', controls: function () { return Object.keys(WX_AMT).map(function (k) { return [k, WX_AMT[k][0], 'wt']; }).concat([1, 2, 3].map(function (i) { return [i, 'Day ' + i, 'wq']; })); }, build: function () { return wxLayer('pwpf'); } },
+    wradar: { label: 'Rain or snow now', needs: 'ext:wradar', build: function () { return wradarLayer(); } },   // v3.235.0
+    aqmap: { label: 'Air quality', needs: 'ext:aqmap', build: function () { return aqLayer(); } },
+    fires: { label: 'Wildfires', needs: 'ext:fires', build: function () { return firesLayer(); } },
+    buoys: { label: 'Buoys and water', needs: 'ext:buoys', controls: function () { return Object.keys(BUOY).map(function (k) { return [k, BUOY[k].name, 'by']; }); }, build: function () { return buoyLayer(); } },
     mrain: { label: 'Radar and gauge rain', needs: 'mrain', controls: function () { return [[1, '1 hour', 'mh'], [12, '12 hours', 'mh'], [24, '24 hours', 'mh']]; }, build: function () { return mrainLayer(); } },
     snowgnd: { label: 'Snow on the ground', needs: 'snowgnd', build: function () { return snowGndLayer(); } },
     roads: { label: 'Road conditions', needs: 'roads', build: function () { return roadsLayer(); } },
@@ -14977,6 +15052,89 @@ var REGMAP = (function () {
   function svcLayer(id) {
     var S = SVC[id], x = D.svc[id + ':' + (S.key ? S.key() : '') + ':' + frame.W] || {};
     return { title: S.title(), pts: refNames(), raster: x.blank ? null : x.im, rasterWater: !!S.water, legendCat: x.blank ? [] : (x.leg || []), subText: S.sub, sub2: S.sub2, empty: x.blank ? S.none : x.clear ? S.clear0 + (S.key && +S.key() ? 'that day.' : 'today.') : '' };
+  }
+
+  /* ════ v3.235.0: rain or snow by radar, air quality, wildfires, buoys ════
+     Each from its own open source, asked for the frame; none touches GribStream. Kept in D.svc like the service maps above.
+     A source that does not answer is an error with Try again, never a map that says nothing is there. */
+  var WR_R = [[5, [120, 214, 120], 'Light rain'], [20, [46, 176, 74]], [30, [18, 130, 48], 'Moderate'], [40, [245, 205, 60], 'Heavy'], [50, [232, 74, 45], 'Very heavy'], [60, [190, 50, 170]]];
+  var WR_S = [[0, [190, 220, 250], 'Light snow'], [15, [110, 170, 245]], [22, [52, 110, 230], 'Moderate'], [30, [92, 60, 205], 'Heavy']];
+  function wrC(L, v) { var c = null; L.forEach(function (x) { if (v >= x[0]) c = x; }); return c; }
+  function extBox(W, H) { var b = projector(W, H).bbox; return [b[0] - 0.05, b[1] - 0.05, b[2] + 0.05, b[3] + 0.05]; }
+  function gAt(G, lon, lat) { var i = Math.floor((lon - G.lon) / G.dx), j = Math.floor((G.lat - lat) / G.dy); return i < 0 || j < 0 || i >= G.nx || j >= G.ny ? null : G.v[j * G.nx + i]; }
+  /* What is reaching the ground, by NOAA's own reckoning (PrecipFlag), in the strength of the mosaic. -> [table row, 'snow' or 'rain'] or null */
+  function wrAt(Z, K, lon, lat) { var k = gAt(K, lon, lat), v = gAt(Z, lon, lat); if (!(k > 0) || v == null) return null; var sn = k === 3, c = wrC(sn ? WR_S : WR_R, v); return c ? [c, sn ? 'snow' : 'rain'] : null; }
+  function extRings(W, H, list) {   // [{ rings, color, a }] filled on one canvas, in order
+    var g = projector(W, H), cv = document.createElement('canvas'), sc = 1.6; cv.width = R(W * sc); cv.height = R(H * sc); var x = cv.getContext('2d'); x.scale(sc, sc);
+    list.forEach(function (f) { x.beginPath(); f.rings.forEach(function (r) { r.forEach(function (p, i) { var q = g(p[0], p[1]); if (i) x.lineTo(q[0], q[1]); else x.moveTo(q[0], q[1]); }); x.closePath(); }); x.globalAlpha = f.a || 1; x.fillStyle = f.color; x.fill('evenodd'); }); return cv;
+  }
+  var AQ = [['Good', '#00C853', 50], ['Moderate', '#F5E43A', 100], ['Unhealthy for sensitive groups', '#FF8A1E', 150], ['Unhealthy', '#E53935', 200], ['Very unhealthy', '#9C4DCC', 300], ['Hazardous', '#7E1E3B', 1e9]];
+  function aqOf(v) { for (var i = 0; i < AQ.length; i++) if (v <= AQ[i][2]) return i; return 5; }
+  var AQS = 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/', FIRES = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/', NDBC = 'https://www.ndbc.noaa.gov/', buoyNames = null;
+  function extEnv(b) { return '&geometry=' + b.map(function (v) { return v.toFixed(3); }).join(',') + '&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outSR=4326&f=json'; }
+  function num1(x) { var v = parseFloat(x); return isFinite(v) ? v : null; }
+  function buoyRows(txt) {   // the fixed columns of latest_obs.txt, read by the names on its first line
+    var L = String(txt).split('\n'), h = (L[0] || '').replace(/^#\s*/, '').trim().split(/\s+/), at = {}; h.forEach(function (n, i) { at[n] = i; }); if (at.STN == null || at.WTMP == null || at.WVHT == null) throw new Error('the buoy file has changed');
+    return L.slice(2).map(function (l) { var c = l.trim().split(/\s+/); if (c.length < h.length) return null; var g = function (n) { return num1(c[at[n]]); };
+      return { id: c[at.STN], lat: g('LAT'), lon: g('LON'), t: Date.UTC(+c[at.YYYY], +c[at.MM] - 1, +c[at.DD], +c[at.hh], +c[at.mm]), wd: g('WDIR'), ws: g('WSPD'), g: g('GST'), wv: g('WVHT'), per: g('DPD'), wt: g('WTMP'), at: g('ATMP') }; }).filter(function (o) { return o && o.lat != null && o.lon != null; });
+  }
+  function loadExt(id, W, H) {
+    var k = 'ext:' + id + ':' + W, d = D; if (d.svc[k]) return Promise.resolve(); var b = extBox(W, H), put = function (x) { d.svc[k] = x; };
+    if (id === 'wradar') return Promise.all([MRTRK.hsrIn(b), MRTRK.flagIn(b)]).then(function (r) {
+      var Z = r[0], K = r[1], g = projector(W, H), sc = 1.2, cv = document.createElement('canvas'), w = cv.width = R(W * sc), h = cv.height = R(H * sc), x = cv.getContext('2d'), im = x.createImageData(w, h), n = { rain: 0, snow: 0 }, bb = g.bbox;
+      var pa = g(bb[0], bb[3]), pb = g(bb[2], bb[1]), lonAt = function (i) { return bb[0] + ((i + 0.5) / sc - pa[0]) / (pb[0] - pa[0]) * (bb[2] - bb[0]); }, latAt = function (j) { return bb[3] - ((j + 0.5) / sc - pa[1]) / (pb[1] - pa[1]) * (bb[3] - bb[1]); };
+      for (var j = 0; j < h; j++) { var la = latAt(j); for (var i = 0; i < w; i++) { var c = wrAt(Z, K, lonAt(i), la); if (!c) continue; n[c[1]]++; var o = (j * w + i) * 4; im.data[o] = c[0][1][0]; im.data[o + 1] = c[0][1][1]; im.data[o + 2] = c[0][1][2]; im.data[o + 3] = 225; } }
+      x.putImageData(im, 0, 0); put({ im: cv, n: n, few: w * h * 0.0002, at: Math.min(Z.at, K.at), here: wrAt(Z, K, +currentLon, +currentLat) }); });
+    if (id === 'aqmap') return Promise.all([arcJSON(AQS + 'AirNowLatestContoursCombined/FeatureServer/0/query?where=1%3D1&outFields=gridcode,Timestamp&returnGeometry=true&geometryPrecision=3&maxAllowableOffset=0.01' + extEnv(b)),
+      arcJSON(AQS + 'Air_Now_Monitor_Data_Public/FeatureServer/0/query?where=' + encodeURIComponent("ValidTime >= CURRENT_TIMESTAMP - INTERVAL '3' HOUR AND OZONEPM_AQI_SORT >= 0") + '&outFields=AQSID,SiteName,Latitude,Longitude,OZONEPM_AQI_SORT,PM25_AQI_SORT,OZONE_AQI_SORT,PM10_AQI_SORT,ValidTime&returnGeometry=false' + extEnv(b))]).then(function (r) {
+      var fs = (r[0].features || []).filter(function (f) { return f.geometry && f.geometry.rings; }).sort(function (p, q) { return p.attributes.gridcode - q.attributes.gridcode; }), best = {}, t = 0;
+      fs.forEach(function (f) { t = Math.max(t, +f.attributes.Timestamp || 0); }); (r[1].features || []).forEach(function (f) { var a = f.attributes, p = best[a.AQSID]; if (!p || a.ValidTime > p.ValidTime) best[a.AQSID] = a; });
+      put({ im: extRings(W, H, fs.map(function (f) { return { rings: f.geometry.rings, color: (AQ[f.attributes.gridcode - 1] || AQ[5])[1], a: 0.5 }; })), lev: fs.map(function (f) { return f.attributes.gridcode - 1; }), here: fs.reduce(function (m, f) { return inRings(f.geometry.rings, +currentLon, +currentLat) ? f.attributes.gridcode - 1 : m; }, -1), at: t, any: fs.length, sites: Object.keys(best).map(function (i) { return best[i]; }) }); });
+    if (id === 'fires') return Promise.all([arcJSON(FIRES + 'WFIGS_Incident_Locations_Current/FeatureServer/0/query?where=' + encodeURIComponent("IncidentTypeCategory='WF' AND FireOutDateTime IS NULL") + '&outFields=IncidentName,IncidentSize,PercentContained,FireDiscoveryDateTime,POOState,POOCounty,ModifiedOnDateTime_dt&returnGeometry=true' + extEnv(b)),
+      arcJSON(FIRES + 'WFIGS_Interagency_Perimeters_Current/FeatureServer/0/query?where=1%3D1&outFields=poly_IncidentName,attr_PercentContained&returnGeometry=true&geometryPrecision=3&maxAllowableOffset=0.003' + extEnv(b))]).then(function (r) { put({ pts: r[0].features || [], per: r[1].features || [] }); });
+    var names = buoyNames ? Promise.resolve() : netFetch(px(NDBC + 'activestations.xml')).then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function (x) { var m, N = {}, re = /<station id="([^"]+)"[^>]*? name="([^"]*)"/g; while ((m = re.exec(x))) N[m[1].toUpperCase()] = m[2].replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, '\u2019'); buoyNames = N; }).catch(function () { /* the numbers stand without names */ });
+    return Promise.all([netFetch(px(NDBC + 'data/latest_obs/latest_obs.txt')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }), names]).then(function (r) { var now = Date.now();
+      put({ rows: buoyRows(r[0]).filter(function (o) { return o.lon > b[0] && o.lon < b[2] && o.lat > b[1] && o.lat < b[3] && now - o.t < 3 * HOUR; }) }); });
+  }
+  function capName(s) { s = String(s || ''); return /[a-z]/.test(s) ? s : s.toLowerCase().replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }); }   // some lists shout
+  function ext(id) { return D.svc['ext:' + id + ':' + frame.W] || {}; }
+  function wradarLayer() {
+    var x = ext('wradar'), n = x.n || { rain: 0, snow: 0 }, few = x.few || 0, leg = [];
+    if (n.rain > few) WR_R.forEach(function (c) { if (c[2]) leg.push([rgb(c[1]), c[2]]); }); if (n.snow > few) WR_S.forEach(function (c) { if (c[2]) leg.push([rgb(c[1]), c[2] === 'Light snow' || n.rain <= few ? c[2] : c[2] + ' snow']); });
+    var dry = n.rain <= few && n.snow <= few;
+    return { title: 'Rain or snow now', pts: refNames(), raster: dry ? null : x.im, rasterWater: true, legendCat: leg, subText: 'NOAA radar mosaic (MRMS)' + (x.at ? ', ' + clock(x.at) : '') + (dry ? '' : ' \u00B7 at the marker: ' + (x.here ? x.here[1] : 'nothing falling')),
+             sub2: 'the radar where NOAA reckons rain or snow reaches the ground. Rain can freeze on contact where it is 32 or colder; this map does not mark that', empty: dry ? 'No rain or snow is reaching the ground in this area.' : '' };
+  }
+  function aqLayer() {
+    var x = ext('aqmap'), pts = (x.sites || []).map(function (a) { var v = +a.OZONEPM_AQI_SORT, i = aqOf(v), of = [['fine particles', a.PM25_AQI_SORT], ['ozone', a.OZONE_AQI_SORT], ['coarse particles', a.PM10_AQI_SORT]].filter(function (z) { return +z[1] === v; }).map(function (z) { return z[0]; })[0], nm = capName(a.SiteName);
+      return { o: { id: '', city: nm.length > 20 ? nm.slice(0, 19).replace(/[\s,-]+$/, '') + '\u2026' : nm, alt: nm, lat: +a.Latitude, lon: +a.Longitude, tier: 1 + v / 100 }, v: v, main: String(v), detail: '<b>' + esc(nm) + '</b> \u00B7 air quality index <b>' + v + '</b>, ' + esc(AQ[i][0].toLowerCase()) + (of ? ', from ' + of : '') + ' \u00B7 hour ending ' + esc(clock(+a.ValidTime + HOUR)) }; });
+    var top = Math.max.apply(null, [0].concat(x.lev || [], pts.map(function (p) { return aqOf(p.v); })));
+    return { title: 'Air quality now', pts: pts.length ? pts : refNames(), noHome: !!pts.length, raster: x.any ? x.im : null, legendCat: AQ.slice(0, Math.max(2, top + 1)).map(function (a) { return [a[1], a[0]]; }), subText: 'AirNow (EPA and state agencies)' + (x.at ? ', ' + clock(x.at) : '') + ' \u00B7 ' + pts.length + ' monitors' + (x.here >= 0 ? ' \u00B7 here: ' + AQ[x.here][0].toLowerCase() : ''),
+             sub2: 'the air quality index, 0 to 500; preliminary readings, not yet checked by the agencies', empty: !x.any && !pts.length ? 'AirNow has no air quality readings for this area right now.' : '' };
+  }
+  function firesLayer() {
+    var x = ext('fires'), live = 0, done = 0, name = function (s) { return String(s || 'Unnamed').toLowerCase().replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }); };
+    var syms = (x.pts || []).filter(function (f) { return f.geometry; }).map(function (f) { var a = f.attributes, ac = a.IncidentSize, pc = a.PercentContained, out = pc >= 100; if (out) done++; else live++;
+      var size = ac == null ? '' : ac < 1 ? 'under an acre' : R(ac).toLocaleString('en-US') + (R(ac) === 1 ? ' acre' : ' acres');
+      return { lat: f.geometry.y, lon: f.geometry.x, letter: out ? '' : 'F', color: out ? '#94A3B8' : '#FF6A3D', hollow: out, r: ac >= 10000 ? 13 : ac >= 1000 ? 11 : ac >= 100 ? 9 : 7, label: ac >= 100 && !out ? name(a.IncidentName) + ', ' + size : '', rank: (out ? 0 : 1e6) + (ac || 0), aria: name(a.IncidentName) + ' fire',
+               detail: '<b>' + esc(name(a.IncidentName)) + '</b> \u00B7 ' + esc(name(a.POOCounty)) + ' County, ' + esc(String(a.POOState || '').replace(/^US-/, '')) + (size ? ' \u00B7 ' + size : ' \u00B7 size not reported') + ' \u00B7 ' + (pc == null ? 'containment not reported' : pc + '% contained') + (a.FireDiscoveryDateTime ? ' \u00B7 found ' + esc(new Date(a.FireDiscoveryDateTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '') + (a.ModifiedOnDateTime_dt ? ' \u00B7 updated ' + esc(new Date(a.ModifiedOnDateTime_dt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '') }; });
+    return { title: 'Wildfires', pts: refNames(), plain: true, symbols: syms, polys: (x.per || []).filter(function (f) { return f.geometry && f.geometry.rings; }).map(function (f) { return { rings: f.geometry.rings, color: +f.attributes.attr_PercentContained >= 100 ? '#94A3B8' : '#FF6A3D' }; }),
+             subText: 'National Interagency Fire Center \u00B7 ' + live + ' not contained, ' + done + ' contained', sub2: 'fires on record that have not been declared out; planned burns are left out. Not for evacuation decisions: follow the local authorities', legendCat: [['#FF6A3D', 'Not fully contained'], ['#94A3B8', 'Contained']],
+             empty: syms.length ? '' : 'No wildfires on record in this area.' };
+  }
+  var BUOY = {
+    wv: { name: 'Waves', title: 'Wave height', sub: 'feet, the average of the highest third of the waves', v: function (o) { return o.wv == null ? null : o.wv * 3.28084; }, fmt: function (v) { return v < 9.95 ? v.toFixed(1) : String(R(v)); }, none: 'wave height' },
+    wt: { name: 'Water temperature', title: 'Water temperature', sub: 'degrees F, near the surface', v: function (o) { return o.wt == null ? null : o.wt * 1.8 + 32; }, fmt: function (v) { return String(R(v)); }, none: 'water temperature', field: { stops: RAMP_T, band: 2, unit: '\u00B0' } },
+    ww: { name: 'Wind', title: 'Wind over and beside the water', sub: 'miles per hour; the badge is the gust', v: function (o) { return o.ws == null ? null : o.ws * 2.23694; }, fmt: function (v) { return String(R(v)); }, none: 'wind' }
+  };
+  function buoyLayer() {
+    var x = ext('buoys'), K = BUOY[st.by] ? st.by : 'wv', B = BUOY[K], times = [], pts = [];
+    (x.rows || []).forEach(function (o) { var v = B.v(o); if (v == null) return; var nm = capName((buoyNames && buoyNames[o.id.toUpperCase()]) || 'Station ' + o.id), sh = nm.replace(/\s*[-,(].*$/, ''); times.push(o.t); if (sh.length > 18) sh = sh.slice(0, 17).replace(/\s+\S*$/, '') || o.id;
+      var gust = K === 'ww' && o.g != null && o.g * 2.23694 >= v + 5 ? String(R(o.g * 2.23694)) : null;
+      pts.push({ o: { id: o.id, city: sh, alt: nm, lat: o.lat, lon: o.lon, tier: 1 + v / 100 }, v: v, main: B.fmt(v), badge: gust, arrow: K === 'ww' && o.wd != null && v >= 1 ? o.wd : null,
+                 detail: '<b>' + esc(nm) + '</b> (' + esc(o.id) + ') \u00B7 ' + esc(clock(o.t)) + kv([o.wv != null ? ['Waves', (o.wv * 3.28084).toFixed(1) + ' ft' + (o.per != null ? ', every ' + R(o.per) + ' s' : '')] : null, o.wt != null ? ['Water', R(o.wt * 1.8 + 32) + '\u00B0F'] : null, o.at != null ? ['Air', R(o.at * 1.8 + 32) + '\u00B0F'] : null, o.ws != null ? ['Wind', (o.wd != null ? DIRS[R(o.wd / 22.5) % 16] + ' ' : '') + R(o.ws * 2.23694) + ' mph' + (o.g != null ? ', gusts ' + R(o.g * 2.23694) : '')] : null]) }); });
+    return { title: B.title, pts: pts.length ? pts : refNames(), noHome: !!pts.length, times: times, plain: true, subText: 'NOAA National Data Buoy Center \u00B7 ' + pts.length + ' station' + (pts.length === 1 ? '' : 's'), sub2: B.sub + (+currentLat > 41 && +currentLat < 49 && +currentLon > -93 && +currentLon < -76 && [10, 11, 0, 1, 2, 3].indexOf(new Date().getMonth()) >= 0 ? '. Most Great Lakes buoys are taken in for the winter' : ''),
+             empty: pts.length ? '' : 'No buoy or shore station in this area has reported ' + B.none + ' in the last three hours.' };
   }
 
   /* ════ more model maps, HRRR or RRFS (v3.48.0) ════
@@ -15539,7 +15697,7 @@ var REGMAP = (function () {
       n === 'swath' ? loadSwath(W, H) : n && n.indexOf('scan:') === 0 ? loadScan(n.slice(5), W, H) : n === 'fradar' ? loadFradar(W, H) : n && n.indexOf('wx:') === 0 ? loadWx(n.slice(3), W, H) : n === 'rivers' ? loadRivers(W, H) : n === 'raob' ? raobSites() :
       n && n.indexOf('storm:') === 0 ? loadStorm(n.slice(6), W, H) : n === 'snowgnd' ? loadSnowGnd(W, H) : n === 'roads' ? loadRoads(W, H) : n === 'rwis' ? loadRwis() : n === 'allobs' ? loadAllObs(W, H) : n === 'cams' ? loadCams(W, H) : n === 'ecsnow' ? loadEs(W, H) : n === 'stormpot' ? loadStormPot(W, H) : n === 'refs' ? loadRefs(W, H) : n === 'mrain' ? Promise.all([loadMrGrid(W, H), extraHist()]) :
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
-      n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : Promise.resolve();
+      n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : n && n.indexOf('ext:') === 0 ? loadExt(n.slice(4), W, H) : Promise.resolve();
     if (n === 'pcp') p = p.then(function () { return loadFine(W, H); }).then(function () { var S = fineSpec(), e = S && FN[fineKey(S, W, H)]; if (!e || !e.d) return loadPcpGrid(W, H); });   // v3.225.0: the Weather Service's own grid, or the samples of it as before
     else if ((n && /^(ndfd|model|gd|gt:|mf:|wi:)/.test(n) && st.layer !== 'fcchk') || OBSF[layer] || OWN[layer] || layer === 'pres' || layer === 'pfall' || layer === 'fcchk') p = p.then(function () { return loadFine(W, H); });
     return Promise.all([p, back]);
@@ -16744,7 +16902,7 @@ var REGMAP = (function () {
       box._sndP = x.P; box._sndLabel = SPM[sm.m].label + ' sounding for ' + (o.alt || o.id || '') + (isFinite(init) ? ', ' + String(new Date(init).getUTCHours()).padStart(2, '0') + 'z run' : '') + (isFinite(valid) ? ', valid ' + hrDay(valid) : '');
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
-  return { shapes: shapesReady, finer: finer, _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
+  return { _ext: { layers: function () { return L; }, buoyRows: buoyRows, wrAt: wrAt, aqOf: aqOf, BUOY: BUOY, put: function (id, x) { D.svc['ext:' + id + ':' + frame.W] = x; }, fires: firesLayer, aq: aqLayer, buoys: buoyLayer, wr: wradarLayer }, shapes: shapesReady, finer: finer, _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
            _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvReady: tvReady, tvProj: tvProj, tvLattice: tvLattice, tvStill: tvStill, tvVal: tvVal, _own: ownPts, _grid: gridObj, _latt: lattice, tvTowns: function () { return (TVO && TVO.cities) || []; }, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
@@ -16828,6 +16986,26 @@ var OLMAP = (function () {
     return { fill: pal[i], stroke: pal[i], label: (above ? 'Above' : 'Below') + ' ' + lo + '%+', order: (above ? 100 : 200) + i, thin: true };
   }; }
 
+  /* v3.235.0: the river flood outlook, the week-ahead hazards and drought. Colours are the issuing offices' own, but for the critical fire
+     risk, which the Climate Prediction Center draws black: black cannot be seen on this map. */
+  var DM = [['D0 Abnormally dry', '#FFFF00'], ['D1 Moderate drought', '#FCD37F'], ['D2 Severe drought', '#FFAA00'], ['D3 Extreme drought', '#E60000'], ['D4 Exceptional drought', '#8E0A0A']];
+  var HAZ_C = { 'Frost/Freeze': '#C084FC', 'Hazardous Heat': '#C62828', 'Excessive Heat': '#C62828', 'Hazardous Cold': '#3B82F6', 'High Winds': '#CDAA66', 'Significant Waves': '#FFD37F', 'Much Above Normal Temperatures': '#FF5A4F', 'Much Below Normal Temperatures': '#3B82F6',
+    'Flooding Likely': '#DF73FF', 'Flooding Occurring or Imminent': '#9B2FD6', 'Flooding Possible': '#E8BEFF', 'Freezing Rain': '#FF00C5', 'Heavy Ice': '#FF00C5', 'Heavy Precipitation': '#00E6A9', 'Heavy Rain': '#3FA33A', 'Heavy Snow': '#22A7CF', 'Severe Weather': '#E69800', 'Critical Wildfire Risk': '#FF6A3D' };
+  var DO_C = { Persistence: ['Drought persists', '#9B634A', 1], Improvement: ['Drought remains but improves', '#DED4BC', 2], Removal: ['Drought removal likely', '#B2AD69', 3], Development: ['Drought development likely', '#FFDE63', 4] };
+  function sDm(p) { var x = DM[+p.dm]; return x ? { fill: x[1], stroke: x[1], label: x[0], order: +p.dm, thin: true } : null; }
+  function sRiv(p) { var o = String(p.outlook || ''), i = ['Possible', 'Likely', 'Occurring'].indexOf(o); return i < 0 ? null : { fill: ['#FFFF00', '#FF6300', '#FF0000'][i], stroke: ['#FFFF00', '#FF6300', '#FF0000'][i], label: i === 2 ? 'Occurring or imminent' : o, order: i }; }
+  function sHaz(p) { var l = String(p.label || '').trim(), c = HAZ_C[l]; return c ? { fill: c, stroke: c, label: l.charAt(0) + l.slice(1).toLowerCase(), order: /Flood|Rain|Snow|Ice|Severe/.test(l) ? 2 : 1 } : null; }   // its drought areas are left to the drought maps
+  function sDo(p) { var x = DO_C[String(p.outlook || '')]; return x ? { fill: x[1], stroke: x[1], label: x[0], order: x[2], thin: true } : null; }
+  function mdy(ms) { var x = new Date(+ms); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][x.getUTCMonth()] + ' ' + x.getUTCDate(); }
+  function hazSpan(F) {   // the days all its areas cover together, not the first area's own
+    var a = Infinity, b = -Infinity, is = 0; F.forEach(function (f) { var p = f.properties || {}; if (+p.start_date) a = Math.min(a, +p.start_date); if (+p.end_date) b = Math.max(b, +p.end_date); if (+p.issue_time_dt) is = Math.max(is, +p.issue_time_dt); });
+    return isFinite(a) && isFinite(b) ? 'Areas for ' + mdy(a) + ' to ' + mdy(b) + (is ? ' \u00B7 issued ' + mdy(is) : '') : '';
+  }
+  function dmSpan(F) { var p = F[0] && F[0].properties; return p && p.ddate ? 'Conditions on ' + mdy(p.ddate) + ' \u00B7 new each Thursday' : ''; }
+  function doSpan(F) { var p = F[0] && F[0].properties; return p && p.target ? (/^\w+ \d{1,2}$/.test(p.target) ? 'To ' : 'For ') + p.target + (p.fcst_date ? ' \u00B7 issued ' + mdy(Date.parse(p.fcst_date + ' 12:00 UTC')) : '') : ''; }
+  var DMON = 'https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/US_Drought_Intensity_v1/FeatureServer/3/query?where=1%3D1&outFields=dm,ddate&returnGeometry=true&outSR=4326&geometryPrecision=3&maxAllowableOffset=0.01&f=geojson';
+  function hazUrls(l) { return l.map(function (n) { return arc('hazards/cpc_weather_hazards', n); }); }
+
   /* ---- products ---- */
   function spcDay(n, types) { return types.map(function (t) { return { id: 'd' + n + t[0], label: t[1], title: 'Day ' + n + ' ' + t[2], url: SPC + '/outlook/day' + n + 'otlk_' + t[0] + '.lyr.geojson', style: sSpc }; }); }
   var T12 = [['cat', 'Categorical', 'convective outlook'], ['torn', 'Tornado', 'tornado probability'], ['wind', 'Wind', 'damaging wind probability'], ['hail', 'Hail', 'large hail probability']];
@@ -16840,11 +17018,15 @@ var OLMAP = (function () {
           ['Rainfall', [[1, 'Day 1'], [2, 'Day 2'], [3, 'Day 3'], [9, 'Days 1 to 3'], [10, 'Days 1 to 5'], [11, 'Days 1 to 7']].map(function (x) {
             return { id: 'qpf' + x[0], label: x[1], title: 'Rainfall forecast, ' + x[1].toLowerCase(), url: arc('precip/wpc_qpf', x[0]), style: sQpf, pre: 'at least ', none: 'under 0.01"' }; })],
           ['Snow and ice', [].concat.apply([], [1, 2, 3].map(function (d) { return [[1, '4 in snow'], [2, '8 in snow'], [3, '12 in snow'], [4, '0.25 in ice']].map(function (x) {
-            return { id: 'win' + d + x[0], label: 'Day ' + d + ', ' + x[1], title: 'Chance of at least ' + x[1].replace(' in ', ' inches of ') + ', day ' + d, url: arc('precip/wpc_prob_winter_precip', (d - 1) * 5 + x[0]), style: sWin }; }); }))]],
+            return { id: 'win' + d + x[0], label: 'Day ' + d + ', ' + x[1], title: 'Chance of at least ' + x[1].replace(' in ', ' inches of ') + ', day ' + d, url: arc('precip/wpc_prob_winter_precip', (d - 1) * 5 + x[0]), style: sWin }; }); }))],
+          ['Rivers', [{ id: 'rivfo', label: 'Next 5 days', title: 'Significant river flood outlook', url: arc('outlooks/sig_riv_fld_outlk', 0), style: sRiv, none: 'no significant river flooding expected' }]]],   // v3.235.0
     cpc: [['6 to 10 day', [{ id: '610t', label: 'Temperature', title: '6 to 10 day temperature outlook', url: arc('outlooks/cpc_6_10_day_outlk', 0), style: sCpc('t'), none: 'equal chances, no tilt either way' }, { id: '610p', label: 'Precipitation', title: '6 to 10 day precipitation outlook', url: arc('outlooks/cpc_6_10_day_outlk', 1), style: sCpc('p'), none: 'equal chances, no tilt either way' }]],
           ['8 to 14 day', [{ id: '814t', label: 'Temperature', title: '8 to 14 day temperature outlook', url: arc('outlooks/cpc_8_14_day_outlk', 0), style: sCpc('t'), none: 'equal chances, no tilt either way' }, { id: '814p', label: 'Precipitation', title: '8 to 14 day precipitation outlook', url: arc('outlooks/cpc_8_14_day_outlk', 1), style: sCpc('p'), none: 'equal chances, no tilt either way' }]],
           ['Monthly', [{ id: 'mt', label: 'Temperature', title: 'Monthly temperature outlook', url: arc('outlooks/cpc_mthly_temp_outlk', 0), style: sCpc('t'), none: 'equal chances, no tilt either way' }, { id: 'mp', label: 'Precipitation', title: 'Monthly precipitation outlook', url: arc('outlooks/cpc_mthly_precip_outlk', 0), style: sCpc('p'), none: 'equal chances, no tilt either way' }]],
-          ['Seasonal', [{ id: 'st', label: 'Temperature', title: 'Seasonal temperature outlook', url: arc('outlooks/cpc_sea_temp_outlk', 0), style: sCpc('t'), none: 'equal chances, no tilt either way' }, { id: 'sp', label: 'Precipitation', title: 'Seasonal precipitation outlook', url: arc('outlooks/cpc_sea_precip_outlk', 0), style: sCpc('p'), none: 'equal chances, no tilt either way' }]]]
+          ['Seasonal', [{ id: 'st', label: 'Temperature', title: 'Seasonal temperature outlook', url: arc('outlooks/cpc_sea_temp_outlk', 0), style: sCpc('t'), none: 'equal chances, no tilt either way' }, { id: 'sp', label: 'Precipitation', title: 'Seasonal precipitation outlook', url: arc('outlooks/cpc_sea_precip_outlk', 0), style: sCpc('p'), none: 'equal chances, no tilt either way' }]],
+          // v3.235.0. Kept at the end: a screen remembers its product by place in this list
+          ['Hazards', [{ id: 'hz37', label: 'Days 3 to 7', title: 'Hazards outlook, days 3 to 7', url: 'hz37', urls: hazUrls([1, 4, 7]), style: sHaz, span: hazSpan, src: 'WPC and Climate Prediction Center', none: 'no hazard outlined' }, { id: 'hz814', label: 'Days 8 to 14', title: 'Hazards outlook, days 8 to 14', url: 'hz814', urls: hazUrls([3, 6, 8]), style: sHaz, span: hazSpan, none: 'no hazard outlined' }]],
+          ['Drought', [{ id: 'drm', label: 'This week', title: 'Drought Monitor', url: DMON, style: sDm, span: dmSpan, src: 'U.S. Drought Monitor (NDMC, USDA, NOAA)', none: 'no drought or dryness' }, { id: 'drmo', label: 'This month', title: 'Monthly drought outlook', url: arc('outlooks/cpc_drought_outlk', 1), style: sDo, span: doSpan, none: 'no drought now or expected' }, { id: 'drse', label: 'This season', title: 'Seasonal drought outlook', url: arc('outlooks/cpc_drought_outlk', 4), style: sDo, span: doSpan, none: 'no drought now or expected' }]]]
   };
   var NAMES = { spc: 'Storm Prediction Center', wpc: 'Weather Prediction Center', cpc: 'Climate Prediction Center' };
   var inst = {}, cache = {};
@@ -16938,10 +17120,11 @@ var OLMAP = (function () {
     var prod = PRODUCTS[k][s.g][1][s.p], stage = el.querySelector('.ol-stage'), my = ++s.seq;
     if (fit(el) && stage.querySelector('svg')) stage.innerHTML = '<div class="state-load">Loading the outlook…</div>';   // v3.93.1: a map of the other shape is not shown stretched while the new one is drawn
     if (stage.querySelector('svg')) stage.classList.add('is-loading');
+    var ask = function (u) { return netFetch(px(u), { headers: { Accept: 'application/json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+      if (j && j.error) throw new Error(j.error.message || 'service error'); return j; }); };
+    // v3.235.0: urls: a map made of several layers of one outlook. All of them, or none: a missing layer would read as "nothing there"
     var c = cache[prod.url], data = c && Date.now() - c.at < TTL ? Promise.resolve(c.j) :
-      netFetch(px(prod.url), { headers: { Accept: 'application/json' } }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
-        if (j && j.error) throw new Error(j.error.message || 'service error');
-        cache[prod.url] = { at: Date.now(), j: j }; return j; });
+      (prod.urls ? Promise.all(prod.urls.map(ask)).then(function (L) { return { type: 'FeatureCollection', features: [].concat.apply([], L.map(function (j) { return j.features || []; })) }; }) : ask(prod.url)).then(function (j) { cache[prod.url] = { at: Date.now(), j: j }; return j; });
     Promise.all([data, REGMAP.geo(), BASEMAP.load(), usOverlay()]).then(function (res) {
       if (my !== s.seq) return;
       stage.classList.remove('is-loading');
@@ -16994,7 +17177,7 @@ var OLMAP = (function () {
     var lblAt = o.length, cityBoxes = []; o.push('');
     /* v3.93.1, the narrow frame: the source line under the title runs onto a second line when it will not fit beside it,
        and names keep below the taller card. */
-    var small = W < 1000, sub = NAMES[k] + (when(meta) ? ' · ' + when(meta) : ''), subLines = [sub], fitsW = function (t) { return t.length * 7.3 + 30 <= W - 24; };
+    var small = W < 1000, stamp = prod.span ? prod.span(feats) : when(meta), sub = (prod.src || NAMES[k]) + (stamp ? ' · ' + stamp : ''), subLines = [sub], fitsW = function (t) { return t.length * 7.3 + 30 <= W - 24; };
     if (small && !fitsW(sub)) {
       subLines = []; sub.split(' · ').forEach(function (part) { var last = subLines[subLines.length - 1]; if (last != null && fitsW(last + ' · ' + part)) subLines[subLines.length - 1] = last + ' · ' + part; else subLines.push(subLines.length ? part.charAt(0).toUpperCase() + part.slice(1) : part); });
     }
@@ -21032,8 +21215,8 @@ function renderServerKeys(c) {
   var ul = document.getElementById('serverKeys'); if (!ul) return;
   var rows = [['GribStream', 'GS_TOKEN', c.gsServerToken, getGsToken(), 'Model tabs and the model map layers'], ['Anthropic', 'ANTHROPIC_API_KEY', c.claudeServerKey, getClaudeKey(), 'The chat assistant'],
               ['wethr.net', 'WETHR_API_KEY', c.wethrServerKey, getWethrKey(), 'Kalshi settlement data and the live station stream'], ['Windy Webcams', 'WINDY_WEBCAMS_KEY', c.camsServerKey, getWindyCamsKey(), 'The Webcams tab'],
-              ['Wisconsin 511', 'WI511_KEY', c.wi511ServerKey, '', 'Road cameras on Webcams, from the Wisconsin Department of Transportation (511wi.gov)'],
-              ['YouTube', 'YOUTUBE_API_KEY', c.youtubeServerKey, '', 'Live-streamed cameras on Webcams: every live camera on each YouTube channel, not only the first page of its Live tab (YouTube Data API v3)'],
+              ['Wisconsin 511', 'WI511_KEY', c.wi511ServerKey, '', 'Road cameras on Cameras, from the Wisconsin Department of Transportation (511wi.gov)'],
+              ['YouTube', 'YOUTUBE_API_KEY', c.youtubeServerKey, '', 'Live-streamed cameras on Cameras: every live camera on each YouTube channel, not only the first page of its Live tab (YouTube Data API v3)'],
               ['Lightning', 'LIGHTNING_KEY', c.lightningServerKey, '', 'Live lightning flashes on the radar, from the WarPulse Lightning API (lightningapi.dev). Without it the radar shows the free 15-minute lightning grid'],
               ['Radar over you', 'RADAR_TILES_KEY', c.radarServerKey, '', (function () { var d = typeof RADAROV !== 'undefined' && RADAROV._state().data; return d && d.monthly ? 'Used ' + d.used + ' of ' + Number(d.monthly).toLocaleString('en-US') + ' lookups this month. ' : ''; })() + 'The radar line on Current: what is over the loaded spot and how it changed in the last 15 minutes, from the WarPulse radar service (lightningapi.dev). One lookup is one radar tile; lookups stop before the month\u2019s free tiles run out']];
   ul.innerHTML = rows.map(function (r) {
@@ -22514,6 +22697,18 @@ var NOWX = (function () {
     if (!/rain|drizzle|snow|sleet|ice pellets|thunderstorm|shower|hail/i.test(d)) return '';
     return d.replace(/\s+and\s+(fog\/mist|fog|mist|haze|breezy|windy|smoke)\b.*$/i, '').replace(/[\s,]+(fog\/mist|fog|mist|haze|smoke|breezy|windy)\b.*$/i, '').replace(/[\s,;]+$/, '').trim().toLowerCase();   // v3.191.0: the METAR's list, "Rain, Mist", left its comma behind
   }
+  /* v3.235.0: fog in the next six hours, from an alert in force, the station's report or the hourly forecast: "Dense freezing fog until about noon, slick spots on roads
+     possible". On 30 December 2026 this panel led with "Dry" and "light wind" under a Dense Fog Advisory that warned of slick roads. '' when nobody has any. */
+  function fogSoon(now, H) {
+    var al = (S.alerts || []).filter(function (a) { return /fog/i.test(a.event) && !alertAhead(a) && !(Date.parse(a.ends || a.expires || '') <= now); })[0], o = typeof _nowObs !== 'undefined' ? _nowObs : null, x = (o && o.x) || {};
+    var here = !!(o && x.obsT && now - x.obsT < 75 * 60000 && /\bfog\b/i.test(o.desc || '') && !/fog in vicinity|fog\/mist/i.test(o.desc)), hrs = H.filter(function (p) { return /\bfog\b/i.test(p.shortForecast || ''); });
+    if (!al && !here && !hrs.length) return '';
+    var txt = al ? [al.event, al.headline, al.description, al.instruction].join(' ') : '', w = hrs.map(function (p) { return p.shortForecast; }).join(' ') + (here ? ' ' + o.desc : '');
+    var cold = here && o.tempF != null && o.tempF <= 32, frz = /freezing fog/i.test(txt + ' ' + w) || cold, dense = (al && /dense/i.test(al.event)) || /dense fog/i.test(w), slick = /slick|slippery|icy/i.test(txt) || frz;
+    var end = al ? Date.parse(al.ends || al.expires || '') : hrs.length ? Date.parse(hrs[hrs.length - 1].endTime || '') || Date.parse(hrs[hrs.length - 1].startTime) + HOUR : 0, start = hrs.length && !al && !here ? Date.parse(hrs[0].startTime) : 0;
+    var hl = function (t) { return midLc(hourLabel(t)).replace(/^12 PM$/, 'noon'); };
+    return (dense ? 'Dense ' + (frz ? 'freezing fog' : 'fog') : frz ? 'Freezing fog' : /patchy/i.test(w) && !al && !here ? 'Patchy fog' : 'Fog') + (start > now + 30 * 60000 ? ' from about ' + hl(start) : end > now + 20 * 60000 && end < now + 24 * HOUR ? ' until about ' + hl(end) : ' now') + (slick ? ', slick spots on roads possible' : '');
+  }
   function next6Parts() {   // v3.170.0: the pieces, for the panel; next6() joins them as before for Terminal TV
     var hp = typeof _hourlyPeriods !== 'undefined' && _hourlyPeriods ? _hourlyPeriods : null, now = Date.now(); if (!hp || !hp.length) return [];
     var H = hp.filter(function (p) { var t = Date.parse(p.startTime); return t + HOUR > now && t < now + 6 * HOUR; }); if (H.length < 3) return [];
@@ -22541,7 +22736,8 @@ var NOWX = (function () {
        is not "up to 55°" because the 6 PM hour's forecast said 55) */
     var Hf = lastObs ? H.filter(function (p) { return Date.parse(p.startTime) > now; }) : H; if (!Hf.length) Hf = H;
     var t0 = lastObs ? Math.round(lastObs.f) : +H[0].temperature, tl = H[H.length - 1], t1 = +tl.temperature, temps = Hf.map(function (p) { return +p.temperature; }), hi = Math.max.apply(null, temps.concat([t0])), lo = Math.min.apply(null, temps.concat([t0]));
-    var endL = midLc(hourLabel(Date.parse(tl.startTime) + HOUR));
+    var endL = midLc(hourLabel(Date.parse(tl.startTime) + HOUR)), turnOf = function (v, up) { var q = Hf.filter(function (p) { return +p.temperature === v; })[0], o = q && officialTurn(Date.parse(q.startTime), v, up); return o == null ? v : o; };
+    if (hi > t0) hi = turnOf(hi, true); if (lo < t0) lo = turnOf(lo, false);   // v3.235.0: the day's own high, not the warmest hour's
     if (Math.abs(t1 - t0) <= 2 && hi - lo <= 3) parts.push('steady near ' + t0 + '°');
     else if (hi > Math.max(t0, t1) + 2) parts.push(t0 + '° now, up to ' + hi + '°, ' + t1 + '° by ' + endL);
     else if (lo < Math.min(t0, t1) - 2) parts.push(t0 + '° now, down to ' + lo + '°, ' + t1 + '° by ' + endL);
@@ -22550,6 +22746,7 @@ var NOWX = (function () {
     var wlo = Math.min.apply(null, w.map(function (x) { return x.lo; })), whi = Math.max.apply(null, w.map(function (x) { return x.hi; })), dirs = {};
     w.forEach(function (x) { if (x.d) dirs[x.d] = (dirs[x.d] || 0) + 1; });
     var dir = Object.keys(dirs).sort(function (a, b) { return dirs[b] - dirs[a]; })[0] || '';
+    var fg = fogSoon(now, H); if (fg) { if (parts[0] === 'Dry') parts[0] = 'no rain or snow'; parts[0] = parts[0].charAt(0).toLowerCase() + parts[0].slice(1); parts.unshift(fg); }
     parts.push(whi >= 5 ? (dir ? dir + ' ' : '') + 'wind ' + (whi - wlo >= 5 ? wlo + '–' + whi : whi) + ' mph' : 'light wind');
     var wc = Math.min.apply(null, w.map(function (x) { return chill(x.f, x.hi); })), coldest = Math.min.apply(null, w.map(function (x) { return x.f; }));
     if (coldest <= 50 && coldest - wc >= 3) parts.push('wind chill down to ' + Math.round(wc) + '°');   // the coldest it feels in the six hours, not now
@@ -22663,7 +22860,7 @@ var NOWX = (function () {
     }
     // highs and lows: where the line turns by five degrees or more, and the highest and lowest forecast whatever they are
     turns(series, 5).forEach(function (p) {
-      var px = X(p.t), py = Y(p.f), deg = Math.round(p.f) + '°', hr = compact ? '' : ' ' + hourLabel(p.t), w = wide(deg, 14, 650) + (hr ? wide(hr, 12.5) : 0) + 4, hiP = p.k > 0;
+      var ot = p.t > now ? officialTurn(p.t, p.f, p.k > 0) : null, px = X(p.t), py = Y(p.f), deg = (ot != null ? ot : Math.round(p.f)) + '°', hr = compact ? '' : ' ' + hourLabel(p.t), w = wide(deg, 14, 650) + (hr ? wide(hr, 12.5) : 0) + 4, hiP = p.k > 0;
       if (Math.abs(px - nx) < 14 || px < gl + 4) return;
       var spots = [[-w / 2, hiP ? -26 : 12], [-w, hiP ? -26 : 12], [0, hiP ? -26 : 12], [-w - 8, -8], [8, -8]], box = null;
       for (var s = 0; s < spots.length && !box; s++) { var x0 = Math.min(Math.max(px + spots[s][0], gl + 2), W - w - 4), y0 = py + spots[s][1], b = [x0, y0, x0 + w, y0 + 15]; if (free(b)) box = b; }
@@ -24233,8 +24430,9 @@ var SECTABS = (function () {
      ('home' opens it). Kalshi's tab shows only when the app has turned Kalshi on for the loaded place. */
   var GROUPS = [
     [['hourly', 'Hourly'], ['afd', 'Discussion'], ['models', 'Models'], ['spc', 'Severe storms'], ['wpc', 'Rain and snow'], ['cpc', 'Long range'], ['tropical', 'Tropical']],
-    [['aqi', 'Air quality'], ['climate', 'Daily climate'], ['astro', 'Sun and moon'], ['cams', 'Webcams'], ['livecams', 'Live cams'], ['kalshi', 'Kalshi']],
-    [['regional', 'Weather maps'], ['upper', 'Upper air'], ['maps', 'Windy map'], ['home', 'US map']]
+    [['aqi', 'Air quality'], ['climate', 'Daily climate'], ['astro', 'Sun and moon'], ['kalshi', 'Kalshi']],
+    [['regional', 'Weather maps'], ['upper', 'Upper air'], ['maps', 'Windy map'], ['home', 'US map']],
+    [['livecams', 'Live video'], ['cams', 'Nearby']]   // v3.235.0: the cameras were the fourth and fifth tabs under More
   ], last = {};
   function kalshiOn() { var g = document.getElementById('kalshiNavGroup'); return !!g && !g.classList.contains('hidden'); }
   function groupOf(name) { for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].some(function (t) { return t[0] === name; })) return GROUPS[i]; return null; }
@@ -24253,7 +24451,7 @@ var SECTABS = (function () {
       bar.innerHTML = g.map(function (x) { return '<button type="button" class="cpc-nav-btn' + (x[0] === t[0] ? ' active' : '') + '" role="tab" aria-selected="' + (x[0] === t[0] ? 'true' : 'false') + '" data-go="' + x[0] + '">' + x[1] + '</button>'; }).join('');
       bar.addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('[data-go]') : null; if (!b) return; if (b.getAttribute('data-go') === 'home') { if (typeof HOME !== 'undefined') HOME.open(); return; } switchSection(b.getAttribute('data-go')); });
       panel.insertBefore(bar, panel.firstChild);
-      if (g !== GROUPS[1] && typeof MAPFIND !== 'undefined') { var fb = document.createElement('span'); fb.innerHTML = MAPFIND.button(); bar.classList.add('has-find'); bar.parentNode.insertBefore(fb.firstChild, bar.nextSibling); }   // v3.94.0: the map finder beside the tabs of Forecast and Maps, on the tabs' last line
+      if (g !== GROUPS[1] && g !== GROUPS[3] && typeof MAPFIND !== 'undefined') { var fb = document.createElement('span'); fb.innerHTML = MAPFIND.button(); bar.classList.add('has-find'); bar.parentNode.insertBefore(fb.firstChild, bar.nextSibling); }   // v3.94.0: the map finder beside the tabs of Forecast and Maps, on the tabs' last line
     }); });
     var nm = document.getElementById('locName'), head = document.querySelector('.loc-head');   // the office, grid and coordinates sit behind a tap on the place name
     if (nm && head) { nm.setAttribute('role', 'button'); nm.setAttribute('tabindex', '0'); nm.setAttribute('aria-expanded', 'false'); nm.title = 'Show the forecast office, grid and coordinates';
@@ -25015,6 +25213,7 @@ var RADAROV = (function () {
   function band(dbz, cold, kind) {   // words for a reflectivity; with freezing air the same echo means more, so the steps sit lower
     if (dbz == null) return null;
     var k = kind || (cold ? 'precipitation' : 'rain');
+    if (dbz < 5 && !kind) return { lvl: 0, none: true, text: 'Nothing falling overhead', note: 'the radar has only a trace of echo' };   // v3.235.0: -15 dBZ in fog was said as flurries that "may be reaching the ground"
     if (dbz < 15) return kind ? { lvl: 0, text: 'Light ' + k + ' overhead', note: 'a faint echo' } :
       { lvl: 0, text: 'Faint echoes overhead', note: cold ? 'flurries may be reaching the ground' : 'likely not reaching the ground' };
     if (dbz < (cold ? 25 : 30)) return { lvl: 1, text: 'Light ' + k + ' overhead' };
@@ -25029,6 +25228,7 @@ var RADAROV = (function () {
     var mean = function (a) { return a.reduce(function (s, p) { return s + (p.dbz || 0); }, 0) / Math.max(1, a.length); }, k = Math.min(3, Math.floor(P.length / 2));
     if (b) {
       head = b.text; lvl = b.lvl; bits.push(Math.round(last.dbz) + ' dBZ'); if (b.note) bits.push(b.note);
+      if (b.none) return { head: head, bits: [b.note + ' (' + Math.round(last.dbz) + ' dBZ)'], lvl: -1, age: age, t: last.t, P: P };
       if (k >= 1) { var d = mean(P.slice(-k)) - mean(P.slice(0, k)); bits.push(d >= 5 ? 'strengthening' : d <= -5 ? 'weakening' : 'steady'); }
       var i = P.length - 1; while (i > 0 && P[i - 1].dbz != null) i--;
       bits.push(i === 0 ? 'for at least the last ' + span + ' min' : 'began about ' + Math.max(1, Math.round((last.t - P[i].t) / 60000)) + ' min ago');
@@ -26505,7 +26705,8 @@ var STORMZ = (function () {
      Everything that is not a table is prose: the opening line, the "At 900 PM EST... Surface analysis" paragraph and the forecast. */
   function parseScc(txt, at) {
     var lines = String(txt).replace(/\r/g, '').split('\n'), awips = '', title = '', num = '', i;
-    for (i = 0; i < Math.min(lines.length, 12); i++) { var a = /^(SCCNS\d)\s*$/.exec(lines[i].trim()); if (a) awips = a[1]; var t = /Storm Summary Number\s+(\d+)\s+for\s+(.+?)\s*$/i.exec(lines[i]); if (t) { num = t[1]; title = t[2]; } }
+    for (i = 0; i < Math.min(lines.length, 12); i++) { var a = /^(SCCNS\d)\s*$/.exec(lines[i].trim()); if (a) awips = a[1]; var t = /Storm Summary Number\s+(\d+)\s+for\s+(.+?)\s*$/i.exec(lines[i]); if (t) { num = t[1]; title = t[2];   // v3.235.0: the title may run onto the next line: "California and Southwest Long Duration" / "Multi-Hazard System"
+      var t2 = String(lines[i + 1] || '').trim(); if (t2 && !/^NWS |Weather Prediction Center|^\d{3,4} (AM|PM) |^\.\.\./i.test(t2) && t2.length < 60) title += ' ' + t2; title = title.replace(/\s*\.{2,}\s*corrected\s*$/i, '').trim(); } }
     if (!title) return null;
     var tables = [], cur = null, curSt = '', keep = [];
     for (i = 0; i < lines.length; i++) {
