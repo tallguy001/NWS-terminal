@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.230.0';
+var APP_VERSION = '3.230.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12790,15 +12790,20 @@ var REGMAP = (function () {
     var b = projector(W, H).bbox, base = 'https://mapservices.weather.noaa.gov/raster/rest/services/obs/rfc_qpe/MapServer';
     var url = base + '/export?bbox=' + b.map(function (v) { return v.toFixed(4); }).join(',') + '&bboxSR=4326&imageSR=4326&size=' + R(W * 1.6) + ',' + R(H * 1.6) +
               '&format=png32&transparent=true&layers=show:' + RAIN[st.rain][0] + '&f=image';
-    var pImg = new Promise(function (res, rej) { var im = new Image(); im.onload = function () { d.rain[k] = im; res(); }; im.onerror = function () { rej(new Error('rainfall image did not load')); }; im.src = px(url); });
+    var pic = null, pImg = new Promise(function (res, rej) { var im = new Image(); im.onload = function () { pic = im; res(); }; im.onerror = function () { rej(new Error('rainfall image did not load')); }; im.src = px(url); });
     /* v3.229.0: read back into amounts, by the picture's own legend, and drawn in the colours of every other rain map with a number at each town. In the service's colours half an
        inch to three quarters is all but black, so the wet middle of a map read as a hole in it. */
     var lay = RAIN[st.rain][0], pLeg = d.rainBins && d.rainBins[lay] ? Promise.resolve() : getJSON(px(base + '/legend?f=json')).then(function (j) {
       var l = (j.layers || []).filter(function (x) { return x.layerId === lay; })[0], es = l ? l.legend.filter(function (e) { return e.imageData && !/missing/i.test(e.label); }) : []; if (es.length < 5) throw new Error('the rainfall key did not load');
       return Promise.all(es.map(svcChip)).then(function (C) { (d.rainBins || (d.rainBins = {}))[lay] = es.map(function (e, i) { var m = String(e.label).match(/[\d.]+/g) || ['0'], c = String(C[i] || '').match(/\d+/g); return /less/i.test(e.label) ? { lo: 0, hi: 0.01, c: c } : { lo: +m[0], hi: m[1] ? +m[1] : null, c: c }; }).filter(function (x) { return x.c && x.lo > 0; }).sort(function (x, y) { return x.lo - y.lo; }); });
     });
-    return Promise.all([pImg, pLeg]).then(function () {
-      var im = d.rain[k], NIL = { lo: 0, hi: 0.01 }, bins = d.rainBins[lay], cv = document.createElement('canvas'); cv.width = R(W * 1.6); cv.height = R(H * 1.6); var x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, cv.width, cv.height); var px4 = x.getImageData(0, 0, cv.width, cv.height).data, La = lattice(W, H, 30000), v = new Float32Array(La.nx * La.ny), has = 0, n = 0;
+    /* v3.230.1: the service at times keeps a picture for 20 seconds and then fails (29 December 2026, Boston and Oconomowoc), and the map was a line of apology. After 5 seconds, or at once
+       when it fails, the radar and gauge analysis stands in, as it does where a centre has sent nothing. */
+    var own = conus() && +st.rain <= 72, stand = function () { return mrFile(+st.rain, lattice(W, H, 30000)).then(function (y) { var La = lattice(W, H, 30000), g = map1(y.rows.v, function (u, i) { return y.rows.has[i] ? u : NaN; }); if (!fillHoles(g, La.nx, La.ny)) throw new Error('the rainfall analysis did not load'); d.rain[k] = { G: gridObj(La, g), mr: y.G.at, at: function (la, lo) { return tvVal(La, g, la, lo); } }; }); };
+    var both = Promise.all([pImg, pLeg]).then(function () { return true; }); both.catch(function () {});
+    var ready = !own ? both : Promise.race([both, new Promise(function (res) { setTimeout(function () { res(false); }, 5000); })]).catch(function () { return false; });
+    return ready.then(function (ok) { return ok ? true : stand().then(function () { return false; }, function () { return both; }); }).then(function (ok) {
+      if (!ok) return; var im = pic, NIL = { lo: 0, hi: 0.01 }, bins = d.rainBins[lay], cv = document.createElement('canvas'); cv.width = R(W * 1.6); cv.height = R(H * 1.6); var x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, cv.width, cv.height); var px4 = x.getImageData(0, 0, cv.width, cv.height).data, La = lattice(W, H, 30000), v = new Float32Array(La.nx * La.ny), has = 0, n = 0;
       var at = function (la, lo) { var i = Math.floor((lo - b[0]) / (b[2] - b[0]) * cv.width), j = Math.floor((b[3] - la) / (b[3] - b[1]) * cv.height); if (i < 0 || j < 0 || i >= cv.width || j >= cv.height) return null; var q = (j * cv.width + i) * 4; if (px4[q + 3] < 128) return NIL; if (Math.abs(px4[q] - 125) + Math.abs(px4[q + 1] - 125) + Math.abs(px4[q + 2] - 125) < 12) return null; var best = null, bd = 900; bins.forEach(function (z) { var e = Math.pow(z.c[0] - px4[q], 2) + Math.pow(z.c[1] - px4[q + 1], 2) + Math.pow(z.c[2] - px4[q + 2], 2); if (e < bd) { bd = e; best = z; } }); return best; };
       for (var j = La.ny - 1; j >= 0; j--) for (var i = 0; i < La.nx; i++) { var z = at(La.lat0 + j * La.step, La.lon0 + i * La.step); if (z) has++; v[n++] = z ? z.lo : NaN; }
       if (has > v.length * 0.15) { fillHoles(v, La.nx, La.ny); d.rain[k] = { G: gridObj(La, v, { near: true }), bins: bins, at: at }; return; }
@@ -14842,7 +14847,7 @@ var REGMAP = (function () {
       var X = D.rain[st.rain + ':' + frame.W], LV = X && X.bins ? X.bins.map(function (z) { return z.lo; }).filter(function (l) { return l > 0; }) : [], n2 = function (l) { return String(l).replace(/^0\./, '.'); }, T = 'Rainfall, last ' + RAIN[st.rain][1];
       if (!X || !X.G) return { title: T, pts: refNames(), subText: 'NWS river forecast centers, radar and gauges', empty: 'The river forecast center here has not sent this analysis.' };
       if (X.mr) { var P = []; D.stn.forEach(function (o) { var u = X.at(o.lat, o.lon); if (u != null) P.push({ o: o, v: u, main: u < 0.005 ? '0' : u.toFixed(2), wide: u >= 0.005, detail: head(o, 'Radar and gauge rain, last ' + RAIN[st.rain][1] + ': <b>' + mrSay(u) + '</b>') }); });
-        return { title: T, pts: P, subText: 'NOAA radar and gauge analysis, to ' + hrDay(X.mr), sub2: 'inches of rain and melted snow. The river forecast center here has not sent its own analysis, so NOAA\u2019s radar and gauge one stands in', field: { levels: RAIN_LV, cuts: cutsOf(RAIN_LV), colors: RAIN_C, grid: X.G, unit: ' in' } }; }
+        return { title: T, pts: P, subText: 'NOAA radar and gauge analysis, to ' + hrDay(X.mr), sub2: 'inches of rain and melted snow. The river forecast center\u2019s own analysis is not available right now, so NOAA\u2019s radar and gauge one stands in', field: { levels: RAIN_LV, cuts: cutsOf(RAIN_LV), colors: RAIN_C, grid: X.G, unit: ' in' } }; }
       var pts = []; D.stn.forEach(function (o) { var z = X.at(o.lat, o.lon); if (!z) return; var t = z.lo === 0 ? '0' : z.hi == null ? n2(z.lo) + '+' : n2(z.lo) + '\u2013' + n2(z.hi); pts.push({ o: o, v: z.lo, main: t, wide: true, detail: head(o, 'Rain and melted snow, last ' + RAIN[st.rain][1] + ': <b>' + (z.lo === 0 ? 'none, or under a hundredth of an inch' : z.hi == null ? n2(z.lo) + ' in or more' : n2(z.lo) + ' to ' + n2(z.hi) + ' in') + '</b>') }); });
       return { title: T, pts: pts, subText: 'NWS river forecast centers, radar and gauges', sub2: 'inches of rain and melted snow, as the range the analysis gives',
                field: { levels: LV, cuts: LV.map(function (l) { return l * 0.999; }), colors: LV.map(function (l) { return ramp(RAMP_P.concat([[6, [190, 40, 110]], [10, [214, 120, 220]], [20, [240, 200, 245]]]), l); }), grid: X.G, unit: ' in' } }; } },
