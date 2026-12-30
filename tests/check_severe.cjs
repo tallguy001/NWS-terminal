@@ -30,6 +30,8 @@ async function open(b, hash, o) {
     if (/unidata-nexrad-level2/.test(u)) return r.fulfill({ status: 200, contentType: 'application/xml', headers: cors, body: '<ListBucketResult></ListBucketResult>' });
     if (u.startsWith(BASE + '/p/') || u.startsWith(BASE + '/api/')) return r.fulfill({ status: 404, body: '' });
     return u.startsWith(BASE) || /^(data|blob):/.test(u) ? r.continue() : r.abort(); });
+  // The app replays the past week only, as the Weather Service keeps its list: the page's clock reads five hours after the storms, or the replay has none from 30 December 2026 on
+  if (/&at=2026-12-23/.test(hash)) await p.addInitScript(`(() => { const R = Date, off = ${AT + 5 * 36e5} - R.now(); class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off); } static now() { return R.now() + off; } } window.Date = D; })()`);
   if (o.init) await p.addInitScript(o.init); await p.goto(BASE + '/' + hash, { waitUntil: 'domcontentloaded' }); p.end = () => ctx.close(); return p;
 }
 const up = p => p.waitForFunction(() => typeof SEVERE !== 'undefined' && SEVERE.on() && SEVERE._map.a && SEVERE._map.a._ok && SEVERE._D.ready && SEVERE._D.places, null, { timeout: 90000 }).then(() => true, e => { fail('The portal opens', String(e.message).split('\n')[0] + ' ' + p.errs.join(' | ')); return false; });
