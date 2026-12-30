@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.229.0">
+<link rel="stylesheet" href="/app.css?v=3.230.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -347,7 +347,7 @@
         <h2 class="section-label sec-quiet">Radar, high resolution</h2>
         <p class="hr-note" id="hrNote"></p>
         <div class="card regmap-card" id="hrMap-radar"></div>
-        <details class="src-fold"><summary>Sources</summary><div class="source-note">Radar: NOAA MRMS base reflectivity mosaic; Site radar and Velocity are one NWS radar's own super-resolution scan. Lightning: NWS Ocean Prediction Center strike density from the NLDN and GLD360 ground networks, 15 minutes at a time, by way of NOAA nowCOAST; with a lightning key on the server, live flashes on the newest frames from the WarPulse Lightning API. Satellite: Infrared, Visible and Water vapor are GOES imagery served by NOAA nowCOAST, each frame requested at the size and projection of the map, so it is not stretched. True colour (CIRA's GeoColor), Cloud type (NOAA's Day/Night Cloud Micro Combo) and Fires (Fire Temperature) are GOES-19 pictures from NOAA/NESDIS STAR, redrawn on this device from the satellite's own scan grid into the map's projection. Interstates: U.S. Census Bureau TIGER/Line 2025. US routes, lakes and neighbouring countries: Natural Earth. City names: GeoNames (CC BY 4.0).</div></details>
+        <details class="src-fold"><summary>Sources</summary><div class="source-note">Radar: NOAA MRMS base reflectivity mosaic; Site radar and Velocity are one NWS radar's own super-resolution scan. Lightning: NWS Ocean Prediction Center strike density from the NLDN and GLD360 ground networks, 15 minutes at a time, by way of NOAA nowCOAST; with a lightning key on the server, live flashes on the newest frames from the WarPulse Lightning API. Satellite: Infrared, Visible and Water vapor are GOES imagery served by NOAA nowCOAST, each frame requested at the size and projection of the map, so it is not stretched. True colour (CIRA's GeoColor), Cloud type (NOAA's Day/Night Cloud Micro Combo) and Fires (Fire Temperature) are GOES-19 pictures from NOAA/NESDIS STAR, redrawn on this device from the satellite's own scan grid into the map's projection. Interstates: U.S. Census Bureau TIGER/Line 2025. County and state lines: US Census Bureau. Inland lakes close up: U.S. Geological Survey. US routes, large lakes and neighbouring countries: Natural Earth. City names: GeoNames (CC BY 4.0).</div></details>
         <!-- v3.192.0: one radar map to a page. The older street map stays for what only it does (road cameras on the map, dragging anywhere); it is folded, and nothing of it loads until it is opened. -->
         <details class="src-fold radar2" id="radar2"><summary>Street map with road cameras</summary>
         <div class="card" style="padding:0; overflow:hidden;">
@@ -379,7 +379,7 @@
       <div class="section">
         <h2 class="section-label sec-quiet">Satellite, high resolution</h2>
         <div class="card regmap-card" id="hrMap-satellite"></div>
-        <div class="source-note">Radar: NOAA MRMS base reflectivity mosaic; Site radar and Velocity are one NWS radar's own super-resolution scan. Lightning: NWS Ocean Prediction Center strike density from the NLDN and GLD360 ground networks, 15 minutes at a time, by way of NOAA nowCOAST; with a lightning key on the server, live flashes on the newest frames from the WarPulse Lightning API. Satellite: Infrared, Visible and Water vapor are GOES imagery served by NOAA nowCOAST, each frame requested at the size and projection of the map, so it is not stretched. True colour (CIRA's GeoColor), Cloud type (NOAA's Day/Night Cloud Micro Combo) and Fires (Fire Temperature) are GOES-19 pictures from NOAA/NESDIS STAR, redrawn on this device from the satellite's own scan grid into the map's projection. Interstates: U.S. Census Bureau TIGER/Line 2025. US routes, lakes and neighbouring countries: Natural Earth. City names: GeoNames (CC BY 4.0).</div>
+        <div class="source-note">Radar: NOAA MRMS base reflectivity mosaic; Site radar and Velocity are one NWS radar's own super-resolution scan. Lightning: NWS Ocean Prediction Center strike density from the NLDN and GLD360 ground networks, 15 minutes at a time, by way of NOAA nowCOAST; with a lightning key on the server, live flashes on the newest frames from the WarPulse Lightning API. Satellite: Infrared, Visible and Water vapor are GOES imagery served by NOAA nowCOAST, each frame requested at the size and projection of the map, so it is not stretched. True colour (CIRA's GeoColor), Cloud type (NOAA's Day/Night Cloud Micro Combo) and Fires (Fire Temperature) are GOES-19 pictures from NOAA/NESDIS STAR, redrawn on this device from the satellite's own scan grid into the map's projection. Interstates: U.S. Census Bureau TIGER/Line 2025. County and state lines: US Census Bureau. Inland lakes close up: U.S. Geological Survey. US routes, large lakes and neighbouring countries: Natural Earth. City names: GeoNames (CC BY 4.0).</div>
         <h2 class="section-label" style="margin-top:var(--s5);">Satellite, GOES imagery</h2>
         <div class="cpc-nav" id="satModeNav">
           <button class="cpc-nav-btn active" onclick="switchSatMode('ir', this)">Infrared</button>
@@ -500,7 +500,7 @@
           <div class="regmap-key hidden" id="regMapKey"></div>
           <div class="regmap-detail" id="regMapDetail" aria-live="polite"></div>
         </div>
-        <details class="src-fold"><summary>Sources</summary><div class="source-note">Station reports: aviationweather.gov (latest) and Iowa Environmental Mesonet (25-hour history). Colors of the observed maps: NOAA RTMA analysis. Isobars: the stations’ pressures on the HRRR’s shape. County and state lines: U.S. Census Bureau. Forecasts, including rain and snow amounts: NWS digital forecast. Alerts: NWS. Storm reports and NWS observer reports: Iowa Environmental Mesonet. Volunteer rain and snow reports: CoCoRaHS (cocorahs.org). Rainfall: NWS river forecast centre analysis. Model values: GribStream. The colour field blends the plotted values and is not an analysis. Town names on the map: GeoNames (CC BY 4.0) and US Census Bureau; tap a label for the station's own name. County and state lines: US Census Bureau. Terrain shading: USGS The National Map. Interstates: U.S. Census Bureau TIGER/Line 2025. US routes: Natural Earth.</div></details>
+        <details class="src-fold"><summary>Sources</summary><div class="source-note">Station reports: aviationweather.gov (latest) and Iowa Environmental Mesonet (25-hour history). Colors of the observed maps: NOAA RTMA analysis. Isobars: the stations’ pressures on the HRRR’s shape. County and state lines: U.S. Census Bureau. Forecasts, including rain and snow amounts: NWS digital forecast. Alerts: NWS. Storm reports and NWS observer reports: Iowa Environmental Mesonet. Volunteer rain and snow reports: CoCoRaHS (cocorahs.org). Rainfall: NWS river forecast centre analysis. Model values: GribStream. The colour field blends the plotted values and is not an analysis. Town names on the map: GeoNames (CC BY 4.0) and US Census Bureau; tap a label for the station's own name. County and state lines: US Census Bureau. Terrain shading: USGS The National Map. Interstates: U.S. Census Bureau TIGER/Line 2025. Inland lakes: U.S. Geological Survey. US routes: Natural Earth.</div></details>
         <div id="regStationsBlock">
         <h2 class="section-label" style="margin-top:var(--s5);">Nearest observation stations<span class="sec-age" data-age="regional"></span></h2>
         <div id="regionalContainer">
@@ -2188,6 +2188,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.229.0" defer></script>
+<script src="/app.js?v=3.230.0" defer></script>
 </body>
 </html>

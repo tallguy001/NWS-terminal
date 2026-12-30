@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.229.0';
+var APP_VERSION = '3.230.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12425,12 +12425,19 @@ var REGMAP = (function () {
   /* v3.228.0: the states of a frame in the Census Bureau's 1:500,000 lines (tools/shapes.py; 10 to 90 KB a state on the wire), in place of the file above, which is
      drawn for a map of the country: up close it had Tampa Bay in a dozen straight lines. Waited for 2.5 s at most; anything later draws the map once more. */
   var SHP = { ix: null, ixP: null, by: {}, p: {} };
-  function shapesReady(b) {
+  /* v3.230.0: for every map close up (REGMAP.shapes): the radar, Storm view, the storm and state maps, the warning pictures and the severe portal. With the lines come the
+     inland lakes of the same states (BASEMAP.near). again: what to call when they come after the wait. A frame over more than 16 states keeps the coarse file. */
+  function shapesReady(b, again) {
     return new Promise(function (res) { var done = false, late = false, fin = function () { if (!done) { done = true; res(); } }; setTimeout(function () { late = !done; fin(); }, 2500);
       (SHP.ixP || (SHP.ixP = fetch('/geo/shapes/index.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.ix = j; }).catch(function () { SHP.ixP = null; }))).then(function () {
-        if (!SHP.ix) return fin(); return Promise.all(Object.keys(SHP.ix).filter(function (s0) { var x = SHP.ix[s0]; return !SHP.by[s0] && x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; }).map(function (s0) {
-          return SHP.p[s0] || (SHP.p[s0] = fetch('/geo/shapes/' + s0 + '.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.by[s0] = topo(j); }).catch(function () { delete SHP.p[s0]; })); })).then(function () { fin(); if (late) mapSoon(); }); }); });
+        if (!SHP.ix) return fin(); var all = Object.keys(SHP.ix).filter(function (s0) { var x = SHP.ix[s0]; return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; }); if (all.length > 16) return fin();
+        return Promise.all([BASEMAP.near(all)].concat(all.filter(function (s0) { return !SHP.by[s0]; }).map(function (s0) {
+          return SHP.p[s0] || (SHP.p[s0] = fetch('/geo/shapes/' + s0 + '.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) { SHP.by[s0] = topo(j); }).catch(function () { delete SHP.p[s0]; })); }))).then(function () { fin(); if (late) (again || mapSoon)(); }); }); });
   }
+  function finer(sh) {   // the finer copy of a county or state where it is in hand
+    var F = SHP.by[sh.id.slice(0, 2)]; if (!F) return sh; if (!F.ids) { F.ids = {}; F.counties.concat(F.states).forEach(function (x) { F.ids[x.id] = x; }); } return F.ids[sh.id] || sh;
+  }
+  function countyOf(f) { var c = geo.counties.filter(function (x) { return x.id === f; })[0]; return c ? finer(c) : shapesOf('counties').filter(function (x) { return x.id === f; })[0]; }   // by its number: every one the Weather Service warns by is in the coarse file
   function shapesOf(kind) {   // 'counties' or 'states': the finer ones where they are in hand
     var o = geo[kind].filter(function (g) { return !SHP.by[g.id.slice(0, 2)]; }); Object.keys(SHP.by).forEach(function (s0) { o = o.concat(SHP.by[s0][kind]); }); return o;
   }
@@ -15678,7 +15685,7 @@ var REGMAP = (function () {
     else if (sea) { ctx.fillStyle = 'rgba(8,12,22,0.30)'; ctx.fillRect(0, 0, W, H); }   // bare land shades exactly as before; the field goes on after the lakes
     else if (src.length || (cfg && cfg.grid)) paintField();
     if (view.counties) Object.keys(view.counties).forEach(function (f) {
-      var c2 = shapesOf('counties').filter(function (c3) { return c3.id === f; })[0]; if (!c2) return;
+      var c2 = countyOf(f); if (!c2) return;
       try { ctx.fillStyle = view.counties[f].color; ctx.globalAlpha = 0.6; ctx.fill(new Path2D(pathFor([c2], proj))); ctx.globalAlpha = 1; } catch (e) {}
     });
     var plain = !sea && !view.raster;   // v3.90.0: terrain and vignette only where the map's colours are this code's own
@@ -15832,7 +15839,7 @@ var REGMAP = (function () {
     var homeAt = s.length;   // v3.61.0
     if (view.counties) {   // tap targets, one per shaded county
       Object.keys(view.counties).forEach(function (f) {
-        var c2 = shapesOf('counties').filter(function (c3) { return c3.id === f; })[0], info = view.counties[f]; if (!c2) return;
+        var c2 = countyOf(f), info = view.counties[f]; if (!c2) return;
         taps.push('<b>' + esc(info.name) + ' County</b> · ' + info.list.map(function (a) { return esc(a.event) + (a.ends ? ' until ' + esc(clock(Date.parse(a.ends))) + ' ' + esc(gsLocal(Date.parse(a.ends)).wd) : ''); }).join('; ') +
                   (info.list[0].head ? '<div class="regmap-raw">' + esc(info.list[0].head) + '</div>' : ''));
         s.push('<path class="regmap-stn" data-i="' + (taps.length - 1) + '" tabindex="0" role="button" aria-label="' + esc(info.name + ' County: ' + info.list[0].event) + '" d="' + pathFor([c2], proj) + '" style="fill:transparent;stroke:rgba(255,255,255,0.55);stroke-width:0.8"></path>');
@@ -16678,7 +16685,7 @@ var REGMAP = (function () {
       box._sndP = x.P; box._sndLabel = SPM[sm.m].label + ' sounding for ' + (o.alt || o.id || '') + (isFinite(init) ? ', ' + String(new Date(init).getUTCHours()).padStart(2, '0') + 'z run' : '') + (isFinite(valid) ? ', valid ' + hrDay(valid) : '');
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
-  return { _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
+  return { shapes: shapesReady, finer: finer, _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
            _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvReady: tvReady, tvLattice: tvLattice, tvStill: tvStill, tvVal: tvVal, _own: ownPts, _grid: gridObj, _latt: lattice, tvTowns: function () { return (TVO && TVO.cities) || []; }, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
@@ -16810,13 +16817,13 @@ var OLMAP = (function () {
   }
   function polys(geom) { return !geom ? [] : geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : geom.type === 'GeometryCollection' ? [].concat.apply([], (geom.geometries || []).map(polys)) : []; }
   function geomPath(geom, proj) { return polys(geom).map(function (pg) { return pg.map(function (ring) { return ringPath(ring, proj); }).join(''); }).join(''); }
-  function shapesPath(geo, list, proj, keep) {
-    var d = '';
+  function shapesPath(geo, list, proj, keep) {   // keep.fine (v3.230.0): with the finer lines, where REGMAP.shapes has them
+    var d = '', fine = !!(keep && keep.fine);
     list.forEach(function (sh) {
-      if (keep && !keep(sh)) return;
+      if (keep && !keep(sh)) return; if (fine) sh = REGMAP.finer(sh); var arcs = sh.arcs || geo.arcs;
       sh.rings.forEach(function (ring) {
         var pts = [];
-        ring.forEach(function (ai, k) { var rev = ai < 0, a = geo.arcs[rev ? ~ai : ai].pts, n = a.length / 2; for (var j = k ? 1 : 0; j < n; j++) { var i = rev ? n - 1 - j : j; pts.push([a[i * 2], a[i * 2 + 1]]); } });
+        ring.forEach(function (ai, k) { var rev = ai < 0, a = arcs[rev ? ~ai : ai].pts, n = a.length / 2; for (var j = k ? 1 : 0; j < n; j++) { var i = rev ? n - 1 - j : j; pts.push([a[i * 2], a[i * 2 + 1]]); } });
         d += ringPath(pts, proj);
       });
     });
@@ -19070,7 +19077,7 @@ var HRMAP = (function () {
     if (!currentLat || !currentLon) return Promise.resolve(null);
     var loc = (+currentLat).toFixed(3) + ',' + (+currentLon).toFixed(3);
     var V = viewFor({ view:'loc', base:'radar', half:60, loc:loc, off:[0,0], at:at0 },1000,640);
-    return Promise.all([offset==='terrain' ? {v:[]} : tvTimes(V), REGMAP.geo(), overlay(), BASEMAP.load()]).then(function (res) {
+    return Promise.all([offset==='terrain' ? {v:[]} : tvTimes(V), sharp(V), overlay(), BASEMAP.load()]).then(function (res) {
       var times = res[0].v, at = times[times.length-1];
       if (offset==='terrain') return { V:V, geo:res[1], cities:res[2] ? res[2].cities : [] };
       if (offset>0) {
@@ -19404,7 +19411,7 @@ var HRMAP = (function () {
     // On TV the picture does not wait for its extras. A storm-cell feed that hangs held every radar screen for 20 seconds or more,
     // past the point where TV gives up on it.
     var soon = function (p, ms) { return el.closest('#tvEl') ? Promise.race([p, new Promise(function (ok) { setTimeout(function () { ok(null); }, ms); })]) : p; };
-    Promise.all([frameTimes(s), REGMAP.geo(), overlay(), BASEMAP.load(), s.ltg ? soon(ltgTimes().catch(function () { return null; }), 4000) : null,
+    Promise.all([frameTimes(s), sharp(s.V), overlay(), BASEMAP.load(), s.ltg ? soon(ltgTimes().catch(function () { return null; }), 4000) : null,
                  s.ltg && liveOn(s.V) ? soon(liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }), 4000) : null,
                  k === 'radar' && s.cells ? soon(cellsGet().catch(function () { return null; }), 1500) : null]).then(function (res) {
       if (my !== s.seq) return;
@@ -19712,13 +19719,16 @@ var HRMAP = (function () {
     return svg.join('');
   }
 
+  /* v3.230.0: the state lines, with the finer ones of the states in the frame when it is 500 miles across or less */
+  function boxOf(V) { var hf = V.half || 380, dx = hf / (69 * Math.max(0.3, Math.cos(V.latC * D2R))) * 1.35 + 0.2, dy = hf / 69 * 1.1 + 0.2; return [V.lonC - dx, V.latC - dy, V.lonC + dx, V.latC + dy]; }
+  function sharp(V) { return REGMAP.geo().then(function (g) { return V.v === 'us' || !(V.half <= 250) || V.latC == null ? g : BASEMAP.load().then(function () { return REGMAP.shapes(boxOf(V)); }).then(function () { return g; }); }); }
   /* the fixed parts: background, boundary lines, labels, title, legend */
   function frame(k, geo, ov, kept) {   // kept: the frame the imagery on the map was drawn for, when it is to be carried over (v3.64.0)
     var s = state(k), el = document.getElementById('hrMap-' + k), stage = el.querySelector('.hr-stage'), V = s.V, proj = V.proj, b = baseOf(s.base), sat = !!b[3], one = isSite(s) ? siteOf(s) : null;
     var F = "Inter, system-ui, sans-serif", M = F, lat0 = +currentLat, lon0 = +currentLon, latC = V.latC, lonC = V.lonC, hf = V.half || 380,
         dx = Math.max(2, hf / (69 * Math.max(0.3, Math.cos(latC * D2R))) * 1.35 + 1.2), dy = Math.max(1.5, hf / 69 * 1.35 + 0.8);
     var lower48 = function (sh) { return sh.id !== '02' && sh.id !== '15' && +sh.id < 57; }, near = function (sh) { return !(sh.b[2] < lonC - dx || sh.b[0] > lonC + dx || sh.b[3] < latC - dy || sh.b[1] > latC + dy); };
-    var keep = V.v === 'us' ? lower48 : near, landD = OLMAP.path(geo, geo.states, proj, keep), ctyD = V.v === 'us' || hf > 450 ? '' : OLMAP.path(geo, geo.counties, proj, near);
+    near.fine = hf <= 250; var keep = V.v === 'us' ? lower48 : near, landD = OLMAP.path(geo, geo.states, proj, keep), ctyD = V.v === 'us' || hf > 450 ? '' : OLMAP.path(geo, geo.counties, proj, near);
     var head = '<svg class="regmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '"';
     var bm = BASEMAP.build(proj, W, H);
     var bg = head + ' aria-hidden="true"><rect x="0" y="0" width="' + W + '" height="' + H + '" style="fill:' + (bm ? bm.water : '#070B14') + '"></rect>' + (bm ? BASEMAP.under(bm) : '') +
@@ -20637,13 +20647,23 @@ var BASEMAP = (function () {
     out.sort(function (a, b) { return b[2] - a[2]; });
     return out.slice(0, 8);
   }
+  /* v3.230.0: the inland lakes of the states in a frame, from the Geological Survey's 1:1,000,000 waterbodies (geo/lakes, tools/lakes.py). Natural Earth's, drawn for the
+     continent, were blobs up close, and most lakes of a county's size were not among them. */
+  var NEAR = {}, NEARP = {}, HAVE = null;
+  function near(sts) {
+    return (HAVE || (HAVE = fetch('/geo/lakes/index.json').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { HAVE = null; return []; }))).then(function (ix) { return Promise.all(sts.filter(function (s) { return ix.indexOf(s) >= 0 && !NEAR[s]; }).map(function (s) {
+      return NEARP[s] || (NEARP[s] = fetch('/geo/lakes/' + s + '.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (l) { NEAR[s] = l.map(function (x) { return { n: x[0], a: x[1], b: x[2], r: x[3].map(function (q) { var o = q.slice(), i; for (i = 2; i < o.length; i++) o[i] += o[i - 2]; return o; }) }; }); }).catch(function () { delete NEARP[s]; })); })); });
+  }
   function build(proj, W, H) {
     if (!data) return null;
     var a = proj(-96, 38), b = proj(-96, 39), mip = 69.05 / Math.max(1e-6, Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])));   // miles per pixel
     var foreign = '', great = '', lakes = '', labels = [];
     var landPts = {};   // each country's outline on screen, to keep its name off the border (v3.133.1)
     data.land.forEach(function (c) { c[1].forEach(function (r) { var pts = [], one = ringD(r, 100, proj, W, H, null, pts); foreign += one; if (one) (landPts[c[0]] || (landPts[c[0]] = [])).push(pts); }); });
-    data.lakes.forEach(function (l) {
+    var own = [], seen = {}; if (mip < 0.75) Object.keys(NEAR).forEach(function (s) { NEAR[s].forEach(function (x) {
+      var p = proj(x.b[0] / 1000, x.b[1] / 1000), q = proj(x.b[2] / 1000, x.b[3] / 1000), x0 = Math.min(p[0], q[0]), x1 = Math.max(p[0], q[0]), y0 = Math.min(p[1], q[1]), y1 = Math.max(p[1], q[1]), k = x.n + x.b.join(); if (x1 < -20 || x0 > W + 20 || y1 < -20 || y0 > H + 20 || (x1 - x0 < 3 && y1 - y0 < 3) || seen[k]) return; seen[k] = 1; own.push(x); }); });
+    var covered = function (l) { var la = l[2] * 1000, lo = l[3] * 1000; return own.some(function (x) { return lo > x.b[0] - 40 && lo < x.b[2] + 40 && la > x.b[1] - 40 && la < x.b[3] + 40; }); };
+    data.lakes.filter(function (l) { return l[0] === 'g' || !own.length || !covered(l); }).concat(own.map(function (x) { return ['l', x.a >= 12 ? x.n : '', 0, 0, x.r]; })).forEach(function (l) {
       var ext = [1e9, 1e9, -1e9, -1e9], d = '', rings = [];
       l[4].forEach(function (r) { var pts = []; var one = ringD(r, 1000, proj, W, H, ext, pts); d += one; if (one) rings.push(pts); });
       if (!d) return;
@@ -20697,7 +20717,7 @@ var BASEMAP = (function () {
     });
     return out;
   }
-  return { load: load, build: build, under: under, top: top, labels: labels, WATER: WATER, FOREIGN: FOREIGN };
+  return { load: load, near: near, build: build, under: under, top: top, labels: labels, WATER: WATER, FOREIGN: FOREIGN };
 })();
 
 
@@ -26853,6 +26873,7 @@ var STORMZ = (function () {
     var B = S.base, geo = B.geo, proj = V.proj, cssW = stage.clientWidth || 900, u = uTV || Math.max(1, Math.min(2.6, 1000 / cssW)), NP = ';pointer-events:none';
     var HALO = ';paint-order:stroke;stroke:rgba(7,11,20,0.92);stroke-width:' + (3 * u).toFixed(1) + 'px;stroke-linejoin:round', FONT = 'Inter, system-ui, sans-serif';
     var bm = BASEMAP.build(proj, W, H), inView = function (sh) { return inLL(sh.b, V.ll); }, taps = S.taps = [];
+    if (st && V.mpp < 1100) { inView.fine = true; if (V.sharp == null) { V.sharp = 0; REGMAP.shapes(V.ll).then(function () { if (stage.isConnected && S.on && (!S.key || S.key === st.key) && stage.id === 'szStage') drawMap(stage, Object.assign({}, V, { sharp: 1 }), st, uTV); }); } }   // drawn at once with the lines in hand, and again with the finer ones
     var o = ['<svg class="regmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(st ? 'Map of ' + st.name : 'Map of the storms in the country') + '">'];
     o.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" style="fill:' + (bm ? bm.water : '#0B2239') + '"></rect>' + (bm ? BASEMAP.under(bm) : ''));
     o.push('<path d="' + OLMAP.path(geo, geo.states, proj, inView) + '" style="fill:#18222F;stroke:none' + NP + '"></path>' + (bm ? BASEMAP.top(bm) : ''));
@@ -28549,7 +28570,7 @@ var STORMV = (function make(H) {
   function baseOf(V, A) {
     if (S.base && S.base.key === V.key) return S.base;
     var dx = V.w / 2 / V.kx * 1.15 + 0.3, dy = V.h / 2 / V.ky * 1.15 + 0.3, near = function (sh) { return !(sh.b[2] < V.lonC - dx || sh.b[0] > V.lonC + dx || sh.b[3] < V.latC - dy || sh.b[1] > V.latC + dy); };
-    var head = '<svg class="stv-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + V.w + ' ' + V.h + '" preserveAspectRatio="none"', landD = OLMAP.path(A.geo, A.geo.states, V.proj, near), ctyD = V.half > 130 ? '' : OLMAP.path(A.geo, A.geo.counties, V.proj, near), bm = BASEMAP.build(V.proj, V.w, V.h);
+    near.fine = V.half <= 250; var head = '<svg class="stv-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + V.w + ' ' + V.h + '" preserveAspectRatio="none"', landD = OLMAP.path(A.geo, A.geo.states, V.proj, near), ctyD = V.half > 130 ? '' : OLMAP.path(A.geo, A.geo.counties, V.proj, near), bm = BASEMAP.build(V.proj, V.w, V.h);
     var under = head + ' aria-hidden="true"><rect x="0" y="0" width="' + V.w + '" height="' + V.h + '" style="fill:' + (bm ? bm.water : '#070B14') + '"></rect>' + (bm ? BASEMAP.under(bm) : '') + '<path d="' + landD + '" style="fill:#18222F;stroke:none"></path>' + (bm ? BASEMAP.top(bm) : '') + '</svg>';
     var o = [], cand = {}, inV = function (x, y, m) { return x > -m && x < V.w + m && y > -m && y < V.h + m; };
     if (ctyD) o.push('<path d="' + ctyD + '" style="fill:none;stroke:rgba(255,255,255,0.22);stroke-width:0.7;stroke-linejoin:round"></path>');
@@ -28965,7 +28986,8 @@ var STORMV = (function make(H) {
     if (!S.V || S.V.w !== z.w || S.V.h !== z.h || S.V.half !== S.half || S.V.lonC !== S.ctr[0] || S.V.latC !== S.ctr[1]) { S.V = viewOf(S.ctr, S.half, z); S.pol = null; }
     var V = S.V;
     if (chooseSite()) radarStart();
-    assets().then(function (A) {
+    var bx = V.w / 2 / V.kx + 0.05, by = V.h / 2 / V.ky + 0.05;
+    assets().then(function (A) { return V.half <= 250 ? REGMAP.shapes([V.lonC - bx, V.latC - by, V.lonC + bx, V.latC + by]).then(function () { return A; }) : A; }).then(function (A) {
       if (!S.on || S.V !== V) return; S.A = A;
       var B = baseOf(V, A), ov = overSvg(V, B); S.taps = ov.taps;
       panes().forEach(function (p) { var u = p.querySelector('.stv-under'); if (u.getAttribute('data-k') !== V.key) { u.innerHTML = B.under; u.setAttribute('data-k', V.key); } p.querySelector('.stv-over').innerHTML = ov.html; });
@@ -29406,19 +29428,22 @@ var ZONEMAP = (function () {
   function vbBox(vb) { return [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]]; }
   function overlaps(b, B) { return b && !(b[2] < B[0] || b[0] > B[2] || b[3] < B[1] || b[1] > B[3]); }
   function base() {   // the ground: the other countries, the Great Lakes, the states; once for each map
-    var Wd = S.W, key = Wd.id; if (!S.geo) return;
+    var Wd = S.W, close = S.view !== 'us', key = Wd.id + (close ? ':' + S.st : ''); if (!S.geo) return;   // v3.230.0: a state's own ground, with its finer coast and its lakes
     if (!S.bm[key]) {
       var ox = -1200, oy = -1100, K = 8, bm = null;   // built eight times finer than the map's units, so the coast holds up close in
       try { bm = BASEMAP.build(function (lo, la) { var q = Wd.proj(lo, la); return [(q[0] - ox) * K, (q[1] - oy) * K]; }, 2400 * K, 1500 * K); } catch (e) { bm = null; }
-      var land = OLMAP.path(S.geo, S.geo.states, Wd.id === 'conus' ? function (lo, la) { return CONUS.proj(lo, la); } : Wd.proj, function (sh) { return Wd.id !== 'conus' || !OUT[stByFips(sh.id)]; });
+      var lit = function (sh) { return Wd.id !== 'conus' || !OUT[stByFips(sh.id)]; }; lit.fine = close; var land = OLMAP.path(S.geo, S.geo.states, up(Wd.id === 'conus' ? CONUS.proj : Wd.proj, close), lit);
       var ins = Wd.id === 'conus' ? ['AK', 'HI', 'PR'].map(function (k) { var sh = S.geo.states.filter(function (x) { return x.id === FIPS[k]; }); return sh.length ? OLMAP.path(S.geo, sh, insetOf(INSET[k]).proj) : ''; }).join('') : '';
       var boxes = Wd.id === 'conus' ? Object.keys(INSET).filter(function (k) { return k !== 'VI'; }).map(function (k) { var b = INSET[k].box; return '<rect x="' + (b[0] - 6) + '" y="' + (b[1] - 6) + '" width="' + (b[2] + 12) + '" height="' + (b[3] + 12) + '" rx="6" style="fill:#0B2239;stroke:rgba(214,226,242,0.22);vector-effect:non-scaling-stroke;stroke-width:1"></rect>'; }).join('') : '';
-      S.bm[key] = { under: (bm ? '<g transform="translate(' + ox + ',' + oy + ') scale(' + (1 / K) + ')">' + BASEMAP.under(bm) + '</g>' : '') + boxes + '<path d="' + land + ins + '" style="fill:#151E2B"></path>',
+      S.bm[key] = { under: (bm ? '<g transform="translate(' + ox + ',' + oy + ') scale(' + (1 / K) + ')">' + BASEMAP.under(bm) + '</g>' : '') + boxes + down('<path d="' + land + '" style="fill:#151E2B"></path>', close) + (ins ? '<path d="' + ins + '" style="fill:#151E2B"></path>' : ''),
                     top: bm ? '<g transform="translate(' + ox + ',' + oy + ') scale(' + (1 / K) + ')">' + BASEMAP.top(bm) + '</g>' : '', water: bm ? bm.water : '#0B2239' };
     }
     var B = S.bm[key], gb = g('hm-base'), gl = g('hm-lakes'), wr = g('hm-water');
     if (gb && gb.getAttribute('data-k') !== key) { gb.innerHTML = B.under; gb.setAttribute('data-k', key); gl.innerHTML = B.top; wr.setAttribute('style', 'fill:' + B.water); }
   }
+  /* the map's units are about 3 miles in a view of the country: a path for a view close in is written sixteen times larger and scaled back, or its coast is cut to that */
+  function up(proj, close) { return close ? function (lo, la) { var q = proj(lo, la); return [q[0] * 16, q[1] * 16]; } : proj; }
+  function down(path, close) { return close ? '<g transform="scale(0.0625)">' + path + '</g>' : path; }
   var FIPS2ST = null;
   function stByFips(f) { if (!FIPS2ST) { FIPS2ST = {}; Object.keys(FIPS).forEach(function (k) { FIPS2ST[FIPS[k]] = k; }); } return FIPS2ST[f] || ''; }
   function fills() {   // the zones, shaded by the strongest alert in force; the counties under a watch; the warnings' own polygons
@@ -29429,25 +29454,25 @@ var ZONEMAP = (function () {
       return '<path d="' + d + '" style="fill:' + (top ? color(top) : '#223047') + ';fill-opacity:' + (top ? (S.hl ? 0.82 : 0.66) : 1) + '"></path>';
     };
     var out = [], focus = {}; S.datas.forEach(function (D) { focus[D.st] = 1; });
-    if (Wd.id === 'conus' && S.lite) S.lite.zones.forEach(function (z) { if (!focus[z.st] && (!OUT[z.st] || INSET[z.st])) out.push(paint(z, false)); });
+    if (Wd.id === 'conus' && S.lite) S.lite.zones.forEach(function (z) { if (!focus[z.st] && (!OUT[z.st] || INSET[z.st]) && (S.view === 'us' || (P.z[z.id] || []).some(hlOf))) out.push(paint(z, false)); });   // round a state, only the zones with an alert: the rest left coarse patches on its neighbours
     S.datas.forEach(function (D) { D.zones.forEach(function (z) { out.push(paint(z, true)); }); });
     if (S.geo) Object.keys(P.c).forEach(function (f) {
       var al = P.c[f].filter(hlOf); if (!al.length) return; var st = stByFips(f.slice(0, 2)), proj = projIn(Wd, st); if (!proj) return;
       var cr = countyRings(S.geo, f); if (!cr.sh) return; al.sort(function (a, b) { return rank(b) - rank(a); });
-      var d = OLMAP.path(S.geo, [cr.sh], proj); if (d) out.push('<path d="' + d + '" style="fill:' + color(al[0]) + ';fill-opacity:0.55"></path>');
+      var close = S.view !== 'us', d = OLMAP.path(S.geo, [close ? REGMAP.finer(cr.sh) : cr.sh], up(proj, close)); if (d) out.push(down('<path d="' + d + '" style="fill:' + color(al[0]) + ';fill-opacity:0.55"></path>', close));
     });
     // a state: the rest of the country dimmed
-    if (S.view === 'state' && S.geo && Wd.id === 'conus') { var dim = OLMAP.path(S.geo, S.geo.states.filter(function (sh) { return sh.id !== FIPS[S.st] && !OUT[stByFips(sh.id)]; }), Wd.proj); out.push('<path d="' + dim + '" style="fill:rgba(8,12,20,0.58)"></path>'); }
+    if (S.view === 'state' && S.geo && Wd.id === 'conus') { var rest = function (sh) { return sh.id !== FIPS[S.st] && !OUT[stByFips(sh.id)]; }; rest.fine = true; var dim = OLMAP.path(S.geo, S.geo.states, up(Wd.proj, true), rest); out.push(down('<path d="' + dim + '" style="fill:rgba(8,12,20,0.58)"></path>', true)); }
     var gf = g('hm-fills'); if (gf) gf.innerHTML = out.join('');
     lines(P, hlOf);
   }
   function lines(P, hlOf) {
-    var Wd = S.W, out = [], NSS = 'vector-effect:non-scaling-stroke;stroke-linejoin:round;fill:none;';
+    var Wd = S.W, notOut = function (sh) { return Wd.id !== 'conus' || !OUT[stByFips(sh.id)]; }, out = [], NSS = 'vector-effect:non-scaling-stroke;stroke-linejoin:round;fill:none;';
     if (Wd.id === 'conus' && S.lite && S.view === 'us') { var all = ''; S.lite.zones.forEach(function (z) { if (!OUT[z.st] || INSET[z.st]) all += zoneW(z, Wd, false); }); out.push('<path d="' + all + '" style="' + NSS + 'stroke:rgba(214,226,242,0.13);stroke-width:0.5"></path>'); }
     S.datas.forEach(function (D) { var d = ''; D.zones.forEach(function (z) { d += zoneW(z, Wd, true); }); out.push('<path d="' + d + '" style="' + NSS + 'stroke:rgba(214,226,242,' + (D.st === S.st ? 0.34 : 0.22) + ');stroke-width:' + (S.view === 'zone' ? 0.9 : 0.7) + '"></path>'); });
     if (S.geo) {
-      var sd = OLMAP.path(S.geo, S.geo.states, Wd.id === 'conus' ? CONUS.proj : Wd.proj, function (sh) { return Wd.id !== 'conus' || !OUT[stByFips(sh.id)]; });
-      out.push('<path d="' + sd + '" style="' + NSS + 'stroke:rgba(236,242,250,' + (S.view === 'us' ? 0.42 : 0.6) + ');stroke-width:' + (S.view === 'us' ? 0.8 : 1.3) + '"></path>');
+      var sd = OLMAP.path(S.geo, S.geo.states, up(Wd.id === 'conus' ? CONUS.proj : Wd.proj, S.view !== 'us'), S.view === 'us' ? notOut : Object.assign(function (sh) { return notOut(sh); }, { fine: true }));
+      out.push(down('<path d="' + sd + '" style="' + NSS + 'stroke:rgba(236,242,250,' + (S.view === 'us' ? 0.42 : 0.6) + ');stroke-width:' + (S.view === 'us' ? 0.8 : 1.3) + '"></path>', S.view !== 'us'));
     }
     P.poly.filter(hlOf).forEach(function (a) {
       var proj = Wd.proj, d = ''; if (Wd.id === 'conus' && a.rings[0] && a.rings[0][0]) { var st0 = stOf(a.ugc[0] || ''); proj = projIn(Wd, st0) || null; } if (!proj) return;
@@ -29992,6 +30017,7 @@ var ZONEMAP = (function () {
     setHash(); crumbs(); rail(); status();
     var sts = view === 'us' ? [] : [st];
     var need = [lite(), Promise.resolve(BASEMAP.load()).catch(function () { return null; }), REGMAP.geo().then(function (gg) { S.geo = gg; return gg; }), usOverlay().then(function (o) { S.ov = o; return o; })].concat(sts.map(function (k) { return loadState(k); }));
+    if (sts.length) need.push(REGMAP.geo().then(function (gg) { var sh = gg.states.filter(function (x) { return x.id === FIPS[st]; })[0]; return sh ? REGMAP.shapes(st === 'AK' ? [-179, 51, -130, 71.5] : sh.b) : null; }));
     // The overlay covers the lower 48 and DC. Reuse the same ranked gazetteer as the state panel.
     if (view === 'state' && (st === 'AK' || st === 'HI')) need.push(STATEPLACES.get(st).then(function (list) {
       if (mine === S.seq) S.gazCities = (list || []).map(function (c) { return [c.name, c.la, c.lo, c.pop, st, c.kind || '']; });
@@ -31297,10 +31323,10 @@ var WARNG = (function () {
   function prodOf(w) { return S.prod[w.key] || (w.ev === 'Tornado Warning' ? 'vel' : 'ref'); }
 
   /* ---- drawing ---- */
-  function ringPath(cx, V, geo, ring) {
-    var first = true;
+  function ringPath(cx, V, geo, ring, sh) {
+    var first = true, arcs = (sh && sh.arcs) || geo.arcs;
     ring.forEach(function (ai) {
-      var a = geo.arcs[ai < 0 ? ~ai : ai].pts, n = a.length / 2;
+      var a = arcs[ai < 0 ? ~ai : ai].pts, n = a.length / 2;
       for (var i = 0; i < n; i++) { var j = ai < 0 ? n - 1 - i : i, q = P(V, a[j * 2], a[j * 2 + 1]); if (first) { cx.moveTo(q[0], q[1]); first = false; } else cx.lineTo(q[0], q[1]); }
     });
     cx.closePath();
@@ -31317,9 +31343,9 @@ var WARNG = (function () {
     cx.fillStyle = '#161a20'; cx.fillRect(0, MT, CW, MH);
     if (rad && rad.im) cx.drawImage(rad.im, 0, MT, CW, MH);
     if (geo) {
-      cx.beginPath(); geo.counties.forEach(function (c) { if (hit(c.b, V.ll)) c.rings.forEach(function (r) { ringPath(cx, V, geo, r); }); });
+      cx.beginPath(); geo.counties.forEach(function (c) { if (hit(c.b, V.ll)) { c = REGMAP.finer(c); c.rings.forEach(function (r) { ringPath(cx, V, geo, r, c); }); } });
       cx.lineWidth = 1.6; cx.strokeStyle = 'rgba(225,232,242,0.55)'; cx.stroke();
-      cx.beginPath(); geo.states.forEach(function (c) { if (hit(c.b, V.ll)) c.rings.forEach(function (r) { ringPath(cx, V, geo, r); }); });
+      cx.beginPath(); geo.states.forEach(function (c) { if (hit(c.b, V.ll)) { c = REGMAP.finer(c); c.rings.forEach(function (r) { ringPath(cx, V, geo, r, c); }); } });
       cx.lineWidth = 2.6; cx.strokeStyle = 'rgba(240,244,250,0.85)'; cx.stroke();
     }
     if (ov && ov.roads) {
@@ -31408,7 +31434,7 @@ var WARNG = (function () {
     var cv = fig.querySelector('canvas'); if (!cv || S.busy[w.key]) return;
     S.busy[w.key] = 1; fig.classList.add('is-loading');
     var prod = prodOf(w), V = view(w);
-    Promise.all([base(), radar(w, V, prod).catch(function () { return null; })]).then(function (r) {
+    Promise.all([base(), radar(w, V, prod).catch(function () { return null; }), REGMAP.shapes(V.ll)]).then(function (r) {
       draw(cv, w, r[0], r[1]);
       fig.setAttribute('data-drawn', String(Date.now())); fig.setAttribute('data-sent', String(w.sent)); fig.setAttribute('data-prod', prod);
       var note = fig.querySelector('.wg-rad'); if (note) note.textContent = r[1] ? (r[1].what === 'mosaic' ? 'Radar: national mosaic, ' : 'Radar: ' + r[1].st.id.toUpperCase() + ' ' + r[1].what + ', ' + Math.round(r[1].st.d) + ' km away, scan ') + hm(r[1].t, w.z) + '.' : 'The radar picture could not be read; the map draws without it.';

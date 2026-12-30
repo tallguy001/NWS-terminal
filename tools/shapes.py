@@ -3,9 +3,11 @@
 
 geo/us-counties-10m.json is drawn for a map of the country: up close Tampa Bay is a dozen straight lines. These are the Census Bureau's cartographic boundaries
 at 1:500,000 (public domain), cut to the shoreline, the Great Lakes' included:
-    https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip
+    https://www2.census.gov/geo/tiger/GENZ2021/shp/cb_2021_us_county_500k.zip
 
-    python3 tools/shapes.py cb_2023_us_county_500k.zip
+    python3 tools/shapes.py cb_2021_us_county_500k.zip
+
+The 2021 file, not a later one: from 2022 the Census Bureau has Connecticut's planning regions in place of its counties, and the Weather Service still warns by the counties.
 
 Needs mapshaper (npm install mapshaper@0.6.121, run through npx). Points closer than 90 m are dropped (350 m in Alaska), all states at once, so that neighbours still
 meet; then one TopoJSON a state: objects "counties" (id: FIPS, name) and "states" (id: the state's FIPS). geo/shapes/index.json has each file's bounding box.

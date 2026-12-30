@@ -2726,7 +2726,7 @@ var TVM = (function () {
         return s.b[2] >= V.lonC-dx && s.b[0] <= V.lonC+dx && s.b[3] >= V.latC-2 && s.b[1] <= V.latC+2;
       };
       var bm = BASEMAP.build(proj,1000,640);
-      var land = OLMAP.path(d.geo,d.geo.states,proj,near), counties = OLMAP.path(d.geo,d.geo.counties,proj,near);
+      near.fine = true; var land = OLMAP.path(d.geo,d.geo.states,proj,near), counties = OLMAP.path(d.geo,d.geo.counties,proj,near);
       d.base = '<rect width="1000" height="640" fill="#07172c"/>' + (bm ? BASEMAP.under(bm) : '') +
         '<path d="'+land+'" fill="#1b354b"/>' + (bm ? BASEMAP.top(bm) : '') +
         (d.image?'<image href="'+esc(d.image.src)+'" x="'+(500-d.w/2)+'" y="'+(320-d.h/2)+'" width="'+d.w+'" height="'+d.h+

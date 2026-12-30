@@ -607,6 +607,7 @@ var SEVERE = (function () {
   function both(fn) { if (MAP.a && MAP.a._ok) fn(MAP.a, MAP.a._disc); if (MAP.b && MAP.b._ok) fn(MAP.b, MAP.b._disc); }
   function mk(host, mom, cam) {
     var M = MAP.lib; return ground().then(function (G) {
+      MAP.G = G; MAP.fine = null;
       stdImages(); var m = new M.Map({ container: host, style: style(G), center: cam ? cam.center : [-96.5, 38.6], zoom: cam ? cam.zoom : 3.6, minZoom: 2.6, maxZoom: 14, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 0, renderWorldCopies: false, fadeDuration: 120, localIdeographFontFamily: '"Public Sans", system-ui, sans-serif', maxBounds: [[-179, 2], [-28, 73]], canvasContextAttributes: { antialias: true } });
       m.touchZoomRotate.disableRotation(); if (m.keyboard) m.keyboard.disable(); m._disc = Disc(mom); m._mos = {}; m._sig = {};
       m.on('error', function (e) { var s = String((e.error && e.error.message) || ''); if (/openfreemap|sevm|AbortError|HTTP|Failed to fetch|NetworkError|Load failed/i.test(s + ' ' + ((e.source && e.source.url) || ''))) return; console.warn('[severe map] ' + s); });
@@ -621,7 +622,20 @@ var SEVERE = (function () {
   function ruler() {   // the longest round distance that fits in about a hundred points
     var e = q('.sp-scale'), m = MAP.a; if (!e || !m) return; var c = m.getContainer().clientHeight / 2, a = m.unproject([0, c]), b = m.unproject([100, c]), mi = miles([a.lng, a.lat], [b.lng, b.lat]), d = 1; [1, 2, 5, 10, 20, 50, 100, 200, 500].forEach(function (k) { if (k <= mi * 1.02) d = k; }); var w = R(d / mi * 100); if (e._w === w + '|' + d) return; e._w = w + '|' + d; e.firstChild.style.width = w + 'px'; e.lastChild.textContent = d + ' mi';
   }
-  function moved() { ruler(); if (!S.on || !MAP.a) return; chooseSite(); if (S.two !== twoUp()) product(); draw(); mosaic(); loadTracks(); if (S.lay.ltg) lightning(); }
+  /* v3.230.0: from zoom 6 in, the states of the view in the Census Bureau's 1:500,000 lines (REGMAP.shapes) in place of the file drawn for the country, on the ground, the county lines
+     and the state lines; the other states stay as they are */
+  function sharpen() {
+    var m = MAP.a; if (!m || !m._ok || m.getZoom() < 6 || !MAP.G) return; var b = m.getBounds(), bb = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    REGMAP.shapes(bb).then(function () {
+      if (!S.on || m !== MAP.a) return; var g = D.geo, inB = function (x) { return x.b[0] < bb[2] && x.b[2] > bb[0] && x.b[1] < bb[3] && x.b[3] > bb[1]; }, st = {}; MAP.fine = MAP.fine || {}; var n = Object.keys(MAP.fine).length;
+      g.states.forEach(function (s) { if (inB(s) && REGMAP.finer(s) !== s) MAP.fine[s.id] = 1; }); if (Object.keys(MAP.fine).length === n) return;
+      var line = function (a) { var o = []; for (var k = 0; k < a.length; k += 2) o.push([+a[k].toFixed(4), +a[k + 1].toFixed(4)]); return o; }, arcs = function (l) { var seen = {}, o = []; l.forEach(function (x) { x.rings.forEach(function (r) { r.forEach(function (i) { i = i < 0 ? ~i : i; if (!seen[i]) { seen[i] = 1; o.push(line((x.arcs || g.arcs)[i].pts)); } }); }); }); return o; };
+      var near = function (x) { return MAP.fine[x.id.slice(0, 2)] ? REGMAP.finer(x) : x; }, group = function (l) { var by = {}; l.map(near).forEach(function (x) { var k = MAP.fine[x.id.slice(0, 2)] && x.arcs !== g.arcs ? x.id.slice(0, 2) : ''; (by[k] || (by[k] = [])).push(x); }); return Object.keys(by).reduce(function (a, k) { return a.concat(arcs(by[k])); }, []); };
+      var fill = g.states.map(near).map(function (s) { return ft({ type: 'MultiPolygon', coordinates: s.rings.map(function (ring) { var o = []; ring.forEach(function (i) { var l = line((s.arcs || g.arcs)[i < 0 ? ~i : i].pts); if (i < 0) l.reverse(); o = o.concat(o.length ? l.slice(1) : l); }); return [close(o)]; }) }, {}); });
+      set('states', fc(fill)); set('stln', fc([ft({ type: 'MultiLineString', coordinates: group(g.states) })])); set('county', fc([ft({ type: 'MultiLineString', coordinates: group(g.counties) })]));
+    });
+  }
+  function moved() { ruler(); if (!S.on || !MAP.a) return; sharpen(); chooseSite(); if (S.two !== twoUp()) product(); draw(); mosaic(); loadTracks(); if (S.lay.ltg) lightning(); }
   function set(k, data) { var s = JSON.stringify(data); both(function (m) { if (m._sig[k] === s) return; m._sig[k] = s; var x = m.getSource(k); if (x) x.setData(data); }); }
 
   /* the national picture for the time shown: the new one is put up unseen, and takes over when its tiles are in */
