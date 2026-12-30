@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.233.2';
+var APP_VERSION = '3.234.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -10724,8 +10724,8 @@ var CAMS = (function () {
     var n = stCounts(), keys = Object.keys(n), here = stHere();
     if (!keys.length) { el.innerHTML = '<div class="card empty-key">' + esc(stIndexErr || 'No live cameras are listed.') + ' <button type="button" class="btn-link" onclick="CAMS.loadStates(true)">Try again</button></div>'; return; }
     keys.sort(function (a, b) { return (b === here) - (a === here) || ST_NAMES[a].localeCompare(ST_NAMES[b]); });   // the loaded place's state first
-    var total = keys.reduce(function (t, k) { return t + n[k]; }, 0), dc = n.DC ? 1 : 0, ns = keys.length - dc;
-    el.innerHTML = '<div class="lst-summary">' + total + ' live cameras in ' + ns + (ns === 1 ? ' state' : ' states') + (dc ? ' and DC' : '') + '. Open a state to see its cameras and which are streaming now.</div>' +
+    var total = keys.reduce(function (t, k) { return t + n[k]; }, 0), xt = ['DC', 'PR', 'VI', 'GU'].filter(function (k) { return n[k]; }).map(function (k) { return k === 'DC' ? 'DC' : ST_NAMES[k]; }), ns = keys.length - xt.length;
+    el.innerHTML = '<div class="lst-summary">' + total + ' live cameras in ' + (ns === 50 ? 'all ' : '') + ns + (ns === 1 ? ' state' : ' states') + (xt.length > 1 ? ', ' + xt.slice(0, -1).join(', ') : '') + (xt.length ? ' and ' + xt[xt.length - 1] : '') + '. Open a state to see its cameras and which are streaming now.</div>' +
       (stIndexErr ? '<div class="source-note cams-miss">' + esc(stIndexErr) + '</div>' : '') +
       keys.map(function (k) {
         var on = !!stOpen[k];

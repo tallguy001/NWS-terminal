@@ -253,7 +253,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   });
 
   // v3.198.0: 30 Wisconsin cameras, with the titles their channels carried on 25 Dec 2026 (Steel Highway's list holds only its first page and its Wisconsin cameras).
-  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111], ['livecams-nyfl-2026-12-25.json', 'New York and Florida (v3.200.0)', ['NY', 'FL'], 116], ['livecams-us-2026-12-28.json', 'the rest of the country (v3.218.0; titles of 28 Dec)', null, 235]])
+  for (const [file, name, sts, least] of [['livecams-wi-2026-12-25.json', 'Wisconsin (v3.198.0)', ['WI'], 30], ['livecams-ne-2026-12-25.json', 'New England (v3.199.0)', ['MA', 'NH', 'ME', 'VT', 'RI', 'CT'], 111], ['livecams-nyfl-2026-12-25.json', 'New York and Florida (v3.200.0)', ['NY', 'FL'], 116], ['livecams-us-2026-12-28.json', 'the rest of the country (v3.218.0; titles of 28 Dec)', null, 235], ['livecams-us-2026-12-30.json', 'the second nationwide search (v3.234.0; titles of 30 Dec)', null, 366]])
   await check('on their channels’ real titles of 25 Dec 2026 each new camera in ' + name + ' finds its own stream, and losing any one stream lets no other camera take a stream', () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8')); let n = 0; const wrong = [];
     for (const [k, C] of Object.entries(LIVE_CHANNELS)) {
