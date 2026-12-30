@@ -7698,7 +7698,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.228.1';
+var APP_VERSION = '3.229.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12187,14 +12187,14 @@ var MRTRK = (function () {
   function legend() { var css = function (c) { return 'rgb(' + c.join(',') + ')'; }, r = KIND.rot.c, h = KIND.hail.c; return [[css(r[0]), 'Weak rotation'], [css(r[2]), 'Strong'], [css(r[4]), 'Extreme'], [css(h[0]), 'Hail ½ in'], [css(h[1]), '1 in'], [css(h[3]), '2 in +']]; }
   /* v3.205.0: the radar and gauge rain of the last N hours (1, 3, 6, 12, 24, 48 or 72) over a box, from the same archive: one file of 0.3 to 10 MB,
      posted an hour after its time. (Asked for with a long look back, as an hour's file can be more than an hour and a half away.) -> { at, ..., v in mm } */
-  function rain(N, box) {
+  function rain(N, box, end) {   // end (v3.229.0): the hours up to this time, not the newest
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
-    var prod = 'MultiSensor_QPE_' + ('0' + N).slice(-2) + 'H_Pass2_00.00';
-    return file(prod, 1441).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar rain\u2019s area'); G.at = f.at; return G; }); });
+    var prod = 'MultiSensor_QPE_' + ('0' + N).slice(-2) + 'H_Pass2_00.00', d8 = end ? new Date(end).toISOString().replace(/[-:T]/g, '') : '';
+    return (end ? (ended && ended.key === prod + d8 ? ended.p : (ended = { key: prod + d8, p: netFetch(S3 + 'CONUS/' + prod + '/' + d8.slice(0, 8) + '/MRMS_' + prod + '_' + d8.slice(0, 8) + '-' + d8.slice(8, 14) + '.grib2.gz').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { return { buf: b, at: end }; }) }).p) : file(prod, 1441)).then(function (f) { return gunzip(f.buf).then(function (ab) { return read(ab, box); }).then(function (G) { if (!G) throw new Error('outside the radar rain\u2019s area'); G.at = f.at; return G; }); });
   }
   /* v3.209.0: what is reaching the ground, by NOAA's own reckoning (MRMS PrecipFlag: the radar with the model's temperatures under it), every two minutes,
      about 140 KB, at every third point (about 2 miles). -> { at, ..., v }: 3 snow; 1, 6, 7, 10, 91, 96 rain, hail or their like; 0 nothing; under 0 no radar there */
-  var fl = null;
+  var ended = null, fl = null;
   function flag() {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot unpack the file'));
     return file('PrecipFlag_00.00', 2).then(function (f) {
@@ -12779,17 +12779,25 @@ var REGMAP = (function () {
   var RAIN = { '24': [28, '24 hours'], '48': [36, '2 days'], '72': [40, '3 days'], '168': [56, '7 days'] };
   function loadRain(W, H) {
     var k = st.rain + ':' + W, d = D;
-    if (d.rain[k]) return Promise.resolve();
+    if (d.rain[k] && d.rain[k].bins !== undefined || d.rain[k] && d.rain[k].mr) return Promise.resolve();
     var b = projector(W, H).bbox, base = 'https://mapservices.weather.noaa.gov/raster/rest/services/obs/rfc_qpe/MapServer';
     var url = base + '/export?bbox=' + b.map(function (v) { return v.toFixed(4); }).join(',') + '&bboxSR=4326&imageSR=4326&size=' + R(W * 1.6) + ',' + R(H * 1.6) +
               '&format=png32&transparent=true&layers=show:' + RAIN[st.rain][0] + '&f=image';
     var pImg = new Promise(function (res, rej) { var im = new Image(); im.onload = function () { d.rain[k] = im; res(); }; im.onerror = function () { rej(new Error('rainfall image did not load')); }; im.src = px(url); });
-    var pLeg = d.rainLegend ? Promise.resolve() : getJSON(px(base + '/legend?f=json')).then(function (j) {
-      var l = (j.layers || []).filter(function (x) { return x.layerId === 28; })[0];
-      d.rainLegend = l ? l.legend.filter(function (e) { return !/missing/i.test(e.label) && e.imageData; }).reverse().map(function (e) {
-        var m = /([\d.]+)/.exec(e.label); return { img: 'data:' + (e.contentType || 'image/png') + ';base64,' + e.imageData, lab: /less/i.test(e.label) ? '0' : m ? m[1] : '' }; }) : [];
-    }).catch(function () { d.rainLegend = []; });
-    return Promise.all([pImg, pLeg]);
+    /* v3.229.0: read back into amounts, by the picture's own legend, and drawn in the colours of every other rain map with a number at each town. In the service's colours half an
+       inch to three quarters is all but black, so the wet middle of a map read as a hole in it. */
+    var lay = RAIN[st.rain][0], pLeg = d.rainBins && d.rainBins[lay] ? Promise.resolve() : getJSON(px(base + '/legend?f=json')).then(function (j) {
+      var l = (j.layers || []).filter(function (x) { return x.layerId === lay; })[0], es = l ? l.legend.filter(function (e) { return e.imageData && !/missing/i.test(e.label); }) : []; if (es.length < 5) throw new Error('the rainfall key did not load');
+      return Promise.all(es.map(svcChip)).then(function (C) { (d.rainBins || (d.rainBins = {}))[lay] = es.map(function (e, i) { var m = String(e.label).match(/[\d.]+/g) || ['0'], c = String(C[i] || '').match(/\d+/g); return /less/i.test(e.label) ? { lo: 0, hi: 0.01, c: c } : { lo: +m[0], hi: m[1] ? +m[1] : null, c: c }; }).filter(function (x) { return x.c && x.lo > 0; }).sort(function (x, y) { return x.lo - y.lo; }); });
+    });
+    return Promise.all([pImg, pLeg]).then(function () {
+      var im = d.rain[k], NIL = { lo: 0, hi: 0.01 }, bins = d.rainBins[lay], cv = document.createElement('canvas'); cv.width = R(W * 1.6); cv.height = R(H * 1.6); var x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, cv.width, cv.height); var px4 = x.getImageData(0, 0, cv.width, cv.height).data, La = lattice(W, H, 30000), v = new Float32Array(La.nx * La.ny), has = 0, n = 0;
+      var at = function (la, lo) { var i = Math.floor((lo - b[0]) / (b[2] - b[0]) * cv.width), j = Math.floor((b[3] - la) / (b[3] - b[1]) * cv.height); if (i < 0 || j < 0 || i >= cv.width || j >= cv.height) return null; var q = (j * cv.width + i) * 4; if (px4[q + 3] < 128) return NIL; if (Math.abs(px4[q] - 125) + Math.abs(px4[q + 1] - 125) + Math.abs(px4[q + 2] - 125) < 12) return null; var best = null, bd = 900; bins.forEach(function (z) { var e = Math.pow(z.c[0] - px4[q], 2) + Math.pow(z.c[1] - px4[q + 1], 2) + Math.pow(z.c[2] - px4[q + 2], 2); if (e < bd) { bd = e; best = z; } }); return best; };
+      for (var j = La.ny - 1; j >= 0; j--) for (var i = 0; i < La.nx; i++) { var z = at(La.lat0 + j * La.step, La.lon0 + i * La.step); if (z) has++; v[n++] = z ? z.lo : NaN; }
+      if (has > v.length * 0.15) { fillHoles(v, La.nx, La.ny); d.rain[k] = { G: gridObj(La, v, { near: true }), bins: bins, at: at }; return; }
+      d.rain[k] = { G: null, bins: bins, at: at }; if (!conus() || +st.rain > 72) return;   // the centre here has sent nothing (California's, on the evening of 29 December 2026: all grey): the radar and gauge analysis stands in, and the map says so
+      return mrFile(+st.rain, La).then(function (y) { var g = map1(y.rows.v, function (u, i) { return y.rows.has[i] ? u : NaN; }); if (!fillHoles(g, La.nx, La.ny)) return; d.rain[k] = { G: gridObj(La, g), mr: y.G.at, at: function (la, lo) { return tvVal(La, g, la, lo); } }; }).catch(function () { /* the map says that nothing came */ });
+    }).catch(function (e) { delete d.rain[k]; throw e; });
   }
 
   var MODELS = {
@@ -13132,6 +13140,25 @@ var REGMAP = (function () {
   }
   /* Rows on a lattice -> a grid the map can shade. val(row) gives the number to add at that point (or, with `peak`, to keep if
      it is the highest so far), or null to skip the row. Points that did not come back are zero: the filter left them out. */
+  /* v3.229.0: a field on a lattice, as paintField reads it: where a fraction of the frame falls on it */
+  function gridObj(L, v, o) {
+    var n = v.length, has = new Uint8Array(n), mx = -1e9, k, b = L.b; has.fill(1); for (k = 0; k < n; k++) if (v[k] > mx) mx = v[k];
+    return Object.assign({ nx: L.nx, ny: L.ny, v: v, has: has, lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: mx, n: n, u0: (b[0] - L.lon0) / L.step, du: (b[2] - b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - b[3]) / L.step, dw: (b[3] - b[1]) / L.step }, o || {});
+  }
+  function atLat(C, v, la, lo) {   // the value of a field on lattice C at a place, straight lines between its points, held at the edges
+    var u = Math.max(0, Math.min(C.nx - 1.001, (lo - C.lon0) / C.step)), w = Math.max(0, Math.min(C.ny - 1.001, C.ny - 1 - (la - C.lat0) / C.step)), a = Math.floor(u), b = Math.floor(w), p = b * C.nx + a; u -= a; w -= b;
+    return (v[p] * (1 - u) + v[p + 1] * u) * (1 - w) + (v[p + C.nx] * (1 - u) + v[p + C.nx + 1] * u) * w;
+  }
+  function overTo(C, v, L) { var o = new Float32Array(L.nx * L.ny), k = 0; for (var j = L.ny - 1; j >= 0; j--) for (var i = 0; i < L.nx; i++) o[k++] = atLat(C, v, L.lat0 + j * L.step, L.lon0 + i * L.step); return o; }
+  /* A model asked for on points closer than its own gives each of its squares several times over, in steps that read as rings and bullseyes. Taken back to its own
+     points (every `deg` degrees) and drawn with straight lines between them. */
+  function ownPts(G, deg) {
+    if (!G || !G.n || G.step >= deg) return G; var b0 = Math.floor(G.lon0 / deg) * deg, a0 = Math.floor(G.lat0 / deg) * deg, C = { lon0: b0, lat0: a0, step: deg, nx: Math.ceil((G.lon0 + G.nx * G.step - b0) / deg) + 1, ny: Math.ceil((G.lat0 + G.ny * G.step - a0) / deg) + 1 }, v = new Float32Array(C.nx * C.ny), m = 3, v2 = new Float32Array((G.nx - 1) * m * ((G.ny - 1) * m)), k = 0;
+    for (var j = 0; j < C.ny; j++) for (var i = 0; i < C.nx; i++) { var x = Math.max(0, Math.min(G.nx - 1, Math.round((b0 + i * deg - G.lon0) / G.step))), y = Math.max(0, Math.min(G.ny - 1, G.ny - 1 - Math.round((a0 + (C.ny - 1 - j) * deg - G.lat0) / G.step))); v[j * C.nx + i] = G.v[y * G.nx + x]; }
+    var F = { lon0: G.lon0, lat0: G.lat0 + (G.step - G.step / m), step: G.step / m, nx: (G.nx - 1) * m, ny: (G.ny - 1) * m }; for (var q = F.ny - 1; q >= 0; q--) for (var p = 0; p < F.nx; p++) v2[k++] = atLat(C, v, F.lat0 + q * F.step, F.lon0 + p * F.step);
+    var fx = G.u0 * G.step + G.lon0, fw = G.du * G.step, top = G.lat0 + (G.ny - 1) * G.step - G.w0 * G.step, mx = 0, has = new Uint8Array(v2.length); has.fill(1); for (k = 0; k < v2.length; k++) if (v2[k] > mx) mx = v2[k];
+    return Object.assign({}, G, F, { v: v2, has: has, n: v2.length, max: mx, mi: G.mi / m, u0: (fx - F.lon0) / F.step, du: fw / F.step, w0: (F.lat0 + (F.ny - 1) * F.step - top) / F.step, dw: G.dw * G.step / F.step });
+  }
   function gridFrom(L, rows, val, peak) {
     var v = new Float32Array(L.nx * L.ny), has = new Uint8Array(L.nx * L.ny), mx = 0, n = 0;
     (rows || []).forEach(function (r) {
@@ -13651,8 +13678,8 @@ var REGMAP = (function () {
       me.st = { by: by, T: G.at }; me.pg[id] = rows;
     }).catch(function (e) { if (MR === me) MR = null; throw e; }));
   }
-  function mrFile(N, L) {   // -> { G: the file's own squares over the box, rows: their means on L }
-    return MRTRK.rain(N, [L.lon0 - L.step, L.lat0 - L.step, L.lon0 + L.nx * L.step, L.lat0 + L.ny * L.step]).then(function (G) {
+  function mrFile(N, L, end) {   // -> { G: the file's own squares over the box, rows: their means on L }
+    return MRTRK.rain(N, [L.lon0 - L.step, L.lat0 - L.step, L.lon0 + L.nx * L.step, L.lat0 + L.ny * L.step], end).then(function (G) {
       var n = L.nx * L.ny, sum = new Float32Array(n), num = new Uint16Array(n), i, j, k, x, rows = { nx: L.nx, ny: L.ny, v: sum, has: new Uint8Array(n), lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: 0, n: 0,
         u0: (L.b[0] - L.lon0) / L.step, du: (L.b[2] - L.b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - L.b[3]) / L.step, dw: (L.b[3] - L.b[1]) / L.step };
       for (j = 0; j < G.ny; j++) { var y = L.ny - 1 - Math.round((G.lat - (j + 0.5) * G.dy - L.lat0) / L.step); if (y < 0 || y >= L.ny) continue;
@@ -14165,6 +14192,7 @@ var REGMAP = (function () {
     wssip: { base: MSV + 'outlooks/wpc_wssi_p/MapServer', title: 'Winter storm severity odds', src: 'WPC probabilistic Winter Storm Severity Index' },
     pwpf:  { base: MSV + 'precip/wpc_prob_winter_precip/MapServer', title: 'Snow and ice odds', src: 'WPC probabilistic winter precipitation' }
   };
+  var WS_ORD = ['WINTER WEATHER AREA', 'MINOR', 'MODERATE', 'MAJOR', 'EXTREME'], WS_C = ['rgba(150,170,205,0.55)', '#F2D34F', '#F2933A', '#DE3E3E', '#9B3FC4'];
   var WX_COMP = { all: ['Overall', 0], snow: ['Snow amount', 5], ice: ['Ice', 15], blow: ['Blowing snow', 23], load: ['Snow load', 10] }, WX_DAY = { '1': ['Day 1', 1], '2': ['Day 2', 2], '3': ['Day 3', 3], '13': ['Days 1–3', 4] };
   var WX_LVL = { minor: ['Minor', 1], mod: ['Moderate', 2], major: ['Major', 3], ext: ['Extreme', 4] }, WX_AMT = { s4: ['4 in snow', 1], s8: ['8 in snow', 2], s12: ['12 in snow', 3], ice: ['¼ in ice', 4] };
   function wxPick(kind) {
@@ -14226,7 +14254,13 @@ var REGMAP = (function () {
       if (win && !w) throw new Error('the outlook has no time windows right now');
       var url = C.base + '/export?bbox=' + bb + '&bboxSR=4326&imageSR=4326&size=' + R(W * 1.6) + ',' + R(H * 1.6) + '&format=png32&transparent=true&layers=show:' + pk.id + defs + '&f=image';
       var out = { img: null, leg: [], legImg: null, here: null, win: w, a: w ? w.s : NaN, b: w ? w.e : NaN };
-      var pImg = twice(function () { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { out.img = im; res(); }; im.onerror = function () { rej(new Error('the NOAA map service did not send the map')); }; im.src = px(url); }); });
+      var picture = function () { return twice(function () { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { out.img = im; res(); }; im.onerror = function () { rej(new Error('the NOAA map service did not send the map')); }; im.src = px(url); }); }); };
+      /* v3.229.0: the index's areas come as shapes and are filled here, as the snow and ice odds are: the service's own picture did not come on three looks of three on 29 December 2026
+         (25 s, then nothing) while its shapes answered in a third of a second. The picture stands in if the shapes fail. */
+      var pImg = kind !== 'wssi' ? picture() : arcJSON(C.base + '/' + pk.id + '/query?geometry=' + bb + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&outFields=*&returnGeometry=true&geometryPrecision=3&f=json').then(function (j) {
+        var sc = 1.6, cv = document.createElement('canvas'), g = projector(W, H), fs = (j.features || []).filter(function (f) { return f.geometry && f.geometry.rings; }), rk = function (f) { return WS_ORD.indexOf(String(f.attributes.impact || f.attributes.Impact || '').toUpperCase()); }; if (j.exceededTransferLimit) throw new Error('too many shapes');
+        cv.width = R(W * sc); cv.height = R(H * sc); var x = cv.getContext('2d'); x.scale(sc, sc); x.lineJoin = 'round'; fs.sort(function (a, c) { return rk(a) - rk(c); }).forEach(function (f) { var n = rk(f); if (n < 0) return; x.beginPath(); f.geometry.rings.forEach(function (r) { r.forEach(function (pt, i) { var q = g(pt[0], pt[1]); if (i) x.lineTo(q[0], q[1]); else x.moveTo(q[0], q[1]); }); x.closePath(); });
+          x.fillStyle = WS_C[n]; x.fill('evenodd'); }); out.img = cv; out.own = true; }).catch(function (e) { console.warn('[MAP] winter storm severity, shapes: ' + (e && e.message || e)); return picture(); });
       var pLeg = (d.wx['leg:' + kind] ? Promise.resolve(d.wx['leg:' + kind]) : arcJSON(C.base + '/legend?f=json').then(function (j) { return (d.wx['leg:' + kind] = j.layers || []); })).then(function (layers) {
         var l = layers.filter(function (x) { return x.layerId === pk.id; })[0], items = l ? l.legend.filter(function (e) { return e.imageData; }) : [];
         if (kind === 'wssip') { out.legImg = items.map(function (e) { return { img: 'data:' + (e.contentType || 'image/png') + ';base64,' + e.imageData, lab: String(e.label || '').replace('%', '') }; }); return; }
@@ -14243,7 +14277,7 @@ var REGMAP = (function () {
           out.here = best < 0 ? 'no winter impacts expected' : best === 0 ? 'winter weather area (below minor)' : ord[best].toLowerCase() + ' impacts'; }
         else { var mx = 0; hits.forEach(function (a) { if (!w || a.validstart === w.key) mx = Math.max(mx, +a.prob || 0); }); out.here = mx > 0 ? 'at least ' + R(mx) + '% chance' : 'under 5% chance'; }
       }).catch(function () { out.here = null; });
-      return Promise.all([pImg, pLeg, pHere, pValid]).then(function () { d.wx[k] = out; });
+      return Promise.all([pImg, pLeg, pHere, pValid]).then(function () { if (out.own) out.leg = WS_ORD.map(function (n, i) { return [WS_C[i], n.charAt(0) + n.slice(1).toLowerCase()]; }); d.wx[k] = out; });
     });
   }
   function wxLayer(kind) {
@@ -14641,7 +14675,7 @@ var REGMAP = (function () {
       out.sort(function (x, y) { return y.v - x.v; });
       var left = out.length ? '. Left out as faulty gauge readings (rain reported under clear sky' + (S ? ' with none on radar' : '') + '): ' +
                  out.slice(0, 4).map(function (x) { return esc(x.o.alt) + ' ' + x.v.toFixed(2) + ' in'; }).join(', ') + (out.length > 4 ? ' and ' + (out.length - 4) + ' more' : '') : '';
-      return { title: 'Precipitation, last 24 hours', pts: pts, times: times, sub2: 'inches, automated stations with a precipitation sensor' + left, field: { stops: RAMP_P, band: 0.05, unit: ' in', dp: 2 } }; } },
+      return { title: 'Precipitation, last 24 hours', pts: pts, times: times, sub2: 'inches, automated stations with a precipitation sensor' + left, field: { levels: RAIN_LV, cuts: cutsOf(RAIN_LV), colors: RAIN_C, unit: ' in' } }; } },
     chg24: { label: '24-hour change', needs: 'hist', build: function () {
       var pts = [], times = [];
       D.stn.forEach(function (o) {
@@ -14665,7 +14699,7 @@ var REGMAP = (function () {
         });
         if (hi == null) return;
         times.push(a[a.length - 1].at);
-        pts.push({ o: o, v: hi, main: String(R(hi)), badge: String(R(lo)),
+        pts.push({ o: o, v: hi, hiAt: hiAt, main: String(R(hi)), badge: String(R(lo)),
                    detail: stnDetail(o, o.rec, '. Since midnight standard time: high <b>' + hi.toFixed(1) + '°</b> (' + esc(clock(hiAt)) + ' report), low <b>' + lo.toFixed(1) + '°</b> (' + esc(clock(loAt)) + ' report)') });
       });
       return { title: 'High and low so far today', pts: pts, times: times, sub2: 'from hourly and special reports since midnight standard time; the official climate report can differ by a degree or two', field: { stops: RAMP_T, band: 2, unit: '°' } }; } },
@@ -14796,10 +14830,15 @@ var REGMAP = (function () {
       });
       var any = pts.some(function (p) { return p.v > 0; });
       return { title: 'Observer rain, 24 hours to 7 AM', pts: pts, noHome: true, subText: obsSub(pts.length) + (any ? '' : ', none with rain'), sub2: 'inches of rain and melted snow, measured by hand once a day',
-               field: { stops: RAMP_P, band: 0.05, unit: ' in', dp: 2 }, empty: pts.length ? '' : 'No observer rain reports in this area for ' + D.snowDay + '.' }; } },
+               field: { levels: RAIN_LV, cuts: cutsOf(RAIN_LV), colors: RAIN_C, unit: ' in' }, empty: pts.length ? '' : 'No observer rain reports in this area for ' + D.snowDay + '.' }; } },
     rain: { label: 'Rainfall', needs: 'rain', controls: function () { return Object.keys(RAIN).map(function (k) { return [k, RAIN[k][1], 'rain']; }); }, build: function () {
-      var pts = refNames();
-      return { title: 'Rainfall, last ' + RAIN[st.rain][1], pts: pts, raster: D.rain[st.rain + ':' + frame.W], legendImg: D.rainLegend || [], subText: 'NWS river forecast centre analysis, radar and gauges', sub2: 'inches' }; } },
+      var X = D.rain[st.rain + ':' + frame.W], LV = X && X.bins ? X.bins.map(function (z) { return z.lo; }).filter(function (l) { return l > 0; }) : [], n2 = function (l) { return String(l).replace(/^0\./, '.'); }, T = 'Rainfall, last ' + RAIN[st.rain][1];
+      if (!X || !X.G) return { title: T, pts: refNames(), subText: 'NWS river forecast centers, radar and gauges', empty: 'The river forecast center here has not sent this analysis.' };
+      if (X.mr) { var P = []; D.stn.forEach(function (o) { var u = X.at(o.lat, o.lon); if (u != null) P.push({ o: o, v: u, main: u < 0.005 ? '0' : u.toFixed(2), wide: u >= 0.005, detail: head(o, 'Radar and gauge rain, last ' + RAIN[st.rain][1] + ': <b>' + mrSay(u) + '</b>') }); });
+        return { title: T, pts: P, subText: 'NOAA radar and gauge analysis, to ' + hrDay(X.mr), sub2: 'inches of rain and melted snow. The river forecast center here has not sent its own analysis, so NOAA\u2019s radar and gauge one stands in', field: { levels: RAIN_LV, cuts: cutsOf(RAIN_LV), colors: RAIN_C, grid: X.G, unit: ' in' } }; }
+      var pts = []; D.stn.forEach(function (o) { var z = X.at(o.lat, o.lon); if (!z) return; var t = z.lo === 0 ? '0' : z.hi == null ? n2(z.lo) + '+' : n2(z.lo) + '\u2013' + n2(z.hi); pts.push({ o: o, v: z.lo, main: t, wide: true, detail: head(o, 'Rain and melted snow, last ' + RAIN[st.rain][1] + ': <b>' + (z.lo === 0 ? 'none, or under a hundredth of an inch' : z.hi == null ? n2(z.lo) + ' in or more' : n2(z.lo) + ' to ' + n2(z.hi) + ' in') + '</b>') }); });
+      return { title: T, pts: pts, subText: 'NWS river forecast centers, radar and gauges', sub2: 'inches of rain and melted snow, as the range the analysis gives',
+               field: { levels: LV, cuts: LV.map(function (l) { return l * 0.999; }), colors: LV.map(function (l) { return ramp(RAMP_P.concat([[6, [190, 40, 110]], [10, [214, 120, 220]], [20, [240, 200, 245]]]), l); }), grid: X.G, unit: ' in' } }; } },
 
     model: { label: 'Model forecast', needs: 'model', step: function () { return leadStep(false); }, controls: function () {
       return Object.keys(MODELS).map(function (k) { return [k, MODELS[k].label, 'model']; }); },
@@ -14824,7 +14863,7 @@ var REGMAP = (function () {
         var vals = []; keys.forEach(function (k) { var m = D.model[k + ':' + V][o.id]; if (m) vals.push([MODELS[k].label, m.t]); });
         if (vals.length < 2) return;
         var ts = vals.map(function (x) { return x[1]; }), mx = Math.max.apply(null, ts), mn = Math.min.apply(null, ts), mean = ts.reduce(function (a, x) { return a + x; }, 0) / ts.length;
-        pts.push({ o: o, v: mx - mn, main: String(R(mx - mn)), badge: String(R(mean)),
+        var ft = fineAt(o); pts.push({ o: o, v: ft != null ? ft : mx - mn, main: String(R(ft != null ? ft : mx - mn)), badge: String(R(mean)),
                    detail: head(o, 'Model temperatures for ' + esc(clock(V)) + ' ' + esc(gsLocal(V).wd)) +
                            kv(vals.map(function (x) { return [x[0], x[1].toFixed(1) + '°']; }).concat([['Average', mean.toFixed(1) + '°'], ['Spread', '<b>' + (mx - mn).toFixed(1) + '°</b>']])) });
       });
@@ -14840,7 +14879,7 @@ var REGMAP = (function () {
     smoke: { base: MSV + '/raster/rest/services/air_quality/ndgd_smoke_sfc_1hr_avg_time/ImageServer', img: true, sub: 'NOAA air quality forecast (HRRR smoke)', sub2: 'micrograms per cubic metre', pick: ['1', '5', '10', '25', '50', '100', '150'],
              key: function () { return st.sv; }, time: function () { return Math.floor(Date.now() / HOUR) * HOUR + (+st.sv) * HOUR; },
              title: function () { return 'Smoke near the ground, ' + (+st.sv ? 'in ' + st.sv + ' hours' : 'this hour'); }, none: 'No smoke is forecast in this area for that hour.' },
-    heatrisk: { base: MSV + '/experimental/rest/services/NWS_HeatRisk/ImageServer', img: true, sub: 'NWS HeatRisk (experimental)', sub2: 'risk of heat illness', names: ['Little or none', 'Minor', 'Moderate', 'Major', 'Extreme'],
+    heatrisk: { base: MSV + '/experimental/rest/services/NWS_HeatRisk/ImageServer', img: true, clear0: 'Little or no heat risk here ', sub: 'NWS HeatRisk (experimental)', sub2: 'risk of heat illness', names: ['Little or none', 'Minor', 'Moderate', 'Major', 'Extreme'],
              key: function () { return st.hr; }, time: function () { var d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12) + (+st.hr) * 864e5; },
              title: function () { return 'HeatRisk, ' + svcDay(+st.hr); }, none: 'HeatRisk is not published for this area or day.' },
     snowdepth: { base: MSV + '/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer', layer: 3, sub: 'NOAA snow analysis (NOHRSC)', sub2: 'inches, lower end of each band', lower: true,
@@ -14863,7 +14902,7 @@ var REGMAP = (function () {
       var l = (j.layers || []).filter(function (x) { return S.layer == null || x.layerId === S.layer; })[0], es = l ? l.legend.filter(function (e) { return e.imageData && !/all other|undetermined|missing|no data/i.test(e.label); }) : [];
       if (S.pick) es = es.filter(function (e) { return S.pick.indexOf(String(e.label).trim()) >= 0; });
       if (S.names) es = es.slice(0, S.names.length);
-      return Promise.all(es.map(svcChip)).then(function (cols) { return es.map(function (e, i) { var lab = S.names ? S.names[i] : S.lower ? String(e.label).split(' - ')[0].replace(/\.0$/, '') : String(e.label).trim(); return [cols[i], lab]; }).filter(function (p) { return p[0]; }); });
+      return Promise.all(es.map(svcChip)).then(function (cols) { return es.map(function (e, i) { var lab = S.names ? S.names[i] : S.lower ? (function (x) { return x < 1 ? x.toFixed(1).replace(/^0/, '') : String(R(x)); })(parseFloat(e.label) || 0) : String(e.label).trim(); return [cols[i], lab]; }).filter(function (p) { return p[0]; }); });
     }).catch(function () { S.legP = null; return []; }));
   }
   function loadSvc(id, W, H) {
@@ -14872,11 +14911,14 @@ var REGMAP = (function () {
     if (S.wms) url = S.wms + '?service=WMS&version=1.1.1&request=GetMap&layers=' + S.wlayer + '&styles=&srs=EPSG:4326&bbox=' + bb + '&width=' + R(W * 1.6) + '&height=' + R(H * 1.6) + '&format=image/png&transparent=true';
     else url = S.base + (S.img ? '/exportImage' : '/export') + '?bbox=' + bb + '&bboxSR=4326&imageSR=4326&size=' + size + '&format=png32&transparent=true' + (S.img ? '' : '&layers=show:' + S.layer) + (t ? '&time=' + t : '') + '&f=image';
     var pImg = new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('the map picture did not load')); }; im.src = px(url); });
-    return Promise.all([pImg, svcLegend(S)]).then(function (r) { d.svc[k] = { im: r[0], leg: r[1], blank: svcBlank(r[0]) }; });
+    return Promise.all([pImg, svcLegend(S)]).then(function (r) { var none = false, im = r[0], leg = r[1];
+      if (S.clear0 && leg.length) { var c0 = leg[0][0].match(/\d+/g), cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext('2d'); x.drawImage(im, 0, 0); var g = x.getImageData(0, 0, cv.width, cv.height), q = g.data, left = 0, had = 0;   // v3.229.0: no risk is left clear: as a pale sheet it hid the map it lay on
+        for (var i = 0; i < q.length; i += 4) { if (q[i + 3] < 8) continue; had++; if (Math.abs(q[i] - c0[0]) + Math.abs(q[i + 1] - c0[1]) + Math.abs(q[i + 2] - c0[2]) < 30) q[i + 3] = 0; else left++; } x.putImageData(g, 0, 0); if (had) { im = cv; none = !left; leg = leg.slice(1); } }
+      d.svc[k] = { im: im, leg: leg, blank: !none && svcBlank(r[0]), clear: none }; });
   }
   function svcLayer(id) {
     var S = SVC[id], x = D.svc[id + ':' + (S.key ? S.key() : '') + ':' + frame.W] || {};
-    return { title: S.title(), pts: refNames(), raster: x.blank ? null : x.im, rasterWater: !!S.water, legendCat: x.blank ? [] : (x.leg || []), subText: S.sub, sub2: S.sub2, empty: x.blank ? S.none : '' };
+    return { title: S.title(), pts: refNames(), raster: x.blank ? null : x.im, rasterWater: !!S.water, legendCat: x.blank ? [] : (x.leg || []), subText: S.sub, sub2: S.sub2, empty: x.blank ? S.none : x.clear ? S.clear0 + (S.key && +S.key() ? 'that day.' : 'today.') : '' };
   }
 
   /* ════ more model maps, HRRR or RRFS (v3.48.0) ════
@@ -15131,7 +15173,7 @@ var REGMAP = (function () {
                    snow ? ['Water in the snow', x.sw[v].toFixed(2) + ' in'] : null,
                    rt ? ['Model run', esc(rt)] : null]) });
     });
-    var G = gridFrom(d.L, d.cells.map(function (cl) { return { lat: cl.lat, lon: cl.lon, v: val(d.by[cl.name]) }; }), function (r) { return r.v; });
+    var G = ownPts(gridFrom(d.L, d.cells.map(function (cl) { return { lat: cl.lat, lon: cl.lon, v: val(d.by[cl.name]) }; }), function (r) { return r.v; }), mk === 'gfs' ? 0.25 : 0.1);
     var fe = fineNow(); if (fe) G = fe.d.G; if (G && G.max > top) top = G.max;
     var hm = val(d.by.home);
     return { title: T0 + ', ' + span, pts: pts,
@@ -15257,8 +15299,8 @@ var REGMAP = (function () {
       return file('ecmwf').then(function (v) { how.say = SAY.ec25; return v; }); });
   }
   /* the RRFS, 3 km, which has no open files a page can read: from GribStream, about 24 credits a field and hour for the map 240 miles across */
-  function rrfsField(vars, vt, run, L) {
-    return gsOwn('rrfs2dfld', { timesList: [new Date(vt).toISOString().replace('.000Z', 'Z')], asOf: new Date(run).toISOString().replace('.000Z', 'Z'), variables: vars.map(function (v, i) { return Object.assign({}, v, { alias: 'f' + i }); }),
+  function rrfsField(vars, vt, run, L, ds) {
+    return gsOwn(ds || 'rrfs2dfld', { timesList: [new Date(vt).toISOString().replace('.000Z', 'Z')], asOf: new Date(run).toISOString().replace('.000Z', 'Z'), variables: vars.map(function (v, i) { return Object.assign({}, v, { alias: 'f' + i }); }),
       grid: { minLatitude: +L.lat0.toFixed(4), maxLatitude: +(L.lat0 + (L.ny - 0.75) * L.step).toFixed(4), minLongitude: +L.lon0.toFixed(4), maxLongitude: +(L.lon0 + (L.nx - 0.75) * L.step).toFixed(4), step: L.step } }).then(function (rows) {
       var o = vars.map(function () { var a = new Float32Array(L.nx * L.ny); a.fill(NaN); return a; });
       (rows || []).forEach(function (r) { if (Date.parse(r.forecasted_at) !== run) return; var i = Math.round((+r.lon - L.lon0) / L.step), j = L.ny - 1 - Math.round((+r.lat - L.lat0) / L.step); if (i >= 0 && j >= 0 && i < L.nx && j < L.ny) vars.forEach(function (v, k) { var x = r['f' + k]; if (x != null && isFinite(+x)) o[k][j * L.nx + i] = +x; }); });
@@ -15273,12 +15315,59 @@ var REGMAP = (function () {
     temp: { f: [RT_T], m: kF2, sgn: 1 }, sfcmap: { f: [RT_T], m: kF2, sgn: 1 }, dew: { f: [RT_D], m: kF2, sgn: 1 }, wind: { f: [RT_W], m: function (w) { return w * 2.23694; } },
     feels: { f: [RT_T, RT_D, RT_W], sgn: 1, m: function (t, d, w) { t = kF2(t); var td = (kF2(d) - 32) / 1.8, tc = (t - 32) / 1.8; return t <= 50 ? windChill(t, w * 2.23694) : t >= 80 ? heatIndex(t, Math.min(100, 100 * Math.exp(17.625 * td / (243.04 + td) - 17.625 * tc / (243.04 + tc)))) : t; } },
     vis: { f: ['VIS:surface', 'CEIL:cloud ceiling'], m: function (v, c) { return fcat({ vis: v / 1609.34, ceil: c * 3.28084 }); } },
-    chg24: { f: [RT_T], before: 24, sgn: 1, m: function (a, b) { return (a - b) * 1.8; } }
+    chg24: { f: [RT_T], before: 24, sgn: 1, m: function (a, b) { return (a - b) * 1.8; } },
+    thetae: { f: [RT_T, RT_D, 'PRES:surface'], sgn: 1, m: function (t, d, p) { return thetaE(kF2(t), Math.min(kF2(t), kF2(d)), p / 100); } }   // v3.229.0
   };
+  var AN = 'NOAA\u2019s analysis', PT16 = ', a point every 1.6 miles';
+  /* v3.229.0: a field moved to what the stations report: each one's difference from it, spread over about a ninth of the frame and fading to nothing where there is no station */
+  function nudge(L, v, P, again) {
+    var c = Math.cos((L.lat0 + L.ny * L.step / 2) * Math.PI / 180), rr = Math.pow(L.nx * L.step * c / 9, 2), S = P.map(function (p) { var g = tvVal(L, v, p.la, p.lo); return g == null ? null : { la: p.la, lo: p.lo, d: p.v - g }; }).filter(Boolean), o = new Float32Array(v.length), k = 0;
+    for (var j = L.ny - 1; j >= 0; j--) for (var i = 0; i < L.nx; i++, k++) { var num = 0, den = 0.35; for (var q = 0; q < S.length; q++) { var dy = S[q].la - L.lat0 - j * L.step, dx = (S[q].lo - L.lon0 - i * L.step) * c, w = Math.exp(-(dx * dx + dy * dy) / rr); num += w * S[q].d; den += w; } o[k] = v[k] + num / den; } return again ? o : nudge(L, o, P, true);   // twice: what the first pass left over
+  }
+  function mostOf(F) { return map1(F[0].v, function (x, i) { for (var q = 1; q < F.length; q++) if (F[q].v[i] > x) x = F[q].v[i]; return x; }); }
+  function ptsOf(P) { return P.map(function (p) { return { la: p.o.lat, lo: p.o.lon, v: p.v }; }); }
+  function hiloSpec() {   // the analysis at the three hours the highs were mostly reached, the warmest of them, moved to the stations' own highs
+    return { key: 'hilo:' + D.at + ':' + Math.floor(Date.now() / 9e5), say: AN + ' at the hours the highs were reached, moved to the stations\u2019 highs' + PT16, sgn: 1, load: function (La) { var P = L.hilo.build().pts, T = P.map(function (p) { return p.hiAt; }).filter(Boolean).sort(function (a, b) { return a - b; }), H3 = {}; if (T.length < 5) throw new Error('too few stations');
+      [0.25, 0.5, 0.75].forEach(function (f) { H3[Math.min(Math.round(T[Math.floor(f * (T.length - 1))] / HOUR), Math.floor((Date.now() - 25 * 6e4) / HOUR)) * HOUR] = 1; });
+      return Promise.all(Object.keys(H3).map(function (t) { return GRIBF.rtma(RT_T, +t, gridOf2(La)); })).then(function (F) { return nudge(La, map1(mostOf(F), kF2), ptsOf(P)); }); } };
+  }
+  function gustSpec() {   // its gusts now, one, two and three hours back, the strongest of them, moved to the gusts reported
+    return { key: 'gust:' + D.at + ':' + Math.floor(Date.now() / 9e5), say: AN + ' of gusts over the 3 hours, moved to the gusts reported' + PT16, load: function (La) { return GRIBF.rtmaAt().then(function (at) { return Promise.all([0, 1, 2, 3].map(function (h) { return GRIBF.rtma('GUST:10 m above ground', at - h * HOUR, gridOf2(La)); })); })
+      .then(function (F) { return map1(nudge(La, map1(mostOf(F), function (x) { return x * 2.23694; }), ptsOf(L.gust.build().pts.filter(function (p) { return !p.badge; }))), function (x) { return Math.max(0, x); }); }); } };
+  }
+  function rainSpec(id) {   // the day's rain under the gauges' and observers' figures: the radar and gauge analysis for the same 24 hours
+    var end = id === 'obsrain' ? Date.parse(D.snowDay + 'T12:00:00Z') : 0; if (id === 'obsrain' && !(end > 0)) return null;
+    return { key: 'mr24:' + (end || 'n' + Math.floor(Date.now() / 18e5)), say: '', load: function (La) { var me = this; return mrFile(24, La, end || undefined).then(function (x) { me.say = 'NOAA\u2019s radar and gauge analysis for the 24 hours to ' + hrDay(x.G.at); return map1(x.rows.v, function (v, i) { return x.rows.has[i] ? v : NaN; }); }); } };
+  }
+  function blur(v, nx, ny, r) {   // three box means each way: close to a bell curve about r points wide
+    var t = new Float32Array(v.length), pass = function (a, b, n, m, sn, sm) { for (var q = 0; q < m; q++) { var s0 = 0, i, p = q * sm; for (i = -r; i <= r; i++) s0 += a[p + Math.max(0, Math.min(n - 1, i)) * sn]; for (i = 0; i < n; i++) { b[p + i * sn] = s0 / (2 * r + 1); s0 += a[p + Math.min(n - 1, i + r + 1) * sn] - a[p + Math.max(0, i - r) * sn]; } } };
+    v = v.slice(); for (var k = 0; k < 3; k++) { pass(v, t, nx, ny, 1, nx); pass(t, v, ny, nx, nx, 1); } return v;
+  }
+  function mconvSpec() {   // the moisture carried by the wind, from the analysis, evened out over about 25 miles (closer than that it is hills and shorelines), then how fast it gathers
+    var t = st.back ? Math.floor((Date.now() - st.back * HOUR) / HOUR) * HOUR : 0;
+    return { key: 'mconv:' + (t || 'n' + Math.floor(Date.now() / 3e5)), say: AN + ', evened out over 25 miles', sgn: 1, load: function (La) { var q = gridOf2(La); return (t ? Promise.resolve(t) : GRIBF.rtmaAt()).then(function (at) { return Promise.all([RT_D, 'PRES:surface', 'UGRD:10 m above ground', 'VGRD:10 m above ground'].map(function (w) { return GRIBF.rtma(w, at, q); })); }).then(function (F) {
+      var nx = La.nx, ny = La.ny, n = nx * ny, qu = new Float32Array(n), qv = new Float32Array(n), i, j, k; F.forEach(function (f) { fillHoles(f.v, nx, ny); });
+      for (k = 0; k < n; k++) { var a = Math.sin(25 * Math.PI / 180) * (La.lon0 + (k % nx) * La.step + 95) * Math.PI / 180, x = mixR(kF2(F[0].v[k]), F[1].v[k] / 100), u = F[2].v[k], v = F[3].v[k]; qu[k] = x * (u * Math.cos(a) + v * Math.sin(a)); qv[k] = x * (v * Math.cos(a) - u * Math.sin(a)); }   // the file's winds are along its own grid
+      var dy = La.step * 110540, r = Math.max(1, Math.round(20000 / dy)), c = Math.cos((La.lat0 + ny * La.step / 2) * Math.PI / 180), dx = La.step * 111320 * c, o = new Float32Array(n); qu = blur(qu, nx, ny, r); qv = blur(qv, nx, ny, r);
+      for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { var w = Math.max(0, i - 1), e = Math.min(nx - 1, i + 1), s2 = Math.min(ny - 1, j + 1), n2 = Math.max(0, j - 1); o[j * nx + i] = -((qu[j * nx + e] - qu[j * nx + w]) / ((e - w) * dx) + (qv[n2 * nx + i] - qv[s2 * nx + i]) / ((s2 - n2) * dy)) * 3600; } return o; }); } };
+  }
+  var OWN = { hilo: hiloSpec, gust: gustSpec, precip: function () { return rainSpec('precip'); }, obsrain: function () { return rainSpec('obsrain'); }, mconv: mconvSpec, spread: spreadSpec };
+  /* a model's temperature two metres up, by its key in MODELS: NOAA's own files where they can be read, GribStream for the RRFS, the RAP (its files are JPEG 2000, which grib-worker.js does not read) and the ECMWF */
+  function modelTemp(mk, r, vt, L, how) {
+    var h = Math.round((vt - r) / HOUR), src = { hrrr: 'hrrr', nbm: 'nbm', gfs: 'gfs13' }[mk], T2v = { name: 'TMP', level: '2 m above ground' }; if (h < 1) return Promise.reject(new Error('no hour ahead'));
+    if (src) return free1(src, r, h, 'TMP:2 m above ground', L).then(function (v) { return map1(v, kF2); });
+    if (mk === 'ecmwf') return ecField([vt], '2t', L, r, how).then(function (v) { return map1(v[0], kF2); });
+    var own = mk === 'rap' ? 0.12 : how.light ? 0.06 : 0, C = own > L.step ? { step: own, lon0: L.lon0 - own, lat0: L.lat0 - own, nx: Math.ceil(L.nx * L.step / own) + 3, ny: Math.ceil(L.ny * L.step / own) + 3 } : null;
+    return rrfsField([T2v], vt, r, C || L, mk === 'rap' ? 'rap' : null).then(function (f) { if (C && !fillHoles(f[0], C.nx, C.ny)) throw new Error('nothing came back'); return map1(C ? overTo(C, f[0], L) : f[0], kF2); });
+  }
+  function spreadSpec() {
+    var V = validTime(), keys = Object.keys(MODELS).filter(function (k) { return D.model[k + ':' + V]; }), M = keys.map(function (k) { var m = firstOf(D.model[k + ':' + V]); return m && m.run ? { k: k, r: Date.parse(m.run), vt: m.vt } : null; }); if (M.length < 2 || M.some(function (m) { return !m; })) return null;
+    return { key: 'spread:' + M.map(function (m) { return m.k + m.r + '/' + m.vt; }).join(), say: 'each model\u2019s own grid', sgn: 1, tell: true, load: function (L) { return Promise.all(M.map(function (m) { return modelTemp(m.k, m.r, m.vt, L, { light: true }); })).then(function (F) { return map1(F[0], function (x, i) { var a = x, b = x; F.forEach(function (f) { if (f[i] < a) a = f[i]; if (f[i] > b) b = f[i]; }); return b - a; }); }); } };
+  }
   /* The changes in pressure stay with the stations: their altimeters read to a hundredth of an inch, about the size of the change on a quiet day, so the analysis and
      the numbers could disagree on which way it went. Each point is the mean of the stations round it, the near ones counting most (a bell curve a seventh of the frame wide). */
   function bellSpec(id) {
-    return { key: 'bell:' + id + ':' + D.at + ':' + Math.floor(Date.now() / 3e5), say: 'Colors: the average of the stations around each point', sgn: 1, load: function (La) {
+    return { key: 'bell:' + id + ':' + D.at + ':' + Math.floor(Date.now() / 3e5), say: 'the average of the stations around each point', sgn: 1, load: function (La) {
       var P = L[id].build().pts.filter(function (p) { return p.v != null && isFinite(p.v); }), v = new Float32Array(La.nx * La.ny), c = Math.cos((La.lat0 + La.ny * La.step / 2) * Math.PI / 180), rr = Math.pow(La.nx * La.step * c / 7, 2); if (P.length < 5) return Promise.reject(new Error('too few stations'));
       for (var j = 0; j < La.ny; j++) for (var i = 0; i < La.nx; i++) { var la = La.lat0 + (La.ny - 1 - j) * La.step, lo = La.lon0 + i * La.step, num = 0, den = 0;
         for (var k = 0; k < P.length; k++) { var dy = P[k].o.lat - la, dx = (P[k].o.lon - lo) * c, w = Math.exp(-(dx * dx + dy * dy) / rr) + 1e-9; num += w * P[k].v; den += w; } v[j * La.nx + i] = num / den; }
@@ -15294,16 +15383,14 @@ var REGMAP = (function () {
         .then(function (F) { var A = F.map(function (x) { return x.v; }); return map1(A[0], function (x, i) { return x !== x ? NaN : o.m(x, A[1] && A[1][i], A[2] && A[2][i]); }); }).then(function (v) { return id === 'vis' ? tidy(v, La.nx, La.ny) : v; }); } };
   }
   function fineSpec() {
-    var id = st.layer, V, h, r, m; if (id === 'pres' || id === 'pfall') return D.stn && D.hist ? bellSpec(id) : null; if (OBSF[id]) return conus() ? obsSpec(id) : null;
+    var id = st.layer, V, h, r, m; if (id === 'pres' || id === 'pfall' || (id === 'fcchk' && D.ndfd)) return D.stn && (D.hist || id === 'fcchk') ? bellSpec(id) : null; if (OWN[id]) return conus() ? OWN[id]() : null; if (OBSF[id]) return conus() ? obsSpec(id) : null;
     if (id === 'fcst' && D.ndfd && conus()) { var P = D.ndfd.periods[st.fc] || D.ndfd.periods[0]; if (!P) return null;
       return { key: 'nws:' + P.kind + P.t + ':' + Math.floor(D.ndfd.at / 18e5), say: SAY.ndfd, sgn: 1, load: function (L) { var el = P.kind === 'hi' ? 'maxt' : 'mint', get = function (days) { return GRIBF.ndfd(el, days, [[P.t, null]], gridOf2(L)).then(function (a) { if (!a.v[0]) throw new Error('no such period'); return map1(a.v[0], kF2); }); }; return get('001-003').catch(function () { return get('004-007'); }); } }; }
     if ((id === 'fcrain' || id === 'fcsnow') && D.ndfd && conus()) { var pk = id === 'fcsnow' ? 'sn' : 'q', pw = pcpWin(pk), Wn = pw.w; if (!Wn) return null; var Q = pw.T.filter(function (p) { return p.s >= Wn.a && p.e <= Wn.b; }).map(function (p) { return [p.s, p.e]; }); if (!Q.length) return null;
       return { key: 'nws:' + pk + Wn.a + ':' + Wn.b + ':' + Math.floor(D.ndfd.at / 18e5), say: SAY.ndfd, load: function (L) { return GRIBF.ndfd(pk === 'sn' ? 'snow' : 'qpf', '001-003', Q, gridOf2(L)).then(function (a) { if (a.v.some(function (v) { return !v; })) throw new Error('the file stops short of the window'); return map1(a.v[0], function (x, i) { var t = 0; a.v.forEach(function (v) { t += v[i]; }); return Math.max(0, t) * (pk === 'sn' ? 39.37 : 1 / 25.4); }); }); } }; }
     var T2v = { name: 'TMP', level: '2 m above ground' };
     if (id === 'model') { V = validTime(); m = firstOf(D.model[st.model + ':' + V]); if (!m || !m.run) return null; r = Date.parse(m.run); h = Math.round((m.vt - r) / HOUR); var src = { hrrr: 'hrrr', nbm: 'nbm', rap: 'rap', gfs: 'gfs13' }[st.model], vt = m.vt; if (h < 1) return null;
-      if (src) return { key: 'm:' + st.model + r + ':' + h, say: SAY[src], sgn: 1, tell: st.model === 'gfs', load: function (L) { return free1(src, r, h, 'TMP:2 m above ground', L).then(function (v) { return map1(v, kF2); }); } };
-      if (st.model === 'ecmwf') return { key: 'm:ec' + r + ':' + h, say: SAY.ec, sgn: 1, load: function (L) { return ecField([vt], '2t', L, r, this).then(function (v) { return map1(v[0], kF2); }); } };
-      if (st.model === 'rrfs') return { key: 'm:rrfs' + r + ':' + h, n: 12000, say: SAY.rrfs, sgn: 1, load: function (L) { return rrfsField([T2v], vt, r, L).then(function (f) { return map1(f[0], kF2); }); } };
+      if (src || st.model === 'ecmwf' || st.model === 'rrfs') { var mdl = st.model; return { key: 'm:' + mdl + r + ':' + h, n: mdl === 'rrfs' ? 12000 : 0, say: mdl === 'ecmwf' ? SAY.ec : SAY[src || mdl], sgn: 1, tell: mdl === 'gfs', load: function (L) { return modelTemp(mdl, r, vt, L, this); } }; }
       return null; }
     if (MFS[id]) { V = mfTime(); var mw = mfModel(); m = firstOf(D.model['mf:' + mw + ':' + V]); if (!m || !m.run) return null; r = Date.parse(m.run); h = Math.round((m.vt - r) / HOUR); if (h < 1) return null;
       var one = { mgust: ['GUST:surface', 2.237], mqpf: ['APCP:surface', 1 / 25.4, accH(h)], msnow: ['ASNOW:surface', 39.37, accH(h)], mvis: ['VIS:surface', 1 / 1609.34], mcloud: ['TCDC:entire atmosphere', 1], mpwat: ['PWAT:entire atmosphere (considered as a single layer)', 1 / 25.4] }[id];
@@ -15346,8 +15433,7 @@ var REGMAP = (function () {
       var L = lattice(W, H, S.n || 30000); e = FN[key] = { at: Date.now(), S: S, d: null, bad: false, late: false }; FN_ORDER = FN_ORDER.filter(function (k) { return k !== key; }).concat([key]); while (FN_ORDER.length > 24) delete FN[FN_ORDER.shift()];
       e.p = Promise.resolve().then(function () { return S.load(L); }).then(function (v) {
         var some = 0, n = v.length, i; for (i = 0; i < n; i++) if (v[i] === v[i]) some++; if (some < n * 0.15) throw new Error('the grid has little or nothing here');
-        fillHoles(v, L.nx, L.ny); var mx = -1e9; for (i = 0; i < n; i++) if (v[i] > mx) mx = v[i]; var has = new Uint8Array(n); has.fill(1), b = L.b;
-        e.d = { L: L, v: v, G: { nx: L.nx, ny: L.ny, v: v, has: has, lon0: L.lon0, lat0: L.lat0, step: L.step, mi: L.mi, max: mx, n: n, signed: !!S.sgn, near: !!S.near, fine: true, u0: (b[0] - L.lon0) / L.step, du: (b[2] - b[0]) / L.step, w0: (L.lat0 + (L.ny - 1) * L.step - b[3]) / L.step, dw: (b[3] - b[1]) / L.step } };
+        fillHoles(v, L.nx, L.ny); e.d = { L: L, v: v, G: gridObj(L, v, { signed: !!S.sgn, near: !!S.near, fine: true }) };
         if (e.late && fineIs(key)) draw();   // the map went up without it
       }).catch(function (x) { e.bad = true; e.at = Date.now(); console.warn('[MAP] ' + S.key + ': ' + (x && x.message || x)); });
     }
@@ -15397,7 +15483,7 @@ var REGMAP = (function () {
       n === 'gauge' ? Promise.all([loadHist(), gsAvailable() ? loadMrStations().catch(function () {}) : null]) : n === 'model' ? loadModel(st.model) :
       n === 'spread' ? loadSpread() : n === 'sfcmap' ? loadSfcMap(W, H) : n === 'wisconet' ? loadWn() : Promise.resolve();
     if (n === 'pcp') p = p.then(function () { return loadFine(W, H); }).then(function () { var S = fineSpec(), e = S && FN[fineKey(S, W, H)]; if (!e || !e.d) return loadPcpGrid(W, H); });   // v3.225.0: the Weather Service's own grid, or the samples of it as before
-    else if ((n && /^(ndfd|model|gd|gt:|mf:|wi:)/.test(n) && st.layer !== 'fcchk') || OBSF[layer] || layer === 'pres' || layer === 'pfall') p = p.then(function () { return loadFine(W, H); });
+    else if ((n && /^(ndfd|model|gd|gt:|mf:|wi:)/.test(n) && st.layer !== 'fcchk') || OBSF[layer] || OWN[layer] || layer === 'pres' || layer === 'pfall' || layer === 'fcchk') p = p.then(function () { return loadFine(W, H); });
     return Promise.all([p, back]);
   }
 
@@ -15516,6 +15602,9 @@ var REGMAP = (function () {
   }
 
   /* ════ draw ════ */
+  function navLeft(stage, W) {   // where the range buttons over the map begin, in the map's own units; its right edge when there are none
+    try { var a = stage.parentNode.querySelector('.regmap-area'), r = a && a.getBoundingClientRect(), b = stage.getBoundingClientRect(); return r && r.width && b.width && r.top < b.top + 60 && r.bottom > b.top ? (r.left - b.left) / b.width * W : W; } catch (e) { return W; }
+  }
   function draw(into) {   // into: v3.206.0, a box to draw in for tvStill, in place of the map's own card
     var stage = into || document.getElementById('regMapStage');
     if (!stage || !geo || !D.stn) return;
@@ -15657,7 +15746,7 @@ var REGMAP = (function () {
        off. Only a station whose number would be printed on the marker itself (within 44 units) is still left out whatever its rank:
        there the place's own number stands for it (New York at 200 miles: its own forecast, not Newark's, on the marker). */
     var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = Math.round((tScale ? (small ? 300 : 372) : cfg && cfg.levels ? 284 : 260) * (rm.tv ? 1.1 : 1));
-    var cardR = 12 + Math.min(W - 24, Math.max(view.title.length * 11.5 + 36 + 96, (view.subText ? view.subText.length : 48) * 7.4 + 30));
+    var cardR = 12 + Math.min(W - 24, Math.max(view.title.length * 11.5 + 36 + 96, (view.subText ? view.subText.length : 48) * 7.4 + 30)), navL = into || view.bare ? W : navLeft(stage, W); cardR = Math.min(cardR, navL - 10);
     var own = !view.noHome && !view.model && !!hs && !!homeP && homeP.main != null && (modeOf(st.layer) === 'fc' || view.own) && /^[\d.+\u2212-]+$/.test(String(homeP.main));
     var lone = own || (!view.noHome && !view.model && !!hs && !!(pts[0] && pts[0].nameOnly));
     var dist = function (p) { return Math.hypot(p.x - cx, p.y - cy); };
@@ -15826,13 +15915,16 @@ var REGMAP = (function () {
       sub = D.none && !pts.length ? 'Station reports did not load' : (view.back ? 'As of ' + clock(view.back) + ' ' + gsLocal(view.back).wd : 'Observed ' + when) + ' · ' + picks.length + ' of ' + pts.length + ' stations';
     }
     // CURRENT or FORECAST, in that side's colour, so the map says which it is on screen and in a saved image
-    var MDd = modeDef(modeOf(st.layer)), pillW = MDd.tag.length * 7 + 18, titleW = view.title.length * 11.5 + 36, pillTag = titleW + pillW + 6 <= W - 24;
-    var tw = Math.min(W - 24, Math.max(titleW + (pillTag ? pillW + 6 : 0), sub.length * 7.4 + 30));
-    if (!view.bare) s.push('<rect x="12" y="12" width="' + R(tw) + '" height="60" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect><rect x="12" y="12" width="4" height="60" rx="2" style="fill:' + MDd.color + '"></rect>');
+    var MDd = modeDef(modeOf(st.layer)), pillW = MDd.tag.length * 7 + 18, pillTag = true, room1 = Math.min(W - 24, navL - 22);
+    /* v3.229.0: the card ends short of the range buttons: a long title is set smaller, then on more lines, and so is a long line under it; it used to run under them */
+    var tf = 20, tl = [view.title], sl = [sub], split = function (t, most) { var o = ['']; t.split(' ').forEach(function (w) { var c = o[o.length - 1]; if (c && c.length + 1 + w.length > most) o.push(w); else o[o.length - 1] = c ? c + ' ' + w : w; }); return o; };
+    var tNeed = function (f) { return view.title.length * 11.5 * f / 20 + 36 + pillW + 6; }; if (tNeed(20) > room1) { pillTag = !small; tf = Math.max(small ? 17 : 16, Math.floor(20 * (room1 - 36 - (pillTag ? pillW + 6 : 0)) / (view.title.length * 11.5))); if (tf > 20) tf = 20; if (view.title.length * 11.5 * tf / 20 + 36 + (pillTag ? pillW + 6 : 0) > room1) tl = split(view.title, Math.floor((room1 - 36 - (pillTag ? pillW + 6 : 0)) / (11.5 * tf / 20))); }
+    if (sub.length * 7.4 + 30 > room1) sl = split(sub, Math.floor((room1 - 30) / 6.6));
+    var tw = Math.min(W - 24, Math.max(Math.max.apply(null, tl.map(function (t) { return t.length; })) * 11.5 * tf / 20 + 36 + (pillTag ? pillW + 6 : 0), Math.max.apply(null, sl.map(function (t) { return t.length; })) * (sl.length > 1 ? 6.6 : 7.4) + 30)), y1 = 38, y2 = y1 + (tl.length - 1) * 21, y3 = y2 + 21, ch = y3 + (sl.length - 1) * 16 + 13 - 12;
+    if (!view.bare) s.push('<rect x="12" y="12" width="' + R(tw) + '" height="' + ch + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect><rect x="12" y="12" width="4" height="' + ch + '" rx="2" style="fill:' + MDd.color + '"></rect>');
     if (pillTag && !view.bare) s.push('<rect x="' + R(12 + tw - pillW - 10) + '" y="22" width="' + R(pillW) + '" height="20" rx="3" style="fill:' + MDd.color + '"></rect>' +
                      '<text x="' + R(12 + tw - 10 - pillW / 2) + '" y="36" style="font:650 11.5px ' + F + ';fill:#0B1220;text-anchor:middle">' + MDd.tag + '</text>');
-    if (!view.bare) s.push('<text x="26" y="38" style="font:700 20px ' + F + ';fill:#fff">' + esc(view.title) + '</text>');
-    if (!view.bare) s.push('<text x="26" y="59" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(sub) + '</text>');
+    if (!view.bare) { tl.forEach(function (t, i) { s.push('<text x="26" y="' + (y1 + i * 21) + '" style="font:700 ' + tf + 'px ' + F + ';fill:#fff">' + esc(t) + '</text>'); }); sl.forEach(function (t, i) { s.push('<text x="26" y="' + (y3 + i * 16) + '" style="font:500 12px ' + M + ';fill:#A9B2C3">' + esc(t) + '</text>'); }); }
     // legend
     var lx = 16, ly = H - 34;
     s.push('<g class="map-key">');
@@ -16587,7 +16679,7 @@ var REGMAP = (function () {
     }).catch(function () { if (box.isConnected) box.remove(); });
   }
   return { _alertColor: alertColorOf, sounding: sndFor, futureGrid: futureGrid, sndMini: sndMini, sndDescribe: sndDescribe, sndIsOpen: sndIsOpen, init: init, load: load, ensure: ensure, again: again, geo: loadGeo, _parse: parseMetar, _nwsRec: nwsRec, _nwsFill: function (have) { NWSF.key = ''; return nwsFill(have || []); }, _obs: function () { return D.stn; }, _shown: function () { return shown; }, _D: function () { return D; },
-           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvReady: tvReady, tvLattice: tvLattice, tvStill: tvStill, tvVal: tvVal, tvTowns: function () { return (TVO && TVO.cities) || []; }, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
+           _view: function () { return view; }, _st: st, _layers: function () { return allLayers(); }, _modes: function () { return MODES; }, menuRows: menuRows, pick: pick, tvFrLoadAll: tvFrLoadAll, tvReady: tvReady, tvLattice: tvLattice, tvStill: tvStill, tvVal: tvVal, _own: ownPts, _grid: gridObj, _latt: lattice, tvTowns: function () { return (TVO && TVO.cities) || []; }, tvWin: tvWin, tvShown: tvShown, tvHome: tvHome, tvPcp: function () { return PCPL; }, tvFr: tvFr, tvFrPlan: tvFrPlan, tvFrPlay: tvFrPlay, _tvw: function () { return TVW; }, _fams: function () { return FAMS; }, _snd: function () { return { SQ: SQ, SQC: SQC, start: sndStart, close: sndClose }; }, setMode: setMode, mode: function () { return modeOf(st.layer); } };
 })();
 document.addEventListener('DOMContentLoaded', function () { REGMAP.init(); });
 
