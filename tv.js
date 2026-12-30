@@ -430,14 +430,36 @@ var TVM = (function () {
       if (wake()) return;
       if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === ' ') { e.preventDefault(); pause(!S.paused); } else if (e.key === 'Escape') leave(); else if (e.key === 'm' || e.key === 'M') MUSIC.toggle(); else if (e.key === 'ArrowUp') MUSIC.vol(0.1); else if (e.key === 'ArrowDown') MUSIC.vol(-0.1);
     });
-    window.addEventListener('resize', fit); fit(); watchStrips();
+    window.addEventListener('resize', fit); window.addEventListener('orientationchange', fit); fit(); watchFit(); watchStrips();
     /* v3.203.0: the picture is measured again once the stylesheet is there. tv.js could arrive before tv.css, and the box it measured was then as high
        as its unstyled words: a picture 495 px high at the top of a phone, or one whose ticker hung off an iPad, until the screen was turned. */
     (function styled(n) { if (getComputedStyle(el).position === 'fixed') { if (n) fit(); return; } if (n < 1200) setTimeout(function () { styled(n + 1); }, 50); })(0);
     return el;
   }
+  /* v3.233.1: an iPad that is turned tells the page its new width a moment before its new height, and says nothing when the height follows. The picture was made for
+     1376 x 1312 on a glass 1000 high, and the foot of every screen, the ticker and a flood warning's words among it, lay below the glass until something else changed
+     (Mike's picture, 30 December 2026). So the glass is measured again as it changes, and once a second whatever the device says. */
+  var FITD = { at: '', drawn: '', t: null };
+  function glass() { var b = $('tvEl'); return b ? [b.clientWidth, b.clientHeight, window.innerWidth, window.innerHeight].join('x') : ''; }
+  function watchFit() {
+    var look = function () { if (S.on !== false && $('tvEl') && glass() !== FITD.at) fit(); };
+    if (typeof ResizeObserver === 'function') try { new ResizeObserver(look).observe($('tvEl')); } catch (e) { /* the clock below still looks */ }
+    if (window.visualViewport && window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', look);
+    setInterval(function () { look(); if (S.on && !document.hidden) squeeze(); }, 1000);
+  }
+  /* v3.233.1: a name on one line that is longer than its room is set in smaller letters, to two thirds at the least, where it had been cut with dots */
+  function squeeze() {
+    var hd = ['.tv-h', '.tv-lead', '.tv-sub'].map(function (x) { return q('#tvEl ' + x); }).filter(Boolean), key = hd.map(function (e) { return e.textContent + e.clientWidth; }).join('|');   // the header's lines again, when a line or the room beside the small radar has changed
+    if (FITD.head !== key && hd.some(function (e) { return e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 3; })) { FITD.head = key; fitHead(); }
+    var m = q('#tvEl .tv-main'), L = m ? m.querySelectorAll('b, i, small, span, p, em, h2, h3, li, div') : [], over = []; for (var i = 0; i < L.length; i++) { var e = L[i]; if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 20 && !e._sq) over.push(e); }
+    over.forEach(function (e) { var c = getComputedStyle(e); if (c.textOverflow !== 'ellipsis' || c.overflowX === 'visible') return; e._sq = 1; var f = parseFloat(c.fontSize), k = Math.max(0.66, e.clientWidth / e.scrollWidth * 0.98); e.style.fontSize = (f * k).toFixed(1) + 'px'; });
+  }
+  function refit(h, w) {   // a screen drawn for another shape is drawn again, once the glass has settled; not a camera, which would start over
+    var now = w + 'x' + h; if (!FITD.drawn) { FITD.drawn = now; return; } if (now === FITD.drawn) return; clearTimeout(FITD.t);
+    FITD.t = setTimeout(function () { var a = FITD.drawn.split('x'), far = +a[0] !== w || Math.abs(+a[1] - h) > 24; FITD.drawn = now; if (far && S.cur && !S.paused && !document.hidden && !$('tvEl').classList.contains('camfull') && !$('tvEl').classList.contains('tornado')) go(0); }, 600);
+  }
   function fit() {
-    var c = q('#tvEl .tv-c'); if (!c) return;
+    var c = q('#tvEl .tv-c'); if (!c) return; FITD.at = glass();
     /* v3.172.1: the picture fills what is left under the device's status bar. Opened from the Home Screen, an iPad gives the page the whole
        screen but reports a height without the bar, and the picture was centred on the whole: its top, with the controls, ran 16 points under the clock. */
     var box = $('tvEl'), bar = parseFloat(getComputedStyle(box).paddingTop) || (navigator.standalone ? Math.max(0, box.clientHeight - window.innerHeight) : 0), wide = box.clientWidth || window.innerWidth, high = (box.clientHeight || window.innerHeight) - bar;
@@ -448,7 +470,7 @@ var TVM = (function () {
     $('tvEl').classList.toggle('upright', tall);
     c.style.width = width + 'px'; c.style.height = h + 'px'; c.style.top = bar + high / 2 + 'px';
     c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(5) + ')';
-    if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail());
+    if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail()); refit(h, width);
     modesRow((tall ? 474 : 560) * k / channels().length < 41);
     fitHead(); fitStory(); fitCtl();
   }
@@ -496,8 +518,9 @@ var TVM = (function () {
       el.style.fontSize = '';
       if (el.clientWidth && el.scrollWidth > el.clientWidth) {
         var size = parseFloat(getComputedStyle(el).fontSize);
-        el.style.fontSize = Math.max(sel === '.tv-h' ? 38 : 19, Math.floor(size * el.clientWidth / el.scrollWidth) - 1) + 'px';
+        el.style.fontSize = Math.max(sel === '.tv-h' ? 38 : sel === '.tv-sub' && $('tvEl').classList.contains('upright') ? 15 : 19, Math.floor(size * el.clientWidth / el.scrollWidth) - 1) + 'px';
       }
+      if (sel === '.tv-lead') for (var z = parseFloat(getComputedStyle(el).fontSize); z > 19 && el.clientHeight && el.scrollHeight > el.clientHeight + 3;) el.style.fontSize = --z + 'px';   // two lines on an upright screen
     });
   }
   /* v3.219.0: whose picture is on. A camera inside a storm fills the screen and hides the title, so the place in the header was all there was to read:
@@ -3843,7 +3866,7 @@ var TVM = (function () {
     } catch (er) { /* a reading that fails leaves the screen without a line; the test is on the readings that work */ }
     return '';
   }
-  function showWhy(seg) { var el = q('#tvEl .tv-why'), t = whyOf(seg); S.why = t; if (el) el.textContent = t; }
+  function showWhy(seg) { var el = q('#tvEl .tv-why'), t = whyOf(seg); S.why = t; if (!el) return; el.textContent = t; var i = t.lastIndexOf(': '); if (i > 12 && el.scrollWidth > el.clientWidth + 1) el.textContent = S.why = t.slice(0, i); }   // v3.233.1: too long for its line, it gives up the storm's name, which the title has
 
   // Interrupt only between finished segments. A recap never consumes a slot or a manual tap.
   function recapDue(list, at) {

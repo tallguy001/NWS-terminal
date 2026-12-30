@@ -2035,4 +2035,4 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .cw-hero { grid-template-columns:1fr; } .cw-hero > i { padding:7px 0 0; }
 .tv.upright .fl-cols { gap:22px; }
 .chx-say .chx-do { margin-top:8px; color:#fff; font-weight:600; } .chx-say .chx-do b { display:inline; margin-right:8px; }
-.tv.mq:not(.tornado):not(.alerting) .tv-why:has(~ .wx-monitor:not([hidden])) { max-width:calc(100% - 308px); } .tv.mq.upright:not(.tornado):not(.alerting) .tv-why:has(~ .wx-monitor:not([hidden])) { max-width:calc(100% - 274px); }
+.tv.mq:not(.upright):not(.tornado):not(.alerting) .tv-why:has(~ .wx-monitor:not([hidden])) { max-width:calc(100% - 308px); }
