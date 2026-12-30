@@ -77,6 +77,7 @@ tv_steps() {   # everything Terminal TV is checked by; the same list for quick a
   par "Terminal TV: screens fill the glass and read across a room, maps in the shape of their room, an echo that is there (made-up evenings)" node "$ROOT/tests/check_tv_fill.cjs" "$BASE"
   par "Terminal TV's live layer: moments, the one line, the radar in the corner, upstream, what just happened (made-up evenings)" node "$ROOT/tests/check_tv_nowl.cjs" "$BASE"
   par "Terminal TV National: the rundown the day's storms make (made-up storms)" node "$ROOT/tests/check_tv_national.cjs" "$BASE"
+  par "A large storm followed, on the page and on Terminal TV: cities under their own zone's alerts, its parts and places, when each gets it, the map that plays, the close-ups at six sizes (made-up storm)" node "$ROOT/tests/check_stormtour.cjs" "$BASE"
   par "Terminal TV's map of the country: rain and snow told apart, the ground to every edge, the stories numbered where they are, and a storm close up (made-up weather)" node "$ROOT/tests/check_tv_natmap.cjs" "$BASE"
   par "Terminal TV on the air: storms named and placed, one camera at a time, the news bar, the songs, the words (made-up storms and players)" node "$ROOT/tests/check_tv_air.cjs" "$BASE"
   par "Terminal TV after dark: tonight once the sun is down, the overnight screen left alone, rivers in flood, whole sentences, no lake-effect requests (made-up evenings)" node "$ROOT/tests/check_tv_evening.cjs" "$BASE"
