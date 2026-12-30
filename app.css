@@ -4221,3 +4221,6 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 @media (max-width: 720px) { .au-card { grid-template-columns: 1fr; } .au-pic { max-width: 340px; } }
 @media (max-width: 720px) { .nl-w { display: none; } }   /* "Cams" in the phone's bar: eight words in 360 px */
 .has-storm #alertsContainer .nw-alert:first-child .nw-al-h { display: none; }   /* the storm's card under it says the same words */
+/* v3.235.0: the alerts in full on Now and Alerts; on every other screen the first of them (the gravest) on one line, with the count in the strip above it. Five of them had pushed
+   the cameras and the maps a third of a screen down. */
+#resultsEl:not([data-sec="forecast"]):not([data-sec="alerts"]) #alertsContainer .nw-alert:nth-child(n+2), #resultsEl:not([data-sec="forecast"]):not([data-sec="alerts"]) #alertsContainer .nw-al-h { display: none; }

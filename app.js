@@ -818,7 +818,11 @@ function alertAhead(a) { var t = Date.parse((a && a.onset) || ''); return t > Da
 /* What an alert says to expect, in its own words, cut at a sentence: the WHAT of the newer form, else the first sentence of the text, else its impacts. '' when it has none. */
 function alertGist(a) {
   var d = String((a && a.description) || '').replace(/\r/g, ''), m = /\*\s*WHAT\s*\.{2,}\s*([\s\S]+?)(?:\n\s*\n|\n\s*\*|$)/i.exec(d), x = m ? m[1] : d.replace(/^\s*[A-Z]{5,6}\s*\n/, '').replace(/^\s*\.{3}[\s\S]*?\.{3}\s*/, '').split(/\n\s*\n/)[0] || '';
-  x = x.replace(/\s+/g, ' ').replace(/^\*\s*/, '').replace(/^For the (?:first|second|third) [^,]{0,60}, /i, '').trim(); if (x.length < 8 || /^(HAZARD|IMPACT|SOURCE)\b/.test(x)) return '';
+  x = x.replace(/\s+/g, ' ').replace(/^\*\s*/, '').trim();
+  /* one text for several alerts: "For the High Surf Warning, ... For the Coastal Flood Advisory, ...". Each banner takes its own part; when none is its own, it says nothing */
+  var parts = x.split(/(?=\bFor (?:the|a|an) (?:[A-Z][\w'-]* ){1,5}?(?:Warning|Watch|Advisory|Statement)\b)/), own = /^For (?:the|a|an) ((?:[A-Z][\w'-]* ){1,5}?(?:Warning|Watch|Advisory|Statement))[^,:]{0,40}[,:] */;
+  if (parts.some(function (q) { return own.test(q); })) { var ev = String((a && a.event) || '').toLowerCase(), hit = parts.filter(function (q) { var z = own.exec(q); return z && z[1].toLowerCase() === ev; })[0]; if (!hit) return ''; x = hit.replace(own, '').trim(); } if (/^The National Weather Service/i.test(x)) { m = /(?:^|\n)\s*\*?\s*(At \d{3,4} [AP]M [A-Z]{3,4},[\s\S]+?)(?:\n\s*\n|$)/.exec(d); x = m ? m[1].replace(/\s+/g, ' ').trim() : ''; }   // a warning's first lines say who issued it
+  if (x.length < 8 || /^(HAZARD|IMPACT|SOURCE)\b|^Coastal Waters Forecast/.test(x)) return '';
   if (x === x.toUpperCase()) x = x.toLowerCase(); x = x.charAt(0).toUpperCase() + x.slice(1);
   if (x.length > 150) { var i = x.slice(0, 150).lastIndexOf('. '); x = i > 40 ? x.slice(0, i + 1) : x.slice(0, 146).replace(/[\s,;]+\S*$/, '') + '\u2026'; }
   return x;
