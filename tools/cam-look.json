@@ -328,6 +328,7 @@
 "wv-tmj4-sherman": {"look": "~ESE", "by": "sun", "from": "live picture", "note": "down Fond du Lac Avenue, which runs southeast; the marketplace's street front is in the afternoon sun"},
 "wv-tmj4-waukesha": {"look": "~NNW", "by": "seen", "from": "live picture", "note": "over the Fox River dam, the street at the left running northwest; shadows agree"},
 "wv-tmj4-westbend": {"look": "~NW", "by": "seen", "from": "live picture", "note": "up Main Street, which runs north-northwest here, at the right of the view"},
+"wv-woai-downtown": {"look": "~ESE", "by": "seen", "from": "live picture", "note": "the Frost Tower right of the middle and the Tower Life Building beyond it to the right; the sun of 31 December 2026, 9:44 AM CT, agrees"},
 "wynd-okaloosa": {"look": "turns", "by": "seen", "from": "live pictures", "note": "its pictures over two hours on 26 December 2026 look different ways"},
 "ypi-dublin": {"look": "SE", "by": "sun", "from": "live picture", "note": "tree shadow falls straight to the left"},
 "yyc-river": {"look": "NW", "by": "seen", "from": "live picture", "note": "the river mouth, Fort Niagara at the right"}

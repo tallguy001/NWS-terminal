@@ -51,7 +51,7 @@ const page = (streams, more) => '<html><script>var ytInitialData = {' + streams.
   await check('every direction the app gives a camera has its evidence on file, and none is at odds with the camera\u2019s own name (v3.211.0)', () => {
     const E = JSON.parse(fs.readFileSync(path.join(root, 'tools', 'cam-look.json'), 'utf8')), app = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), from = app.indexOf('var WVCAMS = [');
     const wv = [...app.slice(from, app.indexOf('].map(', from)).matchAll(/\{ id: '(wv-[\w-]+)'[^\n]*?title: '((?:[^'\\]|\\.)*)'[^\n]*?lon: [-\d.]+(?:, look: '([^']*)')?/g)].map((m) => ({ key: m[1], title: m[2], look: m[3] }));
-    must(wv.length === 88, wv.length + ' station cameras read');
+    must(wv.length === 89, wv.length + ' station cameras read');
     const at = app.indexOf('var IPCCAMS = ['), ipc = [...app.slice(at, app.indexOf('].map(', at)).matchAll(/\{ id: '(ipc-[\w-]+)', alias: '([0-9a-f]{13})', title: '([^']*)', town: '[^']+, [A-Z]{2}', lat: [\d.]+, lon: -[\d.]+(?:, look: '([^']*)')?, owner: '[^']+', ownerUrl: 'https:\/\/[^']+' \}/g)].map((m) => ({ key: m[1], alias: m[2], title: m[3], look: m[4] }));   // v3.213.0: ipcamlive cameras
     must(ipc.length === (app.slice(at, app.indexOf('].map(', at)).match(/\{ id:/g) || []).length && ipc.length >= 3 && new Set(ipc.map((c) => c.alias)).size === ipc.length, 'an ipcamlive camera is malformed or listed twice');
     const all = LIVECAMS.concat(wv, ipc), K = 'N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' '), say = { north: 0, northeast: 2, east: 4, southeast: 6, south: 8, southwest: 10, west: 12, northwest: 14 };
