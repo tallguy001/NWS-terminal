@@ -508,6 +508,8 @@ var TVM = (function () {
   }
   function room() {   // v3.236.0: the row of buttons grows to the left past the clock's column, and the header's lines end where it begins
     var el = q('#tvEl .tv-modes'), t = q('#tvEl .tv-title'), root = $('tvEl'); if (!el || !t) return; if (!el.offsetWidth || !t.offsetWidth) return; var v = S.few ? 0 : Math.max(0, Math.ceil((t.getBoundingClientRect().right - el.getBoundingClientRect().left) / (S.k || 1) + 12));
+    /* v3.237.0: the small radar in the corner stands clear of the row too: on an upright iPad with five buttons it lay over My Weather's */
+    var sl = q('#tvEl .tv-slab'), m = S.few || !sl ? 0 : Math.max(0, Math.ceil((sl.getBoundingClientRect().right - el.getBoundingClientRect().left) / (S.k || 1) + 12)); if (m !== S.monOver) { S.monOver = m; root.style.setProperty('--mon-over', m + 'px'); FITD.head = ''; fitHead(); }
     if (v === S.over) return; S.over = v; root.style.setProperty('--modes-over', v + 'px'); FITD.head = ''; fitHead(); fitCtl();
   }
   function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; VOICE.status(); fitCtl(); c.classList.add('on'); $('tvEl').classList.add('ctl-up'); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); $('tvEl').classList.remove('ctl-up'); }, 5000); }
@@ -738,7 +740,7 @@ var TVM = (function () {
   }
   function quietNight() {
     if (edition() !== 'overnight' || (CFG.mode !== 'local' && CFG.mode !== 'pro') || CFG.seg || (S.wakeUntil || 0) > Date.now()) return false;
-    try { var e = event(); return !stormOverride() && !S.alerts.length && !crashStory() && !(e && evTier(e) === 'lead' && e.phase !== 'after') && !NOWL.echo() && !NOWL.ltg() && !wetWx(skyNow()) && !wetSoon(3) && !NOWL.after() && periods().length > 0;   /* v3.183.1: wetSoon, seen 24 December: light snow all round, a 31% chance this hour, and the screen dimmed */ } catch (er) { return false; }
+    try { var e = event(); return !stormOverride() && !S.alerts.length && !HEREB.items().length && !crashStory() && !(e && evTier(e) === 'lead' && e.phase !== 'after') && !NOWL.echo() && !NOWL.ltg() && !wetWx(skyNow()) && !wetSoon(3) && !NOWL.after() && periods().length > 0;   /* v3.183.1: wetSoon, seen 24 December: light snow all round, a 31% chance this hour, and the screen dimmed */ } catch (er) { return false; }
   }
   var NIGHT = { title: 'Overnight', id: 'night', show: segNight, len: 240, why: function () { return 'A quiet night: dimmed until something changes'; } };   // it has no spoken name on purpose: tests/check_static.cjs
   function segNight(st) {
@@ -2174,16 +2176,17 @@ var TVM = (function () {
     var o = LIVE.items[it.key]; if (o && o.t >= it.t) { Object.keys(it).forEach(function (k) { if (o[k] == null) o[k] = it[k]; }); return; }
     LIVE.items[it.key] = it;
   }
+  function gone(kind, keys) { Object.keys(LIVE.items).forEach(function (k) { var x = LIVE.items[k]; if (x.kind === kind && x.desk && keys.indexOf(k) < 0) delete LIVE.items[k]; }); }   // v3.237.0: one the center has called off is not kept to its hour
   function liveNews(key, t, text) { text = DESK.air(text, 'the crawl'); if (liveSeen('n:' + key)) return; liveMark('n:' + key); LIVE.news.unshift({ key: key, t: t, text: text }); LIVE.news = LIVE.news.slice(0, 8); ticker(); }
   var LSR_SEV = /TORNADO|FUNNEL|HAIL|TSTM WND|WIND DMG|NON-TSTM WND|FLASH FLOOD|FLOOD|SNOW SQUALL|BLIZZARD|ICE STORM|FREEZING RAIN/;
   /* v3.172.0: discussions, watch outlines and new alerts: from the alert desk (ALDESK), which every screen shares */
   function liveDisc(kind, who) {
     return ALDESK.desk(kind === 'md' ? 'md' : 'mpd').then(function (l) {
-      var now = Date.now();
+      var now = Date.now(); gone(kind, l.map(function (f) { var p = f.properties || {}; return kind + p.year + '-' + p.num; }));
       l.forEach(function (f) {
         var p = f.properties || {}, exp = Date.parse(p.expire), t = Date.parse(p.issue); if (!t || (exp && exp < now)) return;
         var rel = relTo(f.geometry); if (rel.mi > 100) return;
-        liveAdd({ key: kind + p.year + '-' + p.num, kind: kind, t: t, exp: exp, num: p.num, pid: p.product_id, geom: f.geometry, rel: rel, who: who,
+        liveAdd({ key: kind + p.year + '-' + p.num, kind: kind, desk: 1, t: t, exp: exp, num: p.num, pid: p.product_id, geom: f.geometry, rel: rel, who: who,
                   tier: rel.mi <= 50 ? 2 : 3, title: (kind === 'md' ? 'SPC mesoscale discussion ' : 'WPC heavy-rain discussion ') + p.num, concerning: titleCase(p.concerning), conf: p.watch_confidence });
         if (rel.mi > 50) liveNews(kind + p.num, t, (kind === 'md' ? 'SPC discussion ' : 'WPC heavy-rain discussion ') + p.num + ' (' + titleCase(p.concerning || '') + '), ' + Math.round(rel.mi) + ' mi away');
       });
@@ -2191,11 +2194,11 @@ var TVM = (function () {
   }
   function liveWatches() {
     return ALDESK.desk('watch').then(function (l) {
-      var now = Date.now();
+      var now = Date.now(); gone('watch', l.map(function (f) { var p = f.properties || {}; return 'w' + p.num + '-' + new Date(Date.parse(p.utc_issued)).getUTCFullYear(); }));
       l.forEach(function (f) {
         var p = f.properties || {}, exp = Date.parse(p.utc_expired), t = Date.parse(p.utc_issued); if (!t || (exp && exp < now)) return;
         var rel = relTo(f.geometry); if (rel.mi > 75) return;
-        liveAdd({ key: 'w' + p.num + '-' + new Date(t).getUTCFullYear(), kind: 'watch', t: t, exp: exp, num: p.num, geom: f.geometry, rel: rel, tier: 2,
+        liveAdd({ key: 'w' + p.num + '-' + new Date(t).getUTCFullYear(), kind: 'watch', desk: 1, t: t, exp: exp, num: p.num, geom: f.geometry, rel: rel, tier: 2,
                   title: (p.type === 'TOR' ? 'Tornado Watch ' : 'Severe Thunderstorm Watch ') + p.num, wtype: p.type });
       });
     }, function () {});
@@ -2215,7 +2218,7 @@ var TVM = (function () {
     if (!currentLat || !currentLon || BREAK.busy || !LIVE.at || CFG.demo || CFG.nofresh) return Promise.resolve();
     BREAK.busy = true; var had = {}, key = placeKey(); Object.keys(LIVE.items).forEach(function (k) { had[k] = 1; });
     return Promise.all([liveDisc('md', 'Storm Prediction Center'), liveDisc('mpd', 'Weather Prediction Center'), liveWatches()]).then(function () {
-      BREAK.busy = false; if (key !== placeKey()) return; liveAlerts(); ticker();
+      BREAK.busy = false; if (key !== placeKey()) return; liveAlerts(); ticker(); HEREB.look();
       var fresh = Object.keys(LIVE.items).map(function (k) { return LIVE.items[k]; }).filter(function (it) { return !had[it.key] && it.tier === 2 && !liveSeen(it.key) && Date.now() - it.t < 15 * MIN; });
       if (!fresh.length || CFG.seg || !S.on) return; S.sinceB = 2;
       if (!S.paused && S.cur !== ALERT && S.cur !== BULLETIN && fresh.some(function (it) { return it.rel && it.rel.over && /^(md|mpd|watch)$/.test(it.kind); })) go(1, false);
@@ -2266,7 +2269,7 @@ var TVM = (function () {
     }, function () { LIVE.busy = false; });
   }
   function nextBulletin() {   // the next unseen tier-2 item: over the place first, then nearest, then newest
-    return Object.keys(LIVE.items).map(function (k) { return LIVE.items[k]; }).filter(function (it) { return it.tier === 2 && !liveSeen(it.key); })
+    return Object.keys(LIVE.items).map(function (k) { return LIVE.items[k]; }).filter(function (it) { return it.tier === 2 && !liveSeen(it.key) && !HEREB.told(it); })
       .sort(function (a, b) { return (b.rel && b.rel.over ? 1 : 0) - (a.rel && a.rel.over ? 1 : 0) || ((a.rel ? a.rel.mi : 99) - (b.rel ? b.rel.mi : 99)) || b.t - a.t; })[0] || null;
   }
   var BULLETIN = { id: 'bulletin', title: 'Just in', show: segBulletin, len: 20 };
@@ -2289,7 +2292,7 @@ var TVM = (function () {
       G.states.filter(inB).forEach(function (sh) { out.push('<path d="' + arcPath(sh) + '" class="om-st"/>'); });
       G.counties.filter(inB).forEach(function (sh) { out.push('<path d="' + arcPath(sh) + '" class="om-co"/>'); });
       if (LK && LK.length) LK.forEach(function (l) { (l.rings || [l.ring || l]).forEach(function (r) { if (r && r.length > 2 && r[0].length === 2) out.push('<path d="' + ring(r) + '" class="om-lake"/>'); }); });
-      var col = it.kind === 'watch' ? (it.wtype === 'TOR' ? '#FF4D4D' : '#FFD23F') : it.kind === 'mpd' ? '#3DD68C' : '#4FA3FF';
+      var col = it.kind === 'watch' ? (it.wtype === 'TOR' ? '#FF4D4D' : '#FFD23F') : it.kind === 'mpd' ? '#D59BFF' : '#4FA3FF';
       polys.forEach(function (p) { out.push('<path d="' + ring(p[0]) + '" class="om-area" style="stroke:' + col + ';fill:' + col + '"/>'); });
       (it.rep || []).forEach(function (r) { var p = P(r.lo, r.la), c = /TORNADO|FUNNEL/.test(r.type) ? '#FF4D4D' : /HAIL/.test(r.type) ? '#5AB4FF' : /WND/.test(r.type) ? '#E8C547' : /FLOOD/.test(r.type) ? '#22C55E' : '#DCEBFA';
         out.push('<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="9" fill="' + c + '" stroke="#081222" stroke-width="2"/>'); });
@@ -3536,7 +3539,7 @@ var TVM = (function () {
   ];
   var UPDATE = { id: 'update', title: 'Local update', show: segOpen, len: 10 };
   var ALERT = { id: 'alert', title: 'Warning', show: segAlert, len: 20 };
-  function byId(id) { return id === 'night' ? NIGHT : id === 'since' ? SINCESEG : id === 'heading' ? HEADING : /^(nat|ch|mdl|wd)-/.test(id) ? NAT.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
+  function byId(id) { return id === 'night' ? NIGHT : id === 'since' ? SINCESEG : id === 'heading' ? HEADING : /^(nat|ch|mdl|wd)-/.test(id) ? NAT.seg(id) : /^box-/.test(id) ? HEREB.seg(id) : /^visit-/.test(id) ? PLACES.segs().filter(function (s) { return s.id === id; })[0] : id === 'update' ? UPDATE : id === 'alert' ? ALERT : id === 'bulletin' ? BULLETIN : SEGS.filter(function (s) { return s.id === id; })[0]; }
   /* v3.158.0: the acts. A storm day under way or near opens with The storm; then Now (what is happening: conditions, radar,
      satellite, the region, the surface map), Next 24 hours, The week, More. The rail at the top says which act is on. After the
      first full pass the rundown tightens: the core every time, the extras by turns, so the cycle does not repeat itself whole. */
@@ -3545,10 +3548,10 @@ var TVM = (function () {
   function actOf(id) {
     if (id === 'cams') return 'out';
     if (/^(nat|ch|wd)-/.test(id) || (/^mdl-/.test(id) && CFG.mode === 'models') || NAT.on()) return NAT.act(id);
-    if (/^visit-/.test(id)) return 'places';
+    if (/^visit-/.test(id)) return 'places'; if (/^box-/.test(id)) return actOf('radar');   // v3.237.0: with the radar it follows
     if (told(mood())) {   // v3.236.0: the chapter a screen is in is where it stands in the round
       var L = chapters(mood()), k = L.indexOf(id), n0 = L.indexOf('now'), h0 = Math.min.apply(null, ['hourly', 'outlook', 'day'].map(function (x) { return L.indexOf(x); })), w0 = L.indexOf('forecast');
-      if (k < 0) return 'now'; if (n0 > 1 && k < n0) return 'storm';   /* a coming storm leads: the opening is its headline, so it is in its chapter */ return k < h0 ? 'now' : k < w0 ? 'next' : 'week';
+      if (k < 0) return 'now'; if (n0 > 1 && (k < n0 || (event() && event().phase === 'ongoing' && /^(now|radar)$/.test(id)))) return 'storm';   /* v3.237.0: a storm under way has what it is doing now and the radar ahead of its hours (rundownAll): one chapter, where the header went The storm, Now, The storm, Now */   /* a coming storm leads: the opening is its headline, so it is in its chapter */ return k < h0 ? 'now' : k < w0 ? 'next' : 'week';
     }
     if (/^(confidence|guidance)$/.test(id)) return 'analysis';
     if (id === 'moisture' || id === 'changes' || (id === 'turn' && storyBlock().indexOf('turn') < 0)) return 'more';
@@ -3570,6 +3573,7 @@ var TVM = (function () {
     var m = mood(), ord = program(m), e = event();
     if (ord[1] === 'event' && e && e.phase === 'ongoing') ord = ['open', 'now', 'radar'].concat(ord.filter(function (x) { return x !== 'open' && x !== 'now' && x !== 'radar'; }));   // a storm under way: what it is doing, first
     var cyc = S.cycle || 0, big = NAT.homeRound(cyc); if (big.length) { var hi = ord.indexOf('hourly'), bi = 1; ['now', 'radar', 'satellite', 'visib'].forEach(function (x) { var k = ord.indexOf(x); if (k >= bi && (hi < 0 || k < hi)) bi = k + 1; }); ord = ord.slice(0, bi).concat(big, ord.slice(bi)); }   // v3.233.0
+    ord = HEREB.place(ord);   // v3.237.0
     var list = ord.map(byId).filter(function (s) { if (!s || (CFG.broadcast && s.rights)) return false; try { return !s.when || s.when(); } catch (er) { return false; } });
     var blk = storyBlock();   // v3.177.0: the story's own screens come round every time
     if (CFG.mode === 'local' && !stormOverride() && !CFG.demo && !S.alerts.length && !/event$/.test(m)) return LEAD.cut(list, blk, cyc);   // v3.222.0: a screen with nothing to say today is left out
@@ -3661,13 +3665,14 @@ var TVM = (function () {
     }
     /* the one line: what is next, in the order it happens, two things at most */
     function nextLine() {
+      var at = function (t) { return evClock(t) + (t - Date.now() > 12 * HOUR ? ' ' + new Date(t).toLocaleDateString('en-US', { weekday: 'long', timeZone: tz() }) : ''); };   // v3.237.0: at Los Angeles, 5:40 AM on a Thursday, "Rain ends about 4 AM" was Saturday's
       var now = Date.now(), sp = spells(60), cur = sp[0] && sp[0].a <= now + 30 * MIN ? sp[0] : null, nx = cur ? sp[1] : sp[0], out = [], fz = freezeAhead(), cr = crash(), fs = frozeSince();
       var cross = fz || (cr && cr.cross) || null;
       /* v3.224.0: an end is one time on every screen. At Boston on 28 December 2026 the opening had the rain end around 11 AM, where the storm's own hours
          end, and this line about 7 AM, where the chance falls under 30%. While a storm is on it ends where the storm does, unless a dry stretch comes first. */
       var evE = event(), evN = cur && evE && evE.phase === 'ongoing' && evE.b - now <= 36 * HOUR ? evNow(evE) : null; if (evN && evN.cur && !evN.gap && evE.b > cur.b) { cur = Object.assign({}, cur, { b: evE.b }); if (nx && nx.a < cur.b) nx = null; }
-      if (cur) out.push([cur.turn ? cur.turn.at : cur.b, cur.turn ? cap(spellWord(cur)) + (/s$/.test(spellWord(cur)) ? ' change to ' : ' changes to ') + spellWord(cur, cur.turn.to) + ' about ' + evClock(cur.turn.at) : cap(spellWord(cur)) + (/s$/.test(spellWord(cur)) ? ' end about ' : ' ends about ') + evClock(cur.b)]);   /* v3.187.1: "Snow showers end", not "ends" */
-      if (cross && cross.at > now) out.push([cross.at, (fz || freezeUp({ cross: cross }) ? 'Roads can freeze about ' : 'Below 32\u00B0 about ') + evClock(cross.at)]);
+      if (cur) out.push([cur.turn ? cur.turn.at : cur.b, cur.turn ? cap(spellWord(cur)) + (/s$/.test(spellWord(cur)) ? ' change to ' : ' changes to ') + spellWord(cur, cur.turn.to) + ' about ' + at(cur.turn.at) : cap(spellWord(cur)) + (/s$/.test(spellWord(cur)) ? ' end about ' : ' ends about ') + at(cur.b)]);   /* v3.187.1: "Snow showers end", not "ends" */
+      if (cross && cross.at > now) out.push([cross.at, (fz || freezeUp({ cross: cross }) ? 'Roads can freeze about ' : 'Below 32\u00B0 about ') + at(cross.at)]);
       else if (fs && fs.wet && now - fs.at <= 3 * HOUR) out.push([now, 'Below freezing: wet roads can be icy']);
       if (nx && nx.a - now <= 36 * HOUR) out.push([nx.a, cap(spellWord(nx)) + ' from about ' + evWhen(nx.a)]);
       out.sort(function (a, b) { return a[0] - b[0]; }); out = out.slice(0, 2).map(function (x) { return x[1]; });
@@ -4230,7 +4235,7 @@ var TVM = (function () {
     if (!warmed(id)) { HRMAP.pick('radar', radarWant(id)); HRMAP.show('radar'); }
     var wide = id === 'regional' || id === 'nationalRadar', title = wide ? S.cur.title : 'Radar';
     if (!warning) {
-      railNotes(r, id === 'nationalRadar' && NAT.on() ? NAT.radarNotes() : [['Next 6 hours', next6()]]); lead(wide ? (id === 'nationalRadar' ? 'Contiguous United States' : 'Multi-radar mosaic around ' + city()) : radarWant(id).tvLoop.winter && !/rain|snow|drizzle|shower|storm|sleet|freezing|thunder|flurr/.test(skyNow()) ? 'Snow on radar is aloft: not all of it reaches the ground' : radarLine());   // v3.185.0: with snow at the station it says so ("Light snow at Oconomowoc now"); it had said "Radar echoes aloft" either way
+      railNotes(r, id === 'nationalRadar' && NAT.on() ? NAT.radarNotes() : [[HEREB.items().length > 1 ? 'In force near here' : 'In force', HEREB.note()], ['Next 6 hours', next6()]]); HEREB.look(); lead(wide ? (id === 'nationalRadar' ? 'Contiguous United States' : 'Multi-radar mosaic around ' + city()) : radarWant(id).tvLoop.winter && !/rain|snow|drizzle|shower|storm|sleet|freezing|thunder|flurr/.test(skyNow()) ? 'Snow on radar is aloft: not all of it reaches the ground' : radarLine());   // v3.185.0: with snow at the station it says so ("Light snow at Oconomowoc now"); it had said "Radar echoes aloft" either way
       head(title, 'Loading the latest scan…'); r.classList.remove('out'); fitHead();
     }
     var map = HRMAP._state('radar'), local = !warning && !wide;
@@ -6821,16 +6826,16 @@ var TVM = (function () {
     function stamp1(s) { return Date.parse(s) || 0; }
     function ringsOf(g) { return !g ? [] : g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : g.type === 'Polygon' ? [g.coordinates[0]] : []; }
     function severeMd(x) { return /SEVERE|TORNADO|HAIL|WIND/i.test(x.about || '') && !/WINTER|SNOW|BLIZZARD/i.test(x.about || ''); }
-    function load(force) {
-      if (typeof ALDESK === 'undefined') return Promise.resolve([]); if (D.p) return D.p; if (!force && D.at && Date.now() - D.at < 13000) return Promise.resolve(D.items);
+    function load(force, light) {   // v3.237.0: light, for My Weather: without the country's whole list of alerts, which only the local offices' watches need
+      if (typeof ALDESK === 'undefined') return Promise.resolve([]); if (D.p) return D.pl && !light ? D.p.then(function () { return load(true); }) : D.p; if (!force && D.at && (light || D.full) && Date.now() - D.at < 13000) return Promise.resolve(D.items); D.pl = !!light;
       var none = function (k) { return function (e) { bad.push(k); return null; }; }, bad = [];
-      D.p = Promise.all([ALDESK.desk('watch').catch(none('watches')), ALDESK.desk('md').catch(none('discussions')), ALDESK.desk('mpd').catch(none('heavy-rain discussions')), ALDESK.all().catch(none('the local offices\u2019 watches')), ALDESK.watches().catch(function () { return []; })]).then(function (r) {
+      D.p = Promise.all([ALDESK.desk('watch').catch(none('watches')), ALDESK.desk('md').catch(none('discussions')), ALDESK.desk('mpd').catch(none('heavy-rain discussions')), light ? null : ALDESK.all().catch(none('the local offices\u2019 watches')), ALDESK.watches().catch(function () { return []; })]).then(function (r) {
         var out = [], keep = function (k) { return D.items.filter(function (x) { return x.kind === k; }); };
         if (r[0]) r[0].forEach(function (f) { var p = f.properties, b = stamp1(p.utc_expired); if (!f.geometry || b < Date.now() + MIN) return; out.push({ id: 'w' + p.num, kind: 'watch', num: +p.num, tor: p.type === 'TOR', sel: p.sel || 'SEL' + (+p.num % 10), t: stamp1(p.utc_issued), exp: b, rings: ringsOf(f.geometry), col: p.type === 'TOR' ? '#FF4D4D' : '#FFD23F' }); }); else out = out.concat(keep('watch'));
         [['md', r[1], '#4FA3FF'], ['mpd', r[2], '#D59BFF']].forEach(function (k) { if (!k[1]) { out = out.concat(keep(k[0])); return; }
           k[1].forEach(function (f) { var p = f.properties, b = stamp1(p.expire); if (!f.geometry || b < Date.now() + MIN) return; out.push({ id: k[0] + p.num, kind: k[0], num: +p.num, pid: p.product_id, t: stamp1(p.issue), exp: b, about: p.concerning || '', conf: p.watch_confidence, rings: ringsOf(f.geometry), col: k[2] }); }); });
         out.forEach(function (x) { if (x.kind === 'watch') x.cty = (r[4] || []).filter(function (w) { return w.num === x.num && !w.outline; }).map(function (w) { return w.rings; }); box(x); });
-        if (r[3]) D.nws = offices(r[3]); D.err = bad.length ? 'Not read just now: ' + andList(bad) : ''; D.items = order(out); D.at = Date.now(); D.p = null; D.items.slice(0, 8).forEach(text); fresh(); return D.items;
+        if (r[3]) D.nws = offices(r[3]); D.err = bad.length ? 'Not read just now: ' + andList(bad) : ''; D.items = order(out); D.at = Date.now(); D.full = !light; D.p = null; D.items.slice(0, 8).forEach(text); fresh(); return D.items;
       }, function (e) { D.err = (e && e.message) || 'no answer'; D.p = null; return D.items; });
       return D.p;
     }
@@ -6917,7 +6922,7 @@ var TVM = (function () {
       return NATMAP.shapes(st, { us: true, shapes: l.map(function (x, i) { return { rings: x.rings, c: x.col, n: i < 6 ? i + 1 : '' }; }).reverse(), key: keyOf(l) }).then(function (ok) { if (my === S.seq && !ok) return false; });
     }
     function keyOf(l) { var k = []; if (l.some(function (x) { return x.kind === 'watch' && x.tor; })) k.push(['#FF4D4D', 'Tornado watch']); if (l.some(function (x) { return x.kind === 'watch' && !x.tor; })) k.push(['#FFD23F', 'Severe thunderstorm watch']); if (l.some(function (x) { return x.kind === 'md'; })) k.push(['#4FA3FF', 'Storm Prediction Center discussion']); if (l.some(function (x) { return x.kind === 'mpd'; })) k.push(['#D59BFF', 'Heavy-rain discussion']); return k; }
-    function sideHtml(x) {
+    function sideHtml(x, home) {
       var T = D.txt[x.id] || {}, o = T.odds || {}, W = warnsIn(x), a = [hero({ k: x.kind, tag: x.kind === 'watch' ? (T.pds ? 'Dangerous situation' : x.tor ? 'Tornado watch' : 'Severe storm watch') : x.kind === 'md' ? 'SPC discussion' : 'Heavy-rain discussion', col: x.col, a: x.t, b: x.exp })], c = [];
       if (x.kind === 'watch') {
         var m = meter('Two or more tornadoes', o.tor) + meter('A strong tornado', o.strong) + meter('Ten or more damaging winds', o.wind) + meter('Wind of 75 mph or more', o.big) + meter('Ten or more reports of large hail', o.hail) + meter('Hail of 2 inches or more', o.huge); if (m) a.push('<section><h3>The chance of</h3><ul class="cw-odds">' + m + '</ul></section>');
@@ -6930,18 +6935,18 @@ var TVM = (function () {
       if (W.length || x.kind === 'watch') { var g = {}; W.forEach(function (w) { var k = TORN.kindOf(w).T.replace(/ Warning$/, '').toLowerCase(); g[k] = (g[k] || 0) + 1; }); c.push(cell('Warnings inside it now', W.length ? String(W.length) : 'None yet', Object.keys(g).map(function (k) { return g[k] + ' ' + k; }).join(', '), W.length > 0)); }
       if (x.pl && x.pl.n >= 1000) c.push(cell('In its towns', 'About ' + CHASE.round(x.pl.n), 'People'));
       a.push('<div class="tor-known cw-known">' + c.join('') + '</div>'); if (x.pl && x.pl.top.length) a.push('<section class="cw-in"><h3>The largest towns in it</h3><p>' + esc(andList(x.pl.top)) + '</p></section>');
-      var other = live().filter(function (y) { return y !== x; }).slice(0, 4); if (other.length) a.push('<section class="cw-also"><h3>Also in force</h3><ul>' + other.map(function (y) { return '<li style="--c:' + y.col + '"><b>' + esc(y.kind === 'watch' ? name(y) : about(y)) + '</b><span>' + esc([clip(shortOf(y), 60), 'until ' + clock(y.exp)].filter(Boolean).join('; ')) + '</span></li>'; }).join('') + '</ul></section>');
-      a.push('<p class="tv-stamp">' + esc(cap(homeRel(x))) + '</p>'); return a.join('');
+      var other = (home ? HEREB.items().map(function (y) { return find(y.id); }).filter(Boolean) : live()).filter(function (y) { return y !== x; }).slice(0, 4); if (other.length) a.push('<section class="cw-also"><h3>Also in force</h3><ul>' + other.map(function (y) { return '<li style="--c:' + y.col + '"><b>' + esc(y.kind === 'watch' ? name(y) : about(y)) + '</b><span>' + esc([clip(shortOf(y), 60), 'until ' + clock(y.exp)].filter(Boolean).join('; ')) + '</span></li>'; }).join('') + '</ul></section>');
+      if (!home) a.push('<p class="tv-stamp">' + esc(cap(homeRel(x))) + '</p>'); return a.join('');
     }
-    function showOne(id, st, r) {
+    function showOne(id, st, r, home) {   // home: on My Weather, where the question is what it means here
       var x = find(id); if (!x) return false; var T = D.txt[id] || {}, my = S.seq; layout('map'); D.on = id;
-      head(x.kind === 'watch' ? name(x) : about(x) || name(x), (x.kind === 'watch' ? '' : name(x) + ', ') + whose(x) + ', issued ' + clock(x.t) + ' (' + ago(x.t) + ')'); lead(T.areas ? clip(T.areas, 130) : homeRel(x));
-      r.innerHTML = '<div class="cw-rail">' + sideHtml(x) + '</div>'; trimTo(q('.cw-rail', r), '.cw-also li'); trimTo(q('.cw-rail', r), '.cw-in'); trimTo(q('.cw-rail', r), '.cw-known > div'); trimTo(q('.cw-rail', r), '.cw-odds li');
+      head(x.kind === 'watch' ? name(x) : about(x) || name(x), (x.kind === 'watch' ? '' : name(x) + ', ') + whose(x) + ', issued ' + clock(x.t) + ' (' + ago(x.t) + ')'); lead(home ? cap(homeRel(x)) + ', until ' + clock(x.exp) : T.areas ? clip(T.areas, 130) : homeRel(x));
+      r.innerHTML = '<div class="cw-rail">' + sideHtml(x, home) + '</div>'; trimTo(q('.cw-rail', r), '.cw-also li'); trimTo(q('.cw-rail', r), '.cw-in'); trimTo(q('.cw-rail', r), '.cw-known > div'); trimTo(q('.cw-rail', r), '.cw-odds li');
       var say = x.kind === 'watch' && T.threats && T.threats.length ? '<ul>' + T.threats.slice(0, 3).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '';
       st.innerHTML = '<div class="chx"><div class="chx-map"></div>' + (T.sum || say ? '<div class="chx-say">' + (T.sum ? '<b>The forecaster\u2019s summary</b><p>' + esc(clip(T.sum, say ? 330 : 460)) + '</p>' : '<b>What it can do</b>' + say) + '</div>' : '') + '</div>';
       var W = warnsIn(x), shapes = (x.cty && x.cty.length ? [{ sets: x.cty, c: x.col }] : []).concat([{ rings: x.rings, c: x.col, w: 6, bare: !!(x.cty && x.cty.length) }], live().filter(function (y) { return y !== x; }).map(function (y) { return { rings: y.rings, c: y.col, w: 2, dash: true, bare: true }; }), W.map(function (w) { return { rings: w.rings, c: w.col, w: 3 }; }));
       var fallback = function () { return outlineMap({ kind: x.kind, wtype: x.tor ? 'TOR' : 'SVR', title: name(x), geom: { type: 'MultiPolygon', coordinates: x.rings.map(function (g) { return [g]; }) } }).then(function (svg) { if (my === S.seq) q('.chx-map', st).innerHTML = '<div class="bl-map">' + svg + '</div>'; }); };
-      return NATMAP.shapes(q('.chx-map', st), { shapes: shapes, fit: x.b, key: [[x.col, x.kind === 'watch' ? (x.tor ? 'Tornado watch' : 'Severe thunderstorm watch') : 'The area it is about']].concat(W.length ? [['#FF5A5A', 'Warnings']] : []) }).then(function (ok) { if (my === S.seq && !ok) return fallback(); }, fallback);
+      return NATMAP.shapes(q('.chx-map', st), { shapes: shapes, fit: home ? [Math.min(x.b[0], +currentLon - 0.4), Math.min(x.b[1], +currentLat - 0.3), Math.max(x.b[2], +currentLon + 0.4), Math.max(x.b[3], +currentLat + 0.3)] : x.b, key: [[x.col, x.kind === 'watch' ? (x.tor ? 'Tornado watch' : 'Severe thunderstorm watch') : 'The area it is about']].concat(W.length ? [['#FF5A5A', 'Warnings']] : []) }).then(function (ok) { if (my === S.seq && !ok) return fallback(); }, fallback);
     }
     function showSay(id, st) {
       var x = find(id), T = D.txt[id]; if (!x || !T || !T.why || !T.why.length) return false; layout('full');
@@ -6974,7 +6979,47 @@ var TVM = (function () {
       return { id: id, title: 'In force', voice: '', show: function (st, r) { return showOne(k, st, r); }, len: 28, prep: ready, when: function () { return !!find(k); }, why: function () { var x = find(k); return x ? (x.kind === 'watch' ? 'A watch in force' : 'A discussion in force') + ', issued ' + ago(x.t) : ''; } };
     }
     function act(id) { return id === 'wd-board' ? 'wnow' : id === 'wd-nws' ? 'woff' : /^wd-w\d/.test(id) ? 'wwat' : /^wd-/.test(id) ? 'wdis' : /^nat-ol-/.test(id) ? 'ahead' : id === 'nat-home' ? 'home' : 'wnow'; }
-    return { load: load, list: list, mk: mk, act: act, due: due, find: find, live: live, text: text, _D: D, _t: { disc: disc, watchText: watchText, odds: odds, offices: offices, order: order, ids: ids } };
+    return { load: load, list: list, mk: mk, act: act, due: due, find: find, live: live, text: text, towns: towns, name: name, one: showOne, say: showSay, _D: D, _t: { disc: disc, watchText: watchText, odds: odds, offices: offices, order: order, ids: ids } };
+  })();
+
+  /* ════ v3.237.0: what is in force around home ════
+     Mike, 31 December 2026: "Are we getting Mesocale discussions boxes and Watches in My Weather?" Each had one 20-second screen, once, on a map without radar, and
+     never came back though it ran for hours; no box was drawn on the radar. Now, while a tornado or severe thunderstorm watch is within 75 miles of the place, or a
+     discussion within 50 (the distances "Just in" goes by), My Weather and Storm have
+       - its outline on the radar, local and regional, with its number (HRMAP.tvBoxes in app.js), and a line beside the radar saying what it is and until when;
+       - its own screen after the radar, every round: the area over the live radar, the time left, the odds and the forecaster's summary; and, for one that takes in
+         the place, the forecaster's reasoning every other round.
+     Two at most, those over the place first. With nothing near, nothing is added: the rest of the country is on Watches. */
+  var HEREB = (function () {
+    var REACH = { watch: 75, md: 50, mpd: 50 }, COL = { md: '#4FA3FF', mpd: '#D59BFF' }, made = {}, sig = '';
+    function on() { return S.on && /^(local|pro|storm)$/.test(CFG.mode); }
+    function items() {
+      if (!currentLat) return []; var now = Date.now();
+      return Object.keys(LIVE.items).map(function (k) { return LIVE.items[k]; }).filter(function (it) { return REACH[it.kind] && it.rel && it.rel.mi <= REACH[it.kind] && it.geom && it.exp > now + MIN; })
+        .map(function (it) { var tor = it.wtype === 'TOR'; return { id: (it.kind === 'watch' ? 'w' : it.kind) + it.num, num: it.num, kind: it.kind, over: it.rel.over, mi: it.rel.mi, exp: it.exp, t: it.t, geom: it.geom, col: it.kind === 'watch' ? (tor ? '#FF4D4D' : '#FFD23F') : COL[it.kind],
+          name: it.kind === 'watch' ? (tor ? 'Tornado watch ' : 'Severe thunderstorm watch ') + it.num : (it.kind === 'md' ? 'Mesoscale discussion ' : 'Heavy-rain discussion ') + it.num }; })
+        .sort(function (a, b) { return (b.over ? 1 : 0) - (a.over ? 1 : 0) || (b.kind === 'watch' ? 1 : 0) - (a.kind === 'watch' ? 1 : 0) || a.mi - b.mi || b.t - a.t; });
+    }
+    function ids() {
+      if (!on()) return []; var L = [], l = items().slice(0, 2); l.forEach(function (x, i) { L.push('box-' + x.id); if (!i && x.over && (S.cycle || 0) % 2 === 0) L.push('box-say-' + x.id); }); return L;
+    }
+    function place(ord) {   // into the round, straight after the radar
+      var b = ids(); if (!b.length) return ord; var i = ord.indexOf('radar'); if (i < 0) i = ord.indexOf('now'); return ord.slice(0, i + 1).concat(b, ord.slice(i + 1));
+    }
+    function mine(id) { return items().filter(function (x) { return x.id === id; })[0] || null; }
+    function seg(id) {
+      if (made[id]) return made[id]; var m = /^box-(say-)?((?:w|mpd|md)\d+)$/.exec(id); if (!m) return null; var k = m[2];
+      var prep = function () { return Promise.all([WATCHD.load(false, true), NATMAP.load().catch(function () {}), CHASE.load().catch(function () {})]).then(function () { var x = WATCHD.find(k); return x ? Promise.all([WATCHD.text(x), WATCHD.towns(x)]).then(function () { return true; }) : false; }); };
+      var why = function () { var x = mine(k); return !x ? '' : m[1] ? 'Why it was issued, in the forecaster\u2019s own words' : (x.kind === 'watch' ? 'A watch ' : 'A discussion ') + (x.over ? 'that takes in ' + city() : Math.max(1, Math.round(x.mi)) + (Math.round(x.mi) <= 1 ? ' mile' : ' miles') + ' from ' + city()); };
+      return (made[id] = { id: id, title: m[1] ? 'The forecaster\u2019s reasoning' : 'In force here', voice: '', len: m[1] ? 34 : 26, prep: prep, when: function () { return !!mine(k); }, why: why, show: function (st, r) { return m[1] ? WATCHD.say(k, st) : WATCHD.one(k, st, r, true); } });
+    }
+    /* the outlines for the radar, and the line beside it */
+    function shapes() { return on() ? items().slice(0, 4).map(function (x) { return { rings: x.geom.type === 'MultiPolygon' ? x.geom.coordinates.map(function (c) { return c[0]; }) : [x.geom.coordinates[0]], col: x.col, label: String(x.num), name: x.name, watch: x.kind === 'watch' }; }) : []; }
+    function note() { var l = on() ? items().slice(0, 2) : []; return l.length ? l.map(function (x) { return x.name + ', until ' + clock(x.exp) + (x.over ? '. ' + city() + ' is in it' : ', ' + Math.max(1, Math.round(x.mi)) + ' mi away'); }).join('. ') : ''; }
+    function look() { if (typeof HRMAP === 'undefined' || !HRMAP.tvBoxes) return; var k = shapes().map(function (x) { return x.name; }).join('|') + placeKey(); if (k === sig) return; sig = k; HRMAP.tvBoxes(shapes); }   // one just issued, or ended, while the radar is up
+    /* its first word: "Just in" is for what has just been issued; one already in force when TV is turned on has its own screen */
+    function told(it) { return on() && !!REACH[it.kind] && Date.now() - it.t > 15 * MIN; }
+    return { on: on, items: items, ids: ids, place: place, seg: seg, shapes: shapes, note: note, look: look, told: told };
   })();
 
   /* ════ v3.178.0: the National channel ════
@@ -7937,7 +7982,7 @@ var TVM = (function () {
     function sayJet(d) {
       if (!onMap()) return 'Where the jet stream runs, evening by evening'; var A = bend(d), hi = A.indexOf(Math.max.apply(null, A)), lo = A.indexOf(Math.min.apply(null, A)), dn = function (i) { return dayName(d.T[i] - HR); }, R1 = 'a ridge (usually milder, quieter weather)', T1 = 'a trough (usually colder, more unsettled)';
       var up = A.filter(function (x) { return x >= 3; }).length, down = A.filter(function (x) { return x <= -3; }).length; if (A.some(function (x) { return x == null; })) return 'Where the jet stream runs, evening by evening';
-      if (A[hi] >= 5 && A[lo] <= -5) return hi < lo ? cap(R1) + ' is over ' + city() + ' ' + dn(hi) + '; ' + T1 + ' takes its place by ' + dn(lo) : cap(T1) + ' is over ' + city() + ' ' + dn(lo) + '; ' + R1 + ' takes its place by ' + dn(hi);
+      if (A[hi] >= 5 && A[lo] <= -5) return hi < lo ? cap(R1) + ' is over ' + city() + ' ' + dn(hi) + ', then ' + T1 + ' by ' + dn(lo) : cap(T1) + ' is over ' + city() + ' ' + dn(lo) + ', then ' + R1 + ' by ' + dn(hi);
       return A[hi] >= 5 ? cap(R1) + (up >= 5 ? ' is over ' + city() + ' most of the week, strongest ' + dn(hi) : ' is over ' + city() + ' around ' + dn(hi)) : A[lo] <= -5 ? cap(T1) + (down >= 5 ? ' is over ' + city() + ' most of the week, deepest ' + dn(lo) : ' passes over ' + city() + ' around ' + dn(lo)) : 'The flow high over ' + city() + ' is nearly straight all week: systems pass quickly, none of them deep';
     }
     function segJet(st, r) {
@@ -8506,6 +8551,6 @@ var TVM = (function () {
     q('.tv-pick').addEventListener('submit', function (e) { e.preventDefault(); var v = $('tvPlace').value.trim(); if (v) { P.set('loc', v); address(); location.reload(); } });
   }
 
-  return { _days: DAYS, _natFam: natFam, _chapterOf: chapterOf, _shortModels:shortModels, mapRoom:mapRoom, _natmap:NATMAP, _agree:AGREE, _channels:channels, _stormOn:stormOn, _tune:tune, _lead:LEAD, _visOf:visOf, _disc:DISC, _fog:fogAhead, _fogStory:fogStory, _weekLine:weekLine, _day0:dayPlan, _windSay:windSay, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _watchd:WATCHD, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
+  return { _days: DAYS, _natFam: natFam, _chapterOf: chapterOf, _shortModels:shortModels, mapRoom:mapRoom, _natmap:NATMAP, _agree:AGREE, _channels:channels, _stormOn:stormOn, _tune:tune, _lead:LEAD, _visOf:visOf, _disc:DISC, _fog:fogAhead, _fogStory:fogStory, _weekLine:weekLine, _day0:dayPlan, _windSay:windSay, _pause:pause, _camsOf:{ at:camAt, area:camArea, count:camCount, storm:camCountStorm, pickStorm:camPickStorm, pick:camPick, seen:camSeen, _seen:CAMSEEN }, _models:MDL, _cam:CAMTV, _words:{ pname:pname, tease:tease, town:lsrTown, whole:whole, sat:satLine, icon:function (t) { return HOURLY.wkIcon(t); } }, _script:DESK, _writer:WRITER, _since:SINCE, _edition:edition, _quietNight:quietNight, _byId:byId, _chase:CHASE, _watchd:WATCHD, _hereb:HEREB, _nowl:NOWL, _STORY:STORY, _why:whyOf, _segs:function () { return SEGS.concat([UPDATE, ALERT, BULLETIN, HEADING, TORNADO]); }, _froze:frozeSince, _turn:turn, _nat:NAT, _mark:markMode, _live:{ trend:obsTrend, words:trendWords, since:sinceWords, crash:crash, spells:spells, block:storyBlock }, _torn:TORN, _day:{ plan:dayPlan, word:outWord, score:outside, span:span2 }, _places:PLACES, _voice:{ lines:VOICE.lines, script:script, key:voiceKey, say:SAY, V:VOICE }, _haz:{ swaths:prepSwaths, of:hazardOf, river:riverPick, chart:hzChart, F:HZF }, _storm:{ coverage:coverage, weekLine:weekLine, guidanceRows:guidanceRows, snowRows:snowRows, stationTown:stationTown, iemGuidance:iemGuidance, periodType:periodType, typeAt:typeAt, profile:profile, gridAmount:gridAmount, distribution:distribution, surfaceRows:surfaceRows, bandShape:bandShape, bandMotion:bandMotion, clause:clauseFor, until:until, urgent:urgent, stormWarn:stormWarn, want:radarWant }, _desk:{ plume:plumeRows, track:cellTrack, memory:cycleMemory, sync:syncWatch }, captureHourly: captureHourly, _turn: turn, _changes: changes, start: start, on: function () { return S.on; }, go: go, _S: S, _CFG: CFG, _spread: spreadFor, _SPR: SPR, _evSpan: evSpan, _evWhen: evWhen, _clockSpan: clockSpan, _dayPart: dayPart, _ident: IDENT, _page: PAGE, _take: TAKE, show: SHOW.data, take: TAKE.log, _story: story, _prepFuture: prepFuture, _actOf: actOf, _SFCD: SFCD, _LIVE: LIVE, _readLive: readLive, _liveAdd: liveAdd, _parseDisc: parseDisc, _ugcHas: ugcHas, _nextBulletin: nextBulletin, _rundown: rundown, _mood: mood, _EX: EX, _EVT: EVT, _event: event, _evLine: evLine, _plan: futurePlan, _extras: readExtras, _cityName: cityName, _crawl: crawl, _music: MUSIC };
 })();
 TVM.start();

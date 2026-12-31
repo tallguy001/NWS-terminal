@@ -7722,7 +7722,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.236.0';
+var APP_VERSION = '3.237.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -19670,7 +19670,7 @@ var HRMAP = (function () {
       s.cellD = res[6] || null; s.cellsDown = k === 'radar' && s.cells && !res[6];   // v3.117.0
       s.ovD = res[2] || s.ovD || null;   // v3.128.0: the towns, to say where a storm cell is
       if (s.base === 'meso') bar(k);   // v3.141.0: the sectors are known now, and the towns that name them
-      frame(k, res[1], res[2], keep); cellsPlace(k); warnPlace(k); xsPlace(k);
+      frame(k, res[1], res[2], keep); cellsPlace(k); warnPlace(k); boxPlace(k); xsPlace(k);
       var sl = el.querySelector('.hr-slider'); sl.max = String(s.frames.length - 1); sl.value = String(s.idx);
       if (loopOn) reloop(k); else still(k, !!keep);
       if (s.wantFut) { s.wantFut = false; futPlay(k); }   // v3.94.0: Future radar, from the map finder
@@ -19835,6 +19835,24 @@ var HRMAP = (function () {
     var anchor = stage.querySelector('.hr-cells') || stage.querySelector('.hr-zoom'), tmp = document.createElement('div'); tmp.innerHTML = html;
     stage.insertBefore(tmp.firstChild, anchor || null);
   }
+  /* v3.237.0: Terminal TV's outlines of the watches and discussions in force around the place, on its own radar only. A line, not a fill, so the radar keeps its
+     colours, with the number where the line is farthest from the place and inside the picture. TV hands over a function that says what to draw. */
+  var TVBOX = null;
+  function boxPlace(k) {
+    var el = document.getElementById('hrMap-' + k), stage = el && el.querySelector('.hr-stage'); if (!stage) return; var old = stage.querySelector('.hr-box'); if (old) old.remove();
+    var V = state(k).V; if (!TVBOX || !V || k !== 'radar' || !el.closest('#tvEl')) return; var list = []; try { list = TVBOX() || []; } catch (e) { return; } if (!list.length) return;
+    var o = [], tags = [], used = [];
+    list.slice().reverse().forEach(function (x) {
+      var d = '', best = null, any = false; x.rings.forEach(function (r) { var last = null; r.forEach(function (p, i) { var q = V.proj(p[0], p[1]); d += (i ? 'L' : 'M') + q[0].toFixed(1) + ',' + q[1].toFixed(1);
+        if (last) for (var j = 0; j <= 12; j++) { var a = last[0] + (q[0] - last[0]) * j / 12, b = last[1] + (q[1] - last[1]) * j / 12; if (a < 0 || a > W || b < 0 || b > H) continue; any = true; if (a < 60 || a > W - 60 || b < 40 || b > H - 90) continue; var far = Math.hypot(a - W / 2, b - H / 2); if ((!best || far > best[2]) && !used.some(function (u) { return Math.abs(u[0] - a) < 90 && Math.abs(u[1] - b) < 36; })) best = [a, b, far]; }
+        last = q; }); d += 'Z'; }); if (!any) return;
+      o.push('<path d="' + d + '" style="fill:none;stroke:#06112B;stroke-opacity:.8;stroke-width:7;stroke-linejoin:round"></path><path class="hr-boxl" d="' + d + '" style="fill:none;stroke:' + x.col + ';stroke-width:3.6;stroke-linejoin:round' + (x.watch ? '' : ';stroke-dasharray:14 7') + '"></path>');
+      if (best) { used.push(best); var w = x.label.length * 13 + 18; tags.push('<g><rect x="' + (best[0] - w / 2).toFixed(1) + '" y="' + (best[1] - 14).toFixed(1) + '" width="' + w + '" height="28" rx="4" style="fill:' + x.col + ';stroke:#06112B;stroke-width:2.5"></rect><text class="hr-boxn" x="' + best[0].toFixed(1) + '" y="' + (best[1] + 7.5).toFixed(1) + '" style="font:700 22px \'Barlow Condensed\',sans-serif;fill:#06112B;text-anchor:middle">' + esc(x.label) + '</text></g>'); }
+    });
+    if (!o.length) return; var t2 = document.createElement('div'); t2.innerHTML = '<svg class="hr-box" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc('Outlines: ' + list.map(function (x) { return x.name; }).join(', ')) + '" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">' + o.join('') + tags.join('') + '</svg>';
+    var ly = stage.querySelector('.hr-layers'); stage.insertBefore(t2.firstChild, ly ? ly.nextSibling : stage.querySelector('.hr-zoom'));   // over the radar, under the roads and the names
+  }
+  function tvBoxes(fn) { TVBOX = fn; boxPlace('radar'); }
   setInterval(function () { Object.keys(inst).forEach(function (k) { var e = document.getElementById('hrMap-' + k); if (e && e.offsetParent && !document.hidden && inst[k].warn) warnPlace(k); }); }, 60000);   // the arrows move on every minute
   /* v3.172.0: a new warning is on the picture within seconds: the list is looked at every 15 seconds while a picture with its warnings on is up */
   function warnShown() { return Object.keys(inst).filter(function (k) { var e = document.getElementById('hrMap-' + k); return e && e.offsetParent && inst[k].warn; }); }
@@ -20786,7 +20804,7 @@ var HRMAP = (function () {
                mi: Math.hypot(best.x - hx, best.y - hy) / 1.609344, from: (Math.atan2(best.x - hx, best.y - hy) / D2R + 360) % 360, site: siteOf(s).id.toUpperCase() };
     });
   }
-  return { _ask: ASK, iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _echoes: echoes, _ink: function (z) { return NATRAD.paint(z); }, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
+  return { _ask: ASK, iem: { run: function () { return iemJson('refd_1080'); }, load: function (bb, from, cells) { return iemLoad(bb, false, from, cells); } }, coldCheck: coldCheck, _echoes: echoes, tvBoxes: tvBoxes, _ink: function (z) { return NATRAD.paint(z); }, _clean: clean, _meso: { info: mesoInfo, edge: mesoEdge, area: mesoArea, igeos: igeos, pick: mesoPick, fit: mesoFit }, _sites: function () { return SITES; }, _siteTimes: siteTimes, _mosaicTimes: function (la, lo) { return mosaicTimes({ V: { latC: la, lonC: lo } }); }, cellsDescribe: cellsDescribe, show: show, leave: leave, futPlay: futPlay, pick: pick, xsSet: xsSet, strongest: strongest, _pro: { vol: chunkVol, times: l2Times, live: l2Live, pal: PAL, legend: l3Legend, rf: RF_C }, tvMosaic: tvMosaic, tvNear: tvNear, tvStrong: tvStrong, _nearScan: nearScan, _cells: { get: cellsGet, text: cellText, color: cellColor, strong: cellStrong, shallow: cellShallow }, _newer: newer, _bases: function () { return BASES.map(function (b) { return b[0]; }); }, _state: state, _toNew: toNew, _albers: albers, _geom: { albers: albers, invAlbers: invAlbers, usView: function () { return viewFor({ view: 'us' }, 1000, 640); }, overlay: overlay }, _ltg: { clip: ltgClip, marks: ltgMarks, pick: ltgFor, tier: ltgTier, slots: liveSlots, read: liveRead, time: liveTime, bounds: liveBounds, text: ltgText } };
 })();
 
 

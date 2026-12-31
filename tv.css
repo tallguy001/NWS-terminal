@@ -877,10 +877,10 @@
 .tv .wx-grid>div:first-child .wx-focus { background:#8ddffc; color:#05192a; }
 .tv .wx-grid>div:last-child .wx-focus { border-bottom:2px solid #8ddffc; }
 .tv .wx-grid>div>span:last-child { color:#cae2f7; font-size:min(5cqh,45px); }
-.tv .wx-monitor:not([hidden]) { position:absolute; right:0; bottom:5px; display:grid; place-items:center; width:258px; height:154px; background:#08182e; box-shadow:0 0 0 2px #8096b463; font:600 25px/1.1 var(--tv-cond); color:#c8ddf6; }
+.tv .wx-monitor:not([hidden]) { position:absolute; right:var(--mon-over, 0px); bottom:5px; display:grid; place-items:center; width:258px; height:154px; background:#08182e; box-shadow:0 0 0 2px #8096b463; font:600 25px/1.1 var(--tv-cond); color:#c8ddf6; }
 .tv .wx-monitor svg { width:100%; height:100%; position:absolute; }
 .tv .wx-monitor span { position:absolute; bottom:0; padding:2px; background:#041324e8; text-align:center; width:100%; color:#fff; font:600 22px/1.12 var(--tv-cond); letter-spacing:.04em; }
-.tv[data-program="storm"]:not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:283px; }
+.tv[data-program="storm"]:not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:calc(283px + var(--mon-over, 0px)); }
 .tv[data-seg="tracks"] .wx-monitor:not([hidden]),.tv.alerting .wx-monitor:not([hidden]),.tv[data-seg="bulletin"] .wx-monitor:not([hidden]) { display:none; }
 .tv .wx-map { position:relative; }
 .tv .wx-reserve { position:absolute; inset:0; z-index:8; display:grid; place-items:center; background:#081930; }
@@ -917,7 +917,7 @@
 .tv.upright .wx-key { font-size:29px; }
 .tv.upright .wx-track .wx-side:has(.wx-passes) { grid-template-rows:auto; min-height:345px; grid-template-columns: .82fr 1.18fr; }
 .tv.upright .wx-monitor:not([hidden]) { height:153px; width:230px; bottom:6px; }
-.tv.upright[data-program="storm"]:not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:249px; }
+.tv.upright[data-program="storm"]:not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:calc(249px + var(--mon-over, 0px)); }
 .tv.upright .wx-six b { font-size:56px; }
 .tv.upright .wx-six small { font-size:35px; }
 .tv.upright .wx-chart text { font-size:29px; }
@@ -1292,8 +1292,8 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .tv.upright .tv-nextline { max-width:44%; gap:10px; padding:0 14px 0 12px; }
 .tv.upright .tv-nextline b { font-size:18px; } .tv.upright .tv-nextline span { font-size:23px; }
 /* the radar in the corner on My Weather while echoes are inside 30 miles */
-.tv:not([data-program="storm"]):not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:283px; }
-.tv.upright:not([data-program="storm"]):not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:249px; }
+.tv:not([data-program="storm"]):not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:calc(283px + var(--mon-over, 0px)); }
+.tv.upright:not([data-program="storm"]):not(.alerting):not([data-seg="tracks"]) .tv-title:has(~ .wx-monitor:not([hidden])) { margin-right:calc(249px + var(--mon-over, 0px)); }
 .tv:not([data-program="storm"])[data-seg="radar"] .wx-monitor:not([hidden]), .tv:not([data-program="storm"])[data-seg="radar2"] .wx-monitor:not([hidden]), .tv:not([data-program="storm"])[data-seg="heading"] .wx-monitor:not([hidden]) { display:none; }
 .tv:not([data-program="storm"])[data-seg="radar"] .tv-title, .tv:not([data-program="storm"])[data-seg="radar2"] .tv-title, .tv:not([data-program="storm"])[data-seg="heading"] .tv-title { margin-right:0 !important; }
 /* Upstream, and What just happened */
