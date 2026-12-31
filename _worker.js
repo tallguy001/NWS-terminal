@@ -19,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.240.0';
+const VERSION = '3.241.0';
 
 const ORIGINS = {
   ndbc: 'https://www.ndbc.noaa.gov',   // v3.235.0: the newest report of every buoy, and the stations' names
@@ -1213,6 +1213,8 @@ const LIVE_CHANNELS = {
   sgbv: { id: 'UCAOLnxrstEVaTZeWu_jIZWQ', name: 'Sugarbush', url: 'https://www.youtube.com/channel/UCAOLnxrstEVaTZeWu_jIZWQ', about: 'lift and snow stake cameras', kind: 'cam' },
   mmar: { id: 'UC8u7RX4BZD_lqHepHEHSZTA', name: 'Maine Maritime Academy', url: 'https://www.youtube.com/channel/UC8u7RX4BZD_lqHepHEHSZTA', about: 'a waterfront camera at Castine', kind: 'cam' },
   sdm: { id: 'UCOlB4c8jh9f2T6u3A08T9mA', name: 'South Dakota Mines', url: 'https://www.youtube.com/channel/UCOlB4c8jh9f2T6u3A08T9mA', about: 'a campus camera in Rapid City', kind: 'cam' },
+  pixc: { id: 'UC5lMzpZvCLpwyvu348B8zYw', name: 'PixCams', url: 'https://www.youtube.com/@PixCams', about: 'eagle nest and river cameras around Pittsburgh', kind: 'cam' },
+  scdc: { id: 'UCwVDgj8EMN8ZAPOqxynbaeg', name: 'StateCollege.com', url: 'https://www.youtube.com/@StateCollegeDotCom', about: 'a downtown camera in State College', kind: 'cam' },
 };
 const LIVECAMS = [   // town: the place the stream titles name (match: when they name it more than one way); tag: the venue as titles write it; look: the way it looks (v3.211.0; app.js, lookOf; the evidence is in tools/cam-look.json)
   { key: 'tlr-oconomowoc', ch: 'tlr', venue: 'Thirsty Bird Saloon', tag: 'Thirsty Bird', town: 'Oconomowoc', st: 'WI', lat: 43.10978, lon: -88.49917, vid: '5O7Q-ksTiP4', look: '~SW' },
@@ -2376,6 +2378,12 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'mwn-battlecreek', ch: 'mwn', venue: 'Battle Creek sky camera', title: 'Battle Creek sky camera', match: 'Battle Creek, MI', tag: 'Battle Creek, MI', town: 'Battle Creek', st: 'MI', lat: 42.41000, lon: -85.12000, vid: 'JNEYL12xeIg' },
   { key: 'cham-sharppark', ch: 'cham', venue: 'Sharp Park Beach, Pacifica', title: 'Sharp Park Beach, Pacifica', match: 'Sharp Park Beach', tag: 'Sharp Park Beach', town: 'Pacifica', st: 'CA', lat: 37.62896, lon: -122.49474, vid: 'GBI9sDz71nY' },
   { key: 'leav-park', ch: 'leav', venue: 'Leavenworth from the Adventure Park', title: 'Leavenworth from the Adventure Park', match: 'Leavenworth Adventure Park', tag: 'Leavenworth Adventure Park', town: 'Leavenworth', st: 'WA', lat: 47.58697, lon: -120.67642, vid: 's869fYS-TGY' },
+  // v3.241.0: Pittsburgh and State College. EarthCam's own Pittsburgh camera is not among its YouTube streams (31 Dec 2026). PixCams' are
+  // eagle-nest cameras that can be moved; these three look over the river.
+  { key: 'pixc-usriver', ch: 'pixc', venue: 'U.S. Steel Irvin Plant', title: 'Monongahela River at West Mifflin', match: 'Bald Eagle Camera Live view cam 1', tag: 'Bald Eagle Camera Live view cam 1', town: 'West Mifflin', st: 'PA', lat: 40.33229, lon: -79.90208, vid: '2CP8QA_xKx4' },
+  { key: 'pixc-usriver4', ch: 'pixc', venue: 'U.S. Steel Irvin Plant, river view', title: 'Monongahela River at West Mifflin, river view', match: 'USS Bald Eagle Cam 4', tag: 'USS Bald Eagle Cam 4', town: 'West Mifflin', st: 'PA', lat: 40.33229, lon: -79.90208, vid: 'a83Y5shllLg' },
+  { key: 'pixc-glenhazel', ch: 'pixc', venue: 'Glen Hazel', title: 'Monongahela River at Glen Hazel, Pittsburgh', match: 'Bald Eagle Top View', tag: 'Bald Eagle Top View', town: 'Pittsburgh', st: 'PA', lat: 40.40729, lon: -79.92922, vid: '5DlywACQ9qM' },
+  { key: 'scdc-allen', ch: 'scdc', venue: 'Beaver Avenue and Allen Street', title: 'Downtown State College, Beaver and Allen', match: 'Beaver Ave and Allen St', tag: 'Beaver Ave and Allen St', town: 'State College', st: 'PA', lat: 40.79370, lon: -77.86030, vid: 'kGB1z-KVcy0' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
