@@ -1325,7 +1325,8 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 /* v3.182.0: five channels in the row that held three */
 .tv-modes:not(.few) { grid-auto-columns:auto; }
 .tv-modes:not(.few) button { padding:0 6px; font-size:26px; letter-spacing:.01em; white-space:nowrap; }   /* v3.223.0: four of them, five with Storm */
-.tv.upright .tv-modes:not(.few) { width:max-content; } .tv.upright:has(.tv-modes:not(.few)) :is(.tv-lead, .tv-sub) { padding-right:92px; }   /* v3.227.0: five names are wider than the clock's column: the row grows to the left, where the title leaves room, and not off the glass */
+.tv .tv-modes:not(.few) { width:max-content; } .tv:not(.upright) .tv-modes:not(.few):not(.many) { min-width:560px; } .tv:has(.tv-modes:not(.few)) :is(.tv-lead, .tv-sub) { padding-right:var(--modes-over, 0px); }   /* v3.227.0: five names are wider than the clock's column: the row grows to the left, and not off the glass. v3.236.0: seven on National; the header's lines end where the row begins (room in tv.js) */
+.tv .tv-modes.many button { min-width:84px; }
 .tv:not(.upright) .tv-modes:not(.few) button { min-width:66px; }   /* Chase, the shortest, is still wide enough to tap on a small iPad */
 .tv[data-program="chase"] .tv-modes [aria-pressed="true"] { color:#ffa3a3; border-color:currentColor; }
 .tv[data-program="cams"] .tv-modes [aria-pressed="true"] { color:#b9efb1; border-color:currentColor; }

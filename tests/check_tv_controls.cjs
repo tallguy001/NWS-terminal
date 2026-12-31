@@ -47,6 +47,8 @@ const step = async (n, f) => { try { ok(n, await f()); } catch (e) { bad(n, e); 
           return { n: bs.length, small: bs.filter((b) => rr(b).height < 44 || rr(b).width < 100).length, cut: bs.filter((b) => b.scrollWidth > b.clientWidth + 1).length, ragged: Object.values(rows).some((x) => x < box.right - 24), hit: bs.every((b) => { const x = rr(b); return document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2) === b; }) }; });
         assert.deepEqual(r, { n: 8, small: 0, cut: 0, ragged: false, hit: true });
       });
+      if (w > 844) await step('on National, with its six channel buttons, at ' + w + ' by ' + h, async () => {   // v3.236.0: the panel ends where the row begins
+        await p.evaluate(() => { TVM._CFG.mode = 'national'; TVM._mark(); }); await p.waitForTimeout(300); const r = await read(p); assert.deepEqual(r.small, [], 'too small to press'); assert.deepEqual(r.cut, [], 'words cut off'); assert.deepEqual(r.untappable, []); assert.deepEqual(r.channels, [], 'a channel button is covered'); assert.ok(r.inside); return r.size + ' px, ' + (r.sheet ? 'a sheet under the header' : 'over the title'); });
       await p.close();
     }
     await step('no script errors', () => assert.deepEqual(errors, []));

@@ -49,7 +49,7 @@ var TVM = (function () {
   var MIN = 60000, W = 1920, H = 1080;
   var P = new URLSearchParams(location.hash.replace(/^#/, ''));
   var CFG = { edition: /^(morning|day|evening|overnight)$/.test(P.get('edition') || '') ? P.get('edition') : '', loc: P.get('loc') || '', seg: P.get('seg') || '', demo: P.get('demo') === 'storm', broadcast: P.get('broadcast') === '1', fast: P.get('fast') === '1', look: P.get('look') === 'classic' ? 'classic' : '', ident: P.get('ident') !== '0', writer: P.get('writer') === '0' ? false : lsGet('tv_writer', '1') === '1', xsmin: P.get('xsmin') != null ? +P.get('xsmin') : 35 };
-  var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'watch', 'cams', 'stormcams', 'models'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['storm', 'Storm'], ['chase', 'Chase'], ['watch', 'Watches'], ['cams', 'Local Cams'], ['stormcams', 'Storm Cams'], ['models', 'Models']];
+  var MODES = ['local', 'pro', 'storm', 'national', 'chase', 'watch', 'cams', 'stormcams', 'models'], CHANNELS = [['local', 'My Weather'], ['national', 'National'], ['chase', 'Chase'], ['watch', 'Watches'], ['storm', 'Storm'], ['cams', 'Local Cams'], ['stormcams', 'Storm Cams'], ['models', 'Models']];
   function away() { return CFG.mode === 'national' || CFG.mode === 'chase' || CFG.mode === 'watch' || CFG.mode === 'cams' || CFG.mode === 'stormcams' || CFG.mode === 'models'; }   // v3.182.0: the channels that look away from home   // v3.177.0: Pro is My Weather with more detail (the switch in the controls); v3.178.0: National
   /* ════ v3.223.0: four channels ════
      Mike, 28 December 2026, on a list that had "fewer channels" in it. Seven buttons, and with no storm at home ten of Storm's eleven screens were My
@@ -71,11 +71,14 @@ var TVM = (function () {
        Storm Cams   cameras inside the day's storms: first which ones and why, on the storm's map, then the cameras.
        Models       as it was.
      The camera button goes with the channel that is on: Local Cams from My Weather and Models, Storm Cams from National and its desks. Neither
-     turns into the other: storm cameras are reached through National only. */
+     turns into the other: storm cameras are reached through National only.
+     Chase and Watches have buttons of their own while National or one of its channels is on (Mike, the same evening: "Do we still have Watches/Mesocale?": they were
+     behind a second and a third tap on National, with a small arrow to say so). On a phone, where six will not fit a finger, National still steps through them (S.wide). */
+  function desksOut() { return !!S.wide && natFam(); }
   function natFam(m) { return /^(national|chase|watch|stormcams)$/.test(m || CFG.mode); }
   function camFor() { return natFam() ? 'stormcams' : 'cams'; }
   function stormOn() { try { return CFG.mode === 'storm' || homeTakes() || (!!S.loadedAt && (coverage('quiet') !== 'local' || /^(storm|wevent|revent)$/.test(mood()))); } catch (e) { return CFG.mode === 'storm'; } }
-  function channels() { return CHANNELS.filter(function (c) { return c[0] !== 'chase' && c[0] !== 'watch' && c[0] !== (natFam() ? 'cams' : 'stormcams') && (c[0] !== 'storm' || stormOn()); }); }
+  function channels() { return CHANNELS.filter(function (c) { return (desksOut() || (c[0] !== 'chase' && c[0] !== 'watch')) && c[0] !== (natFam() ? 'cams' : 'stormcams') && (c[0] !== 'storm' || stormOn()); }); }
   function kept() { var k = lsGet('tv_program', 'local'); return k === 'storm' ? 'local' : DESKS.indexOf(k) > 0 ? 'national' : k; }
   var requested = P.get('mode') || kept();
   CFG.mode = MODES.indexOf(requested) < 0 ? 'local' : requested;
@@ -465,6 +468,7 @@ var TVM = (function () {
   }
   /* v3.233.1: a name on one line that is longer than its room is set in smaller letters, to two thirds at the least, where it had been cut with dots */
   function squeeze() {
+    room();   // the letters may have come after the row was first drawn
     var hd = ['.tv-h', '.tv-lead', '.tv-sub'].map(function (x) { return q('#tvEl ' + x); }).filter(Boolean), key = hd.map(function (e) { return e.textContent + e.clientWidth; }).join('|');   // the header's lines again, when a line or the room beside the small radar has changed
     if (FITD.head !== key && hd.some(function (e) { return e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 3; })) { FITD.head = key; fitHead(); }
     var m = q('#tvEl .tv-main'), L = m ? m.querySelectorAll('b, i, small, span, p, em, h2, h3, li, div') : [], over = []; for (var i = 0; i < L.length; i++) { var e = L[i]; if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 20 && !e._sq) over.push(e); }
@@ -487,7 +491,7 @@ var TVM = (function () {
     c.style.width = width + 'px'; c.style.height = h + 'px'; c.style.top = bar + high / 2 + 'px';
     c.style.transform = 'translate(-50%, -50%) scale(' + k.toFixed(5) + ')';
     if (changed && S.cur && S.dur && stage().querySelector('.wx-chart')) S.cur.show(stage(),rail()); refit(h, width);
-    modesRow((tall ? 474 : 560) * k / channels().length < 41);
+    S.k = k; S.wide = k >= 0.5; modesRow(!S.wide && (tall ? 474 : 560) * k / channels().length < 41);   // v3.236.0: a tablet or larger
     fitHead(); fitStory(); fitCtl();
   }
   /* v3.182.0: every channel where each button can be a finger's width. On a phone there is room for three: My Weather, National, and a third that is
@@ -497,9 +501,14 @@ var TVM = (function () {
   function modesRow(few) {
     var el = q('#tvEl .tv-modes'); if (!el) return; S.few = !!few;
     var cur = CFG.mode === 'pro' ? 'local' : CFG.mode, rv = rove(), third = rv.indexOf(cur) >= 0 ? cur : rv[0], desk = DESKS.indexOf(cur) >= 0 ? cur : 'national', on = desk === cur, name = function (id) { return CHANNELS.filter(function (c) { return c[0] === id; })[0][1]; };
-    var list = (few ? [CHANNELS[0], CHANNELS[1], [third, name(third) + ' \u203A', 1]] : channels()).map(function (c) { return c[0] === 'national' ? [desk, name(desk) + (on ? ' \u203A' : ''), 1] : c; });
+    var list = (few ? [CHANNELS[0], CHANNELS[1], [third, name(third) + ' \u203A', 1]] : channels()).map(function (c) { return c[0] === 'national' && !desksOut() ? [desk, name(desk) + (on ? ' \u203A' : ''), 1] : c; });
     var h = list.map(function (c) { return '<button type="button" data-tv="channel" data-program-choice="' + c[0] + '"' + (c[2] ? ' data-rove="1"' : '') + '>' + c[1] + '</button>'; }).join('');
-    if (el._h !== h) { el._h = h; el.innerHTML = h; el.classList.toggle('few', !!few); el.style.setProperty('--n', list.length); markMode(); }
+    if (el._h !== h) { el._h = h; el.innerHTML = h; el.classList.toggle('few', !!few); el.style.setProperty('--n', list.length); el.classList.toggle('many', !few && list.length > 5); markMode(); }
+    room();
+  }
+  function room() {   // v3.236.0: the row of buttons grows to the left past the clock's column, and the header's lines end where it begins
+    var el = q('#tvEl .tv-modes'), t = q('#tvEl .tv-title'), root = $('tvEl'); if (!el || !t) return; if (!el.offsetWidth || !t.offsetWidth) return; var v = S.few ? 0 : Math.max(0, Math.ceil((t.getBoundingClientRect().right - el.getBoundingClientRect().left) / (S.k || 1) + 12));
+    if (v === S.over) return; S.over = v; root.style.setProperty('--modes-over', v + 'px'); FITD.head = ''; fitHead(); fitCtl();
   }
   function showCtl() { var c = q('#tvEl .tv-ctl'); if (!c) return; VOICE.status(); fitCtl(); c.classList.add('on'); $('tvEl').classList.add('ctl-up'); clearTimeout(S.ctlT); S.ctlT = setTimeout(function () { c.classList.remove('on'); $('tvEl').classList.remove('ctl-up'); }, 5000); }
   /* v3.190.0: controls a finger can press. Ten buttons in four rows had come to 17 px high on an iPad and 8 on a phone held upright.
@@ -512,7 +521,7 @@ var TVM = (function () {
     var root = $('tvEl'), c = q('#tvEl .tv-ctl'), box = q('#tvEl .tv-c'), slab = q('#tvEl .tv-slab'), top = q('#tvEl .tv-top'); if (!root || !c || !box || !top) return;
     var k = box.getBoundingClientRect().width / (box.offsetWidth || W) || 1, n = c.querySelectorAll('button:not(.hidden)').length || 1, gap = 8, pad = 8;
     var plan = function (w, h, per) { var rows = Math.ceil(n / per), bw = (w - 2 * pad - (per - 1) * gap) / per, row = h == null ? Math.max(60, 46 / k) : (h - 2 * pad - (rows - 1) * gap) / rows; return { per: per, row: row, w: w, f: Math.max(20, Math.min(17 / k, bw / 8.2, row * 0.42)) }; };
-    var b1 = q('#tvEl .tv-modes button'), room = slab ? Math.min(slab.offsetWidth, b1 && root.classList.contains('upright') ? Math.floor((b1.getBoundingClientRect().left - slab.getBoundingClientRect().left) / k) - 4 : 9999) : 0;   // v3.227.0: upright, a row of five channel buttons reaches into the title's column
+    var b1 = q('#tvEl .tv-modes button'), room = slab ? Math.min(slab.offsetWidth, b1 ? Math.floor((b1.getBoundingClientRect().left - slab.getBoundingClientRect().left) / k) - 4 : 9999) : 0;   // v3.227.0: upright, a row of five channel buttons reaches into the title's column; v3.236.0: so does one of six or seven, at any shape
     var head = slab && room > 400 && !root.classList.contains('tornado') ? plan(room, slab.offsetHeight - 8, 5) : null, sheet = !head || head.row * k < 40 || head.f * k < 14, m, left, y;
     if (sheet) { var wide = box.offsetWidth - 2 * (root.classList.contains('upright') ? 27 : 44), says = q('#tvEl .tv-says'), sh = says && says.textContent ? says.offsetHeight + 8 : 0;
       m = plan(wide, null, wide * k < 520 ? 3 : 5); left = (box.offsetWidth - wide) / 2; y = top.offsetHeight + 8 + sh; }

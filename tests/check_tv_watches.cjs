@@ -26,8 +26,8 @@ async function watches(browser,base) {
       TVM._S.alerts=[]; TVM._S.tick=[]; TVM._S.paused=true; TVM._CFG.seg=''; TVM._CFG.mode='local';
     },D);
     // 1. the channel, by its button
-    await p.evaluate(()=>{ document.getElementById('tvEl').click(); document.querySelector('[data-program-choice="national"]').click(); document.querySelector('[data-program-choice="national"]').click(); document.querySelector('[data-program-choice="chase"]').click(); }); await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(await p.evaluate(()=>[TVM._CFG.mode,new URLSearchParams(location.hash.slice(1)).get('mode'),document.querySelector('.tv-modes [aria-pressed=true]').textContent]),['watch','watch','Watches \u203A']);
+    await p.evaluate(()=>{ document.getElementById('tvEl').click(); document.querySelector('[data-program-choice="national"]').click(); document.querySelector('[data-program-choice="watch"]').click(); }); await p.evaluate(`nat(${THREE})`);
+    assert.deepEqual(await p.evaluate(()=>[TVM._CFG.mode,new URLSearchParams(location.hash.slice(1)).get('mode'),document.querySelector('.tv-modes [aria-pressed=true]').textContent]),['watch','watch','Watches']);
     await wait(()=>TVM._watchd._D.items.length===5&&TVM._watchd._D.items.every(x=>(TVM._watchd._D.txt[x.id]||{}).at&&!TVM._watchd._D.txt[x.id].p));
     await p.waitForTimeout(600); await p.evaluate(()=>__warns());
     // 2. the texts
