@@ -16,15 +16,25 @@ let n = 0; const ok = (name, note) => { n++; console.log('  PASS  ' + name + (no
   };
   try {
     const at = p => p.evaluate(() => ({ hash: decodeURIComponent(location.hash), start: document.documentElement.classList.contains('landing') }));
-    let p = await open('', null); assert.deepEqual(await at(p), { hash: '', start: true }); assert.equal(await p.evaluate(() => document.getElementById('ldOpen').hidden), true, 'nothing to offer before a place is known'); await p.context().close();
+    let p = await open('', null); assert.deepEqual(await at(p), { hash: '', start: true }); await p.context().close();
     p = await open('', { nws_favorites: JSON.stringify(['Oconomowoc, WI', 'Boston, MA']), nws_last: 'Oconomowoc, WI' }); assert.equal((await at(p)).start, true);
-    assert.match(await p.evaluate(() => document.getElementById('ldOpen').textContent), /^Always open on Oconomowoc, WI$/); await p.evaluate(() => document.querySelector('#ldOpen button').click());
-    assert.equal(await p.evaluate(() => localStorage.getItem('nwst_open')), 'Oconomowoc, WI'); assert.match(await p.evaluate(() => document.getElementById('ldOpen').textContent), /^The app opens on Oconomowoc, WI\./);
     await p.reload({ waitUntil: 'domcontentloaded' }); assert.equal((await at(p)).start, true, 'a reload of the start page is not an opening'); await p.context().close();
     p = await open('', { nwst_open: 'Oconomowoc, WI' }); assert.deepEqual(await at(p), { hash: '#loc=Oconomowoc, WI', start: false }); 
     await p.evaluate(() => { OPENON.render(); const s = document.getElementById('openOn'); s.value = ''; s.dispatchEvent(new Event('change')); }); assert.equal(await p.evaluate(() => localStorage.getItem('nwst_open')), null); await p.context().close();
     p = await open('#loc=Boston%2C%20MA', { nwst_open: 'Oconomowoc, WI' }); assert.equal((await at(p)).hash, '#loc=Boston, MA', 'an address that names a place wins'); await p.context().close();
     ok('The app opens on the place chosen', 'and on the start page otherwise');
+
+    /* v3.240.0: the start page's row stopped at six saved places, and nothing on the page led to the others */
+    const many = ['Houston, TX', 'Hampton Beach, NH', 'Bay Lake, FL', 'Menominee, MI', 'Oconomowoc, WI', 'El Paso, TX', 'Boston, MA', 'Fort Hunter Liggett, CA', 'Fairbanks, AK', 'Milwaukee, WI', 'Phoenix, AZ', 'Buffalo, NY'];
+    p = await open('', { nws_favorites: JSON.stringify(many), nws_fav_sort: 'state', nws_last: 'Fort Hunter Liggett, CA' });
+    const row = () => p.evaluate(() => ({ seen: [...document.querySelectorAll('#ldPlaces .ld-place')].filter(b => !b.hidden).map(b => b.dataset.q), all: (document.querySelector('#ldPlaces [data-act=all]') || {}).textContent, h: document.getElementById('ldPlaces').offsetHeight }));
+    let w = await row(); assert.equal(w.all, 'All 12 places'); assert.equal(w.seen[0], 'Fairbanks, AK', 'in the order chosen'); assert.ok(w.seen.length >= 4 && w.seen.length < 12 && w.h < 60, 'one line: ' + JSON.stringify(w));
+    await p.click('#ldPlaces [data-act=all]'); w = await row(); assert.deepEqual(w.seen.slice().sort(), many.slice().sort(), 'every saved place'); assert.equal(w.all, 'Show fewer');
+    await p.click('#ldPlaces [data-act=edit]'); assert.equal(await p.locator('#placesList .places-row').count(), 12); await p.click('#placesList [data-rm="Buffalo, NY"]'); assert.equal((await row()).seen.length, 11, 'the row follows an edit');
+    await p.click('#placesList [data-load="Boston, MA"]'); assert.equal(await p.evaluate(() => document.getElementById('locationInput').value), 'Boston, MA'); assert.doesNotMatch(await p.evaluate(() => document.querySelector('.ld-search').textContent), /Always open on/); await p.context().close();
+    p = await open('', { nws_favorites: JSON.stringify(Array.from({ length: 30 }, (_, i) => 'Place ' + i + ', WI')) }); p.on('dialog', d => d.accept());
+    assert.deepEqual(await p.evaluate(() => { document.getElementById('locationInput').value = 'Boston, MA'; toggleFavorite(); const f = getFavorites(); return [f.length, f[29]]; }), [30, 'Place 29, WI'], 'a 31st place takes none away'); await p.context().close();
+    ok('Every saved place can be reached from the start page', 'in the order chosen; none is dropped at the limit');
 
     p = await open('', null);
     const r = await p.evaluate(async () => {

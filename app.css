@@ -3479,11 +3479,19 @@ button.brand:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px;
 .ld-msg.is-bad { padding-left: 12px; border-left: 3px solid var(--warn-c); }
 .ld-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }   /* v3.162.0: read out with the box; the placeholder says it on screen */
 .ld-search .ld-msg:not(.hidden) + .ld-help + .ld-places, .ld-search .ld-form + .ld-msg.hidden + .ld-help + .ld-places { margin-top: 8px; }
-.ld-places { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 15px; color: var(--text-3); }
-.ld-places > span { margin-right: 6px; }
+.ld-places { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: var(--text-3); }
+.ld-places-h { margin-right: 4px; }
 .ld-place { min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ac); font: inherit; font-weight: 550; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ac-border); text-underline-offset: 4px; }
 .ld-place i { display: inline-block; font-style: normal; color: var(--warn-c); margin-right: 5px; text-decoration: none; }
 @media (hover: hover) { .ld-place:hover { color: var(--ac-hi); background: var(--bg-surface); text-decoration-color: currentColor; } }
+
+/* v3.240.0: the row of places: one shape for each, the row's own two controls quieter at its end */
+.ld-search .ld-places { margin-top: 14px !important; }
+.ld-places .ld-place { min-height: 40px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: 20px; background: var(--bg-surface); color: var(--text-1); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.ld-places .ld-place i { margin-right: 7px; font-size: 13px; }
+.ld-place-tool { min-height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ac); font: inherit; font-weight: 550; cursor: pointer; white-space: nowrap; }
+.ld-places [hidden] { display: none; }
+@media (hover: hover) { .ld-places .ld-place:hover { border-color: var(--ac-border); background: var(--bg-raised); color: var(--text-1); } .ld-place-tool:hover { color: var(--ac-hi); background: var(--bg-surface); } }
 
 /* the six ways in: an index, not a row of cards */
 .ld-index { width: 100%; max-width: 1560px; margin: 0 auto; box-sizing: border-box; padding: clamp(14px, 2.6vh, 28px) var(--ld-pad) clamp(24px, 5vh, 56px); }
@@ -4124,8 +4132,6 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 .radar2 > .card { margin-top: var(--s2); }
 @media (max-width: 720px) { .st-cards { grid-template-columns: 1fr; } }
 .openon { margin-bottom: var(--s4); }
-.ld-open { margin: 10px 0 0; font-size: 15px; color: var(--text-3); }
-.ld-open .btn-link { min-height: 44px; padding: 0; font-size: 15px; }
 
 /* ══════════════════════════════════════════════════════════════════
    v3.193.0 — storm mode: the storm at the head of the Now page. The amount is the one large thing; the facts are a plain list; the

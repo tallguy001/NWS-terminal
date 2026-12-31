@@ -398,6 +398,7 @@ function renderFavorites() {
   // inline onclick string (a quote or backslash broke it), and "remove" was
   // a span nested inside the button — unreachable by keyboard.
   var favs = typeof favSorted === 'function' ? favSorted() : getFavorites();
+  if (typeof LAND !== 'undefined' && LAND.on()) LAND.places();   // v3.240.0: the start page's row follows an edit made over it
   var bar = document.getElementById('favoritesBar');
   bar.textContent = '';
   if (!favs.length) { renderEmptyRecents(); return; }
@@ -430,7 +431,9 @@ function toggleFavorite() {
   if (!loc) return;
   var favs = getFavorites();
   var idx = favs.findIndex(function(f) { return f.toLowerCase() === loc.toLowerCase(); });
-  if (idx >= 0) { favs.splice(idx, 1); } else { if (favs.length >= 30) favs.pop(); favs.unshift(loc); }
+  if (idx >= 0) { favs.splice(idx, 1); }
+  else if (favs.length >= 30) { alert('You have 30 saved places, the most the app keeps. Remove one under Edit saved places, then save this one.'); return; }   // v3.240.0: it used to drop the last one without a word
+  else favs.unshift(loc);
   saveFavorites(favs);
   renderFavorites();
   updateFavButton();
@@ -7722,7 +7725,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.239.0';
+var APP_VERSION = '3.240.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -21443,7 +21446,7 @@ var PLACES = (function () {
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && el && !el.hidden) close(); });
     return el;
   }
-  function pick(loc) { close(); loadFavorite(loc); }
+  function pick(loc) { close(); if (typeof LAND !== 'undefined' && LAND.on()) LAND.go(loc, true); else loadFavorite(loc); }
   function refresh() {
     if (!el || el.hidden) return;
     var mode = favSortMode(), favs = favSorted(), list = el.querySelector('#placesList'), h = '', last = null;
@@ -21461,7 +21464,7 @@ var PLACES = (function () {
     list.innerHTML = h;
   }
   function open() { build(); el.hidden = false; refresh(); var c = el.querySelector('.places-head [data-close]'); if (c) c.focus(); }
-  function close() { if (el) el.hidden = true; var b = document.getElementById('placesBtn'); if (b) b.focus(); }
+  function close() { if (el) el.hidden = true; var b = typeof LAND !== 'undefined' && LAND.on() ? document.querySelector('#ldPlaces [data-act=edit]') : document.getElementById('placesBtn'); if (b) b.focus(); }
   (function () { var init = function () { var b = document.getElementById('placesBtn'); if (b) b.addEventListener('click', open); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init(); })();
   return { open: open, close: close, refresh: refresh };
@@ -24368,28 +24371,21 @@ var USNOW = (function () {
 })();
 
 /* OPENON (v3.192.0): what the app opens on, the start page or a place. Kept in this browser as 'nwst_open' (the place's name, or nothing) and
-   read in the head of index.html before anything is drawn. Chosen in Settings, or by one line on the start page once a place is known. */
+   read in the head of index.html before anything is drawn. Chosen in Settings. (Until v3.240.0 a line on the start page offered whichever place
+   came first in the saved list's sort order, which was rarely the one wanted.) */
 var OPENON = (function () {
   function get() { return lsGet('nwst_open', '') || ''; }
   function names() {
     var out = [], seen = {}, add = function (q) { q = String(q || ''); if (!q || /^\s*-?\d+(\.\d+)?\s*,/.test(q) || seen[q.toLowerCase()]) return; seen[q.toLowerCase()] = 1; out.push(q); };
     add(get()); (typeof favSorted === 'function' ? favSorted() : typeof getFavorites === 'function' ? getFavorites() : []).forEach(add); add(lsGet('nws_last', '')); return out;
   }
-  function set(q) { if (q) lsSet('nwst_open', q); else { try { localStorage.removeItem('nwst_open'); } catch (e) { /* private mode */ } } render(); line(); }
+  function set(q) { if (q) lsSet('nwst_open', q); else { try { localStorage.removeItem('nwst_open'); } catch (e) { /* private mode */ } } render(); }
   function render() {
     var s = document.getElementById('openOn'); if (!s) return; var on = get();
     s.innerHTML = '<option value="">The start page</option>' + names().map(function (q) { return '<option value="' + esc(q) + '"' + (q === on ? ' selected' : '') + '>' + esc(q) + '</option>'; }).join('');
     if (!s._wired) { s._wired = true; s.addEventListener('change', function () { set(s.value); }); }
   }
-  function line() {   // the start page: one line under the places
-    var p = document.getElementById('ldOpen'); if (!p) return;
-    var on = get(), first = names()[0]; p.hidden = !first; if (!first) return; p.textContent = '';
-    var b = document.createElement('button'); b.type = 'button'; b.className = 'btn-link';
-    if (on) { p.appendChild(document.createTextNode('The app opens on ' + on + '. ')); b.textContent = 'Open on this page instead'; b.addEventListener('click', function () { set(''); }); }
-    else { b.textContent = 'Always open on ' + first; b.addEventListener('click', function () { set(first); }); }
-    p.appendChild(b);
-  }
-  return { get: get, set: set, names: names, render: render, line: line };
+  return { get: get, set: set, names: names, render: render };
 })();
 
 /* The US map (v3.42.0). It was the opening page until v3.92.0; the start page (LAND, below) is now, and the map has an
@@ -24491,18 +24487,32 @@ var LAND = (function () {
     var max = parseFloat(getComputedStyle(inp).fontSize) || 48, w = inp.clientWidth, sw = inp.scrollWidth;
     if (w > 0 && sw > w + 1) inp.style.setProperty('font-size', Math.max(Math.round(max * 0.46), Math.floor(max * w / sw)) + 'px', 'important');   // important, because the stylesheet's own size is
   }
+  /* v3.240.0: every saved place can be reached from here. They stand in the order chosen in Edit; recent ones fill the row up to six. What does not fit is
+     behind "All N places", which opens the row in place. Before, the row stopped at six and nothing on the page led to the rest. */
+  var allOpen = false;
   function places() {   // saved and recent places for a returning visitor; a few well-known towns for a first one
     var box = el('ldPlaces'); if (!box) return; box.textContent = '';
-    var seen = {}, items = [];
-    (typeof getFavorites === 'function' ? getFavorites() : []).forEach(function (f) { var k = String(f).toLowerCase(); if (!seen[k]) { seen[k] = 1; items.push({ q: f, name: f, fav: true }); } });
-    (typeof getRecents === 'function' ? getRecents() : []).forEach(function (r) { var k = String(r.q).toLowerCase(); if (!seen[k]) { seen[k] = 1; items.push({ q: r.q, name: r.name || r.q, fav: false }); } });
-    var mine = items.length > 0, lab = document.createElement('span'); lab.textContent = mine ? 'Your places' : 'Or try'; box.appendChild(lab);
-    (mine ? items.slice(0, 6) : TRY.map(function (t) { return { q: t, name: t.split(',')[0], fav: false }; })).forEach(function (it) {
+    var seen = {}, items = [], favs = typeof favSorted === 'function' ? favSorted() : getFavorites();
+    favs.forEach(function (f) { var k = String(f).toLowerCase(); if (!seen[k]) { seen[k] = 1; items.push({ q: f, name: f, fav: true }); } });
+    var nFav = items.length;
+    (typeof getRecents === 'function' ? getRecents() : []).forEach(function (r) { var k = String(r.q).toLowerCase(); if (!seen[k] && items.length < 6) { seen[k] = 1; items.push({ q: r.q, name: r.name || r.q, fav: false }); } });
+    var mine = items.length > 0, lab = document.createElement('span'); lab.className = 'ld-places-h'; lab.textContent = mine ? 'Your places' : 'Or try'; box.appendChild(lab);
+    var chips = (mine ? items : TRY.map(function (t) { return { q: t, name: t.split(',')[0], fav: false }; })).map(function (it) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'ld-place';
       if (it.fav) { var st = document.createElement('i'); st.setAttribute('aria-hidden', 'true'); st.textContent = '★'; b.appendChild(st); }
       b.appendChild(document.createTextNode(it.name)); b.setAttribute('data-q', it.q); if (it.fav) b.setAttribute('data-fav', '1');
-      box.appendChild(b);
+      box.appendChild(b); return b;
     });
+    if (!nFav) return;
+    var tool = function (act, text) { var b = document.createElement('button'); b.type = 'button'; b.className = 'ld-place-tool'; b.setAttribute('data-act', act); b.textContent = text; box.appendChild(b); return b; };
+    var more = tool('all', 'All ' + nFav + ' places'), edit = tool('edit', 'Edit'); more.setAttribute('aria-expanded', String(allOpen)); edit.setAttribute('aria-label', 'Edit saved places');
+    var rows = window.innerWidth <= 860 ? 3 : 1, step = chips[0].offsetHeight + 8, limit = lab.offsetTop + lab.offsetHeight / 2 + step * (rows - 1) + step / 2;
+    var over = function () { return edit.offsetTop + edit.offsetHeight / 2 > limit; };
+    more.hidden = true; if (!over()) { allOpen = false; return; }   // everything fits
+    more.hidden = false;
+    if (allOpen) { more.textContent = 'Show fewer'; return; }
+    for (var i = chips.length - 1; i > 0 && over(); i--) chips[i].hidden = true;
+    if (!chips.some(function (c) { return c.hidden && c.hasAttribute('data-fav'); })) more.hidden = true;   // only recent ones went
   }
   function seed() {   // the last place, ready in the box
     var inp = el('ldInput'); if (!inp) return; seedQ = seedV = '';
@@ -24625,7 +24635,7 @@ var LAND = (function () {
     // The start page has no address of its own. With keepMap the zone map is about to write its own (#state=..., #zone=...),
     // so the address is left alone: cleared in between, a reload or a share caught in that moment lost the map (v3.162.4)
     if (!opts.keepMap) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* the address keeps its place */ } }
-    setBusy(false); say(''); seed(); places(); if (typeof OPENON !== 'undefined') OPENON.line(); word(); storms(nStorms); fit(); if (typeof EVENTS !== 'undefined') EVENTS.show();
+    setBusy(false); say(''); seed(); allOpen = false; places(); word(); storms(nStorms); fit(); if (typeof EVENTS !== 'undefined') EVENTS.show();
     if (typeof ZONEMAP !== 'undefined') { if (opts.keepMap) ZONEMAP.attach(); else ZONEMAP.home(); }   // v3.162.0: the country by forecast zone
     var v = el('ldVer'); if (v && typeof APP_VERSION !== 'undefined') v.textContent = 'Version ' + APP_VERSION;
     window.scrollTo(0, 0);
@@ -24643,13 +24653,17 @@ var LAND = (function () {
     ul.addEventListener('click', function (e) { var li = e.target.closest ? e.target.closest('.ld-opt') : null; if (!li) return; var it = sug.items[+li.getAttribute('data-i')]; if (!it) return; inp.value = it.label; fit(); go(it.q); });
     el('ldGo').addEventListener('click', function () { if (!busy) go(typed()); });
     el('ldGeo').addEventListener('click', function (e) { if (!busy) useMyLocation(e); });
-    el('ldPlaces').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('.ld-place') : null; if (!b || busy) return; inp.value = b.textContent.replace(/^★/, ''); seedQ = seedV = ''; fit(); go(b.getAttribute('data-q'), b.getAttribute('data-fav') === '1'); });
+    el('ldPlaces').addEventListener('click', function (e) {
+      var t = e.target.closest ? e.target.closest('.ld-place-tool') : null;
+      if (t) { if (t.getAttribute('data-act') === 'edit') PLACES.open(); else { allOpen = !allOpen; places(); var m = el('ldPlaces').querySelector('[data-act=all]'); if (m && !m.hidden) m.focus({ preventScroll: true }); } return; }
+      var b = e.target.closest ? e.target.closest('.ld-place') : null; if (!b || busy) return; inp.value = b.textContent.replace(/^★/, ''); seedQ = seedV = ''; fit(); go(b.getAttribute('data-q'), b.getAttribute('data-fav') === '1'); });
     el('ldRows').addEventListener('click', function (e) { var r = e.target.closest ? e.target.closest('.ld-row') : null; if (r && !busy) door(r.getAttribute('data-door')); });
     el('ldSettings').addEventListener('click', function () { if (typeof openDrawer === 'function') openDrawer(); });
-    var rt = null; window.addEventListener('resize', function () { if (!isOn) return; clearTimeout(rt); rt = setTimeout(fit, 150); });
+    var rt = null; window.addEventListener('resize', function () { if (!isOn) return; clearTimeout(rt); rt = setTimeout(function () { fit(); places(); }, 150); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (isOn) places(); });   // the row is measured again in its own font
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  return { open: open, off: off, on: function () { return isOn; }, leaveFor: leaveFor, ask: ask, wait: wait, step: step, asking: asking, fail: fail, storms: storms };
+  return { open: open, off: off, go: go, places: places, on: function () { return isOn; }, leaveFor: leaveFor, ask: ask, wait: wait, step: step, asking: asking, fail: fail, storms: storms };
 })();
 
 /* PICK (v3.43.0): one menu for a long list of choices.

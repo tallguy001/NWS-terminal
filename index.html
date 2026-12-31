@@ -89,7 +89,7 @@
     clearLocal: function () { try { localStorage.removeItem('nwst_errs'); } catch (e) {} } };
 })();
 </script>
-<link rel="stylesheet" href="/app.css?v=3.239.0">
+<link rel="stylesheet" href="/app.css?v=3.240.0">
 <!-- Leaflet + Chart.js are NOT loaded here. They are fetched on demand by
      the tabs that need them (radar / hourly / models). See loadVendor(). -->
 </head>
@@ -1925,7 +1925,6 @@
           <p class="ld-msg hidden" id="ldMsg" role="status" aria-live="polite"></p>
           <p class="ld-help" id="ldHelp">A city and state, a ZIP code or an airport code, anywhere in the United States.</p>
           <div class="ld-places" id="ldPlaces"></div>
-          <p class="ld-open" id="ldOpen" hidden></p>
         </section>
 
         <!-- v3.162.0: the map of the country by forecast zone: tap a state, a zone, then a spot. Filled by ZONEMAP in app.js. -->
@@ -2193,6 +2192,6 @@
 
 <div id="spcLightbox" role="dialog" aria-modal="true" aria-label="Full-size map"><button type="button" class="lb-close" aria-label="Close">&times;</button><img alt="Full-size map"></div>
 
-<script src="/app.js?v=3.239.0" defer></script>
+<script src="/app.js?v=3.240.0" defer></script>
 </body>
 </html>
