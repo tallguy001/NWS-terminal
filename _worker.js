@@ -19,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.237.0';
+const VERSION = '3.238.0';
 
 const ORIGINS = {
   ndbc: 'https://www.ndbc.noaa.gov',   // v3.235.0: the newest report of every buoy, and the stations' names
@@ -2364,6 +2364,18 @@ const LIVECAMS = [   // town: the place the stream titles name (match: when they
   { key: 'range-lava', ch: 'range', venue: 'Lava Mountain Lodge, Togwotee Pass road', title: 'Lava Mountain Lodge, Togwotee Pass road', match: 'Range Lava Mountain, WY', tag: 'Range Lava Mountain, WY', town: 'Dubois', st: 'WY', lat: 43.66887, lon: -109.94633, vid: 'i5aqpgo31AE' },
   { key: 'knbn-gillette', ch: 'knbn', venue: 'Gillette', title: 'Gillette', match: 'Gillette camera', tag: 'Gillette camera', town: 'Gillette', st: 'WY', lat: 44.29064, lon: -105.50188, vid: 'p22vtnqPfa8' },
   { key: 'range-thermopolis', ch: 'range', venue: 'Hot Springs State Park terraces', title: 'Hot Springs State Park terraces', match: 'Range Hot Springs State Park Lower Terrace Thermopolis, WY', tag: 'Range Hot Springs State Park Lower Terrace Thermopolis, WY', town: 'Thermopolis', st: 'WY', lat: 43.65587, lon: -108.19260, vid: 'lrkKxtHV70E' },
+  // v3.238.0: 11 more on channels already carried, each watched playing on 31 December 2026. Positions: OpenStreetMap for the venue; Glidden, Monument and Woodland Park the town; Battle Creek's the road it is on, to about half a mile.
+  { key: 'k21-pueblo', ch: 'k21', venue: 'Pueblo from CSU Pueblo', title: 'Pueblo from CSU Pueblo', match: 'CSU Pueblo Cam', tag: 'CSU Pueblo Cam', town: 'Pueblo', st: 'CO', lat: 38.30874, lon: -104.57685, vid: 'LRMlbGn2ugg' },
+  { key: 'k21-monument', ch: 'k21', venue: 'Interstate 25 at Monument', title: 'Interstate 25 at Monument', match: 'Monument Cam', tag: 'Monument Cam', town: 'Monument', st: 'CO', lat: 39.09166, lon: -104.87276, vid: 'Ser61JnI_Ds' },
+  { key: 'k21-switchbacks', ch: 'k21', venue: 'Pikes Peak from the Switchbacks’ stadium', title: 'Pikes Peak from the Switchbacks’ stadium', match: 'Switchbacks Cam', tag: 'Switchbacks Cam', town: 'Colorado Springs', st: 'CO', lat: 38.82625, lon: -104.82839, vid: '23caSKNG44A', look: '~W' },
+  { key: 'k21-woodland', ch: 'k21', venue: 'Woodland Park', title: 'Woodland Park', match: 'Woodland Park Cam', tag: 'Woodland Park Cam', town: 'Woodland Park', st: 'CO', lat: 38.99380, lon: -105.05704, vid: 'k2LK6EwdlBI' },
+  { key: 'todm-glidden', ch: 'todm', venue: 'Glidden, Iowa, west view', title: 'Glidden, Iowa, west view', match: 'Glidden Iowa - Cam 1', tag: 'Glidden Iowa - Cam 1', town: 'Glidden', st: 'IA', lat: 42.05693, lon: -94.72887, vid: 'WLIU_mJyHuw', look: 'W' },
+  { key: 'wdtn-trotwood', ch: 'wdtn', venue: 'Trotwood', title: 'Trotwood', match: 'Trotwood, Ohio', tag: 'Trotwood, Ohio', town: 'Trotwood', st: 'OH', lat: 39.79755, lon: -84.29812, vid: 'USjowslKeZs' },
+  { key: 'pcw-ridgefield', ch: 'pcw', venue: 'Ridgefield from ilani', title: 'Ridgefield from ilani', match: 'ilani in Ridgefield', tag: 'ilani in Ridgefield', town: 'Ridgefield', st: 'WA', lat: 45.85339, lon: -122.70724, vid: 'lIl5SV7oICk' },
+  { key: 'radc-downtown', ch: 'radc', venue: 'Downtown Traverse City', title: 'Downtown Traverse City', match: 'Downtown Camera', tag: 'Downtown Camera', town: 'Traverse City', st: 'MI', lat: 44.76399, lon: -85.61775, vid: 'mbRCkg-G_vU' },
+  { key: 'mwn-battlecreek', ch: 'mwn', venue: 'Battle Creek sky camera', title: 'Battle Creek sky camera', match: 'Battle Creek, MI', tag: 'Battle Creek, MI', town: 'Battle Creek', st: 'MI', lat: 42.41000, lon: -85.12000, vid: 'JNEYL12xeIg' },
+  { key: 'cham-sharppark', ch: 'cham', venue: 'Sharp Park Beach, Pacifica', title: 'Sharp Park Beach, Pacifica', match: 'Sharp Park Beach', tag: 'Sharp Park Beach', town: 'Pacifica', st: 'CA', lat: 37.62896, lon: -122.49474, vid: 'GBI9sDz71nY' },
+  { key: 'leav-park', ch: 'leav', venue: 'Leavenworth from the Adventure Park', title: 'Leavenworth from the Adventure Park', match: 'Leavenworth Adventure Park', tag: 'Leavenworth Adventure Park', town: 'Leavenworth', st: 'WA', lat: 47.58697, lon: -120.67642, vid: 's869fYS-TGY' },
 ];
 function liveText(raw) { try { return JSON.parse('"' + raw + '"'); } catch { return raw; } }
 /* Every stream on a channel's Live tab, newest first: { vid, title, live }. Read from the data the page carries for its
