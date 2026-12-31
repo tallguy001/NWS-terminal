@@ -43,24 +43,24 @@ async function national(browser,base) {
     const state=()=>p.evaluate(()=>({mode:TVM._CFG.mode,program:document.getElementById('tvEl').dataset.program,pressed:document.querySelector('.tv-modes [aria-pressed=true]').dataset.programChoice,off:[...document.querySelectorAll('.tv-modes button')].map(b=>b.disabled),detail:document.querySelector('[data-tv="detail"]').disabled,url:new URLSearchParams(location.hash.slice(1)).get('mode'),nat:TVM._rundown().some(s=>/^nat-/.test(s.id))}));
 
     // 1. three channels; National by its button, kept in the address
-    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Cameras','Models']);
+    assert.deepEqual(await p.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Local Cams','Models']);
     await p.evaluate(`nat(${THREE})`); await tap('[data-program-choice="national"]'); await p.evaluate(`nat(${THREE})`);
     assert.deepEqual(await state(),{mode:'national',program:'national',pressed:'national',off:[false,false,false,false,false],detail:true,url:'national',nat:true});
 
     // 2. the rundown three storms make, and the second story's screens taking turns
     let ids=await p.evaluate(`nat(${THREE})`);
-    assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-cam-B','nat-map-C','nat-cam-C','nat-here','nat-travel','nat-ol-ero1','nat-ol-win11','nat-ol-610t','nat-home']);
+    assert.deepEqual(ids,['nat-index','nationalRadar','nat-map-A','nat-cities-A','nat-reports-A','nat-cam-A','nat-map-B','nat-cities-B','nat-cam-B','nat-map-C','nat-cam-C','nat-here','nat-travel','nat-ol-ero1','nat-ol-win11','nat-ol-610t']);
     assert.deepEqual(await p.evaluate(()=>{ TVM._S.cycle=1; const l=TVM._rundown().map(s=>s.id); TVM._S.cycle=0; return l.slice(6,8); }),['nat-map-B','nat-reports-B']);
-    assert.deepEqual(await p.evaluate(()=>[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]),['nation','stories','ahead','home']);
+    assert.deepEqual(await p.evaluate(()=>[...new Set(TVM._rundown().map(s=>TVM._actOf(s.id)))]),['nation','stories','ahead']);
     // v3.180.0: every National screen says why it is on, and a story's screens say where the storm ranks
     { const why=await p.evaluate(()=>TVM._rundown().map(s=>[s.id,TVM._why(s)])); assert.deepEqual(why.filter(x=>!x[1]).map(x=>x[0]),[],'National screens with no reason');
       const w=Object.fromEntries(why), maps=why.filter(x=>/^nat-map-/.test(x[0])); assert.equal(maps[0][1],'The most dangerous storm in force now'); assert.match(maps[1][1],/^Second of \d storms, by danger$/);
-      assert.equal(w['nat-index'],'Every storm in force, the most dangerous first'); assert.equal(w.nationalRadar,'The country’s radar in motion'); assert.match(w['nat-home'],/^Back home: the headline for /); }
-    assert.deepEqual(await p.evaluate(`nat([['S','Severe storms, Texas and Oklahoma','severe',40]])`),['nat-index','nationalRadar','nat-map-S','nat-cities-S','nat-reports-S','nat-cam-S','nat-here','nat-travel','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home']);
-    assert.deepEqual(await p.evaluate(`nat([])`),['nat-index','nationalRadar','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t','nat-home'],'a quiet country: the nation and the outlooks');
+      assert.equal(w['nat-index'],'Every storm in force, the most dangerous first'); assert.equal(w.nationalRadar,'The country’s radar in motion'); assert.equal(w['nat-home'],undefined,'National ends on the country, not at home (v3.236.0)'); }
+    assert.deepEqual(await p.evaluate(`nat([['S','Severe storms, Texas and Oklahoma','severe',40]])`),['nat-index','nationalRadar','nat-map-S','nat-cities-S','nat-reports-S','nat-cam-S','nat-here','nat-travel','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t']);
+    assert.deepEqual(await p.evaluate(`nat([])`),['nat-index','nationalRadar','nat-ol-d1cat','nat-ol-qpf9','nat-ol-610t'],'a quiet country: the nation and the outlooks');
     assert.ok(await p.evaluate(()=>{ history.replaceState(null,'',location.hash+'&broadcast=1'); TVM._CFG.broadcast=true; nat([['A','x','flood',5]]); const l=TVM._rundown().map(s=>s.id); TVM._CFG.broadcast=false; return !l.includes('nat-cam-A')&&l.includes('nat-map-A'); }),'a stream leaves the cameras out');
     // every screen that speaks borrows a line the narrator already has
-    assert.deepEqual(await p.evaluate(`(()=>{ nat(${THREE}); return [...new Set(TVM._rundown().map(s=>s.voice).filter(v=>v))].sort(); })()`),['cams','event','national','open','rainOdds','snowOdds']);
+    assert.deepEqual(await p.evaluate(`(()=>{ nat(${THREE}); return [...new Set(TVM._rundown().map(s=>s.voice).filter(v=>v))].sort(); })()`),['cams','event','national','rainOdds','snowOdds']);
 
     // 3. home comes first: a long warning shows in its turn and the channel stays; a warning that cannot wait takes the channel
     // a new warning goes on air the way the alerts reader puts it there; when the last one ends the reader marks the program again

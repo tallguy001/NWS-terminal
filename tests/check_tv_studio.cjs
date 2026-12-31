@@ -35,7 +35,7 @@ async function studio(browser, base) {
     assert.equal(new URLSearchParams(page.url().split('#')[1]).get('mode'),mode);
     assert.equal(await page.locator('.tv-modes [aria-pressed=true]').getAttribute('data-program-choice'),mode==='pro'?'local':mode);
     assert.equal(await page.locator('#tvEl [data-tv="detail"]').getAttribute('aria-pressed'),String(mode==='pro'));
-    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Cameras','Models']);
+    assert.deepEqual(await page.locator('.tv-modes button').allTextContents(),['My Weather','National','Storm','Local Cams','Models']);
     assert.equal(await page.evaluate(()=>TVM._CFG.seg),'');
     return page.evaluate(()=>TVM._rundown().map(s=>s.id));
   };
@@ -50,7 +50,7 @@ async function studio(browser, base) {
   assert.ok(!storm.includes('almanac'));
   const local = await tune('local');
   assert.deepEqual(local.slice(0,3),['open','event','snow']);
-  assert.ok(local.includes('regional') && local.includes('nationalRadar'));
+  assert.ok(local.includes('regional') && !local.includes('nationalRadar') && !local.includes('national'));
   assert.equal(await page.evaluate(()=>TVM._S.paused),true);
   console.log('TV 2.0: three touch presets, deep links, storm order and model headline passed');
 
@@ -74,7 +74,8 @@ async function studio(browser, base) {
     for(const s of TVM._rundown()) {t[s.id]=at;at+=typeof s.len==='function'?s.len():s.len;}
     return t;
   });
-  assert.ok(starts.forecast<=90 && starts.hourly<starts.forecast && (starts.outlook==null || (starts.outlook<starts.forecast && starts.hourly<starts.outlook)));
+  /* v3.236.0: told in the order it happens, the week comes after now and the next 24 hours: a little over two minutes in, where it had to start within 90 seconds. The opening has the next three periods */
+  assert.ok(starts.hourly<=110 && starts.forecast<=165 && starts.hourly<starts.forecast && (starts.outlook==null || (starts.outlook<starts.forecast && starts.hourly<starts.outlook)), JSON.stringify(starts));
   assert.match(await page.locator('.tv-tick-track').textContent(),/Oconomowoc forecast/);
   console.log('TV 2.0: recap resumes at outlook, quiet week at '+starts.forecast+'s, local ticker passed');
 

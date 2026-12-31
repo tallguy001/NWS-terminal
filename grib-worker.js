@@ -208,7 +208,7 @@ function periods(b) {   // -> [{ at, len, s, e }], s and e the period's two ends
     var q = p + 16, ref = 0, m = null;
     while (q < p + L - 4) { var n = u32(b, q), k = b[q + 4]; if (n < 5) break;
       if (k === 1) ref = Date.UTC(u16(b, q + 12), b[q + 14] - 1, b[q + 15], b[q + 16], b[q + 17], b[q + 18]);
-      else if (k === 4) { var u = U[b[q + 17]]; if (u && u16(b, q + 7) === 8) m = { at: p, len: L, s: ref + u32(b, q + 18) * u, e: Date.UTC(u16(b, q + 34), b[q + 36] - 1, b[q + 37], b[q + 38], b[q + 39], b[q + 40]) }; }
+      else if (k === 4) { var u = U[b[q + 17]]; var T4 = u16(b, q + 7), z = T4 === 8 ? q + 34 : T4 === 9 ? q + 47 : 0; if (u && z) m = { at: p, len: L, s: ref + u32(b, q + 18) * u, e: Date.UTC(u16(b, z), b[z + 2] - 1, b[z + 3], b[z + 4], b[z + 5], b[z + 6]) }; }   // v3.236.0: template 9 is a probability over a period (pop12), which says its threshold before its end
       q += n; }
     if (m) out.push(m); p += L;
   }

@@ -92,6 +92,7 @@ tv_steps() {   # everything Terminal TV is checked by; the same list for quick a
   par "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
   par "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
   par "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
+  par "Terminal TV: every channel keeps to its own job, My Weather in the order it happens, the days ahead on the map, the cameras' map (made-up week and storm)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_silos.cjs" "$BASE"
   par "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
   gather
 }
@@ -241,6 +242,7 @@ case "$MODE" in
     step "Terminal TV's one engine: the show as data, the page edition and a take (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_engine.cjs" "$BASE"
     step "Terminal TV on free sources: the next six hours, the models, rain so far, future radar, and GribStream standing in (made-up answers)" node "$ROOT/tests/check_tv_free.cjs" "$BASE"
     step "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
+    step "Terminal TV: every channel keeps to its own job, My Weather in the order it happens, the days ahead on the map, the cameras' map (made-up week and storm)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_silos.cjs" "$BASE"
     step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
     ;;
   compare)

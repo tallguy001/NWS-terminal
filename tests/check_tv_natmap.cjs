@@ -62,7 +62,8 @@ async function showStorm(key, keep) {
   throw new Error('the storm did not stay up'); }
 const pixels = async () => { window.__w = await show(); const cv = document.querySelector('.nm-radar canvas'); if (!cv) return null; const x = cv.getContext('2d'), at = (la, lo) => { const q = __V.proj(lo, la); return [...x.getImageData(Math.round(q[0] * 1.6), Math.round(q[1] * 1.6), 1, 1).data]; }; return { snow: at(43.8, -120.5), rain: at(32.8, -86.8), none: at(38.5, -98.5), clear: at(40, -115), key: document.querySelector('.nm-key').textContent }; };
 
-(async () => {
+module.exports = { weather, closeUp };   // check_tv_silos.cjs borrows the storm
+if (require.main === module) (async () => {
   const base = (process.argv[2] || '').replace(/\/$/, ''); if (!base) { console.log('usage: node tests/check_tv_natmap.cjs <base url>'); process.exit(2); }
   const browser = await launch(false), errors = [], p = await browser.newPage({ viewport: { width: 1376, height: 927 }, serviceWorkers: 'block' }); p.on('pageerror', (e) => errors.push(e.message));
   await p.route('**/*', (r) => { const u = new URL(r.request().url()); return u.origin === new URL(base).origin && !/^\/(p|api)\//.test(u.pathname) || u.protocol === 'data:' ? r.continue() : r.abort(); });

@@ -93,7 +93,7 @@ async function scenes(base) {
     assert.equal(r.h, 'Light snow now, ending around 9 AM today', 'the headline says what is falling, and until when'); assert.doesNotMatch(r.h + ' ' + r.note, /on the way|by the National Weather Service forecast/);
     assert.match(r.note, /^Little more than a dusting: about 0\.\d inches still to come\.$/);
     assert.ok(!r.ids.includes('snow'), 'two tenths of an inch has no snow map: ' + r.ids.join(' ')); assert.ok(r.ids.includes('winter'), 'a wind chill of zero keeps the cold\'s screen'); assert.ok(!r.ids.includes('xsec'), 'no cross-section on My Weather');
-    assert.equal(r.ids[r.ids.indexOf('forecast') + 1] === 'day' ? r.ids[r.ids.indexOf('forecast') + 2] : r.ids[r.ids.indexOf('forecast') + 1], 'forecaster', 'the forecasters\' words follow the week ahead: ' + r.ids.join(' '));
+    assert.ok(r.ids.indexOf('forecaster') > r.ids.indexOf('forecast') && r.ids.indexOf('forecaster') - r.ids.indexOf('forecast') <= 4, 'the forecasters\' words follow the week and its maps: ' + r.ids.join(' '));
     const turns = await p.evaluate(() => { TVM._S.cycle = 1; const a = TVM._rundown().map((s) => s.id); TVM._S.cycle = 2; const b = TVM._rundown().map((s) => s.id); TVM._S.cycle = 0; return { a, b, why: TVM._why(TVM._byId('forecaster')) }; });
     assert.ok(turns.a.includes('forecaster') && turns.b.includes('forecaster'), 'the forecasters\' words come every time round'); assert.ok(turns.a.includes('almanac') !== turns.b.includes('almanac'), 'the extras still take turns');
     assert.equal(turns.why, 'What the forecasters are watching');

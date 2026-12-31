@@ -1325,7 +1325,7 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 /* v3.182.0: five channels in the row that held three */
 .tv-modes:not(.few) { grid-auto-columns:auto; }
 .tv-modes:not(.few) button { padding:0 6px; font-size:26px; letter-spacing:.01em; white-space:nowrap; }   /* v3.223.0: four of them, five with Storm */
-.tv.upright .tv-modes:not(.few) { width:max-content; } .tv.upright:has(.tv-modes:not(.few)) :is(.tv-lead, .tv-sub) { padding-right:48px; }   /* v3.227.0: five names are wider than the clock's column: the row grows to the left, where the title leaves room, and not off the glass */
+.tv.upright .tv-modes:not(.few) { width:max-content; } .tv.upright:has(.tv-modes:not(.few)) :is(.tv-lead, .tv-sub) { padding-right:92px; }   /* v3.227.0: five names are wider than the clock's column: the row grows to the left, where the title leaves room, and not off the glass */
 .tv:not(.upright) .tv-modes:not(.few) button { min-width:66px; }   /* Chase, the shortest, is still wide enough to tap on a small iPad */
 .tv[data-program="chase"] .tv-modes [aria-pressed="true"] { color:#ffa3a3; border-color:currentColor; }
 .tv[data-program="cams"] .tv-modes [aria-pressed="true"] { color:#b9efb1; border-color:currentColor; }
@@ -2050,3 +2050,40 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .tv-adv b { font:800 30px/1 var(--tv-cond); letter-spacing:.02em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tv-adv span { font:600 24px/1 var(--tv-cond); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tv.upright .tv-adv { max-width:430px; padding:0 20px; } .tv.upright .tv-adv b { font-size:25px; } .tv.upright .tv-adv span { font-size:21px; }
+
+
+/* ════ v3.236.0: every channel keeps to its own job ════ */
+/* the chapter's name where "Why now" stood */
+.tv-why[data-ch]::before { content:attr(data-ch); }
+/* the card that opens a chapter: under the header, over the stage while its first map draws */
+.tv-chap { position:absolute; inset:210px 0 96px 0; z-index:4; display:grid; align-content:center; justify-items:start; gap:14px; padding-left:150px; background:linear-gradient(115deg,#06112B 0%,#0B2360 58%,#123C9C 100%); pointer-events:none; overflow:hidden; opacity:0; }
+.tv-chap[hidden] { display:none; }
+.tv-chap::before { content:''; position:absolute; left:96px; top:50%; width:16px; height:210px; margin-top:-105px; background:var(--mq-gold, #FFC83D); transform:skewX(-14deg); }
+.tv-chap b { font:italic 800 150px/1 var(--tv-cond); text-transform:uppercase; letter-spacing:.01em; color:#fff; } .tv-chap span { font:700 40px/1 var(--tv-cond); letter-spacing:.1em; text-transform:uppercase; color:var(--mq-gold, #FFC83D); }
+.tv-chap.go { animation:tv-chap 1.7s both; } .tv-chap.go b { animation:tv-chapb 1.7s both cubic-bezier(.2,.8,.2,1); }
+@keyframes tv-chap { 0%, 18% { opacity:0; } 26%, 84% { opacity:1; } 100% { opacity:0; } }
+@keyframes tv-chapb { 0%, 18% { transform:translateX(-70px); } 45%, 100% { transform:none; } }
+.tv.upright .tv-chap { padding-left:80px; } .tv.upright .tv-chap::before { left:36px; } .tv.upright .tv-chap b { font-size:110px; }
+@media (prefers-reduced-motion: reduce) { .tv-chap.go b { animation:none; } }
+/* where the camera is: a small map with the radar over the corner of its picture */
+.cam-side { position:absolute; z-index:3; right:44px; bottom:30px; width:440px; display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
+.cam-side .cam-by { position:static; max-width:100%; }
+.cam-map { width:100%; overflow:hidden; background:#06112B; border:3px solid #06112B; box-shadow:0 0 0 2px rgba(255,255,255,.72), 0 12px 34px rgba(0,0,0,.55); opacity:0; transition:opacity .5s ease; }
+.cam-map[hidden] { display:none; } .tv-cam1.live .cam-map { opacity:1; }
+.cam-map p { display:flex; justify-content:space-between; align-items:center; gap:14px; margin:0; padding:7px 14px 8px; background:var(--mq-blue, #1D4ED8); }
+.cam-map p b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:700 28px/1 var(--tv-cond); letter-spacing:.02em; color:#fff; } .cam-map p span { flex:none; font:600 24px/1 var(--tv-cond); color:#dbe6ff; }
+.cam-map-g { position:relative; height:270px; overflow:hidden; container-type:size; }
+.tv-cam1:has(.cam-map:not([hidden])) .cam-cap { max-width:1360px; }
+.tv.upright .cam-side { right:27px; bottom:236px; width:400px; } .tv.upright .cam-map-g { height:250px; }
+.nm-cam { fill:#fff; stroke:#06112B; } .nm-cam.b { fill:#9FB7D6; fill-opacity:.85; } .nm-cam.on, .nm-camno { fill:var(--mq-gold, #FFC83D); stroke:#06112B; }
+.nm-camring { fill:none; stroke:var(--mq-gold, #FFC83D); animation:nm-camring 2s ease-out infinite; } @keyframes nm-camring { from { transform:scale(1); opacity:.95; } to { transform:scale(2.7); opacity:0; } }
+.nm-camlook { fill:var(--mq-gold, #FFC83D); fill-opacity:.42; } .nm-camleg { stroke:var(--mq-gold, #FFC83D); fill:none; } .nm-top .nm-camn { fill:var(--mq-gold, #FFC83D); }
+@media (prefers-reduced-motion: reduce) { .nm-camring { animation:none; } }
+.nm-camkey { display:inline-block; width:18px; height:18px; margin-right:9px; border-radius:50%; background:var(--mq-gold, #FFC83D); vertical-align:-2px; } .nm-camkey.b { background:#9FB7D6; width:14px; height:14px; vertical-align:0; }
+/* which storm cameras, and why */
+.cam-picks { display:flex; flex-direction:column; justify-content:center; } .cam-picks p { display:grid; grid-template-columns:46px minmax(0,1fr); align-items:center; gap:14px; margin:0; padding:min(13px,1.6cqh) 6px; border-top:1px solid var(--tv-line); }
+.cam-picks p:first-child { border-top:0; } .cam-picks i { display:grid; place-items:center; width:42px; height:42px; border-radius:50%; background:var(--mq-gold, #FFC83D); font:800 27px/1 var(--tv-cond); font-style:normal; color:#06112B; }
+.cam-picks b { display:block; font:700 33px/1.08 var(--tv-cond); color:#fff; } .cam-picks small { display:block; font:500 22px/1.22 var(--tv-ui); color:#c7d8ea; }
+.cam-picks.many p { padding:min(6px,.8cqh) 6px; } .cam-picks.many b { font-size:29px; } .cam-picks.many small { font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .cam-picks.many i { width:36px; height:36px; font-size:23px; }
+.tv.upright .cam-picks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
+.mdr-n [data-ends] { font-size:40px; } .mdr-n [data-ends] small { font:500 24px/1.2 var(--tv-ui); color:#c0d0e0; }

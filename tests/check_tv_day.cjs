@@ -33,7 +33,7 @@ async function day(browser,base) {
     r=await run(13,'(h)=>({T:92,rh:60})'); assert.equal(r.am,null,'the morning is over'); assert.equal(r.best[1],'Poor','heat index over 98'); assert.deepEqual(r.last.slice(0,2),['Wear','As little as you can']);
     r=await run(18,'(h)=>({T:60})'); assert.equal(r.name,'Wednesday','from 5 PM it is about tomorrow'); assert.ok(r.am&&r.pm); assert.match(r.say,/^Planning Wednesday\./);
     for (const x of [r]) assert.ok(!/undefined|NaN|null|°/.test(x.say));
-    assert.ok(await p.evaluate(()=>{ TVM._CFG.seg=''; const l=TVM._rundown().map(s=>s.id); return l[l.indexOf('forecast')+1]==='day'; }),'it follows the week ahead');
+    assert.ok(await p.evaluate(()=>{ TVM._CFG.seg=''; const l=TVM._rundown().map(s=>s.id); return l.indexOf('day')>l.indexOf('hourly')&&l.indexOf('day')<l.indexOf('forecast')&&TVM._actOf('day')==='next'; }),'it belongs to the next 24 hours, before the week (v3.236.0)');
     for (const [name,s] of [['wet','scene(5,(h)=>({T:45,pop:h<9?80:0,sf:h<9?"Rain":"Cloudy"}))'],['deep','scene(5,(h,i)=>({T:26,pop:90,sf:"Snow"}),{snow:i=>13,evt:(z,H)=>({kind:"snow",sn:9,a:z,b:z+22*H,pk:[],phase:"ongoing",W:[z,z+22*H]})})'],['late','scene(15,(h)=>({T:20}))']]) {
       await p.evaluate(s+'; TVM._CFG.seg="day"; TVM._S.paused=true; document.querySelector(".tv-stage").innerHTML=""; TVM.go(0)'); await p.waitForFunction(()=>document.querySelector('.tv-stage:not(.out) .tv-plan'),null,{timeout:9000});
       for (const [width,height] of [[1180,820],[1920,1080],[1024,768],[820,1180],[390,844]]) { await p.setViewportSize({width,height}); await p.waitForTimeout(150);
