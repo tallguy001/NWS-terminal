@@ -1093,7 +1093,7 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     await tvOpen('&fast=1');
     await page.waitForFunction(() => typeof TVM !== 'undefined' && TVM._S.cur, null, { timeout: 90000 });
     const seen = new Set(); const t0 = Date.now();
-    while (Date.now() - t0 < 90000 && !(seen.has('now') && seen.has('radar') && seen.has('forecast'))) { seen.add(await page.evaluate(() => TVM._S.cur.id)); await page.waitForTimeout(700); }   // v3.149.0: the rundown follows the weather (temperatures sit out on storm days)
+    while (Date.now() - t0 < 180000 && !(seen.has('now') && seen.has('radar') && seen.has('forecast'))) { seen.add(await page.evaluate(() => TVM._S.cur.id)); await page.waitForTimeout(700); }   // v3.149.0: the rundown follows the weather (temperatures sit out on storm days). v3.236.0: three minutes, not 90 seconds: the week comes after now and the next 24 hours, and a statement in force adds a screen before it
     const frame = await page.evaluate(() => [document.querySelector('#tvEl .tv-h').textContent, !!document.querySelector('.app') && getComputedStyle(document.querySelector('.app')).display, location.hash]);
     if (['now', 'forecast'].every(k => seen.has(k)) && (seen.has('radar') || seen.has('regional')) &&   /* v3.222.0: one radar a round, the wider one when nothing is near */
          frame[1] === 'none' && /^#tv&loc=/.test(frame[2])) ok('Terminal TV steps through its segments', [...seen].join(', ') + '; mood ' + await page.evaluate(() => TVM._mood()));
