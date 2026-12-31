@@ -3539,7 +3539,7 @@ var TVM = (function () {
     if (/^visit-/.test(id)) return 'places';
     if (told(mood())) {   // v3.236.0: the chapter a screen is in is where it stands in the round
       var L = chapters(mood()), k = L.indexOf(id), n0 = L.indexOf('now'), h0 = Math.min.apply(null, ['hourly', 'outlook', 'day'].map(function (x) { return L.indexOf(x); })), w0 = L.indexOf('forecast');
-      if (k < 0) return 'now'; if (k > 0 && k < n0) return 'storm'; return k < h0 ? 'now' : k < w0 ? 'next' : 'week';
+      if (k < 0) return 'now'; if (n0 > 1 && k < n0) return 'storm';   /* a coming storm leads: the opening is its headline, so it is in its chapter */ return k < h0 ? 'now' : k < w0 ? 'next' : 'week';
     }
     if (/^(confidence|guidance)$/.test(id)) return 'analysis';
     if (id === 'moisture' || id === 'changes' || (id === 'turn' && storyBlock().indexOf('turn') < 0)) return 'more';
