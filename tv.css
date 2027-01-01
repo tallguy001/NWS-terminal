@@ -2092,3 +2092,21 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .mdr p small.k-rain { color:#7fdc9a; } .mdr p small.k-snow { color:#a9d4ff; } .mdr p small.k-mix { color:#c3b0ff; } .mdr p small.k-ice { color:#ff9fd6; } .mdr p b .amt { display:block; font-size:42px; line-height:1; }
 .cen-key { position:absolute; left:18px; bottom:16px; display:flex; flex-wrap:wrap; gap:4px 18px; max-width:calc(100% - 36px); padding:9px 16px; border-radius:8px; background:rgba(4,16,34,.86); font:600 24px/30px var(--tv-cond); color:#e6edf7; }
 .cen-key span { display:flex; align-items:center; gap:9px; } .cen-key i { width:24px; height:18px; border-radius:3px; }
+/* v3.244.0: the days ahead, a day at a time */
+.mdp-one.sfc .mdp-pin { display:none; }
+.mdf .mdp-top, .mdf .mdp-top svg { position:absolute; inset:0; width:100%; height:100%; } .mdf .mdp-base { inset:auto; }
+.dsf-me { fill:#fff; stroke:var(--tv-gold, #ffd273); stroke-width:3.2; } .mdp-top .dsf-mb { fill:#dbe6f2; }
+.mdp-clock small { display:block; font:600 27px/1.1 var(--tv-cond); letter-spacing:.03em; color:#dbe7f3; margin-bottom:3px; }
+.mdr p b .amt.two { font-size:38px; text-align:right; white-space:normal; } .mdr p b .amt.two small { text-align:right; }
+.cen-key .fk { width:32px; height:6px; border-radius:3px; background:#4f9dff; } .cen-key .fk.WARM { background:#ff5f5f; } .cen-key .fk.STNRY { background:linear-gradient(90deg,#4f9dff 50%,#ff5f5f 50%); } .cen-key .fk.OCFNT { background:#b57bff; } .cen-key .fk.TROF { background:repeating-linear-gradient(90deg,#f5a623 0 9px,transparent 9px 14px); }
+.tv:not(.upright) .mdr:has([data-ends]) .mdr-n { min-height:190px; } .mdr-n [data-ends].say small { display:block; font:500 25px/1.3 var(--tv-ui); }
+.tv.upright .mdr:has([data-ends]) .mdr-n { min-height:134px; }
+.mdf[class*="ext-"] .mdp-iso { stroke:rgba(255,255,255,.78); stroke-width:1.8; }
+/* v3.244.0: the site's own maps on TV: no card over the map (its words are in the header and the corner), names and keys to be read from across a room */
+#tvEl .tv-stage .regmap-stage svg .map-title, #tvEl .tv-stage .hr-stage svg .map-title { display:none; }
+.tv-stage .mdp-clock.tv-chip { z-index:3; left:16px; top:16px; bottom:auto; font-size:54px; padding:9px 20px 11px; }
+.tv-stage #regMapStage .regmap-stn text[style*="12.5px"], .tv-stage #regMapStage .regmap-stn text[style*="500 13px"] { font-size:16px !important; }
+.tv-stage .hr-stage > img.hr-legend { width:46%; }
+.sf-wrap.sf2 { display:flex; flex-direction:column; align-items:center; gap:0; width:100cqw; height:100cqh; } .sf2 .sf-box { position:relative; flex:none; width:min(100cqw, calc((100cqh - 52px) * var(--sf))); aspect-ratio:var(--sf); overflow:hidden; } .sf2 .sf-box > svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.tv .sf2 .sf-svg { background:none; box-shadow:none; border-radius:0; } .tv .sf2 .sf-key { flex:1 0 52px; width:100%; align-items:center; justify-content:center; padding:0 20px; font-size:24px; background:#071429; }
+.tv-stage .regmap-card[data-layer="fradar"] .regmap-stage { outline:0; box-shadow:none; }
