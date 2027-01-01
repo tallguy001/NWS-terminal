@@ -4230,3 +4230,23 @@ html.sp-coming::after { content: 'Opening Severe\2026'; position: fixed; inset: 
 /* v3.235.0: the alerts in full on Now and Alerts; on every other screen the first of them (the gravest) on one line, with the count in the strip above it. Five of them had pushed
    the cameras and the maps a third of a screen down. */
 #resultsEl:not([data-sec="forecast"]):not([data-sec="alerts"]) #alertsContainer .nw-alert:nth-child(n+2), #resultsEl:not([data-sec="forecast"]):not([data-sec="alerts"]) #alertsContainer .nw-al-h { display: none; }
+
+/* ════ v3.243.0: MAPFRAME, the title above every map and its key below ════ */
+.mapf-head { padding: 2px 2px 10px; }
+.mapf-t { font: 700 19px/1.3 var(--font-ui); color: var(--text-1); letter-spacing: -0.1px; text-wrap: balance; }
+.mapf-s { margin-top: 2px; font: 500 13px/1.4 var(--font-ui); color: var(--text-2); }
+.mapf-tag { display: inline-block; vertical-align: 2px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; font: 650 11.5px/1.4 var(--font-ui); letter-spacing: 0; color: #0B1220; }
+.regmap-wrap > .mapf-head { min-height: 48px; padding-right: 290px; }
+.mapf-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.mapf-key.hidden { display: none; }
+.mapf-ksvg { display: block; max-width: 100%; height: auto; }
+.mapf-kimg { display: block; width: 560px; max-width: 100%; height: auto; border-radius: 3px; background: #0B1220; }
+.mapf-on svg .map-title, .mapf-on svg .map-key, .mapf-on > img.hr-legend { visibility: hidden; }
+#tvEl .mapf-on svg .map-title, #tvEl .mapf-on svg .map-key, #tvEl .mapf-on > img.hr-legend { visibility: visible; }
+@media (max-width: 560px) { .mapf-t { font-size: 17px; } .mapf-s { font-size: 12.5px; } }
+.mapf-sw { display: inline-flex; align-items: center; gap: 6px; font: 500 12.5px/1.3 var(--font-ui); color: var(--text-1); }
+.mapf-sw i { width: 14px; height: 12px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.25); }
+.leaflet-container .leaflet-bar a, .leaflet-container .leaflet-bar a:hover { background: rgba(14,18,27,.94); color: var(--text-1); border-color: var(--border-strong); }
+.mapf-run { display: inline-flex; border-radius: 2px; overflow: hidden; }
+.mapf-run i { border-radius: 0; box-shadow: none; width: 13px; }
+.mapf-kn { flex: 1 1 100%; font: 500 12.5px/1.45 var(--font-ui); color: var(--text-2); }
