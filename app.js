@@ -15488,7 +15488,7 @@ var REGMAP = (function () {
     var kept = all.filter(function (f) { var a = f.attributes, ac = a.IncidentSize || 0, up = Math.min(dayOf(a.ModifiedOnDateTime_dt), dayOf(a.FireDiscoveryDateTime)); return (ac >= 100 && up < 30) || (ac >= 10 && up < 10) || dayOf(a.FireDiscoveryDateTime) < 3; }), left = all.length - kept.length;
     var syms = kept.map(function (f) { var a = f.attributes, ac = a.IncidentSize, pc = a.PercentContained, out = pc >= 100; if (out) done++; else live++;
       var size = ac == null ? '' : ac < 1 ? 'under an acre' : R(ac).toLocaleString('en-US') + (R(ac) === 1 ? ' acre' : ' acres');
-      return { lat: f.geometry.y, lon: f.geometry.x, letter: out ? '' : 'F', color: out ? '#94A3B8' : '#FF6A3D', hollow: out, r: ac >= 10000 ? 13 : ac >= 1000 ? 11 : ac >= 100 ? 9 : 7, label: ac >= 100 && !out ? name(a.IncidentName) + ', ' + size : '', rank: (out ? 0 : 1e6) + (ac || 0), aria: name(a.IncidentName) + ' fire',
+      return { lat: f.geometry.y, lon: f.geometry.x, letter: out || !(ac >= 1000) ? '' : 'F', color: out ? '#94A3B8' : '#FF6A3D', hollow: out, r: ac >= 10000 ? 13 : ac >= 1000 ? 11 : ac >= 100 ? 7 : 4.5, label: (ac >= 100 || (kept.length <= 8 && !/\d{4}/.test(a.IncidentName || ''))) && !out ? name(a.IncidentName) + (size ? ', ' + size : '') : '', rank: (out ? 0 : 1e6) + (ac || 0), aria: name(a.IncidentName) + ' fire',
                detail: '<b>' + esc(name(a.IncidentName)) + '</b> \u00B7 ' + esc(name(a.POOCounty)) + ' County, ' + esc(String(a.POOState || '').replace(/^US-/, '')) + (size ? ' \u00B7 ' + size : ' \u00B7 size not reported') + ' \u00B7 ' + (pc == null ? 'containment not reported' : pc + '% contained') + (a.FireDiscoveryDateTime ? ' \u00B7 found ' + esc(new Date(a.FireDiscoveryDateTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '') + (a.ModifiedOnDateTime_dt ? ' \u00B7 updated ' + esc(new Date(a.ModifiedOnDateTime_dt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })) : '') }; });
     return { title: 'Wildfires', pts: refNames(), plain: true, symbols: syms, polys: (x.per || []).filter(function (f) { return f.geometry && f.geometry.rings; }).map(function (f) { return { rings: f.geometry.rings, color: +f.attributes.attr_PercentContained >= 100 ? '#94A3B8' : '#FF6A3D' }; }),
              subText: 'National Interagency Fire Center \u00B7 ' + live + ' not contained, ' + done + ' contained' + (left ? ' \u00B7 ' + left + ' small or old entries left out' : ''), sub2: 'fires on record that have not been declared out; planned burns are left out. Not for evacuation decisions: follow the local authorities', legendCat: [['#FF6A3D', 'Not fully contained'], ['#94A3B8', 'Contained']],
@@ -23839,6 +23839,8 @@ var NATRAD = (function () {
   function paint(z) { var R = scale(); return R[Math.max(0, Math.min(R.length - 1, Math.round((z + 25) * 2)))]; }
   return { times: times, url: url, nearest: nearest, list: function () { return c.v; }, _parse: parse, MAX_AGE: 12 * 60000, rank: rank, paint: paint, SCALE: SCALE };
 })();
+/* v3.244.0: the country shaded from real heights, laid under the national maps that are drawn here (the US map, the Storm Zone), as on Terminal TV. The picture's box is in the national frame's own units (tools/us_base.py). */
+var US_GROUND = '<image class="us-ground" href="/geo/us-base.webp" x="-300" y="-310" width="1600" height="1270" preserveAspectRatio="none" style="pointer-events:none"></image>';
 var USNOW = (function () {
   var W = 1000, H = 640, R = Math.round, D2R = Math.PI / 180, HOUR = 36e5, MIN = 60000;
   var RADAR = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
@@ -24356,7 +24358,7 @@ var USNOW = (function () {
     var B = S.base, V = B.V, proj = V.proj, stage = root.querySelector('.usn-stage'), cssW = stage.clientWidth || 900, Z = S.z, u0 = Math.max(1, Math.min(2.7, 1000 / cssW)), u = S.u = u0 / Z.z, kpx = cssW / W * Z.z;
     var X0 = Z.ox, Y0 = Z.oy, VW = W / Z.z, VH = H / Z.z, T12 = 12 / Z.z, vb = X0.toFixed(2) + ' ' + Y0.toFixed(2) + ' ' + VW.toFixed(2) + ' ' + VH.toFixed(2);   // v3.135.0: the window in view
     var head = '<svg class="regmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="' + vb + '"', bg = stage.querySelector('.usn-bg');
-    if (!bg.firstChild) bg.innerHTML = head + ' aria-hidden="true"><rect x="0" y="0" width="' + W + '" height="' + H + '" style="fill:' + (B.bm ? B.bm.water : '#0B2239') + '"></rect>' + (B.bm ? BASEMAP.under(B.bm) : '') + '<path d="' + B.landD + '" style="fill:#18222F;stroke:none"></path>' + (B.bm ? BASEMAP.top(B.bm) : '') + '</svg>';
+    if (!bg.firstChild) bg.innerHTML = head + ' aria-hidden="true"><rect x="0" y="0" width="' + W + '" height="' + H + '" style="fill:' + (B.bm ? B.bm.water : '#0B2239') + '"></rect>' + (B.bm ? BASEMAP.under(B.bm) : '') + '<path d="' + B.landD + '" style="fill:#18222F;stroke:none"></path>' + (B.bm ? BASEMAP.top(B.bm) : '') + US_GROUND + '</svg>';
     else bg.firstChild.setAttribute('viewBox', vb);
     stage.classList.toggle('usn-zoomed', Z.z > 1.001); zoomUi(stage);
     HALO = Z.z > 1.001 ? HALO0.replace('3px', (3 / Z.z).toFixed(3) + 'px') : HALO0;   // the halo is in map units: thinner as the map grows
@@ -24436,7 +24438,7 @@ var USNOW = (function () {
     var shown = 0;
     var obsAll = S.d.obs || []; if (Z.z >= 2.4 && S.zobs && S.zobs.list.length) { var have = {}; obsAll.forEach(function (x) { have[x.id] = 1; }); obsAll = obsAll.concat(S.zobs.list.filter(function (x) { return !have[x.id]; })); }
     if (on.stn && S.d.obs) obsAll.forEach(function (st) {
-      var q = proj(st.lo, st.la), x = q[0], y = q[1]; if (!inFrame(x, y, 10 * u)) return; var bx = [x - 30 * u, y - 13 * u, x + 22 * u, y + 13 * u]; if (hit(bx)) return; boxes.push(bx); shown++;
+      var q = proj(st.lo, st.la), x = q[0], y = q[1]; if (!inFrame(x, y, 10 * u)) return; var bx = [x - 30 * u, y - 13 * u, x + 22 * u, y + 13 * u], air = Z.z < 1.5 ? 11 * u : 0; if (hit([bx[0] - air, bx[1] - air, bx[2] + air, bx[3] + air])) return; boxes.push(bx); shown++;   // v3.244.0: room between the plots on the whole country, where they ran together
       taps.push(stnDetail(st));
       o.push('<g class="regmap-stn" data-i="' + (taps.length - 1) + '" tabindex="0" role="button" aria-label="' + esc(st.name + ', ' + R(st.tf) + ' degrees') + '"><rect x="' + bx[0].toFixed(1) + '" y="' + bx[1].toFixed(1) + '" width="' + (bx[2] - bx[0]).toFixed(1) + '" height="' + (bx[3] - bx[1]).toFixed(1) + '" style="fill:transparent"></rect>' + stnSvg(st, x, y, u, proj) + '</g>');
     });
@@ -26752,7 +26754,7 @@ var TROP = (function () {
     if (!list.length) {
       var inSeason = ['AT', 'EP'].filter(function (b) { return season(b, now); });
       lines.push('<b>No active tropical cyclones</b> in the Atlantic, eastern or central Pacific.');
-      var areas = (d.two.p7 || []).length + (d.two.a7 || []).length;
+      var areas = Math.max((d.two.p7 || []).filter(real).length, (d.two.a7 || []).filter(real).length);   // v3.244.0: an area comes as a place and as an outline: it was counted twice, and one at 0 percent was called watched
       lines.push(areas ? areas + ' area' + (areas > 1 ? 's' : '') + ' the hurricane center is watching (below).' : 'No areas the hurricane center is watching for development in the next 7 days.');
       if (!inSeason.length) lines.push('The Atlantic and eastern Pacific hurricane seasons are over until ' + (new Date(now).getUTCMonth() >= 10 ? 'next year' : 'May 15 (eastern Pacific) and June 1 (Atlantic)') + '.');
       else if (new Date(now).getUTCMonth() === 10) lines.push('The Atlantic and eastern Pacific seasons end November 30.');
@@ -26795,20 +26797,27 @@ var TROP = (function () {
     el.innerHTML = chip('rgba(255,255,255,.55)', 'Forecast cone (where the centre may go)') + chip(CAT.D[1], 'Depression') + chip(CAT.S[1], 'Tropical storm') + chip(CAT.H[1], 'Hurricane') + chip(CAT.M[1], 'Major hurricane') + chip(CAT.P[1], 'Post-tropical') +
       Object.keys(WW).map(function (k) { return chip(WW[k][1], WW[k][0]); }).join('') + chip(RISK.low, 'Outlook: low chance', 1) + chip(RISK.medium, 'medium', 1) + chip(RISK.high, 'high', 1);
   }
+  /* v3.244.0: the names on the wide view, chosen so that none lies on another (the map service's own ran together: "UNITED STATES" through Denver). Closer in, its names take over. The ground's own pictures name the seas and countries. [name, lat, lon, '', from zoom] */
+  var NAMES = [['Houston', 29.76, -95.37], ['New Orleans', 29.95, -90.07, '', 4], ['Miami', 25.76, -80.19], ['Charleston', 32.78, -79.93, '', 4], ['New York', 40.71, -74.01], ['Cape Hatteras', 35.22, -75.53, '', 4], ['Bermuda', 32.3, -64.78], ['Nassau', 25.05, -77.35, '', 4],
+    ['Havana', 23.11, -82.37, '', 4], ['Kingston', 17.97, -76.79, '', 5], ['Santo Domingo', 18.47, -69.9, '', 5], ['San Juan', 18.45, -66.06], ['Barbados', 13.1, -59.62, '', 4], ['Canc\u00FAn', 21.16, -86.85, '', 4], ['Veracruz', 19.17, -96.13, '', 4], ['Cabo San Lucas', 22.89, -109.91], ['Acapulco', 16.86, -99.88], ['Panama City', 8.98, -79.52, '', 4], ['Caracas', 10.48, -66.9], ['Honolulu', 21.31, -157.86], ['Hilo', 19.72, -155.08, '', 5], ['Cabo Verde', 15.1, -23.6], ['Azores', 37.74, -25.67]];
+  function real(f) { return !/^0\s*%|^near/i.test(String(f.properties.prob7day || f.properties.prob2day || '')); }   // the service keeps an area the center has given up on, at 0 percent
+  function pct(at, t, G) { if (t) L.marker(at, { icon: L.divIcon({ className: 'trop-pct', html: '<b>' + esc(t) + '</b>', iconSize: null }), interactive: false, keyboard: false }).addTo(G); }   // the chance beside a watched area, without a tap
   function draw(d) {
     var box = document.getElementById('tropMap'); if (!box || typeof L === 'undefined') return;
     if (!S.map) {
       S.map = L.map(box, { zoomControl: true, attributionControl: true, worldCopyJump: true }); S.map.attributionControl.setPrefix(false);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 12, attribution: 'Esri · NOAA NHC' }).addTo(S.map);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 12, zIndex: 1000, pane: 'shadowPane' }).addTo(S.map);
-      S.map.setView([24, -80], 3);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 12, className: 'trop-ground', attribution: 'Esri · NOAA NHC' }).addTo(S.map);
+      var far0 = L.layerGroup(), near0 = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 12, zIndex: 1000, pane: 'shadowPane' });
+      NAMES.forEach(function (n) { L.marker([n[1], n[2]], { icon: L.divIcon({ className: 'trop-nm ' + 'town', html: '<span>' + esc(n[0]) + '</span>', iconSize: null }), interactive: false, keyboard: false, zIndexOffset: -500, minZ: n[4] || 0 }).addTo(far0); });
+      var names = function () { var z = S.map.getZoom(), f = z < 6; if (f) { near0.remove(); far0.addTo(S.map); } else { far0.remove(); near0.addTo(S.map); } far0.eachLayer(function (m) { var e = m.getElement && m.getElement(); if (e) e.style.display = z >= m.options.minZ ? '' : 'none'; }); };
+      S.map.on('zoomend', names); S.map.setView([24, -80], 3); names();
     }
     if (S.grp) S.grp.remove(); S.grp = L.layerGroup().addTo(S.map);
     var G = S.grp, bounds = [], H = here(), riskC = function (p, k) { return RISK[String(p['risk' + k] || '').toLowerCase()] || RISK.low; };
     if (d) {
-      (d.two.a7 || []).forEach(function (f) { var g0 = L.geoJSON(f, { style: { color: riskC(f.properties, '7day'), weight: 1.5, fillColor: riskC(f.properties, '7day'), fillOpacity: 0.22, dashArray: '4 4' } }).bindPopup('<b>' + esc(f.properties.prob7day || '') + ' chance</b> of formation in 7 days (' + esc(f.properties.risk7day || '') + ')' + (f.properties.prob2day ? '<br>' + esc(f.properties.prob2day) + ' in 2 days' : '')).addTo(G); try { var b0 = g0.getBounds(); bounds.push(b0.getSouthWest(), b0.getNorthEast()); } catch (e) {} });
+      (d.two.a7 || []).filter(real).forEach(function (f) { var g0 = L.geoJSON(f, { style: { color: riskC(f.properties, '7day'), weight: 1.5, fillColor: riskC(f.properties, '7day'), fillOpacity: 0.22, dashArray: '4 4' } }).bindPopup('<b>' + esc(f.properties.prob7day || '') + ' chance</b> of formation in 7 days (' + esc(f.properties.risk7day || '') + ')' + (f.properties.prob2day ? '<br>' + esc(f.properties.prob2day) + ' in 2 days' : '')).addTo(G); try { var b0 = g0.getBounds(); bounds.push(b0.getSouthWest(), b0.getNorthEast()); } catch (e) {} });
       (d.two.m7 || []).forEach(function (f) { L.geoJSON(f, { style: { color: riskC(f.properties, '7day'), weight: 2.5 } }).addTo(G); });
-      (d.two.p7 || []).concat(d.two.p2 || []).forEach(function (f) { var c = f.geometry && f.geometry.coordinates; if (!c) return; L.circleMarker([c[1], c[0]], { radius: 8, color: '#111', weight: 1.5, fillColor: riskC(f.properties, f.properties.prob7day ? '7day' : '2day'), fillOpacity: 0.95 }).bindPopup('<b>Watched area</b><br>' + esc(f.properties.prob2day || '–') + ' chance in 2 days · ' + esc(f.properties.prob7day || '–') + ' in 7 days').addTo(G); bounds.push([c[1], c[0]]); });
+      (d.two.p7 || []).concat((d.two.p7 || []).length ? [] : d.two.p2 || []).filter(real).forEach(function (f) { var c = f.geometry && f.geometry.coordinates; if (!c) return; pct([c[1], c[0]], f.properties.prob7day || f.properties.prob2day, G); L.circleMarker([c[1], c[0]], { radius: 8, color: '#111', weight: 1.5, fillColor: riskC(f.properties, f.properties.prob7day ? '7day' : '2day'), fillOpacity: 0.95 }).bindPopup('<b>Watched area</b><br>' + esc(f.properties.prob2day || '–') + ' chance in 2 days · ' + esc(f.properties.prob7day || '–') + ' in 7 days').addTo(G); bounds.push([c[1], c[0]]); });
       d.storms.forEach(function (a) {
         var s = storm(a);
         a.cone.forEach(function (f) { var g = L.geoJSON(f, { style: { color: '#E6EAF2', weight: 1.2, fillColor: '#E6EAF2', fillOpacity: 0.18 } }).addTo(G); try { var b = g.getBounds(); bounds.push(b.getSouthWest(), b.getNorthEast()); } catch (e) {} });
@@ -26825,7 +26834,7 @@ var TROP = (function () {
     setTimeout(function () { S.map.invalidateSize();
       /* v3.243.0: with no storm out there, the whole basin round an area that is being watched: fitted to the area alone the map was open water with one dot on it */
       if (bounds.length && !(d.storms || []).length) { var mid = L.latLngBounds(bounds).getCenter(), atl = mid.lng > -95; bounds = bounds.concat(atl ? [[10, -92], [42, -45]] : [[6, -155], [34, -100]]); }
-      if (bounds.length) { if (H && bounds.some(function (b) { var q2 = L.latLng(b); return haversine(H.lat, H.lon, q2.lat, q2.lng) < 1500; })) bounds.push([H.lat, H.lon]); S.map.fitBounds(L.latLngBounds(bounds).pad(0.15), { maxZoom: 6 }); } else S.map.setView([22, -85], 3); }, 60);
+      if (bounds.length) { if (H && bounds.some(function (b) { var q2 = L.latLng(b); return haversine(H.lat, H.lon, q2.lat, q2.lng) < 1500; })) bounds.push([H.lat, H.lon]); S.map.fitBounds(L.latLngBounds(bounds).pad(0.15), { maxZoom: 6 }); } else S.map.fitBounds([[8, -116], [40, -50]]); }, 60);
   }
   function show(force) {
     status(S.d); storms(S.d); outlooks(S.d); key(S.d);
@@ -27202,6 +27211,7 @@ var STORMZ = (function () {
   var S = { on: false, key: '', prevCounties: null, d: {}, at: {}, err: {}, busy: {}, z: {}, storms: [], minor: [], base: null, baseP: null, ring: {}, cty: null,
             lay: { alerts: true, radar: true, fronts: true, track: true, lsr: true, cities: true, cams: true }, ov: lsGet('stormz_ov', 'none') || 'none', loop: { on: false, i: 0, timer: null, frames: [] }, taps: [], openDet: {}, timer: null, badgeAt: 0 };
   S.camsBig = lsGet('stormz_cams_big', '0') === '1';
+  S.camsUs = lsGet('stormz_cams_us', '0') === '1';   // v3.244.0: the whole country's cameras are asked for: a thousand white dots lay over the storms. A storm's own map shows its cameras as before
   try { var savedLay = JSON.parse(lsGet('stormz_layers', 'null')); if (savedLay) Object.keys(S.lay).forEach(function (k) { if (typeof savedLay[k] === 'boolean') S.lay[k] = savedLay[k]; }); } catch (e) { /* defaults */ }
 
   /* ---------- small pieces ---------- */
@@ -27727,6 +27737,14 @@ var STORMZ = (function () {
     return HRMAP._geom.invAlbers(V.bbox[0] + x * (V.bbox[2] - V.bbox[0]), V.bbox[3] - y * (V.bbox[3] - V.bbox[1]));
   }
   function radarHref(V, at) { var t = at || S.d.radar; return t ? px(RADAR + '/exportImage?bbox=' + V.bbox.join(',') + '&bboxSR=5070&imageSR=5070&size=' + (V.us ? '1600,1024' : '1400,896') + '&format=png32&transparent=true&time=' + t + '&f=image') : ''; }
+  /* v3.244.0: the shaded ground under one storm: the same projection as the country's frame, so the picture only has to be moved and scaled */
+  function groundFor(proj) {
+    var U = HRMAP._geom.usView().proj, a = U(-120, 32), b = U(-75, 46), c = proj(-120, 32), d = proj(-75, 46), k = (d[0] - c[0]) / (b[0] - a[0]); if (!(k > 0)) return '';
+    var tiles = ''; if (k > 1.9) for (var tr = 0; tr < 5; tr++) for (var tc = 0; tc < 8; tc++) {   // close in, the finer pictures of the same ground (NATMAP.TILES in tv.js), only those in view
+      var tx = c[0] + (-40 + tc * 135 - a[0]) * k, ty = c[1] + (20 + tr * 124 - a[1]) * k, tw = 135 * k, th = 124 * k; if (tx > W || ty > H || tx + tw < 0 || ty + th < 0) continue;
+      tiles += '<image href="/geo/us-close/' + tc + '-' + tr + '.webp" x="' + tx.toFixed(2) + '" y="' + ty.toFixed(2) + '" width="' + (tw + 0.4).toFixed(2) + '" height="' + (th + 0.4).toFixed(2) + '" preserveAspectRatio="none" style="pointer-events:none"></image>'; }
+    return US_GROUND.replace('x="-300" y="-310" width="1600" height="1270"', 'x="' + (c[0] + (-300 - a[0]) * k).toFixed(2) + '" y="' + (c[1] + (-310 - a[1]) * k).toFixed(2) + '" width="' + (1600 * k).toFixed(2) + '" height="' + (1270 * k).toFixed(2) + '"') + tiles;
+  }
   function drawMap(stage, V, st, uTV) {
     var B = S.base, geo = B.geo, proj = V.proj, cssW = stage.clientWidth || 900, u = uTV || Math.max(1, Math.min(2.6, 1000 / cssW)), NP = ';pointer-events:none';
     var HALO = ';paint-order:stroke;stroke:rgba(7,11,20,0.92);stroke-width:' + (3 * u).toFixed(1) + 'px;stroke-linejoin:round', FONT = 'Inter, system-ui, sans-serif';
@@ -27734,7 +27752,7 @@ var STORMZ = (function () {
     if (st && V.mpp < 1100) { inView.fine = true; if (V.sharp == null) { V.sharp = 0; REGMAP.shapes(V.ll).then(function () { if (stage.isConnected && S.on && (!S.key || S.key === st.key) && stage.id === 'szStage') drawMap(stage, Object.assign({}, V, { sharp: 1 }), st, uTV); }); } }   // drawn at once with the lines in hand, and again with the finer ones
     var o = ['<svg class="regmap-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(st ? 'Map of ' + st.name : 'Map of the storms in the country') + '">'];
     o.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" style="fill:' + (bm ? bm.water : '#0B2239') + '"></rect>' + (bm ? BASEMAP.under(bm) : ''));
-    o.push('<path d="' + OLMAP.path(geo, geo.states, proj, inView) + '" style="fill:#18222F;stroke:none' + NP + '"></path>' + (bm ? BASEMAP.top(bm) : ''));
+    o.push(st ? '<path d="' + OLMAP.path(geo, geo.states, proj, inView) + '" style="fill:#18222F;stroke:none' + NP + '"></path>' + (bm ? BASEMAP.top(bm) : '') + groundFor(proj) : US_GROUND);
     var Z = st ? S.z[st.key] : null, ovd = st && S.ov !== 'none' && Z ? Z.d['ov_' + S.ov] : null, ovOn = !!(ovd && ovd.items.length);
     /* alerts by county: the strongest alert's colour; on the national map each storm in its own colour */
     var polyEdges = [], EVS = {};   // EVS: v3.243.0, the alerts on this map, for its key
@@ -27807,7 +27825,7 @@ var STORMZ = (function () {
     });
     /* road cameras under the alerts (v3.89.0), under the report dots */
     var camSet = st ? (Z && Z.cams) : S.usCams, usCamG = '';
-    if ((st && !S.lay.own ? camsOn(st) : S.lay.cams) && camSet && camSet.list.length) {
+    if ((st && !S.lay.own ? camsOn(st) : st ? S.lay.cams : S.camsUs) && camSet && camSet.list.length) {
       var cr = (st ? 4.2 : 3.2) * Math.min(u, 1.8), many = camSet.list.length > 150, cg = '', cell = {}, CS = (st ? 2.6 : 2.2) * cr;
       /* a storm can cover thousands of cameras: one dot per few pixels (a still-picture camera first), so the map stays readable and quick */
       camSet.list.slice().sort(function (a, b) { return (a.vonly ? 1 : 0) - (b.vonly ? 1 : 0); }).forEach(function (c) {
@@ -28037,7 +28055,7 @@ var STORMZ = (function () {
     };
     next().then(function () {
       S.usCams = { list: out, notes: notes, hidden: hidden, key: key, at: Date.now() }; S.usCamsBusy = false;
-      if (S.on && !S.key && S.lay.cams) { var sg = root() && root().querySelector('.sz-stage'); if (sg && S.base) drawMap(sg, viewFor(null), null); }
+      if (S.on && !S.key && S.camsUs) { var sg = root() && root().querySelector('.sz-stage'); if (sg && S.base) drawMap(sg, viewFor(null), null); }
     });
   }
   /* v3.89.0: the road cameras inside the storm's alerted counties */
@@ -28084,10 +28102,10 @@ var STORMZ = (function () {
     return e.length ? '<div class="sz-err" role="status">' + e.join(' ') + '</div>' : '';
   }
   /* v3.232.0: a large storm has cameras by the hundred, and their dots covered it. There they start hidden, and the button brings them */
-  function camsOn(st) { return st && large(st) ? S.camsBig : S.lay.cams; }
+  function camsOn(st) { return !st ? S.camsUs : large(st) ? S.camsBig : S.lay.cams; }
   function layerBar(zoneMap) {
     var L = [['alerts', 'Alerts'], ['radar', 'Radar'], ['fronts', 'Fronts and lows'], ['track', 'Low track']].concat(zoneMap ? [['lsr', 'Reports and gauges'], ['cams', 'Road cameras'], ['cities', 'Cities']] : [['cams', 'Road cameras']]);
-    var on = function (k) { return k === 'cams' && zoneMap ? camsOn(S.key ? stormBy(S.key) : null) : S.lay[k]; }, h = '<div class="cpc-nav sz-layers" role="group" aria-label="What the map shows">' + L.map(function (l) { return '<button type="button" class="cpc-nav-btn' + (on(l[0]) ? ' active' : '') + '" aria-pressed="' + (on(l[0]) ? 'true' : 'false') + '" data-lay="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>';
+    var on = function (k) { return k === 'cams' ? camsOn(S.key ? stormBy(S.key) : null) : S.lay[k]; }, h = '<div class="cpc-nav sz-layers" role="group" aria-label="What the map shows">' + L.map(function (l) { return '<button type="button" class="cpc-nav-btn' + (on(l[0]) ? ' active' : '') + '" aria-pressed="' + (on(l[0]) ? 'true' : 'false') + '" data-lay="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>';
     if (!zoneMap) return h;
     return h + '<button type="button" class="cpc-nav-btn sz-play" data-loop="1" aria-pressed="' + (S.loop.on ? 'true' : 'false') + '">' + (S.loop.on ? '\u275A\u275A Stop radar' : '\u25B6 Radar loop') + '</button>' +
       '<div class="cpc-nav sz-ovs" role="group" aria-label="Forecast layer"><span class="sz-ovl">Forecast</span>' + OVER.map(function (o) { return '<button type="button" class="cpc-nav-btn' + (S.ov === o[0] ? ' active' : '') + '" aria-pressed="' + (S.ov === o[0] ? 'true' : 'false') + '" data-ov="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
@@ -28121,7 +28139,7 @@ var STORMZ = (function () {
     r.innerHTML = h.join('');
     var stage = r.querySelector('.sz-stage'); if (stage) drawMap(stage, viewFor(null), null);
     WARNG.mount(r.querySelector('.wg-slot'));
-    if (S.lay.cams) usCams(false);
+    if (S.camsUs) usCams(false);
   }
   function chipsFor(st, max) {
     return st.evOrder.slice(0, max).map(function (ev) { var e = st.ev[ev]; return '<span class="sz-chip ' + kind(ev) + '"><i style="background:' + colOf(ev) + '"></i>' + esc(ev) + ' <b>' + e.n + '</b></span>'; }).join('');
@@ -28476,7 +28494,7 @@ var STORMZ = (function () {
     if ((b = t.closest('[data-loop]'))) { loopToggle(); return; }
     if ((b = t.closest('[data-fo]'))) { folPlay(); return; }
     if ((b = t.closest('#stormEl [data-spot]'))) { var sp = b.getAttribute('data-spot'), s1 = S.key ? stormBy(S.key) : null; FOL.pick = sp === FOL.pick ? '' : sp; if (s1) { follow3(s1); if (FOL.pick) { var fx = el('foSpot'); if (fx) fx.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } } return; }
-    if ((b = t.closest('[data-lay]'))) { var k = b.getAttribute('data-lay'), big1 = k === 'cams' && S.key && stormBy(S.key) && large(stormBy(S.key)), on1; if (big1) { on1 = S.camsBig = !S.camsBig; lsSet('stormz_cams_big', on1 ? '1' : '0'); } else { on1 = S.lay[k] = !S.lay[k]; lsSet('stormz_layers', JSON.stringify(S.lay)); } Array.prototype.forEach.call(root().querySelectorAll('[data-lay="' + k + '"]'), function (x) { x.classList.toggle('active', on1); x.setAttribute('aria-pressed', on1 ? 'true' : 'false'); });
+    if ((b = t.closest('[data-lay]'))) { var k = b.getAttribute('data-lay'), big1 = k === 'cams' && S.key && stormBy(S.key) && large(stormBy(S.key)), on1; if (big1) { on1 = S.camsBig = !S.camsBig; lsSet('stormz_cams_big', on1 ? '1' : '0'); } else if (k === 'cams' && !S.key) { on1 = S.camsUs = !S.camsUs; lsSet('stormz_cams_us', on1 ? '1' : '0'); } else { on1 = S.lay[k] = !S.lay[k]; lsSet('stormz_layers', JSON.stringify(S.lay)); } Array.prototype.forEach.call(root().querySelectorAll('[data-lay="' + k + '"]'), function (x) { x.classList.toggle('active', on1); x.setAttribute('aria-pressed', on1 ? 'true' : 'false'); });
       var st = S.key ? stormBy(S.key) : null; if (k === 'cams' && on1) { if (st) camsFor(st, zone(st), false); else usCams(false); } if (st) { drawZoneMap(st); fillZone(st); } else { var sg = root().querySelector('.sz-stage'); if (sg) drawMap(sg, viewFor(null), null); } return; }
     if ((b = t.closest('[data-q]'))) { el('locationInput').value = b.getAttribute('data-q'); off(); doFetch(); return; }
     if ((b = t.closest('[data-open]'))) { el('locationInput').value = b.getAttribute('data-open'); off(); doFetch(); return; }
