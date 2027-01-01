@@ -1,6 +1,6 @@
 'use strict';
 /* Terminal TV's controls can be pressed with a finger (v3.190.0), on a made-up evening at six screen sizes.
-   With all ten buttons showing, as on the live site, they had come to 17 px high on an iPad and 8 px on a phone held upright.
+   (Eleven since v3.249.0: the 2-minute round.) With all ten buttons showing, as on the live site, they had come to 17 px high on an iPad and 8 px on a phone held upright.
    Every button must be at least 44 px high and 100 px wide on the glass, with its words whole and at least 14 px; each can be tapped,
    and so can every channel button while the controls are up; the clock is not covered; the controls stay inside the picture and off the
    ticker. On a television, a laptop and an iPad held on its side they stand over the title and cover nothing below the header; on a phone
@@ -34,18 +34,18 @@ const step = async (n, f) => { try { ok(n, await f()); } catch (e) { bad(n, e); 
       await p.evaluate(() => { TVM._S.paused = false; TVM._CFG.seg = 'open'; TVM._CFG.fast = true; TVM.go(); });
       await p.waitForFunction(() => { const st = document.querySelector('#tvEl .tv-stage'); return TVM._S.cur && TVM._S.cur.id === 'open' && TVM._S.dur > 0 && st && !st.classList.contains('out'); }, null, { timeout: 20000 });
       await p.evaluate(() => { TVM._S.paused = true; return document.fonts.ready; }); await p.waitForTimeout(300);
-      await step('ten buttons a finger can press at ' + w + ' by ' + h, async () => {
-        const r = await read(p); assert.ok(r.up, 'the controls came up on a tap'); assert.equal(r.n, 10);
+      await step('eleven buttons a finger can press at ' + w + ' by ' + h, async () => {
+        const r = await read(p); assert.ok(r.up, 'the controls came up on a tap'); assert.equal(r.n, 11);
         assert.deepEqual(r.small, [], 'too small to press'); assert.deepEqual(r.cut, [], 'words cut off'); assert.ok(r.type >= 14, 'the words are ' + r.type.toFixed(1) + ' px');
         assert.deepEqual(r.untappable, [], 'cannot be tapped'); assert.deepEqual(r.channels, [], 'a channel button is covered'); assert.equal(r.clock, false, 'the clock is covered'); assert.equal(r.ticker, false, 'the ticker is covered'); assert.ok(r.inside, 'the controls run out of the picture');
         assert.equal(r.sheet ? 'sheet' : 'head', want); if (want === 'head') assert.equal(r.belowHeader, false, 'over the title, nothing below the header is covered'); else assert.ok(r.underHeader, 'the sheet starts under the header');
         assert.equal(r.ragged, false, 'a row stops short'); return r.size + ' px, ' + r.rows + ' rows, ' + (r.sheet ? 'a sheet under the header' : 'over the title');
       });
-      if (w === 1180 || w === 390) await step('with eight buttons the rows still fill at ' + w + ' by ' + h, async () => {
+      if (w === 1180 || w === 390) await step('with nine buttons the rows still fill at ' + w + ' by ' + h, async () => {
         const r = await p.evaluate(async () => { const root = document.getElementById('tvEl'), c = root.querySelector('.tv-ctl'), rr = (e) => e.getBoundingClientRect(); ['voice', 'writer'].forEach((k) => c.querySelector('[data-tv="' + k + '"]').classList.add('hidden'));
           root.querySelector('.tv-stage').click(); await new Promise((res) => setTimeout(res, 450)); const bs = [...c.querySelectorAll('button:not(.hidden)')], box = rr(c), rows = {}; bs.forEach((b) => { const t = Math.round(rr(b).top); rows[t] = Math.max(rows[t] || 0, rr(b).right); });
           return { n: bs.length, small: bs.filter((b) => rr(b).height < 44 || rr(b).width < 100).length, cut: bs.filter((b) => b.scrollWidth > b.clientWidth + 1).length, ragged: Object.values(rows).some((x) => x < box.right - 24), hit: bs.every((b) => { const x = rr(b); return document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2) === b; }) }; });
-        assert.deepEqual(r, { n: 8, small: 0, cut: 0, ragged: false, hit: true });
+        assert.deepEqual(r, { n: 9, small: 0, cut: 0, ragged: false, hit: true });
       });
       if (w > 844) await step('on National, with its six channel buttons, at ' + w + ' by ' + h, async () => {   // v3.236.0: the panel ends where the row begins
         await p.evaluate(() => { TVM._CFG.mode = 'national'; TVM._mark(); }); await p.waitForTimeout(300); const r = await read(p); assert.deepEqual(r.small, [], 'too small to press'); assert.deepEqual(r.cut, [], 'words cut off'); assert.deepEqual(r.untappable, []); assert.deepEqual(r.channels, [], 'a channel button is covered'); assert.ok(r.inside); return r.size + ' px, ' + (r.sheet ? 'a sheet under the header' : 'over the title'); });

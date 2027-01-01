@@ -485,7 +485,7 @@
    button the middle row is two. */
 .tv-ctl button:nth-child(n+7) { grid-column: span 3; }
 .tv-ctl:has([data-tv="voice"].hidden) [data-tv="music"], .tv-ctl:has([data-tv="voice"].hidden) [data-tv="places"] { grid-column: span 3; }
-.tv-ctl [data-tv="detail"][aria-pressed="true"] { color: var(--tv-gold); border-color: currentColor; }
+.tv-ctl [data-tv="round"][aria-pressed="true"], .tv-ctl [data-tv="detail"][aria-pressed="true"] { color: var(--tv-gold); border-color: currentColor; }
 .tv-ctl button:disabled { opacity: .5; cursor: default; }
 .tv-ctl button:hover, .tv-ctl button:active { background: #255078; }
 .tv-ctl:has(button:focus-visible) { opacity: 1; pointer-events: auto; }
@@ -1591,7 +1591,7 @@ text.hd-n { font:700 22px var(--tv-cond); fill:#9fb7d6; } path.hd-n { stroke:#9f
 .mq.ctl-sheet:where(:not(.tornado)) .tv-ctl { box-shadow:inset 0 -6px 0 var(--mq-gold), 0 18px 44px #000a; }
 .mq:where(:not(.tornado)) .tv-ctl button { background:var(--mq-blue); border:0; border-radius:0; color:#fff; font-family:var(--tv-cond); font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
 .mq:where(:not(.tornado)) .tv-ctl button:hover, .mq:where(:not(.tornado)) .tv-ctl button:active { background:#2F62EA; }
-.mq:where(:not(.tornado)) .tv-ctl [data-tv="detail"][aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
+.mq:where(:not(.tornado)) .tv-ctl [data-tv="round"][aria-pressed="true"], .mq:where(:not(.tornado)) .tv-ctl [data-tv="detail"][aria-pressed="true"] { background:var(--mq-gold); color:var(--mq-navy); }
 .mq:where(:not(.tornado)) .tv-ctl [data-tv="leave"] { background:none; box-shadow:inset 0 0 0 3px var(--mq-gold); color:var(--mq-gold); }
 .mq:where(:not(.tornado)) .tv-ctl button:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
 
