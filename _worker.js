@@ -19,7 +19,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.243.0';
+const VERSION = '3.244.0';
 
 const ORIGINS = {
   ndbc: 'https://www.ndbc.noaa.gov',   // v3.235.0: the newest report of every buoy, and the stations' names
@@ -47,7 +47,7 @@ const ORIGINS = {
 };
 // The STAR pictures the app asks for: true colour, cloud type and fire, of the lower 48 or one of ten regions, by scan time, at the sizes it uses.
 const STAR_AREA = '(?:CONUS|umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw)', STAR_PROD = '(?:GEOCOLOR|DayNightCloudMicroCombo|FireTemperature)';
-const STAR_PATH = new RegExp('^GOES19/ABI/(?:CONUS|SECTOR/(?:umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw))/' + STAR_PROD + '/\\d{11}_GOES19-ABI-' + STAR_AREA + '-' + STAR_PROD + '-(?:625x375|1250x750|2500x1500|600x600|1200x1200)\\.jpg$');
+const STAR_PATH = new RegExp('^(?:GOES19/ABI/(?:CONUS|SECTOR/(?:umv|cgl|ne|se|smv|sp|sr|nr|pnw|psw))/' + STAR_PROD + '/\\d{11}_GOES19-ABI-' + STAR_AREA + '-' + STAR_PROD + '|GOES18/ABI/(?:CONUS|SECTOR/(?:pnw|psw))/GEOCOLOR/\\d{11}_GOES18-ABI-(?:CONUS|pnw|psw)-GEOCOLOR)-(?:625x375|1250x750|2500x1500|600x600|1200x1200)\\.jpg$');   // v3.244.0: the West's true colour from GOES-18
 // v3.141.0: the 1-minute mesoscale sectors' pictures, by scan time (to the second) and the sector's place as STAR names it.
 const MESO_PROD = '(?:GEOCOLOR|02|09|13|Sandwich)';
 const MESO_PATH = new RegExp('^GOES19/ABI/MESO/M[12]/' + MESO_PROD + '/\\d{13}_GOES19-ABI-MESO-' + MESO_PROD + '-\\d{1,2}[NS]-\\d{1,3}[EW]-(?:500x500|1000x1000)\\.jpg$');
