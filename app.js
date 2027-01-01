@@ -15056,9 +15056,9 @@ var REGMAP = (function () {
                overlay: SFM.radar ? SFM.radar.im : null, over: sfmOver, subText: bits.join(' · ') }; } },
     temp: { label: 'Temperature', slider: true, build: function () {
       var temps = D.stn.map(function (o) { var r = cur(o); return r ? r.t : null; }).filter(function (v) { return v != null; }).sort(function (a, b) { return a - b; });
-      var med = temps.length ? temps[Math.floor(temps.length / 2)] : 60, mode = med <= 50 ? 'chill' : med >= 80 ? 'heat' : '';
+      var med = temps.length ? temps[Math.floor(temps.length / 2)] : 60, mode = med <= 50 ? 'chill' : med >= 80 ? 'heat' : ''; var fl = typeof TVM !== 'undefined' && TVM.on() ? '' : 'feels ';   // on Terminal TV the line above the map says what the smaller number is
       var v = obsLayer(mode === 'chill' ? 'Temperature and wind chill' : mode === 'heat' ? 'Temperature and heat index' : 'Temperature', function (o, r) {
-        return { v: r.t, main: String(R(r.t)), badge: mode === 'chill' && R(r.chill) < R(r.t) ? 'feels ' + R(r.chill) : mode === 'heat' && R(r.heat) > R(r.t) ? 'feels ' + R(r.heat) : null }; });   // v3.243.0: only where it differs
+        return { v: r.t, main: String(R(r.t)), badge: mode === 'chill' && R(r.chill) < R(r.t) ? fl + R(r.chill) : mode === 'heat' && R(r.heat) > R(r.t) ? fl + R(r.heat) : null }; });   // v3.243.0: only where it differs
       v.field = { stops: RAMP_T, band: 2, unit: '°' }; return v; } },
     dew: { label: 'Dew point', slider: true, build: function () {
       var v = obsLayer('Dew point and humidity', function (o, r) { return r.d == null ? null : { v: r.d, main: String(R(r.d)), badge: r.rh != null ? R(r.rh) + '%' : null }; });
@@ -16317,6 +16317,7 @@ var REGMAP = (function () {
     var bw = small ? 98 : 118, bh = small ? 76 : 72, picks = [], cx = homeXY[0], cy = homeXY[1];
     if (pts[0] && pts[0].nameOnly) { bw = small ? 86 : 100; bh = 40; }
     else if (pts.some(function (p) { return p.wide && p.badge; })) bw = small ? 132 : 158;
+    else if (pts.some(function (p) { return p.badge && p.badge.length > 6; })) bw = small ? 132 : 158;   // v3.243.0: room for "feels 26"
     if (view.pickBox) { bw = view.pickBox[0]; bh = view.pickBox[1]; }
     var legH = rm.tv ? 94 : 78; if (cfg && cfg.tint) legH = 64 + 20 * cfg.tint.kinds.length;
     /* v3.90.0: no number under the title card, the range buttons or the (now wider) temperature scale. On a forecast map the place
