@@ -145,6 +145,11 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
     } catch (e) { fail(name, 'nothing after two minutes'); }
   }
 
+  // 5b. each SPC day is a current one (v3.242.1): its files can move and leave old ones answering. 'ran out' is the app's own word for an outlook past its hours
+  { const name = 'The SPC outlooks, days 1 to 8, are current'; try { await open('spc'); await olReady('spc'); const bad = [], dn = []; for (const id of ['d1cat', 'd2cat', 'd3cat', 'd4', 'd5', 'd6', 'd7', 'd8']) { await page.evaluate((id) => { OLMAP.pick('spc', id); document.querySelector('#olMap-spc .ol-stage').innerHTML = ''; OLMAP.show('spc'); }, id);
+      const t = await page.waitForFunction(() => { var st = document.querySelector('#olMap-spc .ol-stage'); if (!st || st.classList.contains('is-loading') || /^Loading/.test(st.textContent.trim())) return false; if (/ran out on|could not be loaded/.test(st.textContent)) return st.textContent.trim().slice(0, 160); var g = st.querySelector('svg.regmap-svg'); return g ? 'drawn ' + (/Valid [^·]+/.exec(g.textContent) || [''])[0] : false; }, null, { timeout: 60000 }).then(h => h.jsonValue()); if (/could not be loaded/.test(t)) dn.push(id + ': ' + t); else if (!/^drawn Valid/.test(t)) bad.push(id + ': ' + t); }
+      if (bad.length) fail(name, bad.join('; ')); else if (dn.length) notLoaded(name, dn[0], 'SPC'); else ok(name); } catch (e) { fail(name, String(e.message || e).slice(0, 200)); } }
+
   // 6. every section opens
   const sections = await page.evaluate(() => typeof SECTIONS !== 'undefined' ? SECTIONS.slice() : []);
   const before = errors.length, faults = [];

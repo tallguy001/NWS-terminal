@@ -8410,7 +8410,7 @@ var TVM = (function () {
        wpcrisk  its areas of flooding rain (days 1 to 5) and the odds of 4 inches of snow or a quarter inch of ice (days 1 to 3); only when one reaches the map. When none does, the
                 first screen says so
        spc      the Storm Prediction Center's severe storm outlooks, days 1 to 8. With no area on the map it is one map that says so, and how far off the nearest is
-     All from the Weather Service's map service (free). Days 4 to 8 are taken there and not from spc.noaa.gov, whose files for them had stood still since 2 December 2026. A layer
+     All from the Weather Service's map service (free). A layer
      whose days have passed is left out, and a screen whose layers do not answer is passed over: "none" is only said of a layer that was read. */
   var CENTERS = (function () {
     var K = MDL._kit, HR = 36e5, MS = 'https://mapservices.weather.noaa.gov/vector/rest/services/', C = {};

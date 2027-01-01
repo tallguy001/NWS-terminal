@@ -1276,7 +1276,7 @@ var spcProductConfig = {
   },
   day48: {
     swoLoc: 'D48',
-    spcUrl: 'https://www.spc.noaa.gov/products/exper/day4-8/',
+    spcUrl: 'https://www.spc.noaa.gov/products/outlook/day48otlk.html',
     label: 'Day 4-8'
   }
 };
@@ -7725,7 +7725,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.242.0';
+var APP_VERSION = '3.242.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -17349,7 +17349,7 @@ var OLMAP = (function () {
   var T12 = [['cat', 'Categorical', 'convective outlook'], ['torn', 'Tornado', 'tornado probability'], ['wind', 'Wind', 'damaging wind probability'], ['hail', 'Hail', 'large hail probability']];
   var PRODUCTS = {
     spc: [['Day 1', spcDay(1, T12)], ['Day 2', spcDay(2, T12)], ['Day 3', spcDay(3, [['cat', 'Categorical', 'convective outlook'], ['prob', 'Probability', 'severe probability']])],
-          ['Days 4 to 8', [4, 5, 6, 7, 8].map(function (n) { return { id: 'd' + n, label: 'Day ' + n, title: 'Day ' + n + ' severe probability', url: SPC + '/exper/day4-8/day' + n + 'prob.lyr.geojson', style: sSpc }; })],
+          ['Days 4 to 8', [4, 5, 6, 7, 8].map(function (n) { return { id: 'd' + n, label: 'Day ' + n, title: 'Day ' + n + ' severe probability', url: SPC + '/outlook/day' + n + 'otlk_prob.lyr.geojson', style: sSpc }; })],   // v3.242.1: moved here on 2 December 2026; the old files were left behind as they stood that day
           ['Fire weather', [[1, 'windrh', 'Day 1 wind and humidity'], [1, 'dryt', 'Day 1 dry thunder'], [2, 'windrh', 'Day 2 wind and humidity'], [2, 'dryt', 'Day 2 dry thunder']].map(function (x) {
             return { id: 'f' + x[0] + x[1], label: x[2], title: 'Fire weather, ' + x[2].toLowerCase(), url: SPC + '/fire_wx/day' + x[0] + 'fw_' + x[1] + '.lyr.geojson', style: sSpc }; })]],
     wpc: [['Flood risk', [1, 2, 3, 4, 5].map(function (n) { return { id: 'ero' + n, label: 'Day ' + n, title: 'Excessive rainfall outlook, day ' + n, url: WPC + '/Day' + n + '_Latest.geojson', style: sEro }; })],
@@ -17451,6 +17451,12 @@ var OLMAP = (function () {
     el.querySelector('.ol-views').innerHTML = chip('National', s.view === 'us', 'data-v="us"') + chip('My region', s.view === 'region', 'data-v="region"' + (currentLat ? '' : ' disabled'));
   }
 
+  /* v3.242.1: an outlook whose own hours have run out is not drawn as if it were today's. SPC moved its Day 4 to 8 files on 2 December 2026 and left the old ones in place: they went on
+     answering, and this map showed that day's outlook for a month. -> what to say instead, or '' */
+  function ranOut(j) {
+    var end = 0; ((j && j.features) || []).forEach(function (f) { var p = f.properties || {}, t = p.EXPIRE_ISO ? Date.parse(p.EXPIRE_ISO) : NaN; if (t > end) end = t; }); if (!end || Date.now() - end < 6 * 36e5) return '';
+    var o = { month: 'long', day: 'numeric', year: 'numeric' }; if (locTimezone) o.timeZone = locTimezone; return 'The newest outlook this source has ran out on ' + new Date(end).toLocaleDateString('en-US', o) + ', so it is not shown.';
+  }
   function show(k) {
     var s = state(k), el = document.getElementById('olMap-' + k); if (!el) return;
     s.g = Math.max(0, Math.min(s.g, PRODUCTS[k].length - 1)); s.p = Math.max(0, Math.min(s.p, PRODUCTS[k][s.g][1].length - 1));
@@ -17466,6 +17472,7 @@ var OLMAP = (function () {
     Promise.all([data, REGMAP.geo(), BASEMAP.load(), usOverlay()]).then(function (res) {
       if (my !== s.seq) return;
       stage.classList.remove('is-loading');
+      var over = ranOut(res[0]); if (over) { s.taps = []; s.tvItems = []; stage.innerHTML = '<div class="state-load">' + esc(over) + ' <button type="button" class="btn-link" onclick="OLMAP.show(\'' + k + '\')">Try again</button></div>'; return; }
       draw(k, prod, res[0], res[1], res[3]);
     }).catch(function (e) {
       if (my !== s.seq) return;
