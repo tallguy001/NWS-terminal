@@ -805,11 +805,12 @@ var TVM = (function () {
     var pro = CFG.mode === 'pro', lead1 = m === 'wevent' || m === 'revent', blk = storyBlock(), first = ['open'].concat(lead1 ? ['event', m === 'wevent' ? 'snow' : 'rain'].concat(pro ? ['models'] : []) : []);
     var now = ['now'].concat(blk.length ? ['radar'].concat(blk, ['satellite']) : ['radar', 'satellite'], pro ? ['confidence', 'guidance', 'regional'].concat(lead1 || wetSoon(8) || wetWx(skyNow()) ? ['velocity'] : []) : ['regional']);
     var at = now.indexOf('temps'); now = now.filter(function (id) { return id !== 'temps'; }); now = at >= 0 ? now.slice(0, at).concat(['temps', 'winds', 'visib'], now.slice(at)) : now.concat(['temps', 'winds', 'visib']);   // v3.233.0: these three in a row, on every round
-    now.push('surface'); now = now.concat(MORE.ids());   // v3.244.0: and two of the site's other maps, by turns
+    now.push('surface');
     var next = ['hourly', 'outlook', 'day'].concat(pro ? ['turn', 'moisture'] : [], ['future', 'storms'], m === 'winter' || m === 'wevent' ? ['winter'] : []);
     var rf = refsWhen(); if (rf === 'next') next.splice(next.indexOf('day') + 1, 0, 'mdl-refs');   // v3.242.0
     /* v3.244.0: the days ahead one at a time, each told whole (DAYBY); the REFS odds follow the day they are for. The three screens that went map by map (highs, chances, lows) are still there by link */
-    var ext = DAYBY.ids(), week = ['forecast'].concat(ext, CENTERS.IDS); if (rf === 'week') week.splice(1 + refsDayOf(ext.length), 0, 'mdl-refs');
+    var ext = DAYBY.ids(), week = ['forecast'].concat(ext, CENTERS.IDS, MORE.ids());   // v3.244.0: and two of the site's other maps, by turns, late in the round: ahead of the hours they kept the week waiting
+    if (rf === 'week') week.splice(1 + refsDayOf(ext.length), 0, 'mdl-refs');
     week = week.concat(lead1 ? (pro ? [] : ['models']) : ['event', 'snowE', 'rain', 'models'], m === 'winter' ? ['snow'] : [], ['changes', 'forecaster', 'almanac']);
     var v = PLACES.segs().map(function (s) { return s.id; }), all = first.concat(now, next, week, v, ['cams']);
     return editionOrder(all.filter(function (id, i) { return all.indexOf(id) === i; }));
@@ -3573,7 +3574,7 @@ var TVM = (function () {
       var L = chapters(mood()), k = L.indexOf(id), n0 = L.indexOf('now'), h0 = Math.min.apply(null, ['hourly', 'outlook', 'day'].map(function (x) { return L.indexOf(x); })), w0 = L.indexOf('forecast');
       if (k < 0) return 'now'; if (n0 > 1 && (k < n0 || (event() && event().phase === 'ongoing' && /^(now|radar)$/.test(id)))) return 'storm';   /* v3.237.0: a storm under way has what it is doing now and the radar ahead of its hours (rundownAll): one chapter, where the header went The storm, Now, The storm, Now */   /* a coming storm leads: the opening is its headline, so it is in its chapter */ return k < h0 ? 'now' : k < w0 ? 'next' : 'week';
     }
-    if (/^(confidence|guidance)$/.test(id)) return 'analysis'; if (CENTERS.IDS.indexOf(id) >= 0 || /^ext-/.test(id)) return 'week';   // v3.242.0
+    if (/^(confidence|guidance)$/.test(id)) return 'analysis'; if (CENTERS.IDS.indexOf(id) >= 0 || /^(ext|more)-/.test(id)) return 'week';   // v3.242.0
     if (id === 'moisture' || id === 'changes' || (id === 'turn' && storyBlock().indexOf('turn') < 0)) return 'more';
     var ids = program(mood()), i = ids.indexOf(id);
     if (i < 0) return 'more';
@@ -8581,7 +8582,7 @@ var TVM = (function () {
   })();
 
   /* ════ v3.244.0: the site's other maps, on TV when they have something to show ════
-     Mike, 1 January 2027: "Then I want the rest of the maps brought to a 10 and brought to TV." Each is the site's own map, drawn by its own code. Two a round by turns, after the surface map; one is left out
+     Mike, 1 January 2027: "Then I want the rest of the maps brought to a 10 and brought to TV." Each is the site's own map, drawn by its own code. Two a round by turns, after the national centers' maps; one is left out
      where it does not apply (no wind chill, no snow on the ground, clean air), known only once it is drawn, and not looked at again for 90 minutes.
        more-feels    wind chill or heat index      more-change  warmer or colder than this time yesterday (10 degrees or more somewhere)
        more-snow     snow on the ground            more-roads   winter road conditions (Wisconsin, when some road is covered)
