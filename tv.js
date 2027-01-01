@@ -4413,6 +4413,7 @@ var TVM = (function () {
   function segReg(layer, id, more, mk0) {   // more (v3.244.0): one of MORE's maps, which says for itself what it shows, or that it has nothing to
     if (typeof REGMAP === 'undefined' || !$('regMapCard')) return false;
     var st = stage(), r = rail(), card = $('regMapCard'); st.appendChild(card);
+    if (more) { var old = q('#regMapStage svg.regmap-svg'); if (old) old.remove(); }   // what it reads off the drawn map has to be its own map, not the one before it
     var setup = id ? regSetup(id) : (REGMAP.pick(layer), REGMAP.ensure(), Promise.resolve(null)), e = event();
     head(more ? more.t : q('#tvEl .tv-h').textContent, more ? more.sub : REG_SUB[layer] || '');
     if (evWindowed(id, e)) { head(q('#tvEl .tv-h').textContent, 'National Weather Service forecast for the whole ' + (evWinter(e) ? 'storm' : 'event') + ', ' + evSpan(e.a, e.b)); lead(leadUnder(evWord(e), evLine(e))); }
