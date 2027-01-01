@@ -3968,7 +3968,7 @@ var TVM = (function () {
       /* where the rundown stands: the last regular segment shown (a warning is not a place in it). A segment that has dropped out
          of the rundown since (the rain ended) counts as the one before it, so the order carries on. */
       if (S.cur === TORNADO && !CFG.seg && !NAT.on()) S.prev = null;   // v3.236.0: after a warning that had the channel, the headline first: what is so now, not the map it broke into
-      var cur = S.prev, at = cur ? list.indexOf(cur) : -1;
+      var cur = S.prev, at = cur ? list.indexOf(cur) : -1; if (at < 0 && cur) list.some(function (x, i) { if (x.id !== cur.id) return false; at = i; return true; });   // v3.244.0: by its name where the list has been made anew: a day ahead came after itself, over and over
       var ord = program(mood());   // v3.149.0: the mood's order (a segment not in it, after the mood changed, starts the rundown over)
       /* v3.178.0: on National a story's screens go by the storm's key, and a storm can change its key (two states' names) or drop out of the
          first four between one screen and the next. The rundown carries on from where it stood; it starts over only on coming to the channel. */
@@ -8588,7 +8588,7 @@ var TVM = (function () {
        more-air      air quality (when some place is past Good)      more-smoke   smoke near the ground     more-fires   wildfires of 100 acres or more
        more-water    waves and wind at the buoys and the shore       more-ice     ice on the Great Lakes    more-heat    HeatRisk */
   var MORE = (function () {
-    var OUT = {}, PER = 2;
+    var OUT = {}, PER = 2, PICK = null;
     function V() { return REGMAP._view() || {}; }
     function pts() {   // the places that can be read on the map, not every one behind it
       var on = {}; document.querySelectorAll('#regMapStage svg.regmap-svg g.regmap-stn[aria-label]').forEach(function (g) { on[g.getAttribute('aria-label')] = 1; });
@@ -8635,12 +8635,14 @@ var TVM = (function () {
     function out(k) { return OUT[key(k)] && Date.now() - OUT[key(k)] < 90 * MIN; }
     function low1(t) { return t.charAt(0).toLowerCase() + t.slice(1); }
     function able(k) { try { return !CFG.demo && typeof REGMAP !== 'undefined' && lower48(+currentLat, +currentLon) && !!M[k].can() && !out(k); } catch (e) { return false; } }
-    function ids() { var L = Object.keys(M).filter(able), c = S.cycle || 0, n = L.length, o = []; if (n <= PER) return L.map(function (k) { return 'more-' + k; }); for (var i = 0; i < PER; i++) o.push('more-' + L[(c * PER + i) % n]); return o.filter(function (x, i) { return o.indexOf(x) === i; }); }
+    function ids() {   // chosen once a round: one found to have nothing is left out of the list (when), and still has its place in the order, so the round goes on from there
+      var k = (S.cycle || 0) + '|' + placeKey(); if (!PICK || PICK.k !== k || Date.now() - PICK.at > 20 * MIN) PICK = { k: k, at: Date.now(), L: choose() }; return PICK.L; }
+    function choose() { var L = Object.keys(M).filter(able), c = S.cycle || 0, n = L.length, o = []; if (n <= PER) return L.map(function (k) { return 'more-' + k; }); for (var i = 0; i < PER; i++) o.push('more-' + L[(c * PER + i) % n]); return o.filter(function (x, i) { return o.indexOf(x) === i; }); }
     function seg(id) { var k = String(id).slice(5), m = M[k]; if (!m) return null;
       return { id: id, title: m.t, len: 14, when: function () { return able(k) || CFG.seg === id; }, why: function () { return m.why; }, show: function () {
         var st0 = REGMAP._st, was = { by: st0.by, sv: st0.sv, hr: st0.hr }, back = function () { Object.keys(was).forEach(function (x) { st0[x] = was[x]; }); }; if (m.set) m.set(); var p = segReg(m.layer, null, m, k); if (!p || !p.then) { back(); return p; }
         return p.then(function (r) { back(); return r; }, function (e) { back(); throw e; }); } }; }
-    return { ids: ids, seg: seg, M: M, _out: OUT, miss: function (k) { OUT[key(k)] = Date.now(); } };
+    return { ids: ids, seg: seg, M: M, _out: OUT, _choose: choose, miss: function (k) { OUT[key(k)] = Date.now(); } };
   })();
 
   /* ════ v3.242.0: after the week, the national centers' maps of the area ════
