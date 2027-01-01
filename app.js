@@ -15385,7 +15385,7 @@ var REGMAP = (function () {
              title: function () { return 'HeatRisk, ' + svcDay(+st.hr); }, none: 'HeatRisk is not published for this area or day.' },
     snowdepth: { base: MSV + '/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer', layer: 3, sub: 'NOAA snow analysis (NOHRSC)', sub2: 'inches, lower end of each band', lower: true,
              title: function () { return 'Snow depth'; }, none: 'No snow on the ground in this area.' },
-    lakeice: { base: MSV + '/vector/rest/services/obs/usnic_greatlakes_ice_chart/MapServer', layer: 0, water: true, sub: 'US National Ice Center chart', sub2: 'tenths of the water covered', names: ['Ice free', 'Under 1', '1 to 3', '4 to 6', '7 to 8', '9 to 10', 'Fast ice'],
+    lakeice: { base: MSV + '/vector/rest/services/obs/usnic_greatlakes_ice_chart/MapServer', layer: 0, water: true, clear0: 'The lakes in this area are free of ice ', sub: 'US National Ice Center chart', sub2: 'tenths of the water covered', names: ['Ice free', 'Under 1', '1 to 3', '4 to 6', '7 to 8', '9 to 10', 'Fast ice'],
              title: function () { return 'Great Lakes ice'; }, none: 'No ice chart covers this area (the chart is for the Great Lakes).' },
     ltgmap: { wms: 'https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows', wlayer: 'ldn_lightning_strike_density', water: true, sub: 'NOAA lightning detection networks', sub2: 'yellow through red to magenta: more strikes',
              title: function () { return 'Lightning, last 15 minutes'; }, none: 'No lightning in this area in the last 15 minutes.' }
@@ -15413,7 +15413,7 @@ var REGMAP = (function () {
     else url = S.base + (S.img ? '/exportImage' : '/export') + '?bbox=' + bb + '&bboxSR=4326&imageSR=4326&size=' + size + '&format=png32&transparent=true' + (S.img ? '' : '&layers=show:' + S.layer) + (t ? '&time=' + t : '') + '&f=image';
     var pImg = new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('the map picture did not load')); }; im.src = px(url); });
     return Promise.all([pImg, svcLegend(S)]).then(function (r) { var none = false, im = r[0], leg = r[1];
-      if (S.clear0 && leg.length) { var c0 = leg[0][0].match(/\d+/g), cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext('2d'); x.drawImage(im, 0, 0); var g = x.getImageData(0, 0, cv.width, cv.height), q = g.data, left = 0, had = 0;   // v3.229.0: no risk is left clear: as a pale sheet it hid the map it lay on
+      if (S.clear0 && leg.length) { var c0 = leg[0][0].match(/\d+/g), cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext('2d'); x.drawImage(im, 0, 0); var g = x.getImageData(0, 0, cv.width, cv.height), q = g.data, left = 0, had = 0;   // v3.229.0: no risk is left clear: as a pale sheet it hid the map it lay on; v3.244.0: and water with no ice on it, which was a bright blue sheet over the lakes
         for (var i = 0; i < q.length; i += 4) { if (q[i + 3] < 8) continue; had++; if (Math.abs(q[i] - c0[0]) + Math.abs(q[i + 1] - c0[1]) + Math.abs(q[i + 2] - c0[2]) < 30) q[i + 3] = 0; else left++; } x.putImageData(g, 0, 0); if (had) { im = cv; none = !left; leg = leg.slice(1); } }
       d.svc[k] = { im: im, leg: leg, blank: !none && svcBlank(r[0]), clear: none }; });
   }
@@ -15501,7 +15501,7 @@ var REGMAP = (function () {
   };
   function buoyLayer() {
     var x = ext('buoys'), K = BUOY[st.by] ? st.by : 'wv', B = BUOY[K], times = [], pts = [];
-    (x.rows || []).forEach(function (o) { var v = B.v(o); if (v == null) return; var nm = capName((buoyNames && buoyNames[o.id.toUpperCase()]) || 'Station ' + o.id), sh = nm.replace(/\s*[-,(].*$/, ''); times.push(o.t); if (sh.length > 18) sh = sh.slice(0, 17).replace(/\s+\S*$/, '') || o.id;
+    (x.rows || []).forEach(function (o) { var v = B.v(o); if (v == null) return; var nm = capName(((buoyNames && buoyNames[o.id.toUpperCase()]) || 'Station ' + o.id).replace(/^\d{5,}\s*-\s*/, '')), sh = nm.replace(/\s*[-,(].*$/, ''); times.push(o.t); if (sh.length > 18) sh = sh.slice(0, 17).replace(/\s+\S*$/, '') || o.id;
       var gust = K === 'ww' && o.g != null && o.g * 2.23694 >= v + 5 ? String(R(o.g * 2.23694)) : null;
       pts.push({ o: { id: o.id, city: sh, alt: nm, lat: o.lat, lon: o.lon, tier: 1 + v / 100 }, v: v, main: B.fmt(v), badge: gust, arrow: K === 'ww' && o.wd != null && v >= 1 ? o.wd : null,
                  detail: '<b>' + esc(nm) + '</b> (' + esc(o.id) + ') \u00B7 ' + esc(clock(o.t)) + kv([o.wv != null ? ['Waves', (o.wv * 3.28084).toFixed(1) + ' ft' + (o.per != null ? ', every ' + R(o.per) + ' s' : '')] : null, o.wt != null ? ['Water', R(o.wt * 1.8 + 32) + '\u00B0F'] : null, o.at != null ? ['Air', R(o.at * 1.8 + 32) + '\u00B0F'] : null, o.ws != null ? ['Wind', (o.wd != null ? DIRS[R(o.wd / 22.5) % 16] + ' ' : '') + R(o.ws * 2.23694) + ' mph' + (o.g != null ? ', gusts ' + R(o.g * 2.23694) : '')] : null]) }); });
@@ -17779,7 +17779,7 @@ var OLMAP = (function () {
   function pick(k, id) {   // v3.94.0: the map finder's choice of product, shown when the screen next draws
     var s = state(k); (PRODUCTS[k] || []).forEach(function (g, gi) { g[1].forEach(function (p, pi) { if (p.id === id) { s.g = gi; s.p = pi; } }); });
   }
-  return { show: show, pick: pick, path: shapesPath, cities: CITIES, major: MAJOR, _state: state, _products: PRODUCTS };
+  return { show: show, pick: pick, path: shapesPath, cities: CITIES, major: MAJOR, _state: state, _products: PRODUCTS, _style: { cpc: sCpc, haz: sHaz, riv: sRiv, dm: sDm, DMON: DMON } };   // v3.244.0: Terminal TV colours these outlooks as the site does
 })();
 
 
