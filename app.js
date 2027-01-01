@@ -7725,7 +7725,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.241.0';
+var APP_VERSION = '3.242.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -12356,6 +12356,8 @@ var GRIBF = (function () {
   }
   /* v3.225.0: the Weather Service's forecast itself (NDFD), on its own 2.5 km grid for the lower 48, free from NOAA's archive: one file an element, its
      periods in it. want: [[start, end], ...] in ms; an end of null is the period that start falls in. -> { v: [Float32Array or null, ...], has } */
+  /* v3.242.0: what falls in each period, from the same forecast's own weather words: 0 nothing named, 1 rain, 2 rain and snow or sleet, 3 snow, 4 freezing rain. Only the maps asked for are read, about 4 MB for two days */
+  function fall(days, want, q) { return ask({ op: 'fall', url: 'https://noaa-ndfd-pds.s3.amazonaws.com/opnl/AR.conus/VP.' + days + '/ds.wx.bin', want: want, grid: q.grid, pts: q.pts }); }
   function ndfd(el, days, want, q) { return ask({ op: 'set', url: 'https://noaa-ndfd-pds.s3.amazonaws.com/opnl/AR.conus/VP.' + days + '/ds.' + el + '.bin', want: want, grid: q.grid, pts: q.pts }); }
   /* v3.228.0: the RTMA, NOAA's own analysis of what the stations report, 2.5 km over the lower 48 and the waters beside it, every 15 minutes and out about 17
      minutes after: what a map of observations is shaded from. Only the rows of the map are read, 0.3 to 1 MB a field.
@@ -12369,7 +12371,7 @@ var GRIBF = (function () {
     e.p = look(); e.p.catch(function () { if (RTA === e) RTA = null; }); return e.p;
   }
   function rtma(want, t, q) { return ask({ op: 'part', url: rtUrl(t), idx: rtUrl(t) + '.idx', want: want + ':anl', grid: q.grid, pts: q.pts }); }
-  return { run: run, get: get, ndfd: ndfd, rtma: rtma, rtmaAt: rtmaAt, SRC: SRC, spent: spent, _ask: ask };
+  return { run: run, get: get, ndfd: ndfd, fall: fall, rtma: rtma, rtmaAt: rtmaAt, SRC: SRC, spent: spent, _ask: ask };
 })();
 /* v3.225.0: the ECMWF at a tenth of a degree (about 7 miles), free since 20 October 2026 and out two hours after the quarter-degree files. Read through
    GribStream, which cuts the map's area out at its end: one field of the whole globe is 6.5 million values, much for a tablet to unpack.
@@ -16187,6 +16189,8 @@ var REGMAP = (function () {
       }
       if (cfg.fixed) { lo = -cfg.fixed; hi = cfg.fixed; }
       if (!isFinite(lo)) { lo = 0; hi = 0; }
+      var TN = LV && FG && cfg.tint ? cfg.tint : null;   // v3.242.0: the steps in the colours of what falls there: rain, snow, both or ice
+      var kindAt = function (gx, gy) { var i = Math.round(FG.u0 + FG.du * (gx + 0.5) / gw), j = Math.round(FG.w0 + FG.dw * (gy + 0.5) / gh); i = Math.max(0, Math.min(FG.nx - 1, i)); j = Math.max(0, Math.min(FG.ny - 1, j)); return TN.v[j * FG.nx + i] || 0; };
       mid = (lo + hi) / 2; half = LV ? 1 : Math.max(cfg.band * 2, (hi - lo) / 2);
       for (var n2 = 0; n2 < vals.length; n2++) {
         var i4 = n2 * 4;
@@ -16197,7 +16201,7 @@ var REGMAP = (function () {
         }
         if (sea && LV && !vals[n2]) continue;   // no echo: left clear
         // absolute colour says what the value is, and nothing else touches it (to v3.89 each map also lightened its high end and darkened its low: one value, two colours on two maps)
-        var c = LV ? (vals[n2] ? cfg.colors[vals[n2] - 1] : LAND) : cfg.cat ? cfg.cat[Math.max(0, Math.min(cfg.cat.length - 1, R(vals[n2])))] : ramp(cfg.stops, vals[n2]), sh = 1;
+        var c = LV ? (vals[n2] ? (TN ? TN.c[kindAt(n2 % gw, (n2 - n2 % gw) / gw)] : cfg.colors)[vals[n2] - 1] : LAND) : cfg.cat ? cfg.cat[Math.max(0, Math.min(cfg.cat.length - 1, R(vals[n2])))] : ramp(cfg.stops, vals[n2]), sh = 1;
         if (sea) {   // the land maps darken the whole frame by 30% so white numerals read; here only the colour is drawn, so it is darkened itself
           img.data[i4] = R(Math.min(255, c[0] * sh) * 0.7 + 8 * 0.3); img.data[i4 + 1] = R(Math.min(255, c[1] * sh) * 0.7 + 12 * 0.3); img.data[i4 + 2] = R(Math.min(255, c[2] * sh) * 0.7 + 22 * 0.3); img.data[i4 + 3] = 255;
           continue;
@@ -16272,7 +16276,7 @@ var REGMAP = (function () {
     if (pts[0] && pts[0].nameOnly) { bw = small ? 86 : 100; bh = 40; }
     else if (pts.some(function (p) { return p.wide && p.badge; })) bw = small ? 132 : 158;
     if (view.pickBox) { bw = view.pickBox[0]; bh = view.pickBox[1]; }
-    var legH = rm.tv ? 94 : 78;
+    var legH = rm.tv ? 94 : 78; if (cfg && cfg.tint) legH = 64 + 20 * cfg.tint.kinds.length;
     /* v3.90.0: no number under the title card, the range buttons or the (now wider) temperature scale. On a forecast map the place
        carries its own number beside its marker (it is asked for by its own point), so the nearest station is not forced on and
        stations that would sit under that label are left out. Maps of names only (alerts, future radar, the image layers) do the same: the
@@ -16284,7 +16288,7 @@ var REGMAP = (function () {
        place's own name, not of a regional or international airport: those stay, and the label finds a spot beside them or is left
        off. Only a station whose number would be printed on the marker itself (within 44 units) is still left out whatever its rank:
        there the place's own number stands for it (New York at 200 miles: its own forecast, not Newark's, on the marker). */
-    var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = Math.round((tScale ? (small ? 300 : 372) : cfg && cfg.levels ? 284 : 260) * (rm.tv ? 1.1 : 1));
+    var tScale = !!(cfg && cfg.stops === RAMP_T && !cfg.signed), legW = Math.round((tScale ? (small ? 300 : 372) : cfg && cfg.tint ? 322 : cfg && cfg.levels ? 284 : 260) * (rm.tv ? 1.1 : 1));
     var cardR = 12 + Math.min(W - 24, Math.max(view.title.length * 11.5 + 36 + 96, (view.subText ? view.subText.length : 48) * 7.4 + 30)), navL = into || view.bare ? W : navLeft(stage, W); cardR = Math.min(cardR, navL - 10);
     var own = !view.noHome && !view.model && !!hs && !!homeP && homeP.main != null && (modeOf(st.layer) === 'fc' || view.own) && /^[\d.+\u2212-]+$/.test(String(homeP.main));
     var lone = own || (!view.noHome && !view.model && !!hs && !!(pts[0] && pts[0].nameOnly));
@@ -16485,6 +16489,13 @@ var REGMAP = (function () {
         s.push('<rect x="' + (lx - 6) + '" y="' + (ly - 6) + '" width="' + R(tot + 10) + '" height="26" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
         var xx = lx; lc.forEach(function (e, i) { s.push('<rect x="' + R(xx) + '" y="' + (ly + 2) + '" width="12" height="10" rx="1.5" style="fill:' + e[0] + '"></rect><text x="' + R(xx + 17) + '" y="' + (ly + 11) + '" style="font:500 11px ' + M + ';fill:#E6EAF2">' + esc(e[1]) + '</text>'); xx += wds[i]; });
       }
+    } else if (cfg && cfg.tint && cfg.levels) {   // v3.242.0: a row of the steps for each kind on the map, by name
+      var KN = cfg.tint.kinds, nT = cfg.levels.length, tw2 = 27, tH = 20 * KN.length + 26, ty0 = H - 14 - tH;
+      s.push('<rect x="' + (lx - 6) + '" y="' + ty0 + '" width="' + (nT * tw2 + 118) + '" height="' + tH + '" rx="4" style="fill:rgba(9,14,26,0.88);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
+      KN.forEach(function (kd, r3) { var yy = ty0 + 8 + r3 * 20;
+        for (var q4 = 0; q4 < nT; q4++) { var cT = cfg.tint.c[kd][q4].map(function (ch, i7) { return ch * (1 - VEIL) + [8, 12, 22][i7] * VEIL; }); s.push('<rect x="' + (lx + 2 + q4 * tw2) + '" y="' + yy + '" width="' + (tw2 + 0.5) + '" height="13" style="fill:' + rgb(cT) + '"></rect>'); }
+        s.push('<text x="' + (lx + 2 + nT * tw2 + 9) + '" y="' + (yy + 11.5) + '" style="font:600 13.5px ' + M + ';fill:#E6EDF7">' + esc(cfg.tint.names[kd]) + '</text>'); });
+      for (var q5 = 0; q5 < nT; q5++) s.push('<text x="' + (lx + 2 + q5 * tw2) + '" y="' + (ty0 + tH - 6) + '" style="font:500 11.5px ' + M + ';fill:#A9B2C3">' + cfg.levels[q5] + (q5 === nT - 1 ? '%' : '') + '</text>');
     } else if (cfg && cfg.levels && (src.length || cfg.grid)) {
       // stepped scale: each swatch starts at the amount printed under its left edge; shown as far as the map reaches, six steps at least
       var LVs = cfg.levels, nL = Math.min(LVs.length, Math.max(6, (hi > 0 ? hi : 0) + 1)), swW = Math.min(26, 228 / nL), lwL = nL * swW;
@@ -16611,6 +16622,10 @@ var REGMAP = (function () {
     plain: { lv: [1], c: ['#000000'].map(hex), unit: '', names: true, bare: true },   // v3.232.0: the ground and the names, for what is laid over them
     odds: { lv: ODD_LV, c: ODD_C, unit: '%', num: function (x) { return REFSO.say(x); } },   // v3.227.0
     rot: { lv: ROT_LV, c: ROT_C, unit: '', names: true }, smoke: { lv: SMK_LV, c: SMK_C, unit: ' \u00B5g/m\u00B3', num: function (x) { return String(R(x)); } } };
+  /* v3.242.0: the chance of rain or snow in the colours of which it is. Codes as GRIBF.fall has them; under 15 percent the Weather Service names nothing, and the map is grey there */
+  var FALL_C = { 0: ['#2A3648', '#37465B', '#475870', '#5A6D87', '#6F839E', '#869AB5', '#9FB2CB'].map(hex), 1: ['#1D3D3B', '#1E5349', '#216B57', '#288662', '#3AA068', '#5CB86B', '#88CE72'].map(hex), 2: ['#37325A', '#493E7B', '#604F9F', '#7864C0', '#9580D6', '#B29CE6', '#D0BFF4'].map(hex),
+                 3: ['#28395A', '#2C4F80', '#3567AB', '#4A85CF', '#6EA5E6', '#9BC5F4', '#CBE2FD'].map(hex), 4: ['#482B45', '#672F5D', '#8A3776', '#AF438F', '#D056A7', '#E577BD', '#F4A3D6'].map(hex) };
+  var FALL_N = { 0: 'Kind not given', 1: 'Rain', 2: 'Rain and snow', 3: 'Snow', 4: 'Freezing rain' };
   function tvStill(F, o) {
     if (F.at) return tvLent(F, function () { return tvStill({ mi: F.mi, H: F.H }, o); }); if (!TVK[o.kind]) throw new Error('no such map: ' + o.kind); var K = TVK[o.kind];
     var L0 = o.L, b = L0.b, temp = !!K.stops, LV = K.lv, has = new Uint8Array(o.v.length), mx = -1e9, i;
@@ -16622,7 +16637,7 @@ var REGMAP = (function () {
     if (TVP && F.mi <= 100 && pts.length < 14) { var had = {}; pts.forEach(function (q) { had[q.o.city] = 1; }); TVP.filter(function (c) { return c[1] > b[1] && c[1] < b[3] && c[2] > b[0] && c[2] < b[2] && c[3] > 0 && !had[c[0]] && c[0] !== nm; }).slice(0, 14).forEach(function (c) { var x = tvVal(L0, o.v, c[1], c[2]); if (x != null) pts.push({ o: { id: '', city: c[0], alt: c[0], lat: c[1], lon: c[2], tier: 0.5 + Math.min(0.4, c[3] / 100), rec: null }, v: x, main: num(x), nameOnly: !!K.names, wide: wide(x), detail: '' }); }); }
     if (hv != null && !o.noHome) pts.push({ o: home, v: hv, main: K.bare ? '' : num(hv), nameOnly: !!K.names, wide: !temp, detail: '' });
     var D0 = D, v0 = view, f0 = frame, lw0 = lastW, sh0 = shown, l0 = st.layer, k0 = st.back, box = document.createElement('div'); box.className = 'regmap-stage tv-still'; box._H = F.H;
-    var V = { title: '', subText: ' ', bare: true, own: true, noHome: !!o.noHome, over: o.over || null, tag: o.tag || null, pts: pts, noCard: true, pickBox: o.box || (K.names ? null : temp || o.kind === 'cape' ? [104, 66] : [122, 70]), field: K.bare ? null : temp ? { stops: K.stops, band: K.band, unit: K.unit, dp: K.dp, most: K.most, grid: G } : { levels: LV, cuts: o.kind === 'snow' || o.kind === 'rain' || o.kind === 'ice' ? cutsOf(LV) : LV, colors: K.c, grid: G, unit: K.unit } };
+    var V = { title: '', subText: ' ', bare: true, own: true, noHome: !!o.noHome, over: o.over || null, tag: o.tag || null, pts: pts, noCard: true, pickBox: o.box || (K.names ? null : temp || o.kind === 'cape' ? [104, 66] : [122, 70]), field: K.bare ? null : temp ? { stops: K.stops, band: K.band, unit: K.unit, dp: K.dp, most: K.most, grid: G } : { levels: LV, cuts: o.kind === 'snow' || o.kind === 'rain' || o.kind === 'ice' ? cutsOf(LV) : LV, colors: K.c, grid: G, unit: K.unit, tint: o.fall ? { v: o.fall, kinds: o.kinds && o.kinds.length ? o.kinds : [1], c: FALL_C, names: FALL_N } : null } };
     tvPx = Math.max(1.6, Math.min(3, (o.px || 0) / 1000));
     try { D = { stn: [], home: home, none: false }; L.mdl = { build: function () { return V; } }; st.layer = 'mdl'; st.back = 0; tvLent(F, function () { draw(box); }); }
     finally { D = D0; view = v0; frame = f0; lastW = lw0; shown = sh0; st.layer = l0; st.back = k0; delete L.mdl; tvPx = 0; }

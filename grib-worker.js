@@ -223,14 +223,60 @@ function whole(u) {
 function pickSet(d, q) {   // the period with the same end, for each asked, or with no end given the one that holds its start; the file's first period starts now, not at its own start
   return { has: d.P.map(function (m) { return [m.s, m.e]; }), v: (q.want === 'list' ? [] : q.want).map(function (w) { var m = d.P.filter(function (x) { return w[1] == null ? x.e > w[0] && x.e - w[0] <= 648e5 : Math.abs(x.e - w[1]) < 18e5; })[0]; return m ? sample(decode(d.b.subarray(m.at, m.at + m.len)), q) : null; }) };
 }
+/* ---- v3.242.0: what falls, rain or snow or ice, in the Weather Service's own words (NDFD's `wx` files) ----
+   Each message is a map of numbers and, ahead of it, the list of words the numbers stand for, "Lkly:R:-:<NoVis>:^Chc:S:-:<NoVis>:" (likely light rain, a chance of light snow), packed
+   the way NOAA's degrib writes it: groups of letters, each group with a lowest letter and a width in bits. The files hold 48 and 16 maps, 15 and 5 MB, so only the first few
+   kilobytes of each map are read, one after another as each says how long it is, and then the maps asked for, about 300 KB each.
+   want: [[start, end], ...] in ms. -> { v: [Float32Array or null, ...] }: 0 nothing named, 1 rain, 2 rain and snow or sleet, 3 snow, 4 freezing rain. A kind counts when it has a quarter or more of
+   the say over the period's maps, a likely thing weighing more than a slight chance. */
+var WALKS = [];
+function words(b, p) {   // the list in section 2, which begins at p
+  if (b[p + 4] !== 2 || b[p + 5] !== 1) return []; var n = u16(b, p + 6), q = p + 8, o = '';
+  while (n-- > 0) { var c = u32(b, q), R = f32(b, q + 4), D = Math.pow(10, s16(b, q + 8)), nb = b[q + 10]; q += 12; var r = bitsOf(b, q); for (var i = 0; i < c; i++) o += String.fromCharCode(Math.round((R + (nb ? r.get(nb) : 0)) / D)); q += Math.ceil(c * nb / 8); }
+  return o.split('\u0000');
+}
+var COV = { SChc: 1, Iso: 1, Chc: 3, Sct: 3, Patchy: 2, Lkly: 5, Num: 5 }, FALL = { R: 0, RW: 0, L: 0, S: 1, SW: 1, ZR: 2, ZL: 2, IP: 3 };
+function weigh(t) { var w = [0, 0, 0, 0]; String(t || '').split('^').forEach(function (x) { var a = x.split(':'), k = FALL[a[1]]; if (k != null) w[k] += COV[a[0]] || 7; }); return w; }   // rain, snow, freezing rain, sleet
+function kindOf(r, s, z, p) { var t = r + s + z + p; if (!(t > 0)) return 0; if (z >= t / 4) return 4; if (p >= t / 4 || (r >= t / 4 && s >= t / 4)) return 2; return s > r ? 3 : 1; }
+function bytesOf(u, a, z) { return fetch(u, { cache: 'no-store', headers: { Range: 'bytes=' + a + '-' + z } }).then(function (r) { if (r.status !== 206) throw fail('HTTP ' + r.status, r.status === 200 ? 500 : r.status); return r.arrayBuffer(); }).then(function (x) { return new Uint8Array(x); }); }
+function headAt(b) {   // the head of a message: where it starts in b, its length, its time and its words; need: the bytes wanted to say so when b is short
+  var p = 0; while (p < Math.min(600, b.length - 16) && !(b[p] === 71 && b[p + 1] === 82 && b[p + 2] === 73 && b[p + 3] === 66 && b[p + 7] === 2)) p++; if (b[p] !== 71 || p >= b.length - 16) return null;
+  var L = u64(b, p + 8), q = p + 16, ref = 0, W2 = null, U = { 0: 6e4, 1: 36e5, 13: 1e3 };
+  while (q < p + L - 4) { if (q + 5 > b.length) return { need: q + 1024 }; var n = u32(b, q), k = b[q + 4]; if (n < 5) return null; if (k < 5 && q + n > b.length) return { need: q + n + 1024 };
+    if (k === 1) ref = Date.UTC(u16(b, q + 12), b[q + 14] - 1, b[q + 15], b[q + 16], b[q + 17], b[q + 18]); else if (k === 2) W2 = words(b, q).map(weigh); else if (k === 4) return U[b[q + 17]] ? { off: p, len: L, t: ref + u32(b, q + 18) * U[b[q + 17]], w: W2 || [] } : null; q += n; }
+  return null;
+}
+function walk(u, till) {   // the heads of a file's messages up to the time asked for; kept ten minutes, and gone on with when a later time is asked for
+  var now = Date.now(); WALKS = WALKS.filter(function (x) { return now - x.t < 10 * 60000; }); var w = WALKS.filter(function (x) { return x.u === u; })[0]; if (!w) { w = { u: u, t: now, at: 0, M: [], end: false, bytes: 0, p: Promise.resolve() }; WALKS.push(w); }
+  var go = function () {
+    if (w.end || (w.M.length && w.M[w.M.length - 1].t >= till)) return w;
+    return bytesOf(u, w.at, w.at + 12287).then(function (b) { w.bytes += b.length; var h = headAt(b); return h && h.need ? bytesOf(u, w.at, w.at + h.need).then(function (c) { w.bytes += c.length; return headAt(c); }) : h; }, function (e) { if (e.status === 416) return 'end'; throw e; })
+      .then(function (h) { if (h === 'end' || (!h && w.M.length && w.at >= w.last)) { w.end = true; return w; } if (!h || h.need || !(h.len > 200)) throw new Error('the file of weather words is not as expected'); h.at = w.at + h.off; w.M.push(h); w.at = h.at + h.len; w.last = w.at; return go(); });
+  };
+  w.p = w.p.then(go); w.p.catch(function () { WALKS = WALKS.filter(function (x) { return x !== w; }); }); return w.p;
+}
+function fallOf(q) {
+  var W = q.want, till = Math.max.apply(null, W.map(function (x) { return x[1]; }));
+  return walk(q.url, till).then(function (w) {
+    var n = (q.grid ? q.grid.nx * q.grid.ny : q.pts.length), got = w.bytes, seen = {}; w.bytes = 0;
+    var read = function (m) { return seen[m.at] || (seen[m.at] = bytesOf(q.url, m.at, m.at + m.len - 1).then(function (b) { got += b.length; return sample(decode(b), { grid: q.grid, pts: q.pts, near: true }); })); };
+    var one = function (x) {   // a map every three hours where there is one for each, every six further out
+      var M = w.M.filter(function (m) { return m.t >= x[0] && m.t < x[1] && (m.t / 36e5) % 3 === 0; }); if (!M.length) return null;
+      return Promise.all(M.map(read)).then(function (V) { var S = [0, 1, 2, 3].map(function () { return new Float32Array(n); }), o = new Float32Array(n), i, k; V.forEach(function (v, j) { var w2 = M[j].w; for (i = 0; i < n; i++) { var c = w2[Math.round(v[i])]; if (c) for (k = 0; k < 4; k++) S[k][i] += c[k]; } });
+        for (i = 0; i < n; i++) o[i] = kindOf(S[0][i], S[1][i], S[2][i], S[3][i]); return o; }); };
+    return W.reduce(function (p, x) { return p.then(function (out) { return Promise.resolve(one(x)).then(function (o) { out.push(o); return out; }); }); }, Promise.resolve([])).then(function (out) { return { v: out, bytes: got }; });
+  });
+}
 if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof module === 'undefined') self.onmessage = function (ev) {
   var q = ev.data, t0 = Date.now();
   if (q.op === 'list') { list(q.idx).then(function () { self.postMessage({ id: q.id, ok: true }); }, function (e) { self.postMessage({ id: q.id, ok: false, err: e.message, status: e.status || 0 }); }); return; }
   if (q.op === 'part') { partOf(q).then(function (f) { var v = sample(f, q); self.postMessage({ id: q.id, ok: true, v: v, bytes: f.bytes, ms: Date.now() - t0 }, [v.buffer]); })
+    .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); }); return; }
+  if (q.op === 'fall') { fallOf(q).then(function (o) { self.postMessage({ id: q.id, ok: true, v: o.v, bytes: o.bytes, ms: Date.now() - t0 }, o.v.filter(Boolean).map(function (x) { return x.buffer; })); })   // v3.242.0
     .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); }); return; }
   if (q.op === 'set') { whole(q.url).then(function (d) { var o = pickSet(d, q); self.postMessage({ id: q.id, ok: true, v: o.v, has: o.has, bytes: d.told ? 0 : d.b.length, ms: Date.now() - t0 }, o.v.filter(Boolean).map(function (x) { return x.buffer; })); d.told = 1; })
     .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); }); return; }
   field(q).then(function (f) { var v = sample(f, q); self.postMessage({ id: q.id, ok: true, v: v, bytes: f.bytes, ms: Date.now() - t0 }, [v.buffer]); })
     .catch(function (e) { self.postMessage({ id: q.id, ok: false, err: String(e && e.message || e), status: e && e.status || 0 }); });
 };
-if (typeof module !== 'undefined') module.exports = { decode: decode, sample: sample, reader: reader, rangeOf: rangeOf, periods: periods, pickSet: pickSet, gaussLats: gaussLats, headOf: headOf, rowsFor: rowsFor, plainRows: plainRows };
+if (typeof module !== 'undefined') module.exports = { decode: decode, sample: sample, reader: reader, rangeOf: rangeOf, periods: periods, pickSet: pickSet, gaussLats: gaussLats, headOf: headOf, rowsFor: rowsFor, plainRows: plainRows, words: words, weigh: weigh, kindOf: kindOf, headAt: headAt, fallOf: fallOf };

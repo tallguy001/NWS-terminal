@@ -2088,3 +2088,7 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .cam-picks.many p { padding:3px 6px 4px; } .cam-picks.many b { font-size:28px; } .cam-picks.many small { font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .cam-picks.many i { width:36px; height:36px; font-size:23px; }
 .tv.upright .cam-picks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
 .mdr-n [data-ends] { font-size:40px; } .mdr-n [data-ends] small { font:500 24px/1.2 var(--tv-ui); color:#c0d0e0; }
+/* v3.242.0: rain or snow by name beside a chance, and the national centers' maps of the area */
+.mdr p small.k-rain { color:#7fdc9a; } .mdr p small.k-snow { color:#a9d4ff; } .mdr p small.k-mix { color:#c3b0ff; } .mdr p small.k-ice { color:#ff9fd6; } .mdr p b .amt { display:block; font-size:42px; line-height:1; }
+.cen-key { position:absolute; left:18px; bottom:16px; display:flex; flex-wrap:wrap; gap:4px 18px; max-width:calc(100% - 36px); padding:9px 16px; border-radius:8px; background:rgba(4,16,34,.86); font:600 24px/30px var(--tv-cond); color:#e6edf7; }
+.cen-key span { display:flex; align-items:center; gap:9px; } .cen-key i { width:24px; height:18px; border-radius:3px; }
