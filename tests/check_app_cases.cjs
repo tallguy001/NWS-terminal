@@ -35,7 +35,7 @@ function mapPage(place, hash) {
     el, hide: id => { if (id === 'resultsEl') hidden = true; }, html: () => ({ classList: { add: noop } }),
     nStorms: 0, seed: noop, setBusy: noop, say: noop, word: noop, fit: noop, places: noop, storms: noop,
     _lastLoc: place, _lastName: place, _currentSection: 'forecast', switchSection(sec) { c._currentSection = sec; c.writeHash(); },
-    BASEMAP: { load: async () => null }, OLMAP: { path: () => '' }, usOverlay: async () => null,
+    BASEMAP: { load: async () => null }, GROUND: { wide: () => '', tags: () => '', cut: () => '' }, OLMAP: { path: () => '' }, usOverlay: async () => null,
     usPlaces: async () => null, nws: async () => ({ features: [] }), ALDESK: { all: async () => [], rev: () => 0 },
     fetch: async url => ({ ok: true, json: async () => JSON.parse(read(url.split('?')[0])) })
   });

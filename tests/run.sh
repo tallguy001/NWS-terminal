@@ -95,6 +95,7 @@ tv_steps() {   # everything Terminal TV is checked by; the same list for quick a
   par "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
   par "Terminal TV: every channel keeps to its own job, My Weather in the order it happens, the days ahead on the map, the cameras' map (made-up week and storm)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_silos.cjs" "$BASE"
   par "Terminal TV: the days ahead one at a time, and the maps brought to it (made-up week, grids and areas)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_daybyday.cjs" "$BASE"
+  par "Terminal TV: maps that go to what they are about, and the outlooks' frame (made-up rivers, guidance and areas)" node "$ROOT/tests/check_tv_spot.cjs" "$BASE"
   par "Terminal TV: after the week, rain or snow by name, the WPC and SPC maps of the area, and the odds beside their day (made-up forecasts and areas)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_extended.cjs" "$BASE"
   par "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
   gather
@@ -163,6 +164,7 @@ case "$MODE" in
     step "Wisconet: the station list and its checks (no network)" node "$ROOT/tests/check_wisconet.cjs" "$SITE"
     serve "$SITE"
     step "The app reports how smoothly it ran, with no place in it (no network)" env NWST_SITE="$SITE" node "$ROOT/tests/check_perf.cjs" "$BASE"
+    step "One shaded ground under every map (no network)" env NWST_SITE="$SITE" node "$ROOT/tests/check_ground.cjs" "$BASE"
     step "The Now page and the Radar screen agree with the weather they describe; the day's station records (made-up weather)" env NWST_SITE="$SITE" node "$ROOT/tests/check_now.cjs" "$BASE"
     step "The Radar page asks again for a picture NOAA holds or refuses, and says so when it does not come (made-up pictures)" node "$ROOT/tests/check_hr_retry.cjs" "$BASE"
     step "Without a signal: the app's own copy and the saved forecast (the site's own server, switched off)" node "$ROOT/tests/check_offline.cjs" "$SITE"
@@ -202,6 +204,7 @@ case "$MODE" in
     step "Wisconet: the station list and its checks (no network)" node "$ROOT/tests/check_wisconet.cjs" "$SITE"
     serve "$SITE"
     step "The app reports how smoothly it ran, with no place in it (no network)" env NWST_SITE="$SITE" node "$ROOT/tests/check_perf.cjs" "$BASE"
+    step "One shaded ground under every map (no network)" env NWST_SITE="$SITE" node "$ROOT/tests/check_ground.cjs" "$BASE"
     step "The top of every model tab: the opening and the surface snapshot, and rain added up right for each model (made-up runs)" node "$ROOT/tests/check_model_tops.cjs" "$BASE"
     step "Map frames, desktop width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 1100 --json "$OUT/frames-1100.json"
     step "Map frames, tablet width (14 places)" node "$ROOT/tests/check_frames.cjs" "$BASE" --mode full --width 760 --json "$OUT/frames-760.json"
@@ -252,6 +255,7 @@ case "$MODE" in
     step "Terminal TV's Models channel: what the weather puts first, the storm by four models, close-ups, lines, the blend, the jet, 51 runs, the thermometer (made-up models and days)" node "$ROOT/tests/check_tv_models.cjs" "$BASE"
     step "Terminal TV: every channel keeps to its own job, My Weather in the order it happens, the days ahead on the map, the cameras' map (made-up week and storm)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_silos.cjs" "$BASE"
     step "Terminal TV: the days ahead one at a time, and the maps brought to it (made-up week, grids and areas)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_daybyday.cjs" "$BASE"
+    step "Terminal TV: maps that go to what they are about, and the outlooks' frame (made-up rivers, guidance and areas)" node "$ROOT/tests/check_tv_spot.cjs" "$BASE"
     step "Terminal TV: after the week, rain or snow by name, the WPC and SPC maps of the area, and the odds beside their day (made-up forecasts and areas)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_extended.cjs" "$BASE"
     step "Terminal TV's controls: ten buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"
     ;;

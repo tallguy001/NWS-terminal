@@ -2036,7 +2036,7 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .cw-hero { grid-template-columns:1fr; } .cw-hero > i { padding:7px 0 0; }
 .tv.upright .fl-cols { gap:22px; }
 .chx-say .chx-do { margin-top:8px; color:#fff; font-weight:600; } .chx-say .chx-do b { display:inline; margin-right:8px; }
-.tv.mq:not(.upright):not(.tornado):not(.alerting) .tv-why:has(~ .wx-monitor:not([hidden])) { max-width:calc(100% - 308px); }
+.tv.mq:not(.upright):not(.tornado):not(.alerting) .tv-why:has(~ .wx-monitor:not([hidden])) { max-width:calc(100% - 308px - var(--mon-over, 0px)); }
 
 
 /* ════ v3.235.0: a quieter frame ════
@@ -2117,5 +2117,17 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .tv:not(.camfull):not(.tornado) .tv-moment span { flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; display:block; line-height:92px; padding-top:0; padding-bottom:0; margin-right:-36px; padding-right:70px; }
 /* a warning's rolling text has the whole foot: it stands on the line of news for those seconds, and is read all the while */
 .tv.warning-feed:not(.camfull):not(.tornado):has(.tv-moment:not([hidden])) .tv-crawl { bottom:52px; height:64px; }
-.tv.warning-feed:not(.camfull):not(.tornado) .tv-moment { height:52px; border-top-width:2px; }
-.tv.warning-feed:not(.camfull):not(.tornado) .tv-moment b { font-size:30px; } .tv.warning-feed:not(.camfull):not(.tornado) .tv-moment span { line-height:50px; font-size:32px; }
+.tv.warning-feed:not(.camfull):not(.tornado):not(#x) .tv-moment { height:52px; border-top-width:2px; }
+.tv.warning-feed:not(.camfull):not(.tornado):not(#x) .tv-moment b { font-size:30px; } .tv.warning-feed:not(.camfull):not(.tornado):not(#x) .tv-moment span { line-height:50px; font-size:32px; }
+
+/* v3.246.0: who is in an outlook's areas */
+.ol-in { padding:11px 0; border-top:1px solid var(--tv-line); } .ol-in b { display:block; font:700 24px/1.15 var(--tv-cond); color:var(--tv-gold); } .ol-in span { display:block; margin-top:4px; font:500 25px/1.28 var(--tv-ui); color:#eaf1fa; }
+/* v3.246.0: maps that go to what they are about (SPOT in tv.js) */
+.mdp-one.spot { width:100cqw; } .mdp-one.spot .mdp-clock { bottom:auto; top:16px; } .mdp-one.spot .mdp-clock small { font-size:24px; }
+.spot .regmap-stn text[style*="500 13px"] { font-size:17px !important; } .spot .sp-w { fill:none; stroke:#5fb4ff; stroke-width:2.4; stroke-opacity:.8; stroke-linejoin:round; stroke-linecap:round; }
+.sp-n rect { fill:rgba(4,16,34,.86); } .sp-n text { font:700 18px/1 var(--tv-cond); fill:#fff; letter-spacing:.01em; } .sp-n text.b { font:600 16px/1 var(--tv-cond); } .sp-l { font:800 17px/1 var(--tv-cond); fill:#06121f; text-anchor:middle; }
+.sp-bars p { display:grid; grid-template-columns:1fr auto; gap:5px 12px; margin:0; padding:11px 0; border-top:1px solid var(--tv-line); font:500 24px/1.15 var(--tv-ui); color:#c5d5e6; } .sp-bars b { grid-row:1; grid-column:2; font:700 34px/1 var(--tv-cond); color:#fff; } .sp-bars i { grid-column:1 / -1; height:12px; border-radius:6px; background:rgba(255,255,255,.12); overflow:hidden; } .sp-bars u { display:block; height:100%; border-radius:6px; background:#58dfc4; } .sp-bars .fc u { background:#6fb2ff; } .sp-bars .fc.over u { background:#ff6a55; } .sp-bars small { grid-column:1 / -1; font-size:21px; color:#a9bdd2; }
+.sp-riv { padding:10px 0; border-top:1px solid var(--tv-line); } .sp-riv b { display:block; font:700 27px/1.1 var(--tv-cond); color:#fff; } .sp-riv span { display:block; margin-top:3px; font:600 24px/1.2 var(--tv-ui); color:var(--tv-gold); } .sp-riv small { display:block; margin-top:5px; font:500 21px/1.2 var(--tv-ui); color:#c5d5e6; }
+.sp-riv i { position:relative; display:block; height:12px; margin-top:7px; border-radius:6px; background:rgba(255,255,255,.12); } .sp-riv u { display:block; height:100%; border-radius:6px; } .sp-riv i::after { content:""; position:absolute; left:70%; top:-4px; bottom:-4px; width:3px; background:#fff; }
+.spot .sp-t { stroke:#fff; stroke-width:2; stroke-opacity:.85; }
+.spot .map-key { display:none; }   /* its key is beside it, in letters to be read from across a room */

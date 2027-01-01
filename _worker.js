@@ -20,7 +20,7 @@
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.245.0';
+const VERSION = '3.246.0';
 
 const ORIGINS = {
   ndbc: 'https://www.ndbc.noaa.gov',   // v3.235.0: the newest report of every buoy, and the stations' names
@@ -145,7 +145,7 @@ async function proxy(kind, rest, request) {
   // The newer upstreams are opened only as far as the app uses them.
   if (kind === 'kalshi' && !/^trade-api\/v2\/markets$/.test(rest)) return new Response('Unsupported path', { status: 404 });
   if (kind === 'ndfd' && rest !== 'xml/sample_products/browser_interface/ndfdXMLclient.php') return new Response('Unsupported path', { status: 404 });
-  if (kind === 'nwsmap' && !/^raster\/rest\/services\/obs\/rfc_qpe\/MapServer\/(export|legend)$/.test(rest) &&
+  if (kind === 'nwsmap' && !/^raster\/rest\/services\/obs\/rfc_qpe\/MapServer\/(export|legend)$/.test(rest) && !/^raster\/rest\/services\/precip\/rfc_gridded_ffg\/MapServer\/export$/.test(rest) &&   // the second: flash flood guidance (v3.246.0)
       !/^vector\/rest\/services\/(outlooks|precip|hazards)\/[A-Za-z0-9_]+\/MapServer\/\d+\/query$/.test(rest) &&
       !/^vector\/rest\/services\/(outlooks\/wpc_wssi|outlooks\/wpc_wssi_p|precip\/wpc_prob_winter_precip)\/MapServer\/(export|legend|identify)$/.test(rest) &&
       !/^eventdriven\/rest\/services\/water\/riv_gauges\/MapServer\/(0|15)\/query$/.test(rest) &&

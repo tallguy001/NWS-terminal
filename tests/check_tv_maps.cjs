@@ -76,7 +76,7 @@ async function swaths(browser,base) {
       const seen=TVM._haz.swaths; const on=await seen(); TVM._S.paused=true; TVM._CFG.seg='swaths'; TVM.go(0); return on;
     });
     assert.equal(tv,true,'a storm with rotation is worth the screen');
-    await p.waitForFunction(()=>TVM._S.cur?.id==='swaths' && document.querySelector('.tv-stage #regMapStage:not(.is-loading) svg.regmap-svg'),null,{timeout:12000}).catch(async()=>{ throw new Error(errors.join()+await p.evaluate(()=>TVM._S.cur?.id+' '+JSON.stringify(TVM._S.sw)+document.querySelector('.tv-stage').innerHTML.slice(0,300))); });
+    await p.waitForFunction(()=>TVM._S.cur?.id==='swaths' && document.querySelector('.tv-stage .spot svg.regmap-svg .sp-n'),null,{timeout:20000}).catch(async()=>{ throw new Error(errors.join()+await p.evaluate(()=>TVM._S.cur?.id+' '+JSON.stringify(TVM._S.sw)+document.querySelector('.tv-stage').innerHTML.slice(0,300))); });
     const words=await p.locator('#tvEl').innerText(); assert.match(words,/Strong rotation over Kankakee in the past hour/); assert.match(words,/2\.5 in, tennis ball size\. Over Kankakee/);
     kind='clutter';
     const q=await p.evaluate(async()=>{ const was=Date.now; Date.now=()=>was()+16*60000; currentLat=44.72; currentLon=-88.5; try { return await TVM._haz.swaths(); } finally { Date.now=was; } });
