@@ -170,6 +170,7 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_open.cjs` | What the app opens on (the start page or the place chosen), one radar map on the Radar page with the street map and its library waiting for a tap, and the page's own error reporter (v3.192.0) |
 | `check_model_tops.cjs` | The two panels at the top of every model tab (v3.214.0), on made-up runs: one storm, sent the way each model sends its rain, adds up to the same figure on every tab and in the days below; a clear sky says "None", never a filler value; a request that fails is owned up to; nothing is cut off on a phone. `NWST_AT=2027-07-04T04:31:00Z` runs it at another time |
 | `check_errors.cjs` | The Worker's error log, `/api/err` and `/api/errors`: what is kept, scrubbed, capped and refused (v3.192.0) |
+| `check_perf.cjs` | The speed report, `PERF` and `/api/perf`: a stall laid to its screen, no place in it, one a day, page to store to App health (v3.245.0) |
 | `check_push.cjs` | One run of the phone notifications' timer |
 | `compare.cjs` | What changed between two builds |
 | `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |
