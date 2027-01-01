@@ -127,6 +127,12 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
   try { await page.waitForFunction(() => { var s = document.getElementById('regMapStage'); return s && s.querySelector('.regmap-svg') && !s.classList.contains('is-loading') && /#1C4FA1/i.test(s.innerHTML); }, null, { timeout: 120000 }); ok('Regional maps draw', 'with interstate shields'); }
   catch (e) { const t = await page.evaluate(() => ((document.getElementById('regMapStage') || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 100)); if (/could not|unavailable|no data|offline/i.test(t)) notLoaded('Regional maps draw', t, 'the observations source'); else fail('Regional maps draw', 'no map with shields after two minutes: ' + t); }
 
+  // 4b. a saved weather map has the map in it (v3.243.0: the picture failed to build and the file came out blank, with nothing said)
+  if (await page.evaluate(() => !!document.querySelector('#regMapStage .regmap-svg'))) {
+    const c = await page.evaluate(() => new Promise(r => { REGMAP._lastExport = null; document.getElementById('regMapSave').click(); let n = 0; const t = setInterval(() => { const cv = REGMAP._lastExport, x = cv && cv.getContext('2d'); let lit = 0; if (x) for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) if (x.getImageData(cv.width * i / 10 | 0, cv.height * j / 10 | 0, 1, 1).data[3]) lit++; if (lit > 70) { clearInterval(t); r({ ok: cv.width + 'x' + cv.height }); } else if (++n > 60) { clearInterval(t); r({ bad: lit + ' of 81 points drawn; ' + document.getElementById('regMapDetail').textContent.slice(0, 100) }); } }, 250); }));
+    if (c.ok) ok('Save image on a regional map', c.ok); else fail('Save image on a regional map', c.bad);
+  }
+
   // 5. the outlook sections
   const olReady = (k) => page.waitForFunction((k) => { var st = document.querySelector('#olMap-' + k + ' .ol-stage'); if (!st || st.classList.contains('is-loading')) return false; if (/could not be loaded/.test(st.textContent)) return 'down: ' + st.textContent.trim().slice(0, 160); return !!st.querySelector('svg.regmap-svg:not(.hr-cells)'); }, k, { timeout: 120000 }).then(h => h.jsonValue());
   for (const k of ['spc', 'wpc', 'cpc']) {
@@ -353,7 +359,8 @@ const isDown = r => typeof r === 'string' && r.indexOf('down: ') === 0;
       if (f.box === '0 0 620 600' && f.h > f.w * 0.9) ok('Outlook map on a phone', 'the narrow frame, ' + f.w + ' by ' + f.h + ' px'); else fail('Outlook map on a phone', 'not the narrow frame: ' + JSON.stringify(f));
       const size = await phone.evaluate(() => new Promise(function (res) { OLMAP._lastExport = null; var b = document.querySelector('#olMap-wpc [data-save]'); if (!b) return res('no Save image button'); b.click();
         var n = 0, t = setInterval(function () { var cv = OLMAP._lastExport; if (cv) { clearInterval(t); res(cv.width + 'x' + cv.height); } else if (++n > 100) { clearInterval(t); res('no picture after 25 seconds'); } }, 250); }));
-      if (size === '1240x1200') ok('Save image on an outlook map on a phone', size); else fail('Save image on an outlook map on a phone', size);
+      const sz = String(size).split('x').map(Number);   // v3.243.0: the title above the map and the key below it, so taller than the map's own 1200
+      if (sz[0] === 1240 && sz[1] > 1300 && sz[1] < 1900) ok('Save image on an outlook map on a phone', size); else fail('Save image on an outlook map on a phone', size);
     }
   } catch (e) { fail('Outlook map on a phone', 'nothing after two minutes'); }
 

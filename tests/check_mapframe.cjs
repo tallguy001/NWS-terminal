@@ -39,7 +39,7 @@ let n = 0; const ok = (name, note) => { n++; console.log('  PASS  ' + name + (no
 
     // on a coast the frame slides toward the land
     r = await p.evaluate(async () => { await REGMAP.geo(); const f = (la, lo) => { currentLat = la; currentLon = lo; const q = REGMAP._ext.proj(1000, 620), a = q(lo, la); return [Math.round(a[0]), Math.round(a[1]), q.bbox.map(x => +x.toFixed(2))]; }; return { mia: f(25.7743, -80.1937), oco: f(43.1117, -88.4993), den: f(39.74, -104.99) }; });
-    assert.ok(r.mia[0] > 620 && r.mia[0] <= 760, 'Miami stands right of centre: ' + r.mia[0]); assert.ok(r.mia[1] > 320); assert.deepEqual(r.den.slice(0, 2), [500, 310], 'Denver stays at the centre'); assert.ok(r.mia[2][0] < -82 && r.mia[2][2] > -80); ok('On a coast the frame slides toward the land', 'Miami at ' + r.mia.slice(0, 2) + ', Oconomowoc at ' + r.oco.slice(0, 2));
+    assert.ok(r.mia[0] > 620 && r.mia[0] <= 760, 'Miami stands right of centre: ' + r.mia[0]); assert.ok(r.mia[1] > 320); assert.deepEqual(r.den.slice(0, 2), [500, 310], 'Denver stays at the centre'); assert.deepEqual(r.oco.slice(0, 2), [500, 310], 'Oconomowoc keeps its lake'); assert.ok(r.mia[2][0] < -82 && r.mia[2][2] > -80); ok('On a coast the frame slides toward the land', 'Miami at ' + r.mia.slice(0, 2) + ', Oconomowoc at ' + r.oco.slice(0, 2));
 
     // maps of one place are offered only there
     r = await p.evaluate(() => { const f = (la, lo) => { currentLat = la; currentLon = lo; const h = JSON.stringify(REGMAP.menuRows(false)); return ['soilt', 'roads', 'lakeice', 'temp'].map(k => h.includes('data-layer=\\"' + k + '\\"')); }; return [f(25.77, -80.19), f(43.11, -88.5)]; });

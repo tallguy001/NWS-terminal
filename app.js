@@ -12908,7 +12908,7 @@ var REGMAP = (function () {
     var k = offKey(); if (OFF.key === k) return; OFF.key = k; OFF.d = [0, 0]; if (/,(tv|sea)$/.test(k) || !geo || !geo.states) return;
     try { var cx = document.createElement('canvas').getContext('2d'), pj = projector(W, H), land = new Path2D(pathFor(geo.states, pj)), n = 0, sx = 0, sy = 0, N = 24, M = 15;
       for (var j = 0; j < M; j++) for (var i = 0; i < N; i++) { var x = (i + 0.5) / N, y = (j + 0.5) / M; if (cx.isPointInPath(land, x * W, y * H)) { n++; sx += x - 0.5; sy += y - 0.5; } }
-      var share = n / (N * M); if (share > 0.72 || n < 6) return;
+      var share = n / (N * M); if (share > 0.62 || n < 6) return;   // a lake shore keeps its lake (Oconomowoc, 70% land)
       var cl = function (v, m) { return Math.abs(v) < 0.05 ? 0 : Math.max(-m, Math.min(m, v)); }; OFF.d = [cl(sx / n * 1.15, 0.25), cl(sy / n * 1.1, 0.2)]; } catch (e) { OFF.d = [0, 0]; }
   }
   function projector(W, H) {
@@ -16724,7 +16724,7 @@ var REGMAP = (function () {
       } catch (e) { var det = document.getElementById('regMapDetail'); if (det) det.textContent = 'The image could not be saved on this browser (' + e.message + ').'; }
     };
     im.onerror = function () { var det = document.getElementById('regMapDetail'); if (det) det.textContent = 'The image could not be saved on this browser.'; };
-    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml.indexOf('width=') < 12 ? xml : xml.replace('<svg ', '<svg width="' + frame.W + '" height="' + frame.H + '" '));
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
     REGMAP._lastExport = out;
   }
 
@@ -20569,8 +20569,9 @@ var HRMAP = (function () {
       o.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="1.6" style="fill:#A5D4F4"></circle>' +
              '<text x="' + (hx + 9).toFixed(1) + '" y="' + (hy + 4).toFixed(1) + '" style="font:600 12px ' + F + ';fill:#A5D4F4;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(place) + '</text>');
     }
-    if (one) { var rq = proj(one.lon, one.lat); if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > 80 && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
-      '<text class="map-site" x="' + (rq[0] + 8).toFixed(1) + '" y="' + (rq[1] - 6).toFixed(1) + '" style="font:600 10.5px ' + M + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
+    if (one) { var rq = proj(one.lon, one.lat), hq8 = currentLat ? proj(+currentLon, +currentLat) : null, siteL = !!hq8 && Math.abs(rq[1] - 6 - hq8[1]) < 16 && hq8[0] > rq[0] - 70 && hq8[0] < rq[0] + 50;   // v3.243.0: on a wide view the radar stands beside the place and its name ran through the place's
+      if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > 80 && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
+      '<text class="map-site" x="' + (rq[0] + (siteL ? -8 : 8)).toFixed(1) + '" y="' + (rq[1] + (siteL ? 12 : -6)).toFixed(1) + '" style="font:600 10.5px ' + M + ';text-anchor:' + (siteL ? 'end' : 'start') + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
     if (onAir) o.push('<g class="tv-map-caption">');
     var title = proOn(s) ? proTitle(s) : b[2] + (sat && s.overlay ? ' with radar' : '');   // v3.144.0
     o.push('<rect class="map-title" x="12" y="12" width="' + Math.round(Math.max(title.length * 11.5 + 36, s.ltg ? 450 : 400)) + '" height="' + (s.ltg ? 80 : 60) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
@@ -24422,10 +24423,11 @@ var USNOW = (function () {
       o.push('<path d="' + pathOf(ring) + 'Z" style="fill:none;stroke:' + (S.sel.col || '#FBBF24') + ';stroke-width:' + (2 * u).toFixed(2) + ';stroke-dasharray:' + (7 * u).toFixed(1) + ' ' + (5 * u).toFixed(1) + NP + '"></path>');
     }
     var Zs = function (v) { return (v / Z.z).toFixed(2); }, Zx = function (v) { return (TX + v).toFixed(2); }, Zy = function (v) { return (TY + v).toFixed(2); };
-    o.push('<rect x="' + TX.toFixed(2) + '" y="' + TY.toFixed(2) + '" width="' + titleW.toFixed(2) + '" height="' + titleH.toFixed(2) + '" rx="' + Zs(4) + '" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:' + Zs(1) + NP + '"></rect>' +
-           (small ? '<text x="' + Zx(7 * u) + '" y="' + Zy(12 * u) + '" style="font:600 ' + (9.5 * u).toFixed(2) + 'px ' + MONO + ';fill:#E5E7EB' + NP + '">' + esc(when) + '</text>'
-                  : '<text x="' + Zx(12 * tu) + '" y="' + Zy(21 * tu) + '" style="font:700 ' + (17 * tu).toFixed(2) + 'px ' + FONT + ';fill:#fff' + NP + '">' + (S.mode === 'severe' ? 'Severe weather, live' : 'United States, right now') + '</text><text x="' + Zx(12 * tu) + '" y="' + Zy(39 * tu) + '" style="font:500 ' + (11.5 * tu).toFixed(2) + 'px ' + MONO + ';fill:#A9B2C3' + NP + '">' + esc(when) + '</text>') + '</svg>');
+    o.push('<rect class="map-title" x="' + TX.toFixed(2) + '" y="' + TY.toFixed(2) + '" width="' + titleW.toFixed(2) + '" height="' + titleH.toFixed(2) + '" rx="' + Zs(4) + '" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:' + Zs(1) + NP + '"></rect>' +
+           (small ? '<text class="map-title" x="' + Zx(7 * u) + '" y="' + Zy(12 * u) + '" style="font:600 ' + (9.5 * u).toFixed(2) + 'px ' + MONO + ';fill:#E5E7EB' + NP + '">' + esc(when) + '</text>'
+                  : '<text class="map-title" x="' + Zx(12 * tu) + '" y="' + Zy(21 * tu) + '" style="font:700 ' + (17 * tu).toFixed(2) + 'px ' + FONT + ';fill:#fff' + NP + '">' + (S.mode === 'severe' ? 'Severe weather, live' : 'United States, right now') + '</text><text class="map-title" x="' + Zx(12 * tu) + '" y="' + Zy(39 * tu) + '" style="font:500 ' + (11.5 * tu).toFixed(2) + 'px ' + MONO + ';fill:#A9B2C3' + NP + '">' + esc(when) + '</text>') + '</svg>');
     stage.querySelector('.usn-top').innerHTML = o.join('');
+    stage.classList.add('mapf-on');   // v3.243.0: the page's own heading says it; the card lay over Washington State
     HALO = HALO0;
     stage.classList.remove('is-loading');
     status(root); strip(root);
