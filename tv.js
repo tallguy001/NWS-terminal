@@ -3963,7 +3963,7 @@ var TVM = (function () {
     else if (!CFG.seg && step > 0 && S.cur !== ALERT && S.cur !== HEADING && TORN.headDue()) seg = HEADING;   // v3.179.0: a warned storm on a course for the place
     else if (bul) { seg = BULLETIN; S.bul = bul; liveMark(bul.key); S.sinceB = 0; }   // v3.154.0: the live desk breaks in
     else if (!CFG.seg && step > 0 && S.cur !== ALERT && (seg = PLACES.due())) { /* v3.167.0: a warning just issued for another of my places */ }
-    else if (automatic && recapDue(list, Date.now())) seg = UPDATE;
+    else if (automatic && !(S.cur && /^ext-\d$/.test(S.cur.id) && list.some(function (x, i) { return x.id === S.cur.id && list[i + 1] && /^ext-/.test(list[i + 1].id); })) && recapDue(list, Date.now())) seg = UPDATE;   // v3.244.0: not between two of the days ahead: it waits for the last of them
     else {
       /* where the rundown stands: the last regular segment shown (a warning is not a place in it). A segment that has dropped out
          of the rundown since (the rain ended) counts as the one before it, so the order carries on. */
