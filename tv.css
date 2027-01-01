@@ -2110,3 +2110,12 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .sf-wrap.sf2 { display:flex; flex-direction:column; align-items:center; gap:0; width:100cqw; height:100cqh; } .sf2 .sf-box { position:relative; flex:none; width:min(100cqw, calc((100cqh - 52px) * var(--sf))); aspect-ratio:var(--sf); overflow:hidden; } .sf2 .sf-box > svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
 .tv .sf2 .sf-svg { background:none; box-shadow:none; border-radius:0; } .tv .sf2 .sf-key { flex:1 0 52px; width:100%; align-items:center; justify-content:center; padding:0 20px; font-size:24px; background:#071429; }
 .tv-stage .regmap-card[data-layer="fradar"] .regmap-stage { outline:0; box-shadow:none; }
+
+/* v3.245.0: a line of news has the ticker's place at the foot for its few seconds, and covers nothing else */
+.tv:not(.camfull):not(.tornado) .tv-moment, .tv.has-crawl:not(.camfull):not(.tornado) .tv-moment, .tv.mq.has-crawl[data-seg="open"]:not(.camfull):not(.tornado) .tv-moment, .tv.mq[data-seg="open"]:not(.camfull):not(.tornado) .tv-moment, .tv.upright[data-seg="open"]:not(.camfull):not(.tornado) .tv-moment
+  { left:0; right:0; top:auto; bottom:0; height:96px; max-width:none; padding:0 0 0 26px; box-sizing:border-box; background:#061426; border-left:0; border-top:4px solid var(--tv-gold, #ffc94a); filter:none; box-shadow:none; z-index:5; overflow:hidden; }
+.tv:not(.camfull):not(.tornado) .tv-moment span { flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; display:block; line-height:92px; padding-top:0; padding-bottom:0; margin-right:-36px; padding-right:70px; }
+/* a warning's rolling text has the whole foot: it stands on the line of news for those seconds, and is read all the while */
+.tv.warning-feed:not(.camfull):not(.tornado):has(.tv-moment:not([hidden])) .tv-crawl { bottom:52px; height:64px; }
+.tv.warning-feed:not(.camfull):not(.tornado) .tv-moment { height:52px; border-top-width:2px; }
+.tv.warning-feed:not(.camfull):not(.tornado) .tv-moment b { font-size:30px; } .tv.warning-feed:not(.camfull):not(.tornado) .tv-moment span { line-height:50px; font-size:32px; }

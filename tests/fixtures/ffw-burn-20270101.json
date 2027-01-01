@@ -1,0 +1,42 @@
+[
+ {
+  "v": "KLOX.FF.W.0008",
+  "want": "Mount Wilson and Pasadena",
+  "desc": "FFWLOX\n\nThe National Weather Service in Los Angeles/Oxnard has issued a\n\n* Flash Flood Warning for...\nEast Central Los Angeles County in southwestern California...\n\n* Until 1000 AM PST.\n\n* At 657 AM PST, Doppler radar indicated thunderstorms producing\nheavy rain across the warned area. The expected rainfall rate is 1\nto 1.5 inches in 1 hour. Flash flooding is ongoing or expected to\nbegin shortly.\n\nHAZARD...Life threatening flash flooding. Thunderstorms producing\nflash flooding. Debris flows, rock slides, and mud slides.\n\nSOURCE...Radar indicated.\n\nIMPACT...Life threatening flash flooding of creeks and streams,\nurban areas, highways, streets and underpasses.\n\n* Some locations that will experience flash flooding include...\nMount Wilson, Pasadena, Alhambra and Glendora. Eaton Burn Scar.",
+  "instr": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.",
+  "fdt": "CONSIDERABLE",
+  "area": "Los Angeles, CA"
+ },
+ {
+  "v": "KLOX.FF.W.0011",
+  "want": "Wrightwood",
+  "desc": "At 831 AM PST, Doppler radar and automated rain gauges indicated\nheavy rain falling across the warned area. The expected rainfall rate\nis 0.50 to 1.25 inch in 1 hour. Flash flooding is ongoing or expected\nto begin shortly.\n\nHAZARD...Life threatening flash flooding due to heavy rain and\nthunderstorms. Rock slides, mud slides, and debris flows\npossible.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Flash flooding of small creeks and streams, urban areas,\nhighways, streets and underpasses as well as other poor\ndrainage and low-lying areas. Landslides and mudslides\npossible.\n\nSome locations that will experience flash flooding include...\nWrightwood, Angeles Crest Highway between Mount Waterman and\nWrightwood and Big Pines. The Bridge and Summit Burn Scars.",
+  "instr": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nIn hilly terrain there are hundreds of low water crossings which are\npotentially dangerous in heavy rain. Do not attempt to cross flooded\nroads. Find an alternate route.",
+  "fdt": "CONSIDERABLE",
+  "area": "Los Angeles, CA"
+ },
+ {
+  "v": "KSGX.FF.W.0002",
+  "want": "San Antonio Heights",
+  "desc": "FFWSGX\n\nThe National Weather Service in San Diego has issued a\n\n* Flash Flood Warning for...\nSan Bernardino County in southern California...\n\n* Until 1115 AM PST.\n\n* At 811 AM PST, Doppler radar and automated rain gauges indicated\nheavy rain falling across the warned area. The expected rainfall\nrate is 0.75 to 1.25 inches in 1 hour. Flash flooding is ongoing or\nexpected to begin shortly.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing\nflash flooding.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Life threatening flash flooding of creeks and streams,\nurban areas, highways, streets and underpasses.\n\n* Some locations that will experience flash flooding include...\nSan Antonio Heights, the Bridge Fire Burn Scar.",
+  "instr": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nMove away from recently burned areas. Life-threatening flooding of\ncreeks, roads and normally dry arroyos is likely. The heavy rains\nwill likely trigger rockslides, mudslides and debris flows in steep\nterrain, especially in and around these areas.",
+  "fdt": "CONSIDERABLE",
+  "area": "San Bernardino, CA"
+ },
+ {
+  "v": "KHNX.FF.W.0002",
+  "want": "Basin burn area",
+  "desc": "FFWHNX\n\nThe National Weather Service in Hanford has issued a\n\n* Flash Flood Warning for...\nThe Basin burn scar in...\nNortheastern Fresno County in central California...\n\n* Until 1030 AM PST.\n\n* At 832 AM PST, Doppler radar indicated heavy rain over the Basin\nBurn Scar. Between 1 and 1.5 inches of rain have fallen. Additional\nrainfall amounts up to 1 inch are possible in the warned area.\nFlash flooding is ongoing or expected to begin shortly.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing\nflash flooding in and around the Basin Burn Scar.\n\nSOURCE...Radar indicated.\n\nIMPACT...Life threatening flash flooding of areas in and around the\nBasin Burn Scar.\n\n* Some locations that will experience flash flooding include...\nMainly rural areas of Northeastern Fresno County.",
+  "instr": "This is a life threatening situation. Heavy rainfall will cause\nextensive and severe flash flooding of creeks...streams...and ditches\nin the Basin Burn Scar. Severe debris flows can also be anticipated\nacross roads. Roads and driveways may be washed away in places. If\nyou encounter flood waters...climb to safety.",
+  "fdt": "CONSIDERABLE",
+  "area": "Fresno, CA"
+ },
+ {
+  "v": "KMTR.FF.W.0011",
+  "want": "Plaskett burn area",
+  "desc": "FFWMTR\n\nThe National Weather Service in San Francisco has extended the\n\n* Flash Flood Warning for...\nThe Plaskett burn area in...\nSouth Central Monterey County in central California...\n\n* Until 300 PM PST Thursday.\n\n* At 849 AM PST, Doppler radar and automated rain gauges indicated\nheavy rain falling over the Plaskett Burn Area. Flash flooding is\nongoing or expected to begin shortly. Excessive rainfall over the\nburn scar will result in debris flow moving through the Alder,\nPlaskett, and Prewitt Creeks. The debris flow can consist of rock,\nmud, vegetation and other loose materials.\n\nHAZARD...Life threatening flash flooding. Heavy rain producing\nflash flooding in and around the Plaskett Burn Area.\n\nSOURCE...Radar and automated gauges.\n\nIMPACT...Life threatening flash flooding of areas in and around the\nPlaskett Burn Area.\n\n* Some locations that will experience flash flooding include...\nGorda.",
+  "instr": "Move away from recently burned areas. Life-threatening flooding of\ncreeks, and roads is likely. The heavy rains will likely trigger\nrockslides, mudslides, and debris flows in steep terrain. Impacted\nareas include locations along Los Burros Road, areas near Plaskett\nCreek Campground and structures along the Alder, Plaskett, and\nPrewitt Creeks.\n\nTurn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.",
+  "fdt": "CONSIDERABLE",
+  "area": "Monterey, CA"
+ }
+]

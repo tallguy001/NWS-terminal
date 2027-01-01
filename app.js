@@ -7338,10 +7338,10 @@ var ALDESK = (function () {
       var out = [], has = {}, sea = {}, G = r[2];
       (r[0] || []).forEach(function (f) {
         var p = f.properties, m = /\.(TO|SV)\.A\.(\d{4})\./.exec(prm(p, 'VTEC')); if (!m || !/^(Tornado|Severe Thunderstorm) Watch$/.test(p.event)) return;
-        ((p.geocode && p.geocode.UGC) || []).forEach(function (u) { var fp = u[2] === 'C' && SF[u.slice(0, 2)] ? SF[u.slice(0, 2)] + u.slice(3) : '', rs = fp && G ? shape(G, fp) : null; if (rs) { has[+m[2]] = 1; out.push({ type: p.event, num: +m[2], exp: endOf(p), rings: rs }); } else sea[+m[2]] = 1; });
+        ((p.geocode && p.geocode.UGC) || []).forEach(function (u) { var fp = u[2] === 'C' && SF[u.slice(0, 2)] ? SF[u.slice(0, 2)] + u.slice(3) : '', rs = fp && G ? shape(G, fp) : null; if (rs) { has[+m[2]] = 1; out.push({ type: p.event, num: +m[2], t: Date.parse(p.onset || p.effective || p.sent) || 0, exp: endOf(p), rings: rs }); } else sea[+m[2]] = 1; });
       });
       (r[1] || []).forEach(function (f) { var p = f.properties, g = f.geometry; if (!g || (has[p.num] && !sea[p.num])) return;
-        out.push({ type: p.type === 'TOR' ? 'Tornado Watch' : 'Severe Thunderstorm Watch', num: +p.num, exp: Date.parse(p.utc_expired) || 0, outline: true, listed: !!has[p.num], rings: g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : [g.coordinates[0]] }); });
+        out.push({ type: p.type === 'TOR' ? 'Tornado Watch' : 'Severe Thunderstorm Watch', num: +p.num, t: Date.parse(p.utc_issued) || 0, exp: Date.parse(p.utc_expired) || 0, outline: true, listed: !!has[p.num], rings: g.type === 'MultiPolygon' ? g.coordinates.map(function (c) { return c[0]; }) : [g.coordinates[0]] }); });
       return out;
     });
   }
@@ -7725,7 +7725,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.244.0';
+var APP_VERSION = '3.245.0';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -25851,6 +25851,40 @@ var RADAROV = (function () {
 /* ---- app health (v3.192.0) ----
    Settings, App health: the script errors this app has reported about itself (index.html holds the reporter). The list comes
    from the server, so it covers every device; when the server keeps none, the last few seen in this browser are shown. */
+/* ---- how fast it runs, as measured where it runs (v3.245.0) ----
+   The tests run on a machine with no graphics chip, so they cannot say whether TV stutters on an iPad. The app measures itself: for the first 20 seconds of a page, and for Terminal TV's first round, how long the
+   picture stood still (a gap of a tenth of a second or more between two frames while the page is in view). One report a day from a browser for each of the two, sent to /api/perf: the kind of device, the size of its
+   screen, the version, and those times by screen. Never the place: a screen named for one (visit-..., a storm) is sent by its kind alone. Settings, App health, lists them. */
+var PERF = (function () {
+  var P = { on: false, last: 0, cur: '', scr: {}, t0: 0, kind: '', sent: {} };
+  function kindOf(id) { id = String(id || ''); return /^(ext-\d|more-[a-z]+|mdl-[a-z]+|nat-ol-\w+|ch-board|wd-board)$/.test(id) ? id : id.split(/[-!]/)[0].slice(0, 20).replace(/[^a-zA-Z0-9]/g, ''); }
+  function row() { var k = P.cur || 'page'; return P.scr[k] || (P.scr[k] = { w: 0, s: 0, t: 0 }); }
+  function tick(t) {
+    if (!P.on) return; var d = t - P.last; P.last = t;
+    if (document.hidden || d > 15000) { requestAnimationFrame(tick); return; }   // out of view, or the machine slept: not a stutter
+    var r = row(); r.t += d; if (d >= 100) { r.s += d; if (d > r.w) r.w = d; } requestAnimationFrame(tick);
+  }
+  function start(kind) { if (P.on) return; P.on = true; P.kind = kind; P.scr = {}; P.last = P.t0 = performance.now(); requestAnimationFrame(tick); }
+  function sum() {
+    var k = Object.keys(P.scr), o = { k: P.kind, t: 0, s: 0, w: 0, at: '', scr: [] }; k.forEach(function (x) { var r = P.scr[x]; o.t += r.t; o.s += r.s; if (r.w > o.w) { o.w = r.w; o.at = x; } });
+    o.scr = k.map(function (x) { var r = P.scr[x]; return [x, Math.round(r.w), Math.round(r.s), Math.round(r.t)]; }).filter(function (x) { return x[1]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 12); ['t', 's', 'w'].forEach(function (x) { o[x] = Math.round(o[x]); });
+    if (P.kind === 'page') { try { var e = performance.getEntriesByName('first-contentful-paint')[0]; if (e) o.fcp = Math.round(e.startTime); } catch (er) { /* not told */ } } return o;
+  }
+  function dev() { var u = navigator.userAgent || ''; return /iPad/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ipad' : /iPhone|iPod/.test(u) ? 'iphone' : /Android/.test(u) ? 'android' : /Mac/.test(u) ? 'mac' : /Windows/.test(u) ? 'windows' : 'other'; }
+  function send() {
+    var o = sum(), day = new Date().toISOString().slice(0, 10), key = 'nwst_perf_' + o.k; if (o.t < (o.k === 'tv' ? 60000 : 8000)) return;
+    try { if (localStorage.getItem(key) === day) return; localStorage.setItem(key, day); } catch (e) { if (P.sent[key]) return; } P.sent[key] = 1;
+    o.v = APP_VERSION; o.d = dev(); o.sw = Math.round(window.innerWidth); o.sh = Math.round(window.innerHeight); o.r = Math.round((window.devicePixelRatio || 1) * 10) / 10;
+    if (location.protocol !== 'https:' || navigator.webdriver) return; var b = JSON.stringify(o);   // not from a test's browser: those would crowd out the devices' own
+    try { if (!(navigator.sendBeacon && navigator.sendBeacon('/api/perf', new Blob([b], { type: 'application/json' })))) fetch('/api/perf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: b, keepalive: true }).catch(function () {}); } catch (e) { /* not worth a word */ }
+  }
+  function done() { if (!P.on) return; P.on = false; send(); }
+  function screen(id, round2) { if (P.kind === 'page' && P.on) { P.on = false; } if (round2) { if (P.kind === 'tv') done(); return; } if (!P.on) { if (P.kind === 'tv') return; start('tv'); } P.cur = kindOf(id); if (performance.now() - P.t0 > 15 * 60000) done(); }
+  function boot() { if (/^#tv/.test(location.hash) || document.hidden) return; start('page'); setTimeout(function () { if (P.kind === 'page') done(); }, 20000); }
+  window.addEventListener('pagehide', function () { done(); });
+  setTimeout(boot, 0);
+  return { screen: screen, done: done, sum: sum, kindOf: kindOf, _P: P };
+})();
 var ERRUI = (function () {
   var S = { data: null, bad: '', busy: false };
   var KIND = { error: 'Script error', promise: 'Uncaught promise', load: 'File did not load', caught: 'Handled error' };
@@ -25870,9 +25904,18 @@ var ERRUI = (function () {
     el.innerHTML = '<div class="field-hint">Version ' + esc(APP_VERSION) + '. ' + head + '</div>' +
       (list.length ? '<ul class="errlog-list">' + list.slice(0, 40).map(row).join('') + '</ul><button type="button" class="btn btn-ghost" id="errClear"' + (S.busy ? ' disabled' : '') + '>Clear the list</button>' : '');
     var b = document.getElementById('errClear'); if (b) b.addEventListener('click', clear);
+    if (S.perf && S.perf.length) el.insertAdjacentHTML('beforeend', speed(S.perf));
+  }
+  /* v3.245.0: how smoothly it ran on each device, newest first */
+  function speed(L) {
+    var NAME = { ipad: 'iPad', iphone: 'iPhone', mac: 'Mac', windows: 'Windows', android: 'Android', other: 'Other device' }, sec = function (ms) { return (ms / 1000).toFixed(1) + ' s'; };
+    return '<div class="field-hint" style="margin-top:12px">How smoothly it ran, by the devices themselves. The share of the time the picture stood still, and the longest it did.</div><ul class="errlog-list">' + L.slice(0, 20).map(function (r) {
+      var pc = r.t ? 100 * r.s / r.t : 0; return '<li class="errlog-row"><div class="errlog-top"><b>' + esc((NAME[r.d] || 'Device') + ', ' + (r.k === 'tv' ? 'Terminal TV' : 'the app opening')) + '</b><span>' + esc(when(r.at0)) + '</span></div>' +
+        '<div class="errlog-msg">' + esc((pc < 0.05 ? 'Did not stick' : 'Stuck ' + pc.toFixed(1) + '% of the time') + (r.w ? ' \u00B7 longest ' + sec(r.w) + (r.k === 'tv' && r.at ? ' on ' + r.at : '') : '') + (r.fcp ? ' \u00B7 first drawn at ' + sec(r.fcp) : '')) + '</div><div class="errlog-meta">' + esc(r.sw + ' by ' + r.sh + ' at ' + r.r + 'x \u00B7 v' + r.v) + '</div></li>'; }).join('') + '</ul>';
   }
   function load() {
     if (location.protocol.indexOf('http') !== 0) { S.data = { store: false }; render(); return Promise.resolve(); }
+    fetch('/api/perf', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { S.perf = j && Array.isArray(j.list) ? j.list : null; render(); }, function () { /* the errors stand without it */ });
     return fetch('/api/errors', { cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error || 'HTTP ' + r.status); return j; }); })
       .then(function (j) { S.data = j; S.bad = ''; render(); }, function (e) { S.data = { store: false }; S.bad = String(e && e.message || e).slice(0, 120); render(); });
   }

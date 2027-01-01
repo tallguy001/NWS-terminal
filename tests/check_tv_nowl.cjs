@@ -47,11 +47,15 @@ async function nowl(browser,base) {
     await p.waitForSelector('#tvEl .tv-moment:not([hidden])',{timeout:5000});
     assert.equal(await p.locator('#tvEl .tv-moment span').textContent(),'Below freezing at Watertown: wet roads and walks can ice'); assert.match(await p.locator('#tvEl .tv-moment b').textContent(),/^\d+:\d\d (AM|PM)$/);
     assert.equal(await p.evaluate(()=>TVM._nowl._N.q.length),0,'one moment, once'); assert.equal(await p.evaluate(()=>TVM._LIVE.news.filter(n=>/Below freezing/.test(n.text)).length),1,'and in the ticker\'s Just in');
-    for (const [width,height] of SIZES) { await p.setViewportSize({width,height}); await p.evaluate(()=>{ const N=TVM._nowl._N; clearTimeout(N.onT); }); await p.waitForTimeout(250);
+    for (const [width,height] of SIZES) { await p.setViewportSize({width,height}); await p.evaluate(()=>{ const N=TVM._nowl._N; clearTimeout(N.onT); }); await p.waitForTimeout(700);
       if (process.env.TV_SHOTS) await p.screenshot({path:process.env.TV_SHOTS+'/moment-'+width+'x'+height+'.jpg',type:'jpeg',quality:80});
       const bad=await p.evaluate(()=>{ const m=document.querySelector('#tvEl .tv-moment'), r=m.getBoundingClientRect(), c=document.querySelector('#tvEl .tv-c').getBoundingClientRect(), t=document.querySelector('#tvEl .tv-tick').getBoundingClientRect(), s=m.querySelector('span'), out=[];
-        if (!r.width) out.push('not shown'); if (r.left<c.left-1||r.right>c.right+1) out.push('off the side'); if (r.bottom>t.top+1) out.push('on the ticker'); if (s.scrollWidth>s.clientWidth+1) out.push('cut short'); return out; });
-      assert.deepEqual(bad,[],'moment '+width+'x'+height+': '+bad.join('; ')); }
+        if (!r.width) out.push('not shown'); if (r.left<c.left-1||r.right>c.right+1) out.push('off the side'); if (r.top<t.top-1||r.bottom>t.bottom+1) out.push('outside the ticker\'s place'); /* v3.245.0: it lay over the maps\' keys and the warnings\' words */ if (s.scrollWidth>s.clientWidth+1) out.push('cut short'); return out; });
+      assert.deepEqual(bad,[],'moment '+width+'x'+height+': '+bad.join('; '));
+      /* with a warning's text rolling in the whole foot, the two share it: neither covers the other, nor the map above */
+      const two=await p.evaluate(()=>{ const T=document.getElementById('tvEl'), had=T.className, k=T.querySelector('.tv-crawl'), hid=k.classList.contains('hidden'); T.classList.add('has-crawl','warning-feed'); k.classList.remove('hidden'); const R=s=>T.querySelector(s).getBoundingClientRect(), m=R('.tv-moment'), c=R('.tv-crawl'), a=R('.tv-main'), f=R('.tv-c'), out=[];
+        if (m.top<c.bottom-1) out.push('on the warning'); if (c.top<a.bottom-1) out.push('the warning on the map'); if (m.bottom>f.bottom+1||m.height<8) out.push('off the foot'); T.className=had; k.classList.toggle('hidden',hid); return out; });
+      assert.deepEqual(two,[],'under a warning '+width+'x'+height+': '+two.join('; ')); }
     await p.setViewportSize({width:1180,height:820}); await p.evaluate(()=>{ TVM._CFG.fast=false; });
 
     // 3. the one line

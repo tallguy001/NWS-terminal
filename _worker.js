@@ -16,10 +16,11 @@
    - /api/wisconet   Wisconet (UW-Madison's Wisconsin mesonet): every station's newest 5-minute report, soil included; no key, cached 5 minutes (v3.192.0)
    - /api/config     what the server can do for the client
    - /api/health     liveness for uptime checks
+   - /api/perf       how smoothly the app ran on a device, as the app measured it; GET lists the reports (same KV, key 'perf') (v3.245.0)
    - /api/err        the app reports its own script errors here; /api/errors lists them for the app (same KV, key 'errs') (v3.192.0)
    - /push/...       push alerts: key, sub, unsub, test (the app) and tick (the cron Worker); needs KV bound as PUSH */
 
-const VERSION = '3.244.0';
+const VERSION = '3.245.0';
 
 const ORIGINS = {
   ndbc: 'https://www.ndbc.noaa.gov',   // v3.235.0: the newest report of every buoy, and the stations' names
@@ -3211,6 +3212,25 @@ function securityHeaders(res, url) {
    seen within the hour is not written again, and no more than ERR_DAY_WRITES writes are made in a day.
    Nothing personal is kept: web addresses lose their query string and long decimals (coordinates) are blanked, here as well
    as in the page; the place on screen is never sent, only the section name. */
+/* ---- how smoothly it runs (v3.245.0) ----
+   PERF in app.js reports once a day from a browser for the app opening and for Terminal TV. Kept as the last PERF_MAX reports, PERF_DAY writes a day at most. Every field is a number or a short known word; the place is
+   never sent, and a screen's name is cut to letters, digits and a dash here as well. */
+const PERF_MAX = 40, PERF_DAY = 60;
+async function perfRoute(request, env) {
+  const NS = { 'Cache-Control': 'no-store' }, bad = await keyGuard(request, env); if (bad) return bad;
+  if (request.method === 'GET' || request.method === 'HEAD') { const e = env.PUSH ? ((await env.PUSH.get('perf', 'json')) || {}) : {}; return json({ store: !!env.PUSH, list: Array.isArray(e.list) ? e.list : [] }, 200, NS); }
+  if (request.method !== 'POST') return json({ error: 'GET or POST only' }, 405, NS);
+  const raw = await request.text(); if (raw.length > 4096) return json({ error: 'Too large' }, 413, NS);
+  let b; try { b = JSON.parse(raw); } catch (e) { return json({ error: 'Bad JSON' }, 400, NS); }
+  const num = (x, hi) => Math.min(hi, Math.max(0, Math.round(Number(x)) || 0)), word = (x) => String(x || '').replace(/[^\w-]/g, '').slice(0, 20);
+  if (!b || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(b.v || '')) || !/^(tv|page)$/.test(b.k)) return json({ error: 'Bad report' }, 400, NS);
+  const r = { at0: new Date().toISOString(), k: b.k, v: b.v, d: /^(ipad|iphone|mac|windows|android|other)$/.test(b.d) ? b.d : 'other', sw: num(b.sw, 9999), sh: num(b.sh, 9999), r: Math.min(9, Math.max(0, Number(b.r) || 0)), t: num(b.t, 36e5), s: num(b.s, 36e5), w: num(b.w, 36e5), at: word(b.at), fcp: num(b.fcp, 6e5),
+    scr: (Array.isArray(b.scr) ? b.scr : []).slice(0, 12).filter(Array.isArray).map((x) => [word(x[0]), num(x[1], 36e5), num(x[2], 36e5), num(x[3], 36e5)]) };
+  if (!env.PUSH) return json({ ok: true, stored: 0, why: 'storage' }, 200, NS);
+  const e = (await env.PUSH.get('perf', 'json')) || {}, today = r.at0.slice(0, 10), w = e.day === today ? (e.w || 0) : 0; if (w >= PERF_DAY) return json({ ok: true, stored: 0, why: 'cap' }, 200, NS);
+  await env.PUSH.put('perf', JSON.stringify({ day: today, w: w + 1, list: [r].concat(Array.isArray(e.list) ? e.list : []).slice(0, PERF_MAX) }));
+  return json({ ok: true, stored: 1 }, 200, NS);
+}
 const ERR_MAX = 40, ERR_DAY_WRITES = 120, ERR_REPEAT_MS = 3600e3;
 const errClean = (v, n) => String(v == null ? '' : v).replace(/(https?:\/\/[^\s)'"?#]+)[?#][^\s)'":]*/g, '$1').replace(/-?\d{1,3}\.\d{3,}/g, '#').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').slice(0, n);
 async function errRoute(path, request, env) {
@@ -3839,6 +3859,10 @@ export default {
     if (path.startsWith('/push/')) {   // v3.83.0
       try { return await pushRoute(path, request, env); }
       catch (err) { return json({ error: 'Push request failed: ' + String(err && err.message || err).slice(0, 120) }, 502, { 'Cache-Control': 'no-store' }); }
+    }
+    if (path === '/api/perf') {   // v3.245.0
+      try { return await perfRoute(request, env); }
+      catch (err) { return json({ error: 'The speed report failed: ' + String(err && err.message || err).slice(0, 120) }, 502, { 'Cache-Control': 'no-store' }); }
     }
     if (path === '/api/err' || path === '/api/errors') {   // v3.192.0
       try { return await errRoute(path, request, env); }

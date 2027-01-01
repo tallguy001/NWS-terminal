@@ -41,6 +41,11 @@ r = await call('/api/errors', { method: 'DELETE', headers: { 'Sec-Fetch-Site': '
 r = await post({ v: '3.84.0', errs: [E('no store')] }, { 'Sec-Fetch-Site': 'same-origin' }, { ASSETS: env.ASSETS }); ok('no KV: accepted, not stored', r[0] === 200 && r[1].stored === 0 && r[1].why === 'storage', r);
 r = await call('/api/errors', SELF, { ASSETS: env.ASSETS }); ok('no KV: empty list', r[0] === 200 && r[1].store === false, r);
 const locked = { PUSH, APP_PASSCODE: 'abc', ASSETS: env.ASSETS }; r = await call('/api/errors', SELF, locked); ok('passcode set: list is locked', r[0] === 401, r);
+/* v3.245.0: how smoothly the app ran, as a device measured it */
+const perf = (b, h = { 'Sec-Fetch-Site': 'same-origin' }, e = env) => call('/api/perf', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, h), body: JSON.stringify(b) }, e), P0 = { v: '3.245.0', k: 'tv', d: 'ipad', sw: 1376, sh: 1032, r: 2, t: 420000, s: 1800, w: 640, at: 'spc', scr: [['spc', 640, 900, 15000], ['<b>x', 1, 2, 3]], place: 'Oconomowoc' };
+r = await perf(P0, { 'Sec-Fetch-Site': 'cross-site' }); ok('speed: the app\'s own pages only', r[0] === 401, r); r = await perf({ v: 'x', k: 'tv' }); ok('speed: a bad report is refused', r[0] === 400, r);
+r = await perf(P0); r = await call('/api/perf', SELF); { const x = r[1].list[0]; ok('speed: kept, in known fields only', r[0] === 200 && r[1].list.length === 1 && x.w === 640 && x.d === 'ipad' && x.at === 'spc' && x.scr[1][0] === 'bx' && !/Oconomowoc/.test(JSON.stringify(r[1])), r); }
+for (let i = 0; i < 70; i++) await perf(P0); r = await call('/api/perf', SELF); ok('speed: no more than forty kept, and the day\'s writes are capped', r[1].list.length === 40 && JSON.parse(store.get('perf')).w === 60, [r[1].list.length, JSON.parse(store.get('perf')).w]);
 r = await call('/api/health'); ok('health still answers', r[0] === 200 && /^\d+\.\d+\.\d+$/.test(r[1].version), r);
 r = await call('/'); ok('assets still served', r[0] === 200, r);
 console.log(fails ? fails + ' FAILED' : 'error log: all pass'); fs.rmSync(dir, { recursive: true, force: true }); process.exit(fails ? 1 : 0);
