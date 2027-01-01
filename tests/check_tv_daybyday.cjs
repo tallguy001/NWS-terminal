@@ -12,7 +12,7 @@ const results = [], step = async (n, f) => { try { const x = await f(); results.
 function week(o) {
   const now = Date.now(), H = 36e5, d0 = new Date(now); d0.setUTCHours(12, 0, 0, 0); let t = +d0; if (t + 10 * H < now) t += 24 * H; const L = [], wd = (x) => new Date(x).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Chicago' });
   for (let i = 0; i < 14; i++) { const day = i % 2 === 0, a = t + i * 12 * H; L.push({ name: day ? wd(a + 6 * H) : wd(a) + ' Night', isDaytime: day, startTime: new Date(a).toISOString(), endTime: new Date(a + 12 * H).toISOString(), temperature: (day ? 40 : 20) + (i >> 1), temperatureUnit: 'F', probabilityOfPrecipitation: { value: o.pop[i] || 0 }, shortForecast: o.sf[i] || 'Cloudy', detailedForecast: '', windSpeed: '5 mph', windDirection: 'S' }); }
-  window.locTimezone = 'America/Chicago'; window.forecastPeriods = L; window.currentLat = 43.1117; window.currentLon = -88.4993; [TVM._dayby._C, TVM._dayby._SH, TVM._centers._C].forEach((C) => Object.keys(C).forEach((k) => delete C[k]));
+  window.locTimezone = 'America/Chicago'; window.forecastPeriods = L; window.currentLat = 43.1117; window.currentLon = -88.4993; [TVM._dayby._C, TVM._dayby._SH, TVM._daymove._KEEP, TVM._centers._C].forEach((C) => Object.keys(C).forEach((k) => delete C[k]));
   const n = (q) => q.grid.nx * q.grid.ny, full = (q, v) => new Float32Array(n(q)).fill(v);
   GRIBF.ndfd = async (el, days, want, q) => { if (o.ndfd === 'fail') throw new Error('HTTP 503'); return { v: want.map((w) => w && full(q, el === 'maxt' || el === 'mint' ? 275 : el === 'snow' ? 0.0127 : o.wet || 0)) }; };
   GRIBF.fall = async (days, want, q) => ({ v: want.map(() => full(q, o.kind || 1)) }); GRIBF.run = async () => Math.floor(now / (12 * H)) * 12 * H - 12 * H;

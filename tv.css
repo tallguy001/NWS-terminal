@@ -2095,6 +2095,7 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 /* v3.244.0: the days ahead, a day at a time */
 .mdp-one.sfc .mdp-pin { display:none; }
 .mdf .mdp-top, .mdf .mdp-top svg { position:absolute; inset:0; width:100%; height:100%; } .mdf .mdp-base { inset:auto; }
+/* v3.247.0: the surface map of a day ahead, moving */ .mdf > canvas.dsf-move { position:absolute; inset:0; width:100%; height:100%; } .dsf-c { transition:opacity .35s linear; }
 .dsf-me { fill:#fff; stroke:var(--tv-gold, #ffd273); stroke-width:3.2; } .mdp-top .dsf-mb { fill:#dbe6f2; }
 .mdp-clock small { display:block; font:600 27px/1.1 var(--tv-cond); letter-spacing:.03em; color:#dbe7f3; margin-bottom:3px; }
 .mdr p b .amt.two { font-size:38px; text-align:right; white-space:normal; } .mdr p b .amt.two small { text-align:right; }
