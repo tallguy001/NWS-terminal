@@ -18982,22 +18982,26 @@ var HRMAP = (function () {
   // GOES-R fixed grid (Product User's Guide, volume 4): longitude and latitude to the scan angles x and y in radians; null where the satellite cannot see the ground.
   // The grid is centred on 75.0 W, GOES-East's nominal place, though GOES-19 itself sits at 75.2 W: centring it on 75.2 draws everything about 10 miles west of where it is.
   var GR_REQ = 6378137, GR_RPOL = 6356752.31414, GR_H = 42164160, GR_E2 = 0.0066943800229, GR_L0 = -75.0 * D2R, GR_K = GR_RPOL * GR_RPOL / (GR_REQ * GR_REQ);
-  function geos(lon, lat) {
-    var pc = Math.atan(GR_K * Math.tan(lat * D2R)), cp = Math.cos(pc), lo = lon * D2R - GR_L0, rc = GR_RPOL / Math.sqrt(1 - GR_E2 * cp * cp);
+  /* v3.244.0: true colour over the West comes from GOES-18, which hangs at 137 W and looks nearly straight down on the Pacific states. It was drawn from GOES-19 for the whole country, at a slant that smeared
+     Los Angeles over miles. Its picture of the western states is laid out as the eastern one is, on a grid centred on 137 W; its two regional crops were placed in it by matching the pictures (tools/star_west.py). */
+  var ST_W = { x0: -0.07, y0: 0.12824, l0: -137 * D2R, sec: { psw: [3385, 294], pnw: [3278, 40] } };
+  function west(V, prod) { return prod === 'GEOCOLOR' && V.v !== 'us' && V.lonC < -112; }
+  function geos(lon, lat, w) {
+    var pc = Math.atan(GR_K * Math.tan(lat * D2R)), cp = Math.cos(pc), lo = lon * D2R - (w ? ST_W.l0 : GR_L0), rc = GR_RPOL / Math.sqrt(1 - GR_E2 * cp * cp);
     var sx = GR_H - rc * cp * Math.cos(lo), sy = -rc * cp * Math.sin(lo), sz = rc * Math.sin(pc);
     if (GR_H * (GR_H - sx) < sy * sy + sz * sz / GR_K) return null;
     return [Math.asin(-sy / Math.sqrt(sx * sx + sy * sy + sz * sz)), Math.atan(sz / sx)];
   }
-  function stArea(a, w, prod) {   // one picture at width w: its top-left corner and pixel size in scan angle, the part of it that is imagery, and its shift
-    var f = a === 'CONUS' ? [5000, 3000, ST_X0, ST_Y0] : [1200, 1200, ST_X0 + ST_SEC[a][0] * ST_D, ST_Y0 - ST_SEC[a][1] * ST_D], h = Math.round(w * f[1] / f[0]), m = ST_MASK[w];
+  function stArea(a, w, prod, W8) {   // one picture at width w: its top-left corner and pixel size in scan angle, the part of it that is imagery, and its shift
+    var X0 = W8 ? ST_W.x0 : ST_X0, Y0 = W8 ? ST_W.y0 : ST_Y0, SC = W8 ? ST_W.sec : ST_SEC, f = a === 'CONUS' ? [5000, 3000, X0, Y0] : [1200, 1200, X0 + SC[a][0] * ST_D, Y0 - SC[a][1] * ST_D], h = Math.round(w * f[1] / f[0]), m = ST_MASK[w];
     var fix = prod && prod !== 'GEOCOLOR' && ST_FIX[a + w] || [0, 0];
-    return { a: a, w: w, h: h, x0: f[2], y0: f[3], d: ST_D * f[0] / w, hc: h - m[0], lx: m[1], ly: h - m[2], fu: fix[0] - 0.5, fv: fix[1] - 0.5 };
+    return { a: a, w8: !!W8, w: w, h: h, x0: f[2], y0: f[3], d: ST_D * f[0] / w, hc: h - m[0], lx: m[1], ly: h - m[2], fu: fix[0] - 0.5, fv: fix[1] - 0.5 };
   }
   function stUV(A, g) { return [(g[0] - A.x0) / A.d + A.fu, (A.y0 - g[1]) / A.d + A.fv]; }
   function stIn(A, g) { var q = stUV(A, g); return q[0] >= 0 && q[1] >= 0 && q[0] < A.w - 1 && q[1] < A.hc - 1 && !(q[0] < A.lx && q[1] > A.ly); }
   function starUrl(prod, A, ms) {
     var d = new Date(ms), y = d.getUTCFullYear(), doy = Math.round((Date.UTC(y, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(y, 0, 1)) / 864e5) + 1, p = function (n, k) { return ('00' + n).slice(-k); };
-    return STAR + (A.a === 'CONUS' ? 'CONUS/' : 'SECTOR/' + A.a + '/') + prod + '/' + y + p(doy, 3) + p(d.getUTCHours(), 2) + p(d.getUTCMinutes(), 2) + '_GOES19-ABI-' + A.a + '-' + prod + '-' + A.w + 'x' + A.h + '.jpg';
+    return (A.w8 ? STAR.replace('GOES19', 'GOES18') : STAR) + (A.a === 'CONUS' ? 'CONUS/' : 'SECTOR/' + A.a + '/') + prod + '/' + y + p(doy, 3) + p(d.getUTCHours(), 2) + p(d.getUTCMinutes(), 2) + (A.w8 ? '_GOES18-ABI-' : '_GOES19-ABI-') + A.a + '-' + prod + '-' + A.w + 'x' + A.h + '.jpg';
   }
   /* Which pictures make a frame, at what size: the frame's own scan angles on a 17 by 17 grid, then the fewest regional crops
      that hold them (each time the crop holding most of what is left), with the picture of the lower 48 for anything left over.
@@ -19005,11 +19009,11 @@ var HRMAP = (function () {
      follows the frame's own pixel: about 1 km in the crops at 1200 and 2 at 600, 2 and 4 km for the lower 48. The crops at 2400
      (0.5 km) are not used: NOAA draws county lines into those, as dashes, which would show through the map's own. */
   function starPlan(V, cw, crisp, prod) {
-    var b = V.bbox, n = 17, g = [];
-    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(b[0] + (b[2] - b[0]) * i / (n - 1), b[3] - (b[3] - b[1]) * j / (n - 1)), q = geos(ll[0], ll[1]); if (q) g.push(q); }
-    var km = (b[2] - b[0]) / cw / 1000, conus = stArea('CONUS', km < 3.5 ? 2500 : 1250, prod), inC = g.filter(function (q) { return stIn(conus, q); }).length;
+    var b = V.bbox, n = 17, g = [], W8 = west(V, prod);
+    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(b[0] + (b[2] - b[0]) * i / (n - 1), b[3] - (b[3] - b[1]) * j / (n - 1)), q = geos(ll[0], ll[1], W8); if (q) g.push(q); }
+    var km = (b[2] - b[0]) / cw / 1000, conus = stArea('CONUS', km < 3.5 ? 2500 : 1250, prod, W8), inC = g.filter(function (q) { return stIn(conus, q); }).length;
     if (V.v === 'us' || km > 2.2) return inC ? { g: g, list: [conus], conus: conus } : null;
-    var sw = km < 1.5 ? 1200 : 600, cand = Object.keys(ST_SEC).map(function (a) { return stArea(a, sw, prod); }), left = g, list = [];
+    var sw = km < 1.5 ? 1200 : 600, cand = Object.keys(W8 ? ST_W.sec : ST_SEC).map(function (a) { return stArea(a, sw, prod, W8); }), left = g, list = [];
     while (left.length) {
       var best = null, bn = 0;
       cand.forEach(function (A) { var c = 0; left.forEach(function (q) { if (stIn(A, q)) c++; }); if (c > bn) { bn = c; best = A; } });
@@ -19053,6 +19057,18 @@ var HRMAP = (function () {
     }
     return S;
   }
+  /* v3.244.0: and into true colour in pure white: state lines and every coast, a pixel wide, which the map's own coast then doubled (Puget Sound was a tangle of white). A pixel that is white
+     with no tint, and stands clear of the pixels two or three away on both sides in some direction, is such a line; it and the pixels touching it are filled in from round about. City lights are yellower,
+     and cloud is wider than that. */
+  function stUnwhite(S) {
+    var P = S.px, w = S.rw, h = S.rh, n = w * h, M = new Uint8Array(n), L = new Uint8Array(n), i, x, y, k, t, D = [[1, 0], [0, 1], [1, 1], [1, -1]]; for (i = 0; i < n; i++) L[i] = Math.min(P[i * 4], P[i * 4 + 1], P[i * 4 + 2]);
+    for (y = 3; y < h - 3; y++) for (x = 3; x < w - 3; x++) { i = y * w + x; if (L[i] < 196 || Math.max(P[i * 4], P[i * 4 + 1], P[i * 4 + 2]) - L[i] > 24) continue;
+      for (k = 0; k < 4; k++) { var d2 = (D[k][1] * w + D[k][0]) * 2, d3 = (D[k][1] * w + D[k][0]) * 3; if (L[i] - Math.max(Math.min(L[i - d2], L[i - d3]), Math.min(L[i + d2], L[i + d3])) >= 22) { M[i] = 2; break; } } }
+    for (y = 1; y < h - 1; y++) for (x = 1; x < w - 1; x++) { i = y * w + x; if (M[i]) continue; if (M[i - 1] === 2 || M[i + 1] === 2 || M[i - w] === 2 || M[i + w] === 2 || M[i - w - 1] === 2 || M[i - w + 1] === 2 || M[i + w - 1] === 2 || M[i + w + 1] === 2) M[i] = 1; }
+    for (t = 0; t < 6; t++) { var fill = []; for (y = 1; y < h - 1; y++) for (x = 1; x < w - 1; x++) { i = y * w + x; if (!M[i]) continue; var a = 0, b = 0, c = 0, m = 0; for (var q = -1; q <= 1; q++) for (var z = -1; z <= 1; z++) { var j = i + q * w + z; if (M[j]) continue; a += P[j * 4]; b += P[j * 4 + 1]; c += P[j * 4 + 2]; m++; } if (m >= (t < 4 ? 2 : 1)) fill.push(i, a / m, b / m, c / m); }
+      if (!fill.length) break; for (k = 0; k < fill.length; k += 4) { i = fill[k]; P[i * 4] = fill[k + 1]; P[i * 4 + 1] = fill[k + 2]; P[i * 4 + 2] = fill[k + 3]; M[i] = 0; } }
+    return S;
+  }
   /* The redraw. Every 16th pixel of the frame is taken to its scan angles exactly (frame to longitude and latitude to scan
      angle); the pixels between are in step with those, which is good to a hundredth of a pixel at these scales. Each pixel
      takes its colour from the first picture that holds it, blended from the four nearest of that picture's pixels. With fill,
@@ -19060,8 +19076,8 @@ var HRMAP = (function () {
      The pictures end in a hard edge across Canada, Mexico and the oceans; there they fade out over about 14 pixels of the frame. */
   function stWarp(V, img, srcs, fill, C, own) {   // own (v3.141.0): a 1-minute sector, solid to its edge wherever it is
     var cw = img.width, ch = img.height, G = 16, nx = Math.ceil(cw / G) + 1, ny = Math.ceil(ch / G) + 1, gx = new Float64Array(nx * ny), gy = new Float64Array(nx * ny), b = V.bbox, bw = b[2] - b[0], bh = b[3] - b[1];
-    for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var ll = invAlbers(b[0] + (i * G + 0.5) / cw * bw, b[3] - (j * G + 0.5) / ch * bh), q = geos(ll[0], ll[1]), o = j * nx + i; gx[o] = q ? q[0] : NaN; gy[o] = q ? q[1] : NaN; }
-    var D = img.data, miss = 0, ns = srcs.length, E = stArea('CONUS', 5000), fe = 14 * bw / cw / 35786e3, ex1 = E.x0 + 5000 * ST_D, ey1 = E.y0 - E.hc * ST_D;
+    for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var ll = invAlbers(b[0] + (i * G + 0.5) / cw * bw, b[3] - (j * G + 0.5) / ch * bh), q = geos(ll[0], ll[1], srcs[0] && srcs[0].A.w8), o = j * nx + i; gx[o] = q ? q[0] : NaN; gy[o] = q ? q[1] : NaN; }
+    var D = img.data, miss = 0, ns = srcs.length, E = stArea('CONUS', 5000, null, srcs[0] && srcs[0].A.w8), fe = 14 * bw / cw / 35786e3, ex1 = E.x0 + 5000 * ST_D, ey1 = E.y0 - E.hc * ST_D;
     for (var cj = 0; cj < ny - 1; cj++) for (var ci = 0; ci < nx - 1; ci++) {
       var a0 = cj * nx + ci, a1 = a0 + 1, a2 = a0 + nx, a3 = a2 + 1;
       if (isNaN(gx[a0] + gx[a1] + gx[a2] + gx[a3])) continue;   // the edge of the Earth as the satellite sees it, nowhere near these pictures
@@ -19091,7 +19107,7 @@ var HRMAP = (function () {
      when nothing loaded. A regional crop that did not load, or a sliver no crop holds, is filled from the lower 48. */
   function starLayer(V, prod, ms, size, crisp) {
     var plan = starPlan(V, size[0], crisp, prod); if (!plan) return Promise.resolve(document.createElement('span'));
-    var fetchAll = function (list) { return Promise.all(list.map(function (A) { var r = stRect(A, plan.g); return r ? stGet(prod, A, ms, r).then(function (S) { return S && prod === 'DayNightCloudMicroCombo' ? stUnline(S) : S; }) : Promise.resolve(false); })); };
+    var fetchAll = function (list) { return Promise.all(list.map(function (A) { var r = stRect(A, plan.g); return r ? stGet(prod, A, ms, r).then(function (S) { return !S ? S : prod === 'DayNightCloudMicroCombo' ? stUnline(S) : prod === 'GEOCOLOR' ? stUnwhite(S) : S; }) : Promise.resolve(false); })); };
     return fetchAll(plan.list).then(function (got) {
       var srcs = got.filter(Boolean), lost = got.some(function (x) { return x === null; }), hasC = plan.list.indexOf(plan.conus) >= 0;
       var cv = document.createElement('canvas'); cv.width = size[0]; cv.height = size[1]; cv.className = 'hr-sat';
@@ -19108,20 +19124,20 @@ var HRMAP = (function () {
      asking for the expected names, newest first: about 5 minutes after a scan, back 5 minutes at a time. Kept a minute. */
   function starNote(s, f) {   // under the map: the picture's guide, which half of its key applies, and where it falls short
     var b = baseOf(s.base), V = s.V, n = 9, all = 0, inside = 0, out = ' ' + b[7];
-    var areas = Object.keys(ST_SEC).map(function (a) { return stArea(a, 1200); }).concat([stArea('CONUS', 2500)]);
-    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(V.bbox[0] + (V.bbox[2] - V.bbox[0]) * i / (n - 1), V.bbox[3] - (V.bbox[3] - V.bbox[1]) * j / (n - 1)), q = geos(ll[0], ll[1]); all++; if (q && areas.some(function (A) { return stIn(A, q); })) inside++; }
+    var W8 = !!b[3] && west(V, starOf(b)), areas = Object.keys(W8 ? ST_W.sec : ST_SEC).map(function (a) { return stArea(a, 1200, null, W8); }).concat([stArea('CONUS', 2500, null, W8)]);
+    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) { var ll = invAlbers(V.bbox[0] + (V.bbox[2] - V.bbox[0]) * i / (n - 1), V.bbox[3] - (V.bbox[3] - V.bbox[1]) * j / (n - 1)), q = geos(ll[0], ll[1], W8); all++; if (q && areas.some(function (A) { return stIn(A, q); })) inside++; }
     if (!inside) return out + ' This area is outside NOAA’s pictures, which cover the lower 48 and the seas and lands around them.';
     if (inside < all - 2) out += ' Part of this frame is beyond NOAA’s pictures, which cover the lower 48 and the seas and lands around them.';
     if (s.base === 'micro') { var up = null; try { up = ASTRO.sunPosition(f.at, V.latC, V.lonC).trueElev > 0; } catch (e) { up = null; }
       if (up != null) out += up ? ' The sun is up over the middle of this map, so read the day colours there; where it has set, the night ones.' : ' The sun is down over the middle of this map, so read the night colours there; where it is still up, the day ones.'; }
-    if (V.lonC < -105) out += ' GOES-19 watches from over the equator at 75° W, so it sees the West at a slant: the picture is softer there, and tall cloud is drawn a few miles north-west of where it stands.';
+    if (W8) out += ' Over the West this is GOES-18, which watches from over the equator at 137\u00B0 W.'; else if (V.lonC < -105) out += ' GOES-19 watches from over the equator at 75° W, so it sees the West at a slant: the picture is softer there, and tall cloud is drawn a few miles north-west of where it stands.';
     return out;
   }
-  function starAreas(V, prod) { var p = starPlan(V, W * 2 * V.fx, true, prod); return p ? p.list.map(function (A) { return A.a; }) : ['CONUS']; }
+  function starAreas(V, prod) { var p = starPlan(V, W * 2 * V.fx, true, prod); return p ? p.list.map(function (A) { return (A.w8 ? 'w:' : '') + A.a; }) : ['CONUS']; }
   function starNewest(prod, areas) {
     var key = 'star_' + prod + '_' + areas.join('+'), m = meta[key]; if (m && Date.now() - m.at < 60000) return Promise.resolve(m.v);
     var t0 = Math.floor((Date.now() - 270000 - 60000) / 300000) * 300000 + 60000;
-    var has = function (t) { return Promise.all(areas.map(function (a) { return netFetch(px(starUrl(prod, stArea(a, a === 'CONUS' ? 625 : 600), t)), { method: 'HEAD' }).then(function (r) { return r.ok; }, function () { return false; }); })).then(function (v) { return v.every(Boolean); }); };
+    var has = function (t) { return Promise.all(areas.map(function (a0) { var w8 = a0.indexOf('w:') === 0, a = w8 ? a0.slice(2) : a0; return netFetch(px(starUrl(prod, stArea(a, a === 'CONUS' ? 625 : 600, null, w8), t)), { method: 'HEAD' }).then(function (r) { return r.ok; }, function () { return false; }); })).then(function (v) { return v.every(Boolean); }); };
     var tryAt = function (i) {
       if (i > 5) return Promise.reject(new Error('no satellite times'));
       var t = t0 - i * 300000; return has(t).then(function (ok) { if (!ok) return tryAt(i + 1); meta[key] = { at: Date.now(), v: t }; return t; });
@@ -20914,7 +20930,7 @@ var HRMAP = (function () {
   function label(k) {
     var s = state(k), el = document.getElementById('hrMap-' + k), f = s.frames[s.idx], b = baseOf(s.base); if (!f) return;
     if (k === 'radar') syncBeam(s, f, el);
-    var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : f.meso ? 'GOES-19 1-minute sector ' + f.meso.sec.num + ', NOAA/NESDIS STAR' : starOf(b) ? 'GOES-19, NOAA/NESDIS STAR' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
+    var st1 = isSite(s) ? siteOf(s) : null, txt = (st1 ? 'NWS radar ' + st1.id.toUpperCase() + ', ' + st1.name : s.base === 'radar' ? 'NOAA MRMS mosaic' : f.meso ? 'GOES-19 1-minute sector ' + f.meso.sec.num + ', NOAA/NESDIS STAR' : starOf(b) ? (west(s.V, starOf(b)) ? 'GOES-18' : 'GOES-19') + ', NOAA/NESDIS STAR' : 'GOES, NOAA nowCOAST') + ' · ' + clock(f.at), sub = el.querySelector('.hr-sub');
     if (sub) sub.textContent = txt;
     var mst = el.querySelector('.hr-stage'); if (mst && mst._mf) { mst._mf.sub = txt + (s.ltg && f.at ? ' · ' + ltgText(s) : ''); if (!mst.classList.contains('is-future')) MAPFRAME.sub(mst, mst._mf.sub); }
     el.querySelector('.hr-time').textContent = clock(f.at);

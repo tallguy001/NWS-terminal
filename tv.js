@@ -4180,7 +4180,7 @@ var TVM = (function () {
       }
       if (!map.timer) {
         if (map.loading) HRMAP.leave(kind);
-        q('#tvEl .tv-sub').textContent = kind === 'satellite' ? 'GOES-19 GeoColor · Latest image only'
+        q('#tvEl .tv-sub').textContent = kind === 'satellite' ? 'NOAA GeoColor · Latest image only'
           : (map.base === 'radar' ? 'NOAA mosaic' : map.base === 'vel' ? 'Velocity' : 'Reflectivity') + ' · Latest scan only';
         note.textContent = t.textContent;
         if (kind === 'satellite') return waitFor(function () {
@@ -4300,10 +4300,10 @@ var TVM = (function () {
     if (!warmed('satellite', 'hrMap-satellite')) { HRMAP.pick('satellite', satWant()); HRMAP.show('satellite'); }
     railNotes(r, [['Next 6 hours', next6()]]);
     var night = skyFor().night, my = S.seq;
-    head('Satellite', 'Loading the latest GOES-19 image…'); r.classList.remove('out'); fitHead();
+    head('Satellite', 'Loading the latest image…'); r.classList.remove('out'); fitHead();
     return waitFor(function () { return my !== S.seq || (drawn(card, true) && q('.hr-layers .hr-sat', card)); }, 25000).then(function () {
       if (my !== S.seq) return;
-      head('Satellite', night ? 'GOES-19 GeoColor: clouds by infrared over the lights of the towns' : 'GOES-19 GeoColor: the clouds as they look from space'); lead(satLine());
+      head('Satellite', night ? 'NOAA GeoColor: clouds by infrared over the lights of the towns' : 'NOAA GeoColor: the clouds as they look from space'); lead(satLine());
       return mapPlayback('satellite', card, r);
     }, function () { return my === S.seq ? false : undefined; });
   }
