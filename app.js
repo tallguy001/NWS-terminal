@@ -113,7 +113,7 @@ async function geoOpenMeteo(query, limit) {
   var d = await r.json();
   return (d.results || []).map(function (x) {
     return {
-      lat: String(x.latitude), lon: String(x.longitude),
+      lat: String(x.latitude), lon: String(x.longitude), name: x.name,
       display_name: [x.name, x.admin1, x.country_code].filter(Boolean).join(', '),
       type: x.feature_code === 'AIRP' ? 'aerodrome' : (x.feature_code || ''),
       class: x.feature_code === 'AIRP' ? 'aeroway' : ''
@@ -743,10 +743,75 @@ async function stationLookup(icao) {
   return null;
 }
 
+/* US_ABBR: state names to their letters. TOWNGEO (v3.250.2): the town that was asked for, and not the county of the same name.
+   Mike, 2 January 2027: "Why does Menominee, MI not show up when I enter it. It goes to Carney." OpenStreetMap answers "Menominee, MI" with
+   Menominee County first and the city second, and only the first was asked for, so the place became the middle of the county. Of 276 towns
+   that share their county's name, 133 landed more than 3 miles off: Sherman, TX by 353, San Bernardino by 85. So five are asked for, and
+   when the first is a county that was not asked for as one, the town of that name in that state is taken; with none among the five, the
+   second finder is asked; with none there either it is the county after all ("Door, WI"). */
+var US_ABBR = (function () { var o = {}; ('Alabama:AL,Alaska:AK,Arizona:AZ,Arkansas:AR,California:CA,Colorado:CO,Connecticut:CT,Delaware:DE,District of Columbia:DC,Florida:FL,Georgia:GA,Hawaii:HI,Idaho:ID,Illinois:IL,Indiana:IN,Iowa:IA,Kansas:KS,' +
+    'Kentucky:KY,Louisiana:LA,Maine:ME,Maryland:MD,Massachusetts:MA,Michigan:MI,Minnesota:MN,Mississippi:MS,Missouri:MO,Montana:MT,Nebraska:NE,Nevada:NV,New Hampshire:NH,New Jersey:NJ,New Mexico:NM,New York:NY,North Carolina:NC,' +
+    'North Dakota:ND,Ohio:OH,Oklahoma:OK,Oregon:OR,Pennsylvania:PA,Rhode Island:RI,South Carolina:SC,South Dakota:SD,Tennessee:TN,Texas:TX,Utah:UT,Vermont:VT,Virginia:VA,Washington:WA,West Virginia:WV,Wisconsin:WI,Wyoming:WY')
+    .split(',').forEach(function (p) { var kv = p.split(':'); o[kv[0]] = kv[1]; }); return o; })();
+var TOWNGEO = (function () {
+  var TOWN = /^(city|town|village|hamlet|municipality|suburb|borough|city_district)$/;
+  function plain(x) { return String(x || '').toLowerCase().replace(/^(city|town|village|township|borough) of /, '').replace(/\bsaint\b/g, 'st').replace(/\bsainte\b/g, 'ste').replace(/[.'\u2019]/g, '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function same(a, b) { return plain(a).replace(/ /g, '') === plain(b).replace(/ /g, ''); }   // La Porte is LaPorte
+  function asked(q) {   // "Menominee, MI", "menominee mi", "Menominee, Michigan", "Menominee" -> the town and the state's full name
+    var t = plain(String(q || '').replace(/,?\s*\b(USA|United States)\.?$/i, '').replace(/\s+\d{5}$/, '')), st = '', cut = 0;
+    Object.keys(US_ABBR).forEach(function (n) { [n.toLowerCase(), US_ABBR[n].toLowerCase()].forEach(function (w) { if (w.length > cut && t.length > w.length + 1 && /[\s,]/.test(t.charAt(t.length - w.length - 1)) && t.slice(-w.length) === w) { st = n; cut = w.length; } }); });   // the longest: West Virginia, not Virginia
+    if (cut) t = t.slice(0, -cut).replace(/[\s,]+$/, '');
+    return { town: t.split(',')[0].trim(), state: st };
+  }
+  function isCounty(x) { return !!x && (x.addresstype === 'county' || x.type === 'ADM2' || /\b(County|Parish|Census Area)$/.test(x.name || '')); }
+  function town(rows, a) {
+    var fit = (rows || []).filter(function (x) {
+      return !isCounty(x) && (TOWN.test(x.addresstype || '') || /^PPL/.test(x.type || '')) && same(x.name || String(x.display_name || '').split(',')[0], a.town) &&
+        (!a.state || (', ' + x.display_name + ',').indexOf(', ' + a.state + ',') > 0);
+    });
+    return fit.filter(function (x) { return x.addresstype !== 'municipality'; })[0] || fit[0] || null;   // the City of Fulton, NY before the Town of Fulton
+  }
+  async function pick(rows, q) {
+    var first = rows && rows[0]; if (!first) return null;
+    if (!isCounty(first) || /\b(county|parish|borough|census area)\b/i.test(q)) return first;
+    var a = asked(q), hit = town(rows, a); if (hit) return hit;
+    try { hit = town(await geoOpenMeteo(a.town + (a.state ? ', ' + US_ABBR[a.state] : ''), 10), a); } catch (e) { hit = null; }
+    return hit || first;
+  }
+
+  /* Places already saved on this device keep the position they were given, and that position is what the map marks and what the phone
+     alerts are sent for. Each saved under a name is asked for once more, one at a time; one that moved is put right, and the alert server
+     is given the new list. One that cannot be looked up keeps what it has and is asked again at the next start, five times at most. */
+  var KEY = 'geo_town';
+  function named(k) { return !/^-?\d/.test(k) && !/^k?[a-z]{3}$/i.test(k); }
+  async function mend() {
+    var tries = +lsGet(KEY, '0') || 0; if (tries >= 5) return 0;   // 9: done
+    var moved = 0, left = 0, xy = {}, tv = [], far = function (la, lo, g) { return haversine(+la, +lo, +g.lat, +g.lon) > 2; }, got = {};
+    var ask = async function (n) { var k = String(n).toLowerCase(); if (!got[k]) { got[k] = await geocode(n); await new Promise(function (r) { setTimeout(r, mend.gap); }); } return got[k]; };
+    try { xy = JSON.parse(lsGet('usnow_xy', '{}')) || {}; } catch (e) { xy = {}; }
+    try { tv = JSON.parse(lsGet('tv_places', '[]')) || []; } catch (e) { tv = []; }
+    var keep = {}; getFavorites().concat([lsGet('nws_last', '')]).forEach(function (f) { if (f) keep[String(f).toLowerCase()] = f; });
+    for (var k of Object.keys(xy)) {
+      if (!named(k)) continue;
+      if (!keep[k]) { var d0 = JSON.parse(lsGet('usnow_xy', '{}')); delete d0[k]; lsSet('usnow_xy', JSON.stringify(d0)); continue; }   // not a saved place: looked up again if it is ever wanted
+      try { var g = await ask(keep[k]); if (g && far(xy[k][0], xy[k][1], g)) { var d = JSON.parse(lsGet('usnow_xy', '{}')); d[k] = [+(+g.lat).toFixed(3), +(+g.lon).toFixed(3), keep[k]]; lsSet('usnow_xy', JSON.stringify(d)); moved++; } } catch (e) { left++; }
+    }
+    for (var p of Array.isArray(tv) ? tv : []) {
+      if (!p || !p.n || p.la == null || !named(p.n)) continue;
+      try { var h = await ask(p.n); if (h && far(p.la, p.lo, h)) { var l = JSON.parse(lsGet('tv_places', '[]')); l.forEach(function (x) { if (x.n === p.n) { x.la = +h.lat; x.lo = +h.lon; } }); lsSet('tv_places', JSON.stringify(l)); moved++; } } catch (e) { left++; }
+    }
+    lsSet(KEY, left ? String(tries + 1) : '9');
+    if (moved) { window.dispatchEvent(new Event('placesmended')); if (typeof USNOW !== 'undefined') USNOW.touch(); if (typeof PUSHUI !== 'undefined') PUSHUI.touch(); }
+    return moved;
+  }
+  mend.gap = 1200;
+  return { pick: pick, mend: mend, asked: asked };
+})();
+
 async function placeLookup(q) {
-  var data = await geoSearch('limit=1&q=' + encodeURIComponent(q), q, 1);
-  if (!data || !data.length) return null;
-  return { lat: parseFloat(data[0].lat).toFixed(4), lon: parseFloat(data[0].lon).toFixed(4) };
+  var hit = await TOWNGEO.pick(await geoSearch('limit=5&q=' + encodeURIComponent(q), q, 5), q);
+  if (!hit) return null;
+  return { lat: parseFloat(hit.lat).toFixed(4), lon: parseFloat(hit.lon).toFixed(4) };
 }
 
 async function geocode(q) {
@@ -6377,6 +6442,8 @@ document.addEventListener('DOMContentLoaded', function () {
     doFetch({ section: h.s || undefined });
   });
 
+  setTimeout(function () { TOWNGEO.mend().catch(function () { /* at the next start */ }); }, 9000);   // v3.250.2: saved places that were put in the middle of a county
+
   // PWA: offline shell + home-screen install. Network-first, so a deploy is
   // picked up on the next load.
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -7725,7 +7792,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.250.1';
+var APP_VERSION = '3.250.2';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -24828,10 +24895,7 @@ var LAND = (function () {
   var WORD = { forecast: 'Weather', radar: 'Radar', regional: 'Maps', hourly: 'Forecast' };
   var GO = { forecast: 'Show the weather', radar: 'Show the radar', regional: 'Show the maps', hourly: 'Show the forecast' };
   var TRY = ['Chicago, IL', 'Denver, CO', 'Miami, FL', 'Boston, MA', 'Seattle, WA'];
-  var ABBR = (function () { var o = {}; ('Alabama:AL,Alaska:AK,Arizona:AZ,Arkansas:AR,California:CA,Colorado:CO,Connecticut:CT,Delaware:DE,District of Columbia:DC,Florida:FL,Georgia:GA,Hawaii:HI,Idaho:ID,Illinois:IL,Indiana:IN,Iowa:IA,Kansas:KS,' +
-    'Kentucky:KY,Louisiana:LA,Maine:ME,Maryland:MD,Massachusetts:MA,Michigan:MI,Minnesota:MN,Mississippi:MS,Missouri:MO,Montana:MT,Nebraska:NE,Nevada:NV,New Hampshire:NH,New Jersey:NJ,New Mexico:NM,New York:NY,North Carolina:NC,' +
-    'North Dakota:ND,Ohio:OH,Oklahoma:OK,Oregon:OR,Pennsylvania:PA,Rhode Island:RI,South Carolina:SC,South Dakota:SD,Tennessee:TN,Texas:TX,Utah:UT,Vermont:VT,Virginia:VA,Washington:WA,West Virginia:WV,Wisconsin:WI,Wyoming:WY')
-    .split(',').forEach(function (p) { var kv = p.split(':'); o[kv[0]] = kv[1]; }); return o; })();
+  var ABBR = US_ABBR;
   var STNAME = (function () { var o = {}; Object.keys(ABBR).forEach(function (k) { o[ABBR[k]] = k; }); return o; })();
   function el(id) { return document.getElementById(id); }
   function html() { return document.documentElement; }
@@ -26127,7 +26191,7 @@ var PUSHUI = (function () {
     });
     return chain.then(function () { return out; });
   }
-  function sig(c, places) { return JSON.stringify([c.on, c.lim, c.quiet, places.map(function (p) { return p.n + (p.home ? '*' : ''); })]); }
+  function sig(c, places) { return JSON.stringify([c.on, c.lim, c.quiet, places.map(function (p) { return p.n + (p.home ? '*' : '') + '@' + (+p.la).toFixed(2) + ',' + (+p.lo).toFixed(2); })]); }   // v3.250.2: and where each is, so a position put right is sent
   function srv(force) {
     if (!force && S.srv && Date.now() - S.srvAt < 120000) return Promise.resolve(S.srv);
     return fetch('/push/key', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }); })

@@ -172,6 +172,7 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_errors.cjs` | The Worker's error log, `/api/err` and `/api/errors`: what is kept, scrubbed, capped and refused (v3.192.0) |
 | `check_perf.cjs` | The speed report, `PERF` and `/api/perf`: a stall laid to its screen, no place in it, one a day, page to store to App health (v3.245.0) |
 | `check_towns.cjs` | The towns the Radar page names: enough of them where none is large, none left out by the map's edges, none over another (v3.250.1) |
+| `check_place_search.cjs` | A typed town is the town and not the county of the same name, a county typed as one is the county, and saved places with the wrong position are put right (v3.250.2) |
 | `check_ground.cjs` | One shaded ground under every map, `GROUND`: the squares, where they go, cut by the coast, in saved pictures, and without them (v3.246.0) |
 | `check_tv_spot.cjs` | Terminal TV's flood guidance, river and rotation maps, `SPOT`, and the outlooks' frame, `airFit` (v3.246.0) |
 | `check_tv_moveday.cjs` | Terminal TV's surface map of a day ahead, moving, `DAYMOVE` (v3.247.0), and its fronts read off the Weather Prediction Center's charts (v3.248.0; two charts and one set of data of 1 January 2027 in `data/`) |

@@ -6488,6 +6488,7 @@ var TVM = (function () {
       if (u) a = u.split('|').map(function (n) { return { n: n.trim() }; }); else try { a = JSON.parse(lsGet(KEY, '[]')) || []; } catch (e) { a = []; }
       return V.list = (Array.isArray(a) ? a : []).filter(function (p) { return p && p.n; }).slice(0, MAX);
     }
+    window.addEventListener('placesmended', function () { V.list = null; V.d = {}; V.segs = []; });   // v3.250.2: a saved place's position was put right
     function save(l) { V.list = l.slice(0, MAX); if (P.get('places')) { P.delete('places'); address(); } lsSet(KEY, JSON.stringify(V.list.map(function (p) { return { n: p.n, la: p.la, lo: p.lo }; }))); V.segs = []; }
     function withTz(z, fn) { var was = locTimezone; locTimezone = z || was; try { return fn(); } finally { locTimezone = was; } }   // for the length of one call: a place's own clock and days
     function find(p) { return p.la != null ? Promise.resolve(p) : geocode(p.n).then(function (g) { p.la = +g.lat; p.lo = +g.lon; return p; }); }
