@@ -42,7 +42,12 @@ What changes in the list:
   - RENAME lists Census places the list knows by another name.
 The list stays largest first, as the app expects. Alaska and Hawaii are not in the overlay (it covers the lower 48 and
 DC); for them the state maps read geo/us-places.json, whose Alaska and Hawaii places are given the same numbers and kinds
-here. Its other places are left as they are.
+here.
+The lower 48's places in geo/us-places.json are checked by towns() (v3.250.3). GeoNames has some of them wrong (a Terre Haute
+of 2,300 in Missouri, where there are a few houses; Silver Lake WI with 2,500 for 340 or so; Conda ID with 21,300; Summit WI
+with none for 5,300), and the maps name the largest town where nothing else stands near. Each place keeps its old number, the
+fourth item, which the warning screens' towns in a storm's path go by. The fifth is its kind, as above, or "x" for one the
+Census has not by that name near there; the sixth, where it is not the same, the Census number. The maps' names go by the last two.
 """
 import collections
 import csv
@@ -168,6 +173,34 @@ def match(ents, name, lat, lon, st, old):
     return min(cands, key=lambda x: abs(math.log(max(x[0]['pop'], 1) / max(old * 1000, 1))) + pref[x[0]['kind']] + x[1] / 200)
 
 
+def towns(ents, g):
+    """The lower 48's places of geo/us-places.json, against every Census place, town and CDP near them by that name."""
+    grid = collections.defaultdict(list)
+    for L in ents.values():
+        for e in L: grid[(round(e['lat'] * 2), round(e['lon'] * 2))].append(e)
+    hit = miss = moved = 0; big = []
+    pref = {'p': 0, 'c': 0.2, 't': 1.2}
+    for p in g['places']:
+        if not (24 < p[1] < 50 and -125 < p[2] < -66): continue
+        n = norm(p[0]); keys = {n, re.sub(r' city$', '', n), norm(SUFFIX.sub('', n))}
+        la, lo = round(p[1] * 2), round(p[2] * 2); c = []
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for e in grid.get((la + i, lo + j), []):
+                    if not keys & set(e['vars']): continue
+                    d = km(p[1], p[2], e['lat'], e['lon'])
+                    if d <= max(5, min(25, 1.3 * math.sqrt(max(e['area'], 1)))): c.append((e, d))
+        if c:   # the nearest, a place of its own before a township that took its name, and the one whose size fits the old figure: Union NJ is the township of 60,000
+            e = min(c, key=lambda x: x[1] / 5 + pref[x[0]['kind']] + (0.8 * abs(math.log(max(x[0]['pop'], 1) / (p[3] * 1000))) if p[3] else 0))[0]; new = round(e['pop'] / 1000, 1 if e['pop'] >= 950 else 2)
+            if p[3] and abs(math.log(max(new, 0.01) / p[3])) > 0.7: moved += 1; big.append('%s %s %.1f > %.2f' % (p[0], e['geoid'][:2], p[3], new))
+            del p[4:]; p.append(e['kind']); hit += 1
+            if new != p[3]: p.append(new)
+        else:
+            del p[4:]; p.append('x'); miss += 1
+    print('us-places: %d of the lower 48 given Census numbers, %d changed by more than double or half, %d not Census places' % (hit, moved, miss))
+    print('  changed most: ' + '; '.join(big[:60]))
+
+
 def show(e):
     """A Census place's name as the list writes it: 'St. George city' -> 'St. George', 'Urban Honolulu CDP' stays a CDP's name."""
     b = re.sub(r' Town city$', '', e['name'])   # 'North Attleborough Town city' is the town of North Attleborough
@@ -230,9 +263,11 @@ def main():
         if not m: continue
         del p[4:]
         p[3] = round(m[0]['pop'] / 1000, 1); p.append(m[0]['kind']); n += 1
+    towns(ents, g)
     g['places'].sort(key=lambda p: -p[3])
-    if 'Census' not in g['source'].split('Alaska')[-1]:
+    if 'Vintage' not in g['source']:
         g['source'] += '; Alaska and Hawaii populations: US Census Bureau Vintage 2025 estimates (2020 Census for CDPs)'
+    g['source'] = g['source'].replace('; Alaska and Hawaii populations:', '; populations:')
     open(path, 'w', encoding='utf-8').write(json.dumps(g, separators=(',', ':'), ensure_ascii=False))
     print('us-places: %d Alaska and Hawaii places given Census numbers' % n)
 

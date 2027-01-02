@@ -208,7 +208,11 @@ async function studio(browser, base) {
     if (id==='regional') {
       const names=await page.locator('.tv-stage .tv-map-town text').allTextContents();
       for (const name of ['Chicago','Milwaukee','Madison']) assert.ok(names.includes(name),name+' missing in '+names);
-      assert.ok(names.length<=17);
+      /* v3.250.3: Mike, 2 January 2027: "Places still seem sparce." The cities used up the one limit, and the north of Wisconsin and the Upper Peninsula had no name */
+      for (const name of ['Green Bay','La Crosse','Wausau','Traverse City','Mason City']) assert.ok(names.includes(name),name+' missing in '+names);
+      assert.ok(names.length>=40&&names.length<=60,names.length+' names');
+      const over=await page.evaluate(()=>{const T=[...document.querySelectorAll('.tv-stage .tv-map-town text')].map(t=>[t.textContent,t.getBoundingClientRect()]),o=[];T.forEach((a,i)=>T.slice(i+1).forEach(b=>{if(a[1].left<b[1].right-2&&a[1].right>b[1].left+2&&a[1].top<b[1].bottom-3&&a[1].bottom>b[1].top+3)o.push(a[0]+' over '+b[0]);}));return o;});
+      assert.deepEqual(over,[]);
       assert.equal(await page.locator('.tv-map-scale').count(),1);
       await waitFor(()=>document.querySelector('.tv-map-info .tv-source')?.textContent.includes('MRMS'));
       assert.equal(await page.locator('.tv-map-info .tv-lightning').textContent(),'');

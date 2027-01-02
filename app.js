@@ -7792,7 +7792,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.250.2';
+var APP_VERSION = '3.250.3';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20590,6 +20590,13 @@ var HRMAP = (function () {
   // Television has a fixed viewpoint and no hover or zoom controls. Reserve
   // the home pin first, then try several anchors for each large nearby city.
   // The interactive map keeps its own density and shield rules.
+  /* v3.250.3: the towns a map may fill its empty country with, largest first: the cities' list and the small places', without what the Census does not count as a place ("x"). GeoNames has such with a township's or a
+     neighbour's people: a Terre Haute of 2,300 in Missouri, Conda ID with 21,300. West of Pennsylvania a township ("t") is land round a town, as Center, IN is, and no town itself. */
+  var _betw = null, _betwOf = null;
+  function betweens(list, more) {
+    if (!more || more === list) return list; if (_betw && _betwOf === more) return _betw; _betwOf = more;
+    return _betw = list.filter(function (c) { return !(c[5] === 't' && c[2] < -80.6); }).concat(more.filter(function (c) { return c[4] !== 'x' && !(c[4] === 't' && c[2] < -80.6) && !/ - |[\/(]|Air Force|Reservation/.test(c[0]); }).map(function (c) { return c[5] == null ? c : [c[0], c[1], c[2], c[5]]; })).sort(function (a, b) { return b[3] - a[3]; });
+  }
   function tvCities(list, proj, width, height, home, hx, hy, national, half, boxes, hit, font, more) {
     var ctx = document.createElement('canvas').getContext('2d'), svg = [], count = 0;
     var regional = !national && half >= 250, cap = national ? 26 : regional ? 16 : 22;
@@ -20637,10 +20644,19 @@ var HRMAP = (function () {
       }
       return count >= cap;
     });
-    /* v3.250.1: and where there is no town of that size, the largest there is, well apart */
-    if (!national && count < cap) { if (hx != null) anchors.push([hx, hy]); (more || list).some(function (c) {
-      if (c[3] < (regional ? 5 : 2)) return true; var pt = proj(c[2], c[1]), x = pt[0], y = pt[1]; if (x < 12 || x > width - 12 || y < 24 || y > height - 46 || c[0] === home || / - |[\/(]/.test(c[0]) || anchors.some(function (q) { return Math.hypot(q[0] - x, q[1] - y) < Math.max(100, width * 0.105); })) return false;
-      if (place(c[0], x, y, 16, false, false)) { count++; anchors.push(pt); } return count >= cap; }); }
+    /* v3.250.3: Mike, 2 January 2027, of the regional radar and the satellite: "Places still seem sparce." One limit held the cities and the towns that fill between them, and the cities had used it up, so the north of
+       Wisconsin and the Upper Peninsula had no name at all. The towns between have a limit of their own. Largest first, and the smaller a town is the farther it has to stand from every other name: La Crosse comes before
+       Westby, and a small town is named only where there is nothing larger. */
+    {
+      var fill = 0, most = national ? 24 : regional ? 40 : 26, least = national ? 15 : regional ? 1.5 : 0.5, U = Math.max(900, width); if (hx != null) anchors.push([hx, hy]);
+      var step = national ? [[300, 0.055], [100, 0.065], [0, 0.085]] : regional ? [[40, 0.07], [15, 0.085], [6, 0.1], [0, 0.125]] : [[15, 0.075], [5, 0.085], [2, 0.1], [0, 0.125]];
+      betweens(list, more).some(function (c) {
+        if (fill >= most || c[3] < least) return true; if (c[0] === home) return false;
+        var pt = proj(c[2], c[1]), x = pt[0], y = pt[1]; if (x < 12 || x > width - 12 || y < 16 || y > height - 20) return false;
+        var far = U * step.filter(function (t) { return c[3] >= t[0]; })[0][1];
+        if (anchors.some(function (q) { return Math.hypot(q[0] - x, (q[1] - y) * 1.3) < far; })) return false;   // names run across, so two may stand closer one over the other
+        if (place(c[0], x, y, national ? 13 : 15, false, false)) { fill++; anchors.push(pt); } return false; });
+    }
     return svg.join('');
   }
 
@@ -20716,10 +20732,10 @@ var HRMAP = (function () {
     var spots = [], minPop = V.v === 'us' ? 300 : hf > 450 ? 150 : hf > 250 ? 60 : hf > 150 ? 30 : hf > 80 ? 15 : 7.5, shown = 0;
     var list = ov ? ov.cities : OLMAP.cities.map(function (c) { return [c[0], c[1], c[2], OLMAP.major[c[0]] ? 1000 : 100]; });
     if (onAir) {
-      if (one) boxes.push([0,H-60,W*.39,H]);
+      if (one) boxes.push([0, H - 66, W * 0.48, H]);   // the radar's key, as Terminal TV draws it
       // Protect the scan caption while loading, the radar site and the scale.
       if (one) { var sitePt = proj(one.lon,one.lat); boxes.push([sitePt[0]-9,sitePt[1]-23,sitePt[0]+52,sitePt[1]+9]); }
-      boxes.push([0,0,s.ltg ? 465 : 415,s.ltg ? 97 : 77]);
+      boxes.push([0, 0, 168, 104]); boxes.push([W - 212, H - 72, W, H]);   // v3.250.3: the time and the scale as Terminal TV draws them; the map's own caption is hidden there and lies over the names while it loads
       var homeName = String((document.getElementById('locName') || {}).textContent || window._lastName || '').split(',')[0];
       o.push(tvCities(list,proj,W,H,homeName,hx,hy,us,hf,boxes,hit,F,(s.plD && s.plD.places) || null));
       if (bm) o.push(BASEMAP.labels(bm, W, H, boxes, F, sat));
@@ -20747,7 +20763,7 @@ var HRMAP = (function () {
     /* v3.250.1: Mike, 1 January 2027, on the radar at Carney, MI: "Why are so few places shown?" The list stops at a town of a size fit for a city's map (15,000 at that zoom), so north of Green Bay the map had Wausau
        and Traverse City. Where no name stands near, the largest town there has one, however small, down to what a map of this width would carry. */
     if (!onAir && !us && hf <= 450) {
-      var gap = Math.max(64, W * 0.088), leastP = hf > 250 ? 3 : hf > 150 ? 1 : 0.25, more = (s.plD && s.plD.places) || (ov && ov.cities) || [], all = shown; if (hx != null) spots.push([hx, hy]);
+      var gap = Math.max(56, W * 0.07), leastP = hf > 250 ? 3 : hf > 150 ? 1 : 0.25, more = betweens(list, (s.plD && s.plD.places) || null), all = shown; if (hx != null) spots.push([hx, hy]);
       for (var mi1 = 0; mi1 < more.length && all < 70; mi1++) {
         var mc = more[mi1]; if (mc[3] < leastP && all >= 12) break; if (Math.abs(mc[2] - lonC) > dx || Math.abs(mc[1] - latC) > dy || mc[0] === place || / - |[\/(]|Air Force|Reservation/.test(mc[0])) continue;
         var mq = proj(mc[2], mc[1]), mx = mq[0], my = mq[1], mw = mc[0].length * 10.5 * 0.56 + 10; if (mx < 14 || mx > W - 14 || my < 14 || my > H - 8 || spots.some(function (q) { return Math.hypot(q[0] - mx, (q[1] - my) * 1.25) < gap * (mc[3] < leastP ? 1.5 : 1); })) continue;   // the empty country: a place with no population on file, farther apart
