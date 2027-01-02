@@ -1,0 +1,162 @@
+{
+ "v": 1,
+ "clips": {
+  "c094d63ae2770b0a": {
+   "id": "day",
+   "d": 9.82,
+   "t": "Planning today. The evening commute looks clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the upper 30s. You will want a winter coat.",
+   "at": 1798740795415
+  },
+  "df68507e93abda82": {
+   "id": "open",
+   "d": 12.15,
+   "t": "Here is your local forecast. A Dense Fog Advisory is in effect until 3 PM today. Today, widespread fog, with a high in the upper 30s. Tonight, mostly clear, with a low in the middle 20s.",
+   "at": 1798654443723
+  },
+  "567009ff8c9f60c0": {
+   "id": "forecast",
+   "d": 9.74,
+   "t": "The week ahead. Mostly dry through Saturday, then rain Sunday and Monday. The warmest day is Tuesday, in the upper 40s. The coldest night is tonight, in the middle 20s.",
+   "at": 1798654443723
+  },
+  "b7f23e27e003d450": {
+   "id": "day",
+   "d": 9.48,
+   "t": "Planning today. The evening commute looks clear. The best hours to be outside are 2 to 5 PM, feeling like it is in the middle 30s. You will want a winter coat.",
+   "at": 1798654443723
+  },
+  "db0c18af0c33bff6": {
+   "id": "open",
+   "d": 9.01,
+   "t": "Here is your local forecast. Tonight, mostly cloudy, with a low in the middle 20s. Thursday, partly sunny, with a high in the middle 40s.",
+   "at": 1798676003459
+  },
+  "662abdf888e124eb": {
+   "id": "forecast",
+   "d": 9.56,
+   "t": "The week ahead. Dry through Saturday, then rain Sunday and Monday. The warmest day is Monday, in the upper 40s. The coldest night is tonight, in the middle 20s.",
+   "at": 1798676003459
+  },
+  "e606bc22bfd725e8": {
+   "id": "day",
+   "d": 11.65,
+   "t": "Planning Thursday. Both the morning and evening commutes look clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the upper 30s. You will want a winter coat early on.",
+   "at": 1798676003459
+  },
+  "b43ea1b348deecf4": {
+   "id": "open",
+   "d": 14.71,
+   "t": "Here is your local forecast. A Dense Fog Advisory is in effect until 9 AM today. Today, patchy fog, then partly sunny, with a high in the middle 40s. Tonight, partly cloudy, with a low in the upper 20s.",
+   "at": 1798719205591
+  },
+  "6218ec09eb2a743d": {
+   "id": "forecast",
+   "d": 10,
+   "t": "The week ahead. Mostly dry through Sunday, then rain Monday. The warmest day is Tuesday, in the upper 40s. The coldest night is tonight, in the upper 20s.",
+   "at": 1798740795415
+  },
+  "2d9b28aba5e361c2": {
+   "id": "day",
+   "d": 12.75,
+   "t": "Planning today. The morning commute could be slick in spots. The evening commute looks clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the upper 30s. You will want a winter coat early on.",
+   "at": 1798719205591
+  },
+  "5e71e66ed131ffdd": {
+   "id": "open",
+   "d": 8.75,
+   "t": "Here is your local forecast. Today, mostly sunny, with a high in the middle 40s. Tonight, partly cloudy, with a low in the upper 20s.",
+   "at": 1798740795415
+  },
+  "b974eb0cc7705347": {
+   "id": "open",
+   "d": 15.93,
+   "t": "Here is your local forecast. Freezing fog possible until about 7 AM tomorrow. It could leave slick spots on roads. Tonight, partly cloudy, with a low in the upper 20s. New Year's Day, partly sunny, with a high in the lower 40s.",
+   "at": 1798762409060
+  },
+  "151dcf6cfa430174": {
+   "id": "forecast",
+   "d": 9.25,
+   "t": "The week ahead. Mostly dry through Sunday, then rain Monday. The warmest day is Monday, in the lower 50s. The coldest night is tonight, in the upper 20s.",
+   "at": 1798805601250
+  },
+  "e81dedd016c06431": {
+   "id": "day",
+   "d": 12.75,
+   "t": "Planning Friday. The morning commute could be slick in spots. The evening commute looks clear. The best hours to be outside are noon to 3 PM, feeling like it is in the middle 30s. You will want a winter coat.",
+   "at": 1798762409060
+  },
+  "e1fd34ac43eb3beb": {
+   "id": "open",
+   "d": 8.75,
+   "t": "Here is your local forecast. New Year's Day, mostly cloudy, with a high in the upper 30s. Tonight, mostly cloudy, with a low in the upper 20s.",
+   "at": 1798827194151
+  },
+  "6776323e4a7e2c93": {
+   "id": "day",
+   "d": 9.8,
+   "t": "Planning today. Both the morning and evening commutes look clear. The best hours to be outside are noon to 3 PM, feeling like it is in the lower 30s. You will want a winter coat.",
+   "at": 1798805601250
+  },
+  "b4f02b76cf0d2c71": {
+   "id": "forecast",
+   "d": 9.9,
+   "t": "The week ahead. Dry through tomorrow, then rain Sunday and Monday. The warmest day is Tuesday, in the lower 50s. The coldest night is tonight, in the upper 20s.",
+   "at": 1798848806817
+  },
+  "80f4081f9421b66e": {
+   "id": "day",
+   "d": 10.34,
+   "t": "Planning today. The evening commute looks clear. The best hours to be outside are noon to 3 PM, feeling like it is in the middle 30s. You will want a winter coat.",
+   "at": 1798827194151
+  },
+  "49235bef9cc08e9c": {
+   "id": "open",
+   "d": 9.22,
+   "t": "Here is your local forecast. Tonight, mostly cloudy, with a low in the upper 20s. Saturday, partly sunny, with a high in the lower 40s.",
+   "at": 1798848806817
+  },
+  "d6204e9f4c8f6423": {
+   "id": "day",
+   "d": 10.58,
+   "t": "Planning Saturday. Both the morning and evening drives look clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the lower 30s. You will want a winter coat.",
+   "at": 1798848806817
+  },
+  "b73bb0d16aae0114": {
+   "id": "open",
+   "d": 8.54,
+   "t": "Here is your local forecast. Today, partly sunny, with a high in the lower 40s. Tonight, mostly cloudy, with a low in the lower 30s.",
+   "at": 1798892006981
+  },
+  "483be31ab0bbe1f2": {
+   "id": "forecast",
+   "d": 9.33,
+   "t": "The week ahead. Mostly dry through tomorrow, then rain Monday. The warmest day is Friday, in the lower 50s. The coldest night is tonight, in the lower 30s.",
+   "at": 1798892006981
+  },
+  "c37c9af9665fe91b": {
+   "id": "day",
+   "d": 10.84,
+   "t": "Planning today. Both the morning and evening drives look clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the lower 30s. You will want a winter coat.",
+   "at": 1798892006981
+  },
+  "d8bfb2967bb1b902": {
+   "id": "open",
+   "d": 9.51,
+   "t": "Here is your local forecast. This Afternoon, mostly cloudy, with a high in the lower 40s. Tonight, mostly cloudy, with a low in the lower 30s.",
+   "at": 1798913594048
+  },
+  "33539a2d9d99faa8": {
+   "id": "forecast",
+   "d": 10.11,
+   "t": "The week ahead. Dry through today, then rain tomorrow and Monday. The warmest day is Friday, in the lower 50s. The coldest night is tonight, in the lower 30s.",
+   "at": 1798913594048
+  },
+  "4dc4bf2392572dbf": {
+   "id": "day",
+   "d": 9.51,
+   "t": "Planning today. The evening drive looks clear. The best hours to be outside are 1 to 4 PM, feeling like it is in the lower 30s. You will want a winter coat.",
+   "at": 1798913594048
+  }
+ },
+ "at": "2027-01-02T18:13:14.048Z"
+}
