@@ -97,6 +97,7 @@ tv_steps() {   # everything Terminal TV is checked by; the same list for quick a
   par "Terminal TV: the days ahead one at a time, and the maps brought to it (made-up week, grids and areas)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_daybyday.cjs" "$BASE"
   par "Terminal TV: the surface map of a day ahead, moving (made-up weather whose way is known)" node "$ROOT/tests/check_tv_moveday.cjs" "$BASE"
   par "Terminal TV: the 2-minute round (made-up week and storm)" node "$ROOT/tests/check_tv_short.cjs" "$BASE"
+  par "Terminal TV: two kinds of storm at once, wind on its own, a warning next door, a storm on its way (made-up alerts and storms)" node "$ROOT/tests/check_tv_kinds.cjs" "$BASE"
   par "Terminal TV: maps that go to what they are about, and the outlooks' frame (made-up rivers, guidance and areas)" node "$ROOT/tests/check_tv_spot.cjs" "$BASE"
   par "Terminal TV: after the week, rain or snow by name, the WPC and SPC maps of the area, and the odds beside their day (made-up forecasts and areas)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_extended.cjs" "$BASE"
   par "Terminal TV's controls: eleven buttons a finger can press at six screen sizes (made-up evening)" env NWST_SITE="$SITE" node "$ROOT/tests/check_tv_controls.cjs" "$BASE"

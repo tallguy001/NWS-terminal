@@ -2132,3 +2132,9 @@ html:has(> body > .tv.tornado), body:has(> .tv.tornado) { background:#b3121d; }
 .sp-riv i { position:relative; display:block; height:12px; margin-top:7px; border-radius:6px; background:rgba(255,255,255,.12); } .sp-riv u { display:block; height:100%; border-radius:6px; } .sp-riv i::after { content:""; position:absolute; left:70%; top:-4px; bottom:-4px; width:3px; background:#fff; }
 .spot .sp-t { stroke:#fff; stroke-width:2; stroke-opacity:.85; }
 .spot .map-key { display:none; }   /* its key is beside it, in letters to be read from across a room */
+
+/* ---- v3.250.0: a warning close by ---- */
+.nw-map { position:absolute !important; inset:0; width:100%; height:100%; } .tv-stage:has(> .nw-map) { position:relative; overflow:hidden; background:#081930; }
+.nw-ev .nw-far { font:600 26px/1.2 var(--tv-ui); color:var(--tv-gold); } .nw-ev span { font-size:22px; }
+.tv.upright .nw-ev b { font-size:38px; } .tv.upright .nw-ev span { font-size:27px; }
+.nw-wide { stroke-width:3.2; stroke-opacity:1; } .nw-here { fill:none; stroke:#FFC83D; stroke-width:4; paint-order:stroke; filter:drop-shadow(0 0 2px #04101f); }

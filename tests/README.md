@@ -175,6 +175,7 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_tv_spot.cjs` | Terminal TV's flood guidance, river and rotation maps, `SPOT`, and the outlooks' frame, `airFit` (v3.246.0) |
 | `check_tv_moveday.cjs` | Terminal TV's surface map of a day ahead, moving, `DAYMOVE` (v3.247.0), and its fronts read off the Weather Prediction Center's charts (v3.248.0; two charts and one set of data of 1 January 2027 in `data/`) |
 | `check_tv_short.cjs` | Terminal TV's 2-minute round, `QUICK` (v3.249.0) |
+| `check_tv_kinds.cjs` | Two kinds of storm at once (`kinds`, `ALSO`), wind on its own (`gustsAhead`), a warning next door (`NEARW`), a storm on its way (`ahead`) (v3.250.0) |
 | `check_push.cjs` | One run of the phone notifications' timer |
 | `compare.cjs` | What changed between two builds |
 | `lib.cjs` | Shared: the places, opening a build, reading a drawn frame |

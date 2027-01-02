@@ -46,7 +46,8 @@ async function studio(browser, base) {
   assert.deepEqual(pro.slice(0,4),['open','event','snow','models']);
   assert.ok(!pro.includes('xsec') && pro.includes('velocity'),'More detail has the velocity and, since v3.184.0, no cross-section');
   const storm = await tune('storm');
-  assert.deepEqual(storm.slice(0,4),['open','now','radar','future']);
+  // v3.250.0: this storm is ten hours off: when and how much first, then now, the radar and future radar
+  assert.deepEqual(storm.slice(0,3),['open','event','snow']); { const n=storm.indexOf('now'); assert.ok(n>2); assert.deepEqual(storm.slice(n,n+3),['now','radar','future']); }
   assert.ok(!storm.includes('almanac'));
   const local = await tune('local');
   assert.deepEqual(local.slice(0,3),['open','event','snow']);

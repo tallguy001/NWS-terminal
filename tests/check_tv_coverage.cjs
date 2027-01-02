@@ -131,7 +131,9 @@ async function coverage(browser,base) {
   });
   assert.ok(tests.cold.includes('reports') && tests.cold.includes('changeover') && !tests.cold.includes('velocity'));
   assert.ok(tests.flood.includes('water') && tests.flood.includes('runoff') && !tests.flood.includes('column'));
-  assert.ok(tests.severe.includes('xsec') && tests.severe.includes('velocity') && !tests.severe.includes('runoff'));
+  assert.ok(tests.severe.includes('xsec') && tests.severe.includes('velocity'));
+  // v3.250.0: all three warnings at once: the storm's own screens first, then the flood's, then the winter storm's, before the hours
+  { const L=tests.severe, i=x=>L.indexOf(x); assert.ok(i('velocity')<i('runoff') && i('runoff')<i('phase') && i('phase')<i('hourly'), L.join(' ')); assert.equal(new Set(L).size,L.length); }
   assert.deepEqual([tests.w,tests.v,tests.sr,tests.regional].map(v=>[v.cap,v.minutes]),[[12,90],[8,30],[12,45],[10,120]]);
   assert.equal(tests.column,13);assert.ok(Math.abs(tests.ground+.65)<1e-6);
   assert.equal(tests.n,51);assert.ok(Math.abs(tests.mid-5.425)<1e-5);assert.equal(tests.share,43);
