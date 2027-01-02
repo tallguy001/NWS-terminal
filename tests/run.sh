@@ -170,6 +170,7 @@ case "$MODE" in
     step "One shaded ground under every map (no network)" env NWST_SITE="$SITE" node "$ROOT/tests/check_ground.cjs" "$BASE"
     step "The Now page and the Radar screen agree with the weather they describe; the day's station records (made-up weather)" env NWST_SITE="$SITE" node "$ROOT/tests/check_now.cjs" "$BASE"
     step "The Radar page asks again for a picture NOAA holds or refuses, and says so when it does not come (made-up pictures)" node "$ROOT/tests/check_hr_retry.cjs" "$BASE"
+    step "The towns the Radar page names, from Chicago to empty country (made-up pictures)" node "$ROOT/tests/check_towns.cjs" "$BASE"
     step "Without a signal: the app's own copy and the saved forecast (the site's own server, switched off)" node "$ROOT/tests/check_offline.cjs" "$SITE"
     step "Phone notifications: quiet hours, own limits, a changed forecast (made-up nights)" node "$ROOT/tests/check_push_own.cjs" "$BASE" "$SITE"
     step "Ask's own lookups, and what the Worker passes on (made-up model and sources)" node "$ROOT/tests/check_ask.cjs" "$BASE" "$SITE"

@@ -171,6 +171,7 @@ When a fault reaches the live site and is fixed, add a check here that would hav
 | `check_model_tops.cjs` | The two panels at the top of every model tab (v3.214.0), on made-up runs: one storm, sent the way each model sends its rain, adds up to the same figure on every tab and in the days below; a clear sky says "None", never a filler value; a request that fails is owned up to; nothing is cut off on a phone. `NWST_AT=2027-07-04T04:31:00Z` runs it at another time |
 | `check_errors.cjs` | The Worker's error log, `/api/err` and `/api/errors`: what is kept, scrubbed, capped and refused (v3.192.0) |
 | `check_perf.cjs` | The speed report, `PERF` and `/api/perf`: a stall laid to its screen, no place in it, one a day, page to store to App health (v3.245.0) |
+| `check_towns.cjs` | The towns the Radar page names: enough of them where none is large, none left out by the map's edges, none over another (v3.250.1) |
 | `check_ground.cjs` | One shaded ground under every map, `GROUND`: the squares, where they go, cut by the coast, in saved pictures, and without them (v3.246.0) |
 | `check_tv_spot.cjs` | Terminal TV's flood guidance, river and rotation maps, `SPOT`, and the outlooks' frame, `airFit` (v3.246.0) |
 | `check_tv_moveday.cjs` | Terminal TV's surface map of a day ahead, moving, `DAYMOVE` (v3.247.0), and its fronts read off the Weather Prediction Center's charts (v3.248.0; two charts and one set of data of 1 January 2027 in `data/`) |

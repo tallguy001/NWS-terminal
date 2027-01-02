@@ -7725,7 +7725,7 @@ async function doFetch(opts) {
    adds a timeout and records per-source health. The status drawer and
    the sidebar health line read from SRC.
    ════════════════════════════════════════════════════════════════════ */
-var APP_VERSION = '3.250.0';
+var APP_VERSION = '3.250.1';
 var CHAT_MODEL = 'claude-opus-5-5';
 
 var SRC = (function () {
@@ -20247,8 +20247,9 @@ var HRMAP = (function () {
     var soon = function (p, ms) { return el.closest('#tvEl') ? Promise.race([p, new Promise(function (ok) { setTimeout(function () { ok(null); }, ms); })]) : p; };
     Promise.all([frameTimes(s), sharp(s.V), overlay(), BASEMAP.load(), s.ltg ? soon(ltgTimes().catch(function () { return null; }), 4000) : null,
                  s.ltg && liveOn(s.V) ? soon(liveFlashes(s.V).catch(function (e) { s.liveErr = (e && e.message) || 'no answer'; return null; }), 4000) : null,
-                 k === 'radar' && s.cells ? soon(cellsGet().catch(function () { return null; }), 1500) : null]).then(function (res) {
-      if (my !== s.seq) return;
+                 k === 'radar' && s.cells ? soon(cellsGet().catch(function () { return null; }), 1500) : null,
+                 s.V.v === 'us' || s.plD ? null : Promise.race([usPlaces(), new Promise(function (ok) { setTimeout(function () { ok(null); }, 2500); })])]).then(function (res) {   // v3.250.1: every town, for the places where none is large
+      if (my !== s.seq) return; s.plD = s.plD || res[7] || null;
       var loopOn = !!(keep && keep.loop && s.timer);   // the loop in hand keeps its own frames until their sharper copies are in
       if (!loopOn) { s.frames = res[0]; s.idx = s.frames.length - 1; if (keep && keep.at != null && !goNew) s.frames.forEach(function (f, i) { if (f.at === keep.at) s.idx = i; }); }
       if (!loopOn) s.idx = tvSliceIndex(s, w);
@@ -20522,7 +20523,7 @@ var HRMAP = (function () {
   // Television has a fixed viewpoint and no hover or zoom controls. Reserve
   // the home pin first, then try several anchors for each large nearby city.
   // The interactive map keeps its own density and shield rules.
-  function tvCities(list, proj, width, height, home, hx, hy, national, half, boxes, hit, font) {
+  function tvCities(list, proj, width, height, home, hx, hy, national, half, boxes, hit, font, more) {
     var ctx = document.createElement('canvas').getContext('2d'), svg = [], count = 0;
     var regional = !national && half >= 250, cap = national ? 26 : regional ? 16 : 22;
     var cutoff = national ? 300 : regional ? 60 : 15, anchors = [];
@@ -20569,6 +20570,10 @@ var HRMAP = (function () {
       }
       return count >= cap;
     });
+    /* v3.250.1: and where there is no town of that size, the largest there is, well apart */
+    if (!national && count < cap) { if (hx != null) anchors.push([hx, hy]); (more || list).some(function (c) {
+      if (c[3] < (regional ? 5 : 2)) return true; var pt = proj(c[2], c[1]), x = pt[0], y = pt[1]; if (x < 12 || x > width - 12 || y < 24 || y > height - 46 || c[0] === home || / - |[\/(]/.test(c[0]) || anchors.some(function (q) { return Math.hypot(q[0] - x, q[1] - y) < Math.max(100, width * 0.105); })) return false;
+      if (place(c[0], x, y, 16, false, false)) { count++; anchors.push(pt); } return count >= cap; }); }
     return svg.join('');
   }
 
@@ -20635,11 +20640,13 @@ var HRMAP = (function () {
     if (sat) o.push('<path d="' + landD + '" style="fill:none;stroke:rgba(0,0,0,0.5);stroke-width:' + (V.v === 'us' ? 2.4 : 3) + ';stroke-linejoin:round"></path>');
     o.push('<path d="' + landD + '" style="fill:none;stroke:' + (sat ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.72)') + ';stroke-width:' + (V.v === 'us' ? 1 : 1.4) + ';stroke-linejoin:round"></path>');
     var hx = null, hy = null;
-    if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; if (!onAir) boxes.push([hx - 10, hy - 10, hx + 120, hy + 10]); }
+    if (currentLat) { var hq = proj(lon0, lat0); hx = hq[0]; hy = hq[1]; if (!onAir) boxes.push([hx - 10, hy - 10, hx + 14 + 7.2 * String((document.getElementById('locName') || {}).textContent || '').split(',')[0].length, hy + 10]); }   // v3.250.1: as long as the name. It was 120 whatever the name, and Oconomowoc's map had no Milwaukee
     var hit = function (bx) { for (var i = 0; i < boxes.length; i++) { var q = boxes[i]; if (bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1]) return true; } return false; };
     if (bm && !onAir) o.push(BASEMAP.labels(bm, W, H, boxes, F, sat));
+    /* v3.250.1: names kept off the whole top and bottom of the map, for a title and a key that stand outside it now. Only the boxes that are on it are kept clear: the title's where it is drawn, the scale, the buttons. */
+    if (!onAir) { if (!stage.closest('.mapf-on')) boxes.push([0, 0, 470, 86]); boxes.push([W - 190, H - 46, W, H]); if (!small) boxes.push([W - 54 * upx, 0, W, (proOn(s) ? 272 : 106) * upx]); }
     // cities, largest first, each only if its label has room
-    var minPop = V.v === 'us' ? 300 : hf > 450 ? 150 : hf > 250 ? 60 : hf > 150 ? 30 : hf > 80 ? 15 : 7.5, shown = 0;
+    var spots = [], minPop = V.v === 'us' ? 300 : hf > 450 ? 150 : hf > 250 ? 60 : hf > 150 ? 30 : hf > 80 ? 15 : 7.5, shown = 0;
     var list = ov ? ov.cities : OLMAP.cities.map(function (c) { return [c[0], c[1], c[2], OLMAP.major[c[0]] ? 1000 : 100]; });
     if (onAir) {
       if (one) boxes.push([0,H-60,W*.39,H]);
@@ -20647,31 +20654,49 @@ var HRMAP = (function () {
       if (one) { var sitePt = proj(one.lon,one.lat); boxes.push([sitePt[0]-9,sitePt[1]-23,sitePt[0]+52,sitePt[1]+9]); }
       boxes.push([0,0,s.ltg ? 465 : 415,s.ltg ? 97 : 77]);
       var homeName = String((document.getElementById('locName') || {}).textContent || window._lastName || '').split(',')[0];
-      o.push(tvCities(list,proj,W,H,homeName,hx,hy,us,hf,boxes,hit,F));
+      o.push(tvCities(list,proj,W,H,homeName,hx,hy,us,hf,boxes,hit,F,(s.plD && s.plD.places) || null));
       if (bm) o.push(BASEMAP.labels(bm, W, H, boxes, F, sat));
     }
     for (var ci = 0; !onAir && ci < list.length && shown < 70; ci++) {
       var c = list[ci]; if (c[3] < minPop) { if (ov) break; continue; }
       if (!us && (Math.abs(c[2] - lonC) > dx || Math.abs(c[1] - latC) > dy)) continue;
       var cq = proj(c[2], c[1]), x = cq[0], y = cq[1], fs = c[3] >= 500 ? 12.5 : c[3] >= 100 ? 11.5 : 10.5, w = c[0].length * fs * 0.56 + 10;
-      if (x < 14 || x + w > W - 6 || y < 86 || y > H - 44) continue;
-      var bx = [x - 9, y - 11, x + w + 5, y + 11]; if (hit(bx) || MAPKEY.name(keyBox, c[0], x, y, w - 10, 1, fs)) continue;
-      boxes.push(bx); shown++;
-      o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1"></circle><text x="' + (x + 6).toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F +
+      if (x < 14 || x + w > W - 6 || y < 14 || y > H - 8) continue;
+      if (hx != null && Math.hypot(hx - x, hy - y) < 40 && c[0] === String((document.getElementById('locName') || {}).textContent || '').split(',')[0]) continue;   // the place itself has its own mark and name
+      var bx = [x - 9, y - 11, x + w + 5, y + 11], lx = 6, ly = 4, la1 = 'start', bad = hit(bx) || MAPKEY.name(keyBox, c[0], x, y, w - 10, 1, fs);
+      if (bad && !us && (c[3] >= 50 || !spots.some(function (q) { return Math.hypot(q[0] - x, q[1] - y) < W * 0.07; }))) [[-6, 4, 'end', [x - w - 2, y - 9, x - 4, y + 9]], [0, -7, 'middle', [x - w / 2, y - 19, x + w / 2, y - 4]], [0, 16, 'middle', [x - w / 2, y + 4, x + w / 2, y + 20]]].some(function (t) { if (t[3][0] < 4 || t[3][2] > W - 4 || t[3][1] < 2 || t[3][3] > H - 2 || hit(t[3]) || MAPKEY.under(keyBox, t[3][0], t[3][2], t[3][3])) return false; lx = t[0]; ly = t[1]; la1 = t[2]; bx = t[3]; boxes.push([x - 5, y - 5, x + 5, y + 5]); bad = false; return true; });   // v3.250.1: no room on the right, then on the left, above or below
+      if (bad) continue;
+      boxes.push(bx); shown++; spots.push([x, y]);
+      o.push('<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (c[3] >= 100 ? 2.4 : 1.9) + '" style="fill:#fff;stroke:#070B14;stroke-width:1"></circle><text x="' + (x + lx).toFixed(1) + '" y="' + (y + ly).toFixed(1) + '" style="font:' + (c[3] >= 500 ? 600 : 500) + ' ' + fs + 'px ' + F + ';text-anchor:' + la1 +
              ';fill:' + (c[3] >= 100 ? '#fff' : '#D5DBE6') + ';paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(c[0]) + '</text>');
     }
     /* v3.92.1: the regional maps' shields (ROADLOOK) in place of the "I-94" and "US 151" tags: an interstate's is blue under a
        red band, a US route's white, and each carries the number alone. They keep off the radar's own cross and name, drawn below. */
-    if (one) { var rq0 = proj(one.lon, one.lat); boxes.push([rq0[0] - 8, rq0[1] - 18, rq0[0] + 44, rq0[1] + 8]); }
+    var siteAt = null;
+    if (one) { var rq0 = proj(one.lon, one.lat); if (onAir) boxes.push([rq0[0] - 8, rq0[1] - 18, rq0[0] + 44, rq0[1] + 8]);
+      else { [[8, -6, 'start'], [8, 14, 'start'], [-8, 14, 'end'], [-8, -6, 'end'], [0, 22, 'middle'], [0, -14, 'middle']].some(function (t) { var x0 = rq0[0] + t[0] - (t[2] === 'end' ? 36 : t[2] === 'middle' ? 18 : 0), b0 = [x0, rq0[1] + t[1] - 10, x0 + 36, rq0[1] + t[1] + 3]; if (hit(b0)) return false; siteAt = t; boxes.push(b0); return true; }); boxes.push([rq0[0] - 7, rq0[1] - 7, rq0[0] + 7, rq0[1] + 7]); } }   // v3.250.1: the radar's name gives way to the towns'
     o.push(ROADLOOK.markers(cand, { max: onAir ? (tvWide ? (sat ? 3 : 5) : 9) : small ? 12 : 18, hit: function (b) { return hit(b) || MAPKEY.shield(keyBox, b); }, take: function (b) { boxes.push(b); }, place: hx != null ? [hx, hy] : null }));
     var ln = document.getElementById('locName'), place = ((ln && ln.textContent) || '').split(',')[0];
+    /* v3.250.1: Mike, 1 January 2027, on the radar at Carney, MI: "Why are so few places shown?" The list stops at a town of a size fit for a city's map (15,000 at that zoom), so north of Green Bay the map had Wausau
+       and Traverse City. Where no name stands near, the largest town there has one, however small, down to what a map of this width would carry. */
+    if (!onAir && !us && hf <= 450) {
+      var gap = Math.max(64, W * 0.088), leastP = hf > 250 ? 3 : hf > 150 ? 1 : 0.25, more = (s.plD && s.plD.places) || (ov && ov.cities) || [], all = shown; if (hx != null) spots.push([hx, hy]);
+      for (var mi1 = 0; mi1 < more.length && all < 70; mi1++) {
+        var mc = more[mi1]; if (mc[3] < leastP && all >= 12) break; if (Math.abs(mc[2] - lonC) > dx || Math.abs(mc[1] - latC) > dy || mc[0] === place || / - |[\/(]|Air Force|Reservation/.test(mc[0])) continue;
+        var mq = proj(mc[2], mc[1]), mx = mq[0], my = mq[1], mw = mc[0].length * 10.5 * 0.56 + 10; if (mx < 14 || mx > W - 14 || my < 14 || my > H - 8 || spots.some(function (q) { return Math.hypot(q[0] - mx, (q[1] - my) * 1.25) < gap * (mc[3] < leastP ? 1.5 : 1); })) continue;   // the empty country: a place with no population on file, farther apart
+        var mleft = false, mb = [mx - 9, my - 11, mx + mw + 5, my + 11]; if (mb[2] > W - 2 || hit(mb) || MAPKEY.name(keyBox, mc[0], mx, my, mw - 10, 1, 10.5)) { mleft = true; mb = [mx - mw - 5, my - 11, mx + 9, my + 11]; if (mb[0] < 2 || hit(mb) || MAPKEY.under(keyBox, mb[0], mb[2], mb[3])) continue; }
+        boxes.push(mb); spots.push([mx, my]); all++;
+        o.push('<circle class="hr-town" cx="' + mx.toFixed(1) + '" cy="' + my.toFixed(1) + '" r="1.9" style="fill:#fff;stroke:#070B14;stroke-width:1"></circle><text class="hr-town" x="' + (mx + (mleft ? -6 : 6)).toFixed(1) + '" y="' + (my + 4).toFixed(1) + '" style="font:500 10.5px ' + F + ';text-anchor:' + (mleft ? 'end' : 'start') +
+               ';fill:#D5DBE6;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(mc[0]) + '</text>');
+      }
+    }
     if (!onAir && hx != null && hx > 6 && hx < W - 6 && hy > 6 && hy < H - 6) {
       o.push('<circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="5.5" style="fill:rgba(7,11,20,0.6);stroke:#A5D4F4;stroke-width:2"></circle><circle cx="' + hx.toFixed(1) + '" cy="' + hy.toFixed(1) + '" r="1.6" style="fill:#A5D4F4"></circle>' +
              '<text x="' + (hx + 9).toFixed(1) + '" y="' + (hy + 4).toFixed(1) + '" style="font:600 12px ' + F + ';fill:#A5D4F4;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px;stroke-linejoin:round">' + esc(place) + '</text>');
     }
     if (one) { var rq = proj(one.lon, one.lat), hq8 = currentLat ? proj(+currentLon, +currentLat) : null, siteL = !!hq8 && Math.abs(rq[1] - 6 - hq8[1]) < 16 && hq8[0] > rq[0] - 70 && hq8[0] < rq[0] + 50;   // v3.243.0: on a wide view the radar stands beside the place and its name ran through the place's
-      if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > 80 && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
-      '<text class="map-site" x="' + (rq[0] + (siteL ? -8 : 8)).toFixed(1) + '" y="' + (rq[1] + (siteL ? 12 : -6)).toFixed(1) + '" style="font:600 10.5px ' + M + ';text-anchor:' + (siteL ? 'end' : 'start') + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>'); }
+      if (rq[0] > 10 && rq[0] < W - 10 && rq[1] > (onAir ? 80 : 12) && rq[1] < H - 10) o.push('<path d="M' + (rq[0] - 6).toFixed(1) + ',' + rq[1].toFixed(1) + 'h12M' + rq[0].toFixed(1) + ',' + (rq[1] - 6).toFixed(1) + 'v12" style="stroke:#fff;stroke-width:1.6;fill:none"></path>' +
+      (!onAir && !siteAt ? '' : '<text class="map-site" x="' + (rq[0] + (siteAt ? siteAt[0] : siteL ? -8 : 8)).toFixed(1) + '" y="' + (rq[1] + (siteAt ? siteAt[1] : siteL ? 12 : -6)).toFixed(1) + '" style="font:600 10.5px ' + M + ';text-anchor:' + (siteAt ? siteAt[2] : siteL ? 'end' : 'start') + ';fill:#fff;paint-order:stroke;stroke:rgba(7,11,20,0.9);stroke-width:3px">' + one.id.toUpperCase() + '</text>')); }
     if (onAir) o.push('<g class="tv-map-caption">');
     var title = proOn(s) ? proTitle(s) : b[2] + (sat && s.overlay ? ' with radar' : '');   // v3.144.0
     o.push('<rect class="map-title" x="12" y="12" width="' + Math.round(Math.max(title.length * 11.5 + 36, s.ltg ? 450 : 400)) + '" height="' + (s.ltg ? 80 : 60) + '" rx="4" style="fill:rgba(9,14,26,0.9);stroke:rgba(255,255,255,0.16);stroke-width:1"></rect>');
@@ -21497,7 +21522,8 @@ var GROUND = (function () {
     IX.tiles.forEach(function (n) {
       var i = n.indexOf('_'), la = +n.slice(0, i), lo = +n.slice(i + 1), a = proj(lo, la + g), b = proj(lo + g, la + g), c = proj(lo, la), d = proj(lo + g, la);
       if (Math.max(a[0], b[0], c[0], d[0]) < x0 || Math.min(a[0], b[0], c[0], d[0]) > x1 || Math.max(a[1], b[1], c[1], d[1]) < y0 || Math.min(a[1], b[1], c[1], d[1]) > y1) return;
-      var m = proj(lo + g / 2, la + g / 2), k = 1.006, ex = (b[0] - a[0] + d[0] - c[0]) / 2 * k, ey = (b[1] - a[1] + d[1] - c[1]) / 2 * k, fx = (c[0] - a[0] + d[0] - b[0]) / 2 * k, fy = (c[1] - a[1] + d[1] - b[1]) / 2 * k;   // a hair larger than its place: no seams
+      var m = proj(lo + g / 2, la + g / 2), k = 1.006, tw = Math.hypot(b[0] - a[0], b[1] - a[1]), bw = Math.hypot(d[0] - c[0], d[1] - c[1]), kw = k * Math.max(1, 2 * Math.max(tw, bw) / (tw + bw || 1)),   /* v3.250.1: as wide as its widest side. A degree of longitude narrows toward the north, and a square as wide as its middle left a dark spike at its foot, between it and the next */
+          ex = (b[0] - a[0] + d[0] - c[0]) / 2 * kw, ey = (b[1] - a[1] + d[1] - c[1]) / 2 * kw, fx = (c[0] - a[0] + d[0] - b[0]) / 2 * k, fy = (c[1] - a[1] + d[1] - b[1]) / 2 * k;   // a hair larger than its place: no seams
       out.push([n, ex, ey, fx, fy, m[0] - (ex + fx) / 2, m[1] - (ey + fy) / 2]);
     });
     return out;
